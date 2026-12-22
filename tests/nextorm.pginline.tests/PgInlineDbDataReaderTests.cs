@@ -92,6 +92,32 @@ public class PgInlineDbDataReaderTests
     }
 
     [Fact]
+    public void GetValue_ArrayColumn_ShouldParsePostgreSqlArrayText()
+    {
+        var result = new global::PgInline.PgResult(
+            ["scores", "tags"],
+            [
+                ["{7,8,-5}", "{\"a,b\",plain}"],
+                ["{}", "{}"],
+            ])
+        {
+            Fields =
+            [
+                Field("scores", 1007),
+                Field("tags", 1009),
+            ],
+        };
+        using var reader = new PgInlineDbDataReader(result, connection: null, closeConnectionOnDispose: false);
+
+        reader.Read().Should().BeTrue();
+        reader.GetValue(0).Should().BeEquivalentTo(new[] { 7, 8, -5 });
+        reader.GetValue(1).Should().BeEquivalentTo(new[] { "a,b", "plain" });
+
+        reader.Read().Should().BeTrue();
+        reader.GetValue(0).Should().BeEquivalentTo(Array.Empty<int>());
+    }
+
+    [Fact]
     public void TypedAccessBeforeRead_ShouldThrowByName()
     {
         using var reader = CreateReader();

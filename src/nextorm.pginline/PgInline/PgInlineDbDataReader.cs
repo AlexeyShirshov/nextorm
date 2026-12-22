@@ -202,17 +202,17 @@ internal sealed class PgInlineDbDataReader : DbDataReader
             1184 => CurrentRow.GetDateTimeOffset(ordinal),
             2950 => CurrentRow.GetGuid(ordinal),
             114 or 3802 => CurrentRow.GetJsonElement(ordinal),
-            1000 => _result.Get<bool[]>(_rowIndex, ordinal),
-            1005 => _result.Get<short[]>(_rowIndex, ordinal),
-            1007 => _result.Get<int[]>(_rowIndex, ordinal),
-            1009 or 1015 => _result.Get<string[]>(_rowIndex, ordinal),
-            1016 => _result.Get<long[]>(_rowIndex, ordinal),
-            1021 => _result.Get<float[]>(_rowIndex, ordinal),
-            1022 => _result.Get<double[]>(_rowIndex, ordinal),
-            1115 => _result.Get<DateTime[]>(_rowIndex, ordinal),
-            1182 => _result.Get<DateOnly[]>(_rowIndex, ordinal),
-            1185 => _result.Get<DateTimeOffset[]>(_rowIndex, ordinal),
-            2951 => _result.Get<Guid[]>(_rowIndex, ordinal),
+            1000 => ParseArray(ordinal, static element => element is "t" or "true"),
+            1005 => ParseArray(ordinal, static element => short.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+            1007 => ParseArray(ordinal, static element => int.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+            1009 or 1015 => ParseArray(ordinal, static element => element),
+            1016 => ParseArray(ordinal, static element => long.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+            1021 => ParseArray(ordinal, static element => float.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+            1022 => ParseArray(ordinal, static element => double.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+            1115 => ParseArray(ordinal, static element => DateTime.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+            1182 => ParseArray(ordinal, static element => DateOnly.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+            1185 => ParseArray(ordinal, static element => DateTimeOffset.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+            2951 => ParseArray(ordinal, static element => Guid.Parse(element)),
             _ => _result.Get<object>(_rowIndex, ordinal),
         };
     }
@@ -236,6 +236,66 @@ internal sealed class PgInlineDbDataReader : DbDataReader
 
     /// <inheritdoc/>
     public override bool IsDBNull(int ordinal) => CurrentRow.IsDBNull(ordinal);
+
+
+    /// <summary>
+    /// The PgInline engine has no typed codec for array OIDs, so array columns are read through
+    /// their PostgreSQL text representation ("{7,8,9}") and parsed element by element.
+    /// </summary>
+    private T[] ParseArray<T>(int ordinal, Func<string, T> parseElement)
+    {
+        var elements = ParseArrayElements(_result.GetText(_rowIndex, ordinal) ?? "{}");
+        var result = new T[elements.Length];
+        for (var i = 0; i < elements.Length; i++)
+            result[i] = elements[i] is { } element ? parseElement(element) : default!;
+
+        return result;
+    }
+
+    private static string?[] ParseArrayElements(string text)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.Length < 2 || trimmed[0] != '{' || trimmed[^1] != '}')
+            throw new FormatException($"Cannot read PostgreSQL array text '{text}' in the PgInline reader.");
+
+        var elements = new List<string?>();
+        var index = 1;
+        var end = trimmed.Length - 1;
+        while (index < end)
+        {
+            if (trimmed[index] == '"')
+            {
+                index++;
+                var element = new System.Text.StringBuilder();
+                while (index < end)
+                {
+                    var c = trimmed[index++];
+                    if (c == '\\' && index < end)
+                        element.Append(trimmed[index++]);
+                    else if (c == '"')
+                        break;
+                    else
+                        element.Append(c);
+                }
+
+                elements.Add(element.ToString());
+            }
+            else
+            {
+                var elementStart = index;
+                while (index < end && trimmed[index] != ',')
+                    index++;
+
+                var token = trimmed[elementStart..index];
+                elements.Add(string.Equals(token, "NULL", StringComparison.Ordinal) ? null : token);
+            }
+
+            if (index < end && trimmed[index] == ',')
+                index++;
+        }
+
+        return [.. elements];
+    }
 
     private PgInlineBufferedRow CurrentRow
     {

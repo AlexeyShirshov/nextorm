@@ -43,6 +43,48 @@ internal sealed class PgInlineDbTransaction : DbTransaction
     };
 
     /// <inheritdoc/>
+    public override void Save(string savepointName)
+    {
+        ThrowIfCompleted("create a savepoint in");
+        _inner.Savepoint(savepointName);
+    }
+
+    /// <inheritdoc/>
+    public override Task SaveAsync(string savepointName, CancellationToken cancellationToken)
+    {
+        ThrowIfCompleted("create a savepoint in");
+        return _inner.SavepointAsync(savepointName, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public override void Rollback(string savepointName)
+    {
+        ThrowIfCompleted("roll back to a savepoint in");
+        _inner.RollbackTo(savepointName);
+    }
+
+    /// <inheritdoc/>
+    public override Task RollbackAsync(string savepointName, CancellationToken cancellationToken)
+    {
+        ThrowIfCompleted("roll back to a savepoint in");
+        return _inner.RollbackToAsync(savepointName, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public override void Release(string savepointName)
+    {
+        ThrowIfCompleted("release a savepoint in");
+        _inner.Release(savepointName);
+    }
+
+    /// <inheritdoc/>
+    public override Task ReleaseAsync(string savepointName, CancellationToken cancellationToken)
+    {
+        ThrowIfCompleted("release a savepoint in");
+        return _inner.ReleaseAsync(savepointName, cancellationToken);
+    }
+
+    /// <inheritdoc/>
     public override void Commit()
     {
         ThrowIfCompleted("commit");
