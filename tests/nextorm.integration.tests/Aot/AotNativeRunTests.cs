@@ -22,6 +22,10 @@ public sealed class AotNativeRunTests
         "binding-repeat-hit",
         "binding-innull",
         "binding-prepared-batch",
+        "materializer-pinned-ctor",
+        "materializer-fallback-ctor",
+        "materializer-dbnull-default",
+        "materializer-hit-reuse",
         "anonymous-projection",
         "nullable-scalar",
         "sqlite-json",
@@ -63,6 +67,28 @@ public sealed class AotNativeRunTests
     private sealed class BindingHolder
     {
         public int Value;
+    }
+
+    private sealed class MatCtorDto
+    {
+        public MatCtorDto(long id, string name) { Id = id; Name = name; Origin = "A(long,string)"; }
+        public MatCtorDto(string name, long id) { Id = id; Name = name; Origin = "B(string,long)"; }
+
+        public long Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Origin { get; set; } = "";
+    }
+
+    [SqlTable("complex_entity")]
+    private sealed class FallbackMatDto
+    {
+        public FallbackMatDto() { }
+        public FallbackMatDto(long id, string name) { Id = id; Name = name + "-L"; }
+
+        [Column("id")]
+        public long Id { get; set; }
+        [Column("somestring")]
+        public string? Name { get; set; }
     }
 
     [Fact]
@@ -593,6 +619,41 @@ public sealed class AotNativeRunTests
                     .Query(db => db.From<SimpleEntity>().Where(x => x.Id == SqlFunctions.Parameter<int>(0)).Select(x => x.Id))
                     .Prepare();
                 return $"first={string.Join(",", prepared.ToList(1))};second={string.Join(",", prepared.ToList(3))}";
+            }),
+            ["materializer-pinned-ctor"] = CaptureJit(() =>
+            {
+                var rows = context.From<IComplexEntity>().OrderBy(x => x.Id)
+                    .Select(x => new MatCtorDto(x.String ?? "", x.Id)).ToList();
+                return string.Join(";", rows.Select(r => $"{r.Origin}:{r.Id}:{r.Name}"));
+            }),
+            ["materializer-fallback-ctor"] = CaptureJit(() =>
+            {
+                var rows = context.From<FallbackMatDto>().OrderBy(x => x.Id).Select(x => x).ToList();
+                return string.Join(";", rows.Select(r => $"{r.Id}:{r.Name}"));
+            }),
+            ["materializer-dbnull-default"] = CaptureJit(() =>
+            {
+                var firstInt = context.From<IComplexEntity>().OrderBy(x => x.Id).Select(x => x.Int).FirstOrDefault();
+                var nullCount = context.From<IComplexEntity>().Where(x => x.Int == null).Count();
+                return $"firstInt={firstInt?.ToString() ?? "null"};nullCount={nullCount}";
+            }),
+            ["materializer-hit-reuse"] = CaptureJit(() =>
+            {
+                long Read(string name) => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+                    .GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+                string RunOnce()
+                {
+                    var cmd = (QueryCommand<long>)context.From<IComplexEntity>().Where(x => x.Id > 100000).Select(x => x.Id);
+                    var prep = context.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
+                    return string.Join(",", context.ToList(prep, default(ReadOnlySpan<object?>)));
+                }
+                context.PurgeQueryCache();
+                var builds0 = Read("Builds"); var hits0 = Read("Hits");
+                _ = RunOnce();
+                var builds1 = Read("Builds");
+                context.PurgeQueryCache();
+                var rows = RunOnce();
+                return $"rows=[{rows}];builds={Read("Builds") - builds0};firstBuilds={builds1 - builds0};hits={Read("Hits") - hits0}";
             }),
             ["generated-row-materializer"] = CaptureJit(() =>
             {

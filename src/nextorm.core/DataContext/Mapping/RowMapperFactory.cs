@@ -256,8 +256,12 @@ internal static class RowMapperFactory
         var key = BuildKey(queryCommand, typeof(TResult), sql, providerType, streaming);
         var cache = MapperCache.ForColumns(queryCommand.SelectList, mapColumn.Target as DataContext);
         if (cache.TryGet(key, out var cached))
+        {
+            RowMaterializerCounters.RecordHit(key);
             return (Func<IDataRecord, TResult>)cached;
+        }
 
+        RowMaterializerCounters.RecordBuild(key);
         var map = Build<TResult>(queryCommand, logger, mapColumn, streaming);
         cache.Add(key, map);
         return map;
@@ -290,8 +294,12 @@ internal static class RowMapperFactory
         var key = BuildKey(queryCommand, resultType, sql, providerType, streaming, boxed: true);
         var cache = MapperCache.ForColumns(queryCommand.SelectList, mapColumn.Target as DataContext);
         if (cache.TryGet(key, out var cached))
+        {
+            RowMaterializerCounters.RecordHit(key);
             return (Func<IDataRecord, object?>)cached;
+        }
 
+        RowMaterializerCounters.RecordBuild(key);
         var map = BuildBoxed(queryCommand, resultType, logger, mapColumn, streaming);
         cache.Add(key, map);
         return map;
@@ -322,8 +330,12 @@ internal static class RowMapperFactory
             Dialect: PlanDialectIdentity.For(context), Mapping: PlanMappingIdentity.For(context));
         var cache = MapperCache.ForColumns(selectList, context);
         if (cache.TryGet(key, out var cached))
+        {
+            RowMaterializerCounters.RecordHit(key);
             return (Func<IDataRecord, TResult>)cached;
+        }
 
+        RowMaterializerCounters.RecordBuild(key);
         var map = Build<TResult>(selectList, oneColumn, null, mapColumn, streaming: false);
         cache.Add(key, map);
         return map;
@@ -367,8 +379,12 @@ internal static class RowMapperFactory
         var key = new RawMapperCacheKey(providerType, resultType, oneColumn, columns, namingConventionType, recordKind, recordSignature);
         var context = mapColumn.Target as DataContext;
         if (MapperCache.TryGetRaw(key, context, out var cached))
+        {
+            RowMaterializerCounters.RecordHit(key);
             return (Func<IDataRecord, TResult>)cached;
+        }
 
+        RowMaterializerCounters.RecordBuild(key);
         var map = Build<TResult>(buildSelectList(), oneColumn, null, mapColumn, streaming: false);
         MapperCache.AddRaw(key, map, context);
         return map;

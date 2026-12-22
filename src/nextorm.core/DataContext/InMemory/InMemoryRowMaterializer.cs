@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 using Microsoft.Extensions.Logging;
 
 namespace NextORM.Core;
@@ -202,23 +203,42 @@ internal static class InMemoryRowMaterializer
                 return single;
         }
 
-        var constructors = resultType.GetConstructors();
-        foreach (var ctor in constructors)
+        // Ctor determinance mirrors RowMaterializerBuilder.BuildCore (#553 CTOR-INMEM): the
+        // layout-pinned constructor (first column whose recorded constructor declares this
+        // result type) wins over longest-constructor re-resolution; when its arity matches the
+        // column count the values bind positionally in layout order, otherwise the instance is
+        // assembled member by member through the layout's bound members. Selecting the first
+        // declared constructor of matching arity instead bound reversed member-init/projection
+        // orders to the wrong parameter types (String->Int32 on multi-constructor DTOs).
+        ConstructorInfo? ctorInfo = null;
+        for (var i = 0; i < selectList.Length; i++)
         {
-            var parameters = ctor.GetParameters();
-            if (parameters.Length != values.Length)
-                continue;
+            if (selectList[i].MaterializerConstructor is { } pinned && pinned.DeclaringType == resultType)
+            {
+                ctorInfo = pinned;
+                break;
+            }
+        }
+
+        ctorInfo ??= ConstructorInfoResolver.GetLongestPublicConstructor(resultType);
+
+        if (ctorInfo is not null && ctorInfo.GetParameters().Length == values.Length)
+        {
+            var parameters = ctorInfo.GetParameters();
             var args = new object?[values.Length];
             for (var i = 0; i < values.Length; i++)
                 args[i] = InMemoryIrInterpreter.ConvertValue(values[i], parameters[i].ParameterType);
-            return ctor.Invoke(args);
+            return ctorInfo.Invoke(args);
         }
 
-        var instance = Activator.CreateInstance(resultType)
-            ?? throw new InMemoryIrInterpreter.InMemoryIrUnsupportedException($"Projection type '{resultType.Name}' has no usable constructor.");
-        for (var i = 0; i < selectList.Length; i++)
+        var instance = ctorInfo is not null
+            ? ctorInfo.Invoke([])
+            : Activator.CreateInstance(resultType);
+        if (instance is null)
+            throw new InMemoryIrInterpreter.InMemoryIrUnsupportedException($"Projection type '{resultType.Name}' has no usable constructor.");
+        for (var i = 0; i < selectList.Length && i < values.Length; i++)
         {
-            var target = selectList[i].PropertyInfo
+            var target = selectList[i].BoundMember
                 ?? (selectList[i].PropertyName is { } propertyName ? resultType.GetProperty(propertyName) : null);
             if (target is { CanWrite: true } property)
                 property.SetValue(instance, InMemoryIrInterpreter.ConvertValue(values[i], property.PropertyType));

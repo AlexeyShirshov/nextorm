@@ -60,6 +60,50 @@ Run("binding-prepared-batch", () =>
         .Prepare();
     return $"first={string.Join(",", prepared.ToList(1))};second={string.Join(",", prepared.ToList(3))}";
 });
+Run("materializer-pinned-ctor", () =>
+{
+    var rows = context.From<IComplexEntity>().OrderBy(x => x.Id)
+        .Select(x => new MatCtorDto(x.String ?? "", x.Id)).ToList();
+    return string.Join(";", rows.Select(r => $"{r.Origin}:{r.Id}:{r.Name}"));
+});
+Run("materializer-fallback-ctor", () =>
+{
+    var rows = context.From<FallbackMatDto>().OrderBy(x => x.Id).Select(x => x).ToList();
+    return string.Join(";", rows.Select(r => $"{r.Id}:{r.Name}"));
+});
+Run("materializer-dbnull-default", () =>
+{
+    var firstInt = context.From<IComplexEntity>().OrderBy(x => x.Id).Select(x => x.Int).FirstOrDefault();
+    var nullCount = context.From<IComplexEntity>().Where(x => x.Int == null).Count();
+    return $"firstInt={firstInt?.ToString() ?? "null"};nullCount={nullCount}";
+});
+Run("materializer-hit-reuse", () =>
+{
+    long Read(string name) => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    string RunOnce()
+    {
+        var cmd = (QueryCommand<long>)context.From<IComplexEntity>().Where(x => x.Id > 100000).Select(x => x.Id);
+        var prep = context.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
+        return string.Join(",", context.ToList(prep, default(ReadOnlySpan<object?>)));
+    }
+    context.PurgeQueryCache();
+    var builds0 = Read("Builds"); var hits0 = Read("Hits");
+    _ = RunOnce();
+    var builds1 = Read("Builds");
+    context.PurgeQueryCache();
+    var rows = RunOnce();
+    return $"rows=[{rows}];builds={Read("Builds") - builds0};firstBuilds={builds1 - builds0};hits={Read("Hits") - hits0}";
+});
+try
+{
+    var probeDelegate = System.Linq.Expressions.Expression.Lambda<Func<int>>(() => 1).Compile();
+    Console.WriteLine($"compile-fallback=delegate={probeDelegate.GetType().FullName}");
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"compile-fallback=exception={ex.GetType().FullName}");
+}
 Run("anonymous-projection", () =>
 {
     var rows = context.From<IComplexEntity>().OrderBy(x => x.Id).Select(x => new { x.Id, x.String }).ToList();
@@ -867,6 +911,28 @@ public sealed class AotNavPerson
 public sealed class BindingHolder
 {
     public int Value;
+}
+
+public sealed class MatCtorDto
+{
+    public MatCtorDto(long id, string name) { Id = id; Name = name; Origin = "A(long,string)"; }
+    public MatCtorDto(string name, long id) { Id = id; Name = name; Origin = "B(string,long)"; }
+
+    public long Id { get; set; }
+    public string Name { get; set; }
+    public string Origin { get; set; }
+}
+
+[SqlTable("complex_entity")]
+public sealed class FallbackMatDto
+{
+    public FallbackMatDto() { }
+    public FallbackMatDto(long id, string name) { Id = id; Name = name + "-L"; }
+
+    [Column("id")]
+    public long Id { get; set; }
+    [Column("somestring")]
+    public string? Name { get; set; }
 }
 
 internal sealed class AotQueryCounter : IQueryInterceptor
