@@ -216,3 +216,21 @@ Two provider-side behaviors complete the picture:
   [Limitations](../advanced/limitations.md).
 - Queries that start in Entity Framework Core:
   [EF Core integration](../advanced/integration-efcore.md).
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QCC-014`](../features/index.md#qcc-014) | `Union` of two compatible queries |
+| [`QCC-015`](../features/index.md#qcc-015) | `INTERSECT ALL` / `EXCEPT ALL` |
+| [`QCC-019`](../features/index.md#qcc-019) | `UnionAll` |
+| [`QCC-020`](../features/index.md#qcc-020) | `Intersect` |
+| [`QCC-021`](../features/index.md#qcc-021) | `Except` |
+| [`QCC-022`](../features/index.md#qcc-022) | `UnionBy` |
+| [`QCC-023`](../features/index.md#qcc-023) | `IntersectBy` |
+| [`QCC-024`](../features/index.md#qcc-024) | `ExceptBy` |
+| [`QLN-001`](../features/index.md#qln-001) | `AsQueryable().Where().Select()` with a simple projection |
+| [`QLN-002`](../features/index.md#qln-002) | `IRepository<T>` as the source of a simple LINQ query |
+| [`QLN-003`](../features/index.md#qln-003) | LINQ `Join` on keys from two mapped sources |

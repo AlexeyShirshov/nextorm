@@ -44,9 +44,7 @@
 источникам — `ctx.From("t").Union(ctx.From("t"))` компонует два источника по имени таблицы с рендером
 `select * union select *`.
 
-Самое серьёзное ограничение переносимости — `*ALL`. PostgreSQL реализует `intersect all` и
-`except all`; SQLite и SQL Server — нет, и nextorm выбрасывает `NotSupportedException`, когда такой
-запрос подготавливается. `union`, `union all`, `intersect` и `except` поддерживаются везде.
+Поддержка зависит от операции и версии сервера. См. [различия между провайдерами](#различия-между-провайдерами).
 
 ## Union и UnionAll
 
@@ -134,8 +132,9 @@ var count = dataContext.From(cmd).Count(); // 7
 
 ## IntersectAll и ExceptAll
 
-Варианты `All` сохраняют количество дубликатов. Они доступны только у провайдеров, чьи диалекты
-поддерживают соответствующие операции `INTERSECT ALL` и `EXCEPT ALL`.
+Варианты `All` сохраняют количество дубликатов. PostgreSQL, MariaDB (10.4+) и ClickHouse
+выполняют `INTERSECT ALL` и `EXCEPT ALL` в SQL. Провайдер In-memory вычисляет
+обе операции по буферизованным источникам.
 
 ```csharp
 var cmd = dataContext.From<ISimpleEntity>().Select(it => it.Id)
@@ -145,7 +144,7 @@ dataContext.From(cmd).Count();
 ```
 
 ```sql
--- PostgreSQL only
+-- PostgreSQL
 select id
  from simple_entity
  intersect all 
@@ -235,19 +234,30 @@ var rows = dataContext.From(left.UnionAll(right)).ToList(); // 1, 2, 2, 3
 
 ## Различия между провайдерами
 
-| Провайдер | `union` / `union all` | `intersect` / `except` | `intersect all` / `except all` |
-|---|---|---|---|
-| SQLite | поддерживается | поддерживается | **`NotSupportedException`** при подготовке |
-| SQL Server | поддерживается | поддерживается | **`NotSupportedException`** при подготовке |
-| PostgreSQL | поддерживается | поддерживается | поддерживается |
-| MySQL | поддерживается | поддерживается (MySQL 8.0.31+) | **`NotSupportedException`** при подготовке (варианты `ALL` отсутствуют) |
-| MariaDB | поддерживается | поддерживается (MariaDB 10.4+) | поддерживается |
-| ClickHouse | поддерживается | поддерживается | поддерживается |
-| In-memory | не покрыто набором тестов in-memory | не покрыто | не покрыто |
+В таблице собраны фичи из этого гайда. Коды ведут в каталог. **✓** — провайдер поддерживает эту форму; **—** — форма недоступна.
 
-Это соответствует возможности [`SupportsIntersectExceptAll`](xref:NextORM.Core.ISqlDialect.SupportsIntersectExceptAll): PostgreSQL, MariaDB и ClickHouse —
-поставляемые провайдеры, возвращающие `true`; SQLite и SQL Server возвращают `false`, и построитель SQL
-отказывается генерировать операцию над множествами `*ALL` для них.
+| Провайдер | `Union` ([`QCC-014`](../features/index.md#qcc-014))<br>`UnionAll` ([`QCC-019`](../features/index.md#qcc-019)) | `Intersect` ([`QCC-020`](../features/index.md#qcc-020))<br>`Except` ([`QCC-021`](../features/index.md#qcc-021)) | `IntersectAll` / `ExceptAll` ([`QCC-015`](../features/index.md#qcc-015)) | `UnionBy` ([`QCC-022`](../features/index.md#qcc-022))<br>`IntersectBy` ([`QCC-023`](../features/index.md#qcc-023))<br>`ExceptBy` ([`QCC-024`](../features/index.md#qcc-024)) |
+| --- | :---: | :---: | :---: | :---: |
+| [SQLite](../connecting-providers/sqlite.md#поддерживаемые-фичи) | ✓ | ✓ | — | ✓ |
+| [libSQL](../connecting-providers/libsql.md#поддерживаемые-фичи) | ✓ | ✓ | — | ✓ |
+| [PostgreSQL](../connecting-providers/postgres.md#поддерживаемые-фичи) | ✓ | ✓ | ✓ | ✓ |
+| [SQL Server](../connecting-providers/sqlserver.md#поддерживаемые-фичи) | ✓ | ✓ | — | ✓ |
+| [MySQL](../connecting-providers/mysql.md#поддерживаемые-фичи) | ✓ | ✓ | — | ✓ |
+| [MariaDB](../connecting-providers/mariadb.md#поддерживаемые-фичи) | ✓ | ✓ | ✓ | ✓ |
+| [ClickHouse](../connecting-providers/clickhouse.md#поддерживаемые-фичи) | ✓ | ✓ | ✓ | ✓ |
+| [MongoDB](../connecting-providers/mongodb.md#поддерживаемые-фичи) | — | — | — | — |
+| [Valkey Search](../connecting-providers/valkey.md#поддерживаемые-фичи) | — | — | — | — |
+| [OData](../connecting-providers/odata.md#поддерживаемые-фичи) | — | — | — | — |
+| [CSV/XLSX](../connecting-providers/file.md#поддерживаемые-фичи) | — | — | — | — |
+| [In-memory](../connecting-providers/in-memory.md#поддерживаемые-фичи) | ✓ | ✓ | ✓ | ✓ |
+
+Поддержка зависит от версии и формы запроса:
+
+- Для `Intersect` и `Except` на MySQL нужна версия 8.0.31 или новее. NextORM отклоняет `IntersectAll` и `ExceptAll` у этого провайдера.
+- Для `Intersect`, `Except` и их вариантов `All` на MariaDB нужна версия 10.4 или новее.
+- In-memory выполняет операции над множествами над буферизованными источниками. Для операций, сравнивающих строки целиком, нужен одинаковый тип результата с обеих сторон.
+
+См. [матрицу фичей](../features/feature-matrix.md#qcc-014) для сопоставления с другими операциями запросов.
 
 ## См. также
 

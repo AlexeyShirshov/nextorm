@@ -347,3 +347,11 @@ leaves the response body untouched. The same destination overloads exist on `Edm
 `Generate()` returning a `string` remains as a convenience for callers that already hold the
 document as text. Note the boundary: `nextorm.edm` renders the EDM document — hosting the
 service and implementing the data operations behind `$metadata` remains the host's job.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DCM-005`](../features/index.md#dcm-005) | Read-only OData request batch (`$batch`) |

@@ -388,6 +388,15 @@ using var ctx = new MyPostgresDataContext(connectionString, new DataContextBuild
 - Перехватчики не вызываются провайдером in-memory.
 - Кэш планов ключуется по типу контекста; один диалект на подкласс контекста.
 
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`SPE-002`](../features/index.md#spe-002) | Провайдерный SQL-диалект `ISqlDialect` |
+| [`SPE-003`](../features/index.md#spe-003) | Структурное построение SQL-запроса (`IQueryComponent.BuildQuery`) |
+
 ## См. также
 
 - [Пакет расширений](extensions-package.md)

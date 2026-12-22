@@ -260,3 +260,11 @@ For provider configuration, SQL forms, and prerequisites, see:
 - [PostgreSQL unified nearest-neighbor API](provider-specific-sql/postgresql.md#unified-nearest-neighbor-api)
 - [SQL Server provider — vector search](../connecting-providers/sqlserver.md#vector-search)
 - [SQL Server-specific vector SQL](provider-specific-sql/sqlserver.md#vector-nearest-neighbor-search)
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QCC-018`](../features/index.md#qcc-018) | Nearest-vector search with `VectorSearch` |

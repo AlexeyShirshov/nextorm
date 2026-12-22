@@ -467,6 +467,15 @@ var pageLast = ctx.From<Invoice>().OrderBy(i => i.DueDate).Index().Page(3, 2).To
 `enginePosition - 1`: `Index()` возвращает кортеж `(int Index, T Item)` с 0-based индексом, а
 индексированные перегрузки получают 0-based `i`.
 
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`QCC-016`](../features/index.md#qcc-016) | `ROW_NUMBER()` с условием окна в `OVER` |
+| [`QCC-017`](../features/index.md#qcc-017) | Именованные окна (`WINDOW`) |
+
 ## См. также
 
 * [Группировка и агрегаты](05-grouping-and-aggregates.md) — скалярные агрегаты, которые затеняют варианты `_over`.

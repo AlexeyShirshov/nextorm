@@ -140,3 +140,11 @@ The output is deterministic for a given model: UTF-8 CSDL 4.0 XML with CRLF line
 The `Stream` overload writes those UTF-8 bytes directly to the destination; the `string`
 overload returns the same document as text. Generation is a pure function of the supplied
 model and never queries a database.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`PIN-005`](../features/index.md#pin-005) | Export EDM from a CLR model without a connection |

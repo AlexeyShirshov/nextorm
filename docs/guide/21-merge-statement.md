@@ -388,6 +388,15 @@ isolation it guarantees — is described in [Runtime mapping variant](33-runtime
   [INSERT and MERGE (validation)](../advanced/query-filters.md#insert-and-merge-validation).
 * The in-memory provider is query-only: the full `MERGE` throws `NotSupportedException`; only the key-upsert merge is applied to the registered sequence in the context.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DWR-004`](../features/index.md#dwr-004) | Insert or update by key (`Merge`) |
+| [`DWR-005`](../features/index.md#dwr-005) | Full `Merge` with match branches |
+
 ## See also
 
 - [Data modification (INSERT)](17-insert-statement.md)

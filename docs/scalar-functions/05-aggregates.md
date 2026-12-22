@@ -431,3 +431,11 @@ live test expects `UNKNOWN_FUNCTION` from that baseline server. Separately, `seq
 (`stochastic_linear_regression`, `stochastic_logistic_regression`, `exponential_moving_average`: opaque
 `AggregateFunction` states) — see
 [ClickHouse-specific SQL › Unsupported functions](../guide/provider-specific-sql/clickhouse.md#unsupported-functions).
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QFN-006`](../features/index.md#qfn-006) | `SqlFunctions.Sql.string_agg` |

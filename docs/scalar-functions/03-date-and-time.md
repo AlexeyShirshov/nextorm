@@ -474,3 +474,11 @@ Three members stay refused with a tested reason: `from_utc_timestamp` (the wall-
 representable in `System.DateTime`), `to_time64` (`Time64(scale)` has no CLR carrier) and
 `from_unix_timestamp64_nano` (`DateTime64(9)` exceeds `DateTime`'s 100 ns tick resolution). See
 [ClickHouse-specific SQL › Unsupported functions](../guide/provider-specific-sql/clickhouse.md#unsupported-functions).
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QFN-005`](../features/index.md#qfn-005) | Date truncation with `SqlFunctions.Sql.date_trunc` |

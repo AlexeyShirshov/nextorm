@@ -42,15 +42,17 @@
 Дополнительные пакеты: [`nextorm.entityframeworkcore`](../advanced/integration-efcore.md)
 для интеграции с EF Core и [`nextorm.extensions`](../advanced/extensions-package.md) для дополнительных операторов запросов.
 
-Выберите пакет по первой таблице. Матрица ниже поможет проверить, как нужная возможность реализована
-у каждого провайдера. SQL-провайдеры используют общий API запросов, но это не означает, что все
-возможности поддерживаются каждой базой данных.
+Выберите пакет по первой таблице. Чтобы сравнить все 12 провайдеров, см.
+[матрицу фичей](../features/feature-matrix.md). Отдельные SQL-операции и ограничения
+диалектов перечислены в [детальной матрице поддержки](#матрица-поддержки).
 
 ## Регистрация провайдера
 
 Каждый пакет SQL-провайдера добавляет методы расширения `UseXxx` для [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder).
-Контекст также можно создать публичным конструктором, передав строку подключения или существующий
-`DbConnection`:
+SQLite, PostgreSQL, SQL Server, MySQL, MariaDB и ClickHouse также принимают существующий
+`DbConnection`. Для [libSQL](libsql.md#регистрация-провайдера) передайте строку подключения в `UseLibSql`.
+
+Например, настройте контекст SQLite через построитель:
 
 ```csharp
 using NextORM.Core;
@@ -114,7 +116,7 @@ Valkey читает документы HASH и JSON через существу�
 | Только offset | `limit -1 offset m` | `limit -1 offset m` | `offset m rows` | `offset m` | `limit 18446744073709551615 offset m` | `limit 18446744073709551615 offset m` | `limit 18446744073709551615 offset m` | `Offset` | `Offset` | skip в процессе |
 | Разбиение на страницы без `ORDER BY` | допускается | допускается | внедряет `order by (select null as anyorder)` | допускается | допускается | допускается | допускается | допускается | допускается без явной сортировки; без снимка данных | допускается |
 | Явное размещение NULL (`NullsPosition`) | нативные `NULLS FIRST`/`NULLS LAST` | `NULLS FIRST`/`NULLS LAST` | переносимая эмуляция через `CASE` | нативное | переносимая эмуляция через `CASE` | переносимая эмуляция через `CASE` | нативное | не поддерживается | не поддерживается | соблюдается в процессе |
-| `INTERSECT ALL` / `EXCEPT ALL` (`*ALL`) | бросает `NotSupportedException` | не поддерживается | бросает `NotSupportedException` | поддерживается | бросает `NotSupportedException` | поддерживается | поддерживается | не поддерживается | не поддерживается | не применимо |
+| `INTERSECT ALL` / `EXCEPT ALL` (`*ALL`) | бросает `NotSupportedException` | не поддерживается | бросает `NotSupportedException` | поддерживается | бросает `NotSupportedException` | поддерживается | поддерживается | не поддерживается | не поддерживается | по буферизованным источникам |
 | Ключевое слово рекурсивного CTE | `with recursive` | `with recursive` | `with` (плюс `option (maxrecursion n)`) | `with recursive` | `with recursive` | `with recursive` | `with` (рекурсивные CTE не поддерживаются) | не применимо | не применимо | не применимо |
 | Именованные окна / `GROUPS` / `EXCLUDE` | именованное окно + `GROUPS` + `EXCLUDE` | не поддерживается | бросает (нет `WINDOW`-клаузы) | именованное окно + `GROUPS` + `EXCLUDE` | только именованное окно | только именованное окно | именованное окно + `GROUPS` | не поддерживается | не поддерживается | не применимо |
 | Конкатенация строк | `\|\|` | `\|\|` | `+` | `\|\|` | `concat(a, b)` | `concat(a, b)` | `concat(a, b)` | не поддерживается | не применимо | не применимо |
@@ -188,7 +190,7 @@ MySQL и MariaDB отклоняют формы `DISTINCT`/`DISTINCT ON`, кот�
 | Режимы ожидания блокировки строк (`NOWAIT`/`SKIP LOCKED`) | **Унифицировано** | [`ILockRenderer.Render`](xref:NextORM.Core.ILockRenderer.Render(NextORM.Core.LockMode,NextORM.Core.LockWaitMode,NextORM.Core.KeywordCase)) формирует нативный SQL для каждого поддерживающего провайдера: PostgreSQL/MySQL/MariaDB добавляют `NOWAIT`/`SKIP LOCKED` (MySQL переключает разделяемую блокировку на `FOR SHARE`), SQL Server добавляет `NOWAIT`/`READPAST` к табличному хинту (`READPAST` приближает `SKIP LOCKED`); SQLite/ClickHouse/in-memory отклоняют блокировку строк. |
 | Сырой SQL как композируемый источник `FROM` | **Унифицировано** | `FromSql` + `SupportsRawSqlSource` у всех SQL-провайдеров (см. [Сырой SQL](../guide/14-raw-sql.md)). |
 | Уровни переопределения источника на запрос | **Поддержка зависит от уровня** | `MakeQualifiedTableName` и `SupportsCrossDatabase`/`SupportsLinkedServer` определяют доступность: провайдер, не поддерживающий нужный уровень, отклоняет `WithDatabase`/`WithServer` через `NotSupportedException`, а не молча удаляет квалификатор. Схема/имя таблицы и сырой `WithTableExpression` доступны на всех SQL-провайдерах. |
-| `INTERSECT ALL`/`EXCEPT ALL` | **Отклонять неподдерживаемые операции** | PostgreSQL и MariaDB поддерживают эти варианты; SQL Server/SQLite/MySQL отклоняют их через `SupportsIntersectExceptAll`. |
+| `INTERSECT ALL`/`EXCEPT ALL` | **Отклонять неподдерживаемые операции** | PostgreSQL, MariaDB и ClickHouse поддерживают эти варианты в SQL. In-memory вычисляет их по буферизованным источникам. |
 | Синтаксис, зависящий от версии сервера (`FILTER` в PostgreSQL; `UPDATE ... RETURNING` и нативные функции после 11.4 в MariaDB) | **Проверять по явно настроенной версии** | Провайдер хранит серверную `Version`; `SupportsUpdateReturning` сообщает, доступен ли синтаксис в MariaDB. PostgreSQL включает ANSI `FILTER` с версии 9.4 и сохраняет прежнее поведение, если версия не задана (предполагается ≥9.4). MariaDB включает `UPDATE ... RETURNING` только при явно заданной версии 13.0+, а каждую функцию после 11.4 — при достижении её минимальной версии. NextORM не определяет версию работающего сервера автоматически. PostgreSQL дополнительно фиксирует одну версию для конкретного типа контекста на всё время жизни процесса; MariaDB этого ограничения не накладывает, поскольку каждый контекст несёт собственный диалект и набор возможностей. |
 
 Строки таблицы [ограничений](../advanced/limitations.md) описывают итоговое поведение в рантайме.
@@ -250,6 +252,15 @@ public class SqliteDataContext : DataContext
 Контракт диалекта намеренно исключает создание соединения/параметров (`CreateConnection`/
 `CreateParam`) и отображение столбцов (`MapColumnExpression`): они находятся на контексте, потому что это
 отдельная ось от SQL-текста.
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`DCX-003`](../features/index.md#dcx-003) | Настройка источника через `DataContextBuilder` |
+| [`DCX-004`](../features/index.md#dcx-004) | Переданное приложением соединение `DbConnection` |
 
 ## См. также
 

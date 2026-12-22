@@ -186,8 +186,9 @@ var top = dataContext.From<IComplexEntity>()
 ## Типы результата и аргументы AVG
 
 `avg` не возвращает тип своего аргумента: для целочисленного столбца результат дробный, поэтому
-`avg` по `[1, 2]` даёт `1.5`. На всех провайдерах результат допускает `null`,
-поэтому пустой вход или вход, где все значения равны `NULL`, возвращает `null`.
+`avg` по `[1, 2]` даёт `1.5`. Там, где провайдер поддерживает `avg`, результат допускает `null`:
+пустой вход или вход, где все значения равны `NULL`, возвращает `null`. Провайдер MongoDB
+не поддерживает агрегаты.
 
 | Вход | Результат `avg(x)` |
 |---|---|
@@ -202,7 +203,7 @@ var top = dataContext.From<IComplexEntity>()
 
 | Провайдер | Аргумент в SQL |
 |---|---|
-| SQLite, PostgreSQL, MySQL, MariaDB, ClickHouse | `avg(id)` |
+| SQLite, libSQL, PostgreSQL, MySQL, MariaDB, ClickHouse | `avg(id)` |
 | SQL Server | `avg(cast(id as float))` |
 
 `Avg` возвращает nullable-результат `double?` (или `float?`/`decimal?` для соответствующих входов).
@@ -908,6 +909,20 @@ SQLite различаются в порядке `NULL` (PostgreSQL — перв�
 `GROUP BY GROUPING SETS (...)` доступен в SQL Server, PostgreSQL, SQLite и ClickHouse, но не в
 MySQL/MariaDB и не в провайдере in-memory. `WITH TOTALS` — только ClickHouse; провайдер in-memory
 отклоняет его так же, как `ROLLUP`/`CUBE`.
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`PEX-001`](../features/index.md#pex-001) | `SelectGroup` по свойству с `count()` |
+| [`PEX-002`](../features/index.md#pex-002) | `SelectGroupHaving` со сравнением счётчика |
+| [`QCC-011`](../features/index.md#qcc-011) | Группировка по полю и подсчёт строк в группе |
+| [`QFN-001`](../features/index.md#qfn-001) | `SqlFunctions.Sql.count()` без `GroupBy` и пагинации |
+| [`QFN-002`](../features/index.md#qfn-002) | `SqlFunctions.Sql.avg(x)` по числовому полю |
+| [`QFN-003`](../features/index.md#qfn-003) | Стандартное отклонение `SqlFunctions.Sql.stdev(x)` |
+| [`QFN-004`](../features/index.md#qfn-004) | Дисперсия `SqlFunctions.Sql.var(x)` |
 
 ## См. также
 

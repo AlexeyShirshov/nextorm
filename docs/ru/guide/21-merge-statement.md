@@ -390,6 +390,15 @@ foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
   [INSERT и MERGE (проверка)](../advanced/query-filters.md#insert-и-merge-проверка).
 * In-memory-провайдер только для чтения: полный `MERGE` бросает `NotSupportedException`; только key-upsert merge применяется к зарегистрированной последовательности в контексте.
 
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`DWR-004`](../features/index.md#dwr-004) | Вставка или обновление по ключу (`Merge`) |
+| [`DWR-005`](../features/index.md#dwr-005) | Полный `Merge` с ветками совпадения |
+
 ## См. также
 
 - [Изменение данных (INSERT)](17-insert-statement.md)

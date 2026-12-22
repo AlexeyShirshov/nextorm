@@ -189,6 +189,17 @@ public interface ITransactionManager
 
 `ITransactionManager` реализован для SQLite, PostgreSQL, SQL Server и MySQL/MariaDB, и контекст выставляет `DbCommand.Transaction` на всех путях исполнения (буфер, стриминг и мутации). Savepoints доступны на всех пяти — release в SQL Server это no-op, сохраняющий данные, — а ClickHouse отклоняет их на guard'е транзакций. ClickHouse работает по HTTP и не имеет ADO.NET-транзакций: его диалект сообщает [`SupportsTransactions`](xref:NextORM.Core.ISqlDialect.SupportsTransactions) как `false`, а `BeginTransaction*`/`UseTransaction` бросают `NotSupportedException`. Провайдер in-memory роль не реализует.
 
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`DSS-001`](../features/index.md#dss-001) | Начало, фиксация и откат транзакции |
+| [`DSS-002`](../features/index.md#dss-002) | Присоединение транзакции из переданного `DbConnection` |
+| [`DSS-003`](../features/index.md#dss-003) | Создание точки сохранения и откат к ней |
+| [`DSS-004`](../features/index.md#dss-004) | Освобождение точки сохранения на сервере |
+
 ## См. также
 
 - [Подключения](../infrastructure/01-connections.md)

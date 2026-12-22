@@ -827,6 +827,16 @@ same-batch table variable for a later statement of the same batch; see
   [Write-target isolation](../advanced/query-filters.md#write-target-isolation).
 * The in-memory provider is query-only: `INSERT`/`UPDATE`/`DELETE` and the full `MERGE` throw `NotSupportedException`; only the key-upsert merge is applied to the registered sequence in the context.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DWR-001`](../features/index.md#dwr-001) | Insert a row with an explicit key |
+| [`DWR-008`](../features/index.md#dwr-008) | Return rows after insert (`Returning`) |
+| [`DWR-011`](../features/index.md#dwr-011) | Write modified rows into a table (`OutputInto`) |
+
 ## See also
 
 - [Data merging (MERGE / upsert)](21-merge-statement.md)

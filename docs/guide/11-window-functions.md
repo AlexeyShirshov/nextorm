@@ -458,6 +458,15 @@ The native LINQ provider maps indexed `Queryable.Select`, indexed `Queryable.Whe
 `enginePosition - 1`: `Index()` returns the `(int Index, T Item)` tuple with a 0-based index, and the
 indexed overloads receive a 0-based `i`.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QCC-016`](../features/index.md#qcc-016) | `ROW_NUMBER()` with an `OVER` clause |
+| [`QCC-017`](../features/index.md#qcc-017) | Named windows (`WINDOW`) |
+
 ## See also
 
 * [Grouping and aggregates](05-grouping-and-aggregates.md) - the scalar aggregates that `_over` variants shadow.

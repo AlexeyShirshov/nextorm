@@ -41,6 +41,15 @@ Mutation builders (`CreateInsertBuilder`/`CreateUpdateBuilder`/`CreateDeleteBuil
 
 The [in-memory provider](../connecting-providers/in-memory.md) produces the same output shapes without a `DbDataReader`: the compiled query enumerates the in-memory data set and the materializer builds the objects directly.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QEX-002`](../features/index.md#qex-002) | Buffered reads with `ToListAsync` |
+| [`QEX-003`](../features/index.md#qex-003) | Asynchronous enumeration with `ToAsyncEnumerable` |
+
 ## See also
 
 * [Engine overview](index.md)

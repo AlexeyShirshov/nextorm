@@ -275,3 +275,12 @@ connection, and run the same query file — the expected lines are identical.
   connection strings.
 - **Static contexts are trusted code.** Your assembly runs inside the
   LINQPad worker process; only connect assemblies you trust.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`PIN-002`](../features/index.md#pin-002) | LINQPad driver in dynamic mode |
+| [`PIN-003`](../features/index.md#pin-003) | LINQPad driver in static mode |

@@ -436,6 +436,15 @@ var rows = new SqliteDataContext(connectionString, builder)
 variant, and the DML builders resolve the variant before they build their statement. Full guide:
 [Runtime mapping variant](../guide/33-runtime-mapping-variant.md).
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DMP-001`](../features/index.md#dmp-001) | Bind mapped CLR properties to data |
+| [`DMP-002`](../features/index.md#dmp-002) | Rename a source field in metadata |
+
 ## See also
 
 * [Installation](01-installation.md)

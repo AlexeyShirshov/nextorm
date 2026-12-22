@@ -509,6 +509,15 @@ as [`ToListAsync`](xref:NextORM.Core.EntityBuilderExtensions.ToListAsync``1(Next
 | ClickHouse | `LIMIT` / `OFFSET`; offset without limit emits `limit 18446744073709551615 offset n`; nulls sort last in **both** directions by default, explicit placement is native (`NULLS FIRST`/`NULLS LAST`). |
 | In-memory | [`OrderBy`](xref:NextORM.Core.EntityBuilder`1.OrderBy(System.Int32)) / [`OrderByDescending`](xref:NextORM.Core.EntityBuilder`1.OrderByDescending(System.Int32)) run through LINQ; nulls sort first ascending (the CLR default comparer), and an explicit placement is honoured in process. |
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QCC-004`](../features/index.md#qcc-004) | `OrderBy` on a mapped field |
+| [`QCC-005`](../features/index.md#qcc-005) | Pagination with `Offset` and `Limit` |
+
 ## See also
 
 * [Querying and projections](../engine/index.md)

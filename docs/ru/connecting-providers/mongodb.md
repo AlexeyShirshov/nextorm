@@ -95,6 +95,21 @@ var page = await context.From<Product>()
 
 Провайдер отклоняет настроенные фильтры запросов. Специфичные для SQL настройки (схемы, преобразователи значений, генерируемые столбцы и варианты маппинга), маршрутизация, перехватчики и запись без подтверждения также недоступны.
 
+## Поддерживаемые фичи
+
+Эта таблица перечисляет фичи, отмеченные для этого провайдера в [матрице фичей](../features/feature-matrix.md). По коду можно открыть описание и гайд.
+
+| Категория | Коды фичей |
+| --- | --- |
+| Построение и композиция запросов | [`QCC-001`](../features/index.md#qcc-001), [`QCC-003`](../features/index.md#qcc-003), [`QCC-004`](../features/index.md#qcc-004), [`QCC-005`](../features/index.md#qcc-005) |
+| Выполнение запросов | [`QEX-001`](../features/index.md#qex-001), [`QEX-002`](../features/index.md#qex-002), [`QEX-003`](../features/index.md#qex-003) |
+| LINQ и репозитории | [`QLN-001`](../features/index.md#qln-001), [`QLN-002`](../features/index.md#qln-002) |
+| Контексты данных | [`DCX-001`](../features/index.md#dcx-001), [`DCX-002`](../features/index.md#dcx-002), [`DCX-003`](../features/index.md#dcx-003) |
+| Сопоставление данных | [`DMP-001`](../features/index.md#dmp-001), [`DMP-002`](../features/index.md#dmp-002) |
+| Изменение данных | [`DWR-001`](../features/index.md#dwr-001), [`DWR-002`](../features/index.md#dwr-002), [`DWR-003`](../features/index.md#dwr-003) |
+| Расширение движка | [`SPE-001`](../features/index.md#spe-001) |
+| Интеграции и инструменты | [`PIN-005`](../features/index.md#pin-005) |
+
 ## См. также
 
 - [Матрица поддержки провайдеров](overview.md#матрица-поддержки)
