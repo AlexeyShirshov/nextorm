@@ -1,5 +1,26 @@
 # Release notes
 
+## 1.2.2
+
+Nextorm 1.2.2 is a maintenance release. It fixes MERGE expression
+inserts under active target query filters on PostgreSQL: an
+enforceable `WhenNotMatched().ThenInsert(...)` projection is now
+allowed instead of being rejected, while unsupported projections
+stay refused fail-closed. Packages target .NET 10 and .NET 11.
+
+### Fixed
+
+- **MERGE `ThenInsert` under active target filters.** When every
+  column an active predicate filter reads is assigned by every
+  INSERT branch as a direct same-name source read, the written
+  value equals the source value the pre-execution filter validation
+  already checked, so the insert proceeds with the filter kept on
+  matching. Every other expression-insert shape under an active
+  filter stays refused without writing rows; use `IgnoreFilters()`
+  to opt out explicitly. See
+  [Query filters](docs/advanced/query-filters.md)
+  ([#589](https://github.com/AlexeyShirshov/nextorm/issues/589)).
+
 ## 1.2.1
 
 Nextorm 1.2.1 is a maintenance release. It fixes schema handling for
