@@ -28,6 +28,38 @@ Run("captured-predicate", () =>
     var count = context.From<SimpleEntity>().Where(x => x.Id > minimum).Count();
     return $"minimum={minimum},count={count}";
 });
+Run("binding-hit-owner-change", () =>
+{
+    var holder = new BindingHolder { Value = 2 };
+    string RunOnce() => string.Join(",", context.From<SimpleEntity>().Where(x => x.Id > holder.Value).Select(x => x.Id).ToList());
+    var first = RunOnce();
+    var before = BindingCounters();
+    holder.Value = 5;
+    var second = RunOnce();
+    var after = BindingCounters();
+    return $"first={first};second={second};layout={after.Item1 - before.Item1};lookup={after.Item2 - before.Item2};baked={after.Item3 - before.Item3}";
+});
+Run("binding-repeat-hit", () =>
+{
+    var holder = new BindingHolder { Value = 3 };
+    string RunOnce() => string.Join(",", context.From<SimpleEntity>().Where(x => x.Id >= holder.Value && x.Id <= holder.Value).Select(x => x.Id).ToList());
+    var first = RunOnce();
+    holder.Value = 4;
+    var second = RunOnce();
+    return $"first={first};second={second}";
+});
+Run("binding-innull", () =>
+{
+    var ids = new List<int?> { 1, null, 3 };
+    return string.Join(",", context.From<SimpleEntity>().Where(x => ids.Contains((int?)x.Id)).Select(x => x.Id).ToList());
+});
+Run("binding-prepared-batch", () =>
+{
+    var prepared = context.CreateBatchBuilder()
+        .Query(db => db.From<SimpleEntity>().Where(x => x.Id == SqlFunctions.Parameter<int>(0)).Select(x => x.Id))
+        .Prepare();
+    return $"first={string.Join(",", prepared.ToList(1))};second={string.Join(",", prepared.ToList(3))}";
+});
 Run("anonymous-projection", () =>
 {
     var rows = context.From<IComplexEntity>().OrderBy(x => x.Id).Select(x => new { x.Id, x.String }).ToList();
@@ -681,6 +713,13 @@ static string FormatCompositeJunctionGraph(IEnumerable<AotCompositeJunctionParen
     return $"graph={graph};commands={commandCount}";
 }
 
+static (long, long, long) BindingCounters()
+{
+    var type = typeof(Parameter).Assembly.GetType("NextORM.Core.ParameterBindingCounters")!;
+    long Read(string name) => (long)type.GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    return (Read("LayoutHitBinds"), Read("LookupHitBinds"), Read("BakedRuntimeBinds"));
+}
+
 static void Run(string id, Func<object?> action)
 {
     try
@@ -823,6 +862,11 @@ public sealed class AotNavPerson
     public int Id { get; set; }
     [Column("name")]
     public string? Name { get; set; }
+}
+
+public sealed class BindingHolder
+{
+    public int Value;
 }
 
 internal sealed class AotQueryCounter : IQueryInterceptor

@@ -144,7 +144,7 @@ internal sealed class PreparedBatchPlan
     private readonly int _joinedParameterCount;
     private readonly IBatchExecutor? _deferredExecutor;
     private readonly IReadOnlyList<BatchStepSpec>? _deferredSteps;
-    private readonly Dictionary<ExpressionKey, object?>? _capturedValues;
+    private readonly Dictionary<ParameterSlotKey, object?>? _capturedValues;
 
     internal PreparedBatchPlan(BatchPlan plan)
     {
@@ -181,12 +181,12 @@ internal sealed class PreparedBatchPlan
     {
         _deferredExecutor = executor;
         _deferredSteps = steps;
-        _capturedValues = new Dictionary<ExpressionKey, object?>();
+        _capturedValues = new Dictionary<ParameterSlotKey, object?>();
         foreach (var statement in shapePlan.Statements)
         {
             foreach (var parameter in statement.Parameters)
             {
-                if (parameter.CapturedKey is { } key)
+                if (parameter.CapturedSlotKey is { } key)
                     _capturedValues[key] = parameter.Value;
             }
         }
@@ -285,7 +285,7 @@ internal sealed class PreparedBatchPlan
         {
             foreach (var parameter in statement.Parameters)
             {
-                if (parameter.CapturedKey is { } key && _capturedValues.TryGetValue(key, out var value))
+                if (parameter.CapturedSlotKey is { } key && _capturedValues.TryGetValue(key, out var value))
                     parameter.Value = value;
             }
         }

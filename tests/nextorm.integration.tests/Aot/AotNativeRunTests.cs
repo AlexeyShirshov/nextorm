@@ -18,6 +18,10 @@ public sealed class AotNativeRunTests
     {
         "interface-entity",
         "captured-predicate",
+        "binding-hit-owner-change",
+        "binding-repeat-hit",
+        "binding-innull",
+        "binding-prepared-batch",
         "anonymous-projection",
         "nullable-scalar",
         "sqlite-json",
@@ -48,6 +52,18 @@ public sealed class AotNativeRunTests
         "inmemory-correlated-capture",
         "inmemory-setop",
     }.Concat(AotScenarioCatalog.Sqlite.Select(scenario => scenario.Id)).ToArray();
+
+    private static (long, long, long) BindingCounters()
+    {
+        var type = typeof(Parameter).Assembly.GetType("NextORM.Core.ParameterBindingCounters")!;
+        long Read(string name) => (long)type.GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        return (Read("LayoutHitBinds"), Read("LookupHitBinds"), Read("BakedRuntimeBinds"));
+    }
+
+    private sealed class BindingHolder
+    {
+        public int Value;
+    }
 
     [Fact]
     public async Task PublishedNativeRunner_UsesParentSqliteDatabase_AndReportsEveryScenario()
@@ -545,6 +561,38 @@ public sealed class AotNativeRunTests
             {
                 using var memCtx = CreateAotMemContext();
                 return string.Join(",", memCtx.From<AotMemPerson>().Where(x => x.Id <= 2).Select(x => x.Id).Union(memCtx.From<AotMemPerson>().Where(x => x.Id >= 3).Select(x => x.Id)).ToList());
+            }),
+            ["binding-hit-owner-change"] = CaptureJit(() =>
+            {
+                var holder = new BindingHolder { Value = 2 };
+                string RunOnce() => string.Join(",", context.From<SimpleEntity>().Where(x => x.Id > holder.Value).Select(x => x.Id).ToList());
+                var first = RunOnce();
+                var before = BindingCounters();
+                holder.Value = 5;
+                var second = RunOnce();
+                var after = BindingCounters();
+                return $"first={first};second={second};layout={after.Item1 - before.Item1};lookup={after.Item2 - before.Item2};baked={after.Item3 - before.Item3}";
+            }),
+            ["binding-repeat-hit"] = CaptureJit(() =>
+            {
+                var holder = new BindingHolder { Value = 3 };
+                string RunOnce() => string.Join(",", context.From<SimpleEntity>().Where(x => x.Id >= holder.Value && x.Id <= holder.Value).Select(x => x.Id).ToList());
+                var first = RunOnce();
+                holder.Value = 4;
+                var second = RunOnce();
+                return $"first={first};second={second}";
+            }),
+            ["binding-innull"] = CaptureJit(() =>
+            {
+                var ids = new List<int?> { 1, null, 3 };
+                return string.Join(",", context.From<SimpleEntity>().Where(x => ids.Contains((int?)x.Id)).Select(x => x.Id).ToList());
+            }),
+            ["binding-prepared-batch"] = CaptureJit(() =>
+            {
+                var prepared = context.CreateBatchBuilder()
+                    .Query(db => db.From<SimpleEntity>().Where(x => x.Id == SqlFunctions.Parameter<int>(0)).Select(x => x.Id))
+                    .Prepare();
+                return $"first={string.Join(",", prepared.ToList(1))};second={string.Join(",", prepared.ToList(3))}";
             }),
             ["generated-row-materializer"] = CaptureJit(() =>
             {

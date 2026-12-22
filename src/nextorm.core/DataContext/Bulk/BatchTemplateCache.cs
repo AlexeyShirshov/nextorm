@@ -432,7 +432,7 @@ internal static class BatchTemplateCache
                     return null;
 
                 var valueType = parameter.Value.GetType();
-                if (parameter.CapturedKey is not null && parameter.Name.StartsWith(prefix, StringComparison.Ordinal))
+                if (parameter.CapturedSlotKey is not null && parameter.Name.StartsWith(prefix, StringComparison.Ordinal))
                     return new Slot(parameter.Name[prefix.Length..], -1, valueType, parameter.DbType, parameter.Precision, parameter.Scale);
 
                 if (parameter.Name.StartsWith('p')

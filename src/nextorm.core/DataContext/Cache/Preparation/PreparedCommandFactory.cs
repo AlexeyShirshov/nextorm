@@ -27,7 +27,7 @@ internal readonly struct PreparedCommandFactory
         for (var i = 0; i < _seeds.Length; i++)
         {
             var parameter = parameters![i];
-            // CapturedKey belongs to the render: it can reach the live expression and query registry.
+            // CapturedSlotKey belongs to the render: it can reach the live closure path.
             var value = requiresInvocationValues ? null : parameter.Value;
             _seeds[i] = new Seed(parameter.Name, value, parameter.DbType, parameter.Precision, parameter.Scale);
         }

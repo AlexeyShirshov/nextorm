@@ -105,7 +105,7 @@ internal sealed class SqlParameterTemplateCapture
                 ? SqlParameterBindingOrigin.Runtime
                 : parameter.Stable
                     ? SqlParameterBindingOrigin.Stable
-                    : parameter.CapturedKey is not null
+                    : parameter.CapturedSlotKey is not null
                         ? SqlParameterBindingOrigin.Captured
                         : SqlParameterBindingOrigin.Other;
 

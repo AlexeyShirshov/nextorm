@@ -306,17 +306,19 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
     /// <returns>The registered parameter, or the existing one a repeated occurrence reuses.</returns>
     internal Parameter TryAddCapturedParameter(string name, object? value, Expression source, bool recordCaptureName = true)
     {
-        var key = new ExpressionKey(source, _queryProvider);
+        // Layout-slot identity (issue #552): the slot descriptor of the captured source replaces
+        // the former ExpressionKey identity, so de-duplication is a compile-time slot decision.
+        var key = ParameterSlotKey.TryCreate(source);
         var normalized = NormalizeParameterValue(value);
         for (var i = 0; i < _params.Count; i++)
         {
             // The name is part of the identity: a batch renders several statements that share one
             // parameter list with a per-statement prefix, so the same captured source has to stay a
             // distinct parameter in each statement. The live value is part of it too: folded
-            // operands (set operations) can carry structurally equal capture sources rooted at
+            // operands (set operations) can carry equal slot descriptors rooted at
             // different closure instances, and merging those into the first occurrence's parameter
             // would bind the wrong holder's value to the later operand.
-            if (_params[i].Name == name && _params[i].CapturedKey is { } existing && existing.Equals(key)
+            if (_params[i].Name == name && _params[i].CapturedSlotKey is { } existing && key is { } slotKey && existing.Equals(slotKey)
                 && Equals(_params[i].Value, normalized))
                 return _params[i];
         }
@@ -357,7 +359,7 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
         var captureName = recordCaptureName ? ValueListBinding.TryGetCaptureLeafName(source) : null;
         var parameter = new Parameter(uniqueName, normalized)
         {
-            CapturedKey = key,
+            CapturedSlotKey = key,
             CaptureName = captureName,
             // A static member has no capture leaf name; an imported filter value may deliberately opt
             // out of the name mapping. Both still have a closure-free source the hit binder can read.

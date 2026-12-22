@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace NextORM.Core;
 
-// Both the key and accessor are built from typed slot reads. Only the evaluator's local
+// The accessor is built from typed slot reads. Only the evaluator's local
 // argument list sees the original constants; SQL plan keys still decide which values shape SQL.
 internal sealed class ValueExpressionAccessor : ExpressionVisitor
 {
@@ -17,22 +17,29 @@ internal sealed class ValueExpressionAccessor : ExpressionVisitor
     private bool _canCache = true;
     private List<object?>? _values;
 
-    // A slot already describes the path. Build the reader from its type and symbols only;
-    // neither the key nor the delegate captures the receiver of the current invocation.
+    // A slot already describes the path (issue #552): walk the descriptor's member chain over the
+    // live receiver directly. No key is built and no delegate cache is consulted — the slot
+    // descriptor compiled into the layout is the whole source description.
     internal static object? ReadSlot(ShapeCapture capture, object receiver, IQueryRegistry registry)
     {
-        Expression body = Expression.Convert(Arguments, capture.ClosureType);
-        foreach (var member in capture.Path)
-            body = Expression.MakeMemberAccess(body, member);
+        _ = registry;
+        object? value = receiver;
+        try
+        {
+            foreach (var member in capture.Path)
+                value = member is PropertyInfo property
+                    ? property.GetValue(value)
+                    : ((FieldInfo)member).GetValue(value);
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            // Match the compiled delegate's semantics: a throwing getter surfaces its own
+            // exception, not the reflection wrapper (PlanSearchAdmissionTests probe-boom).
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            throw;
+        }
 
-        var key = new ExpressionKey(body, registry);
-        var cache = DataContextCache.ExpressionsCache;
-        if (cache.TryGetValue(key, out var cached) && cached is ValueAccessor hit)
-            return hit(receiver);
-
-        var reader = Compile<ValueAccessor>(body);
-        cache[key] = reader;
-        return reader(receiver);
+        return value;
     }
 
     internal static object? Evaluate(Expression expression, IQueryRegistry registry, ILogger? logger, bool subquery = false)
@@ -49,20 +56,17 @@ internal sealed class ValueExpressionAccessor : ExpressionVisitor
             return EvaluateUncached(expression);
         }
 
-        var key = new ExpressionKey(body, registry);
-        var cache = DataContextCache.ExpressionsCache;
-        if (cache.TryGetValue(key, out var cached) && cached is ValueAccessor hit)
-            return hit(rewriter._values);
-
+        // Issue #552: the rewritten body is compiled for this evaluation instead of being looked
+        // up by ExpressionKey in a process-wide delegate cache; the argument list carries the
+        // live constants, so the value always comes from the current invocation.
         var accessor = Compile<ValueAccessor>(body);
-        cache[key] = accessor;
         var value = accessor(rewriter._values);
         if (subquery)
             LogSubqueryMiss(logger, expression);
         else if (logger?.IsEnabled(LogLevel.Trace) ?? false)
-            logger.LogTrace("Value expression cache miss. Hash: {Hash}, value: {Value}", key.GetHashCode(), value);
+            logger.LogTrace("Value expression evaluated. Value: {Value}", value);
         else if (logger?.IsEnabled(LogLevel.Debug) ?? false)
-            logger.LogDebug("Value expression cache miss");
+            logger.LogDebug("Value expression evaluated");
 
         return value;
     }
@@ -85,14 +89,8 @@ internal sealed class ValueExpressionAccessor : ExpressionVisitor
         if (!rewriter._canCache)
             return EvaluateUncached(expression);
 
-        var key = new ExpressionKey(body, registry);
-        var cache = DataContextCache.InValuesCache;
-        if (!cache.TryGetValue(key, out var accessor))
-        {
-            accessor = Compile<Func<object?, object?>>(body);
-            cache[key] = accessor;
-        }
-
+        _ = registry;
+        var accessor = Compile<Func<object?, object?>>(body);
         return accessor(rewriter._values);
     }
 

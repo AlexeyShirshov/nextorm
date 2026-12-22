@@ -119,12 +119,14 @@ public class Parameter(string name, object? value)
     internal bool Stable { get; set; }
 
     /// <summary>
-    /// The captured expression this parameter was produced from (a closure member access), or
-    /// <see langword="null"/> for a parameter that does not bound a captured value. Used to register a
-    /// captured local once per rendered statement, so every occurrence reuses the same placeholder.
-    /// Internal: an engine bookkeeping detail, not part of the public contract.
+    /// The layout slot identity of the captured source this parameter was produced from (closure
+    /// type plus member path, issue #552), or <see langword="null"/> for a parameter that does not
+    /// bound a captured value. Used to register a captured local once per rendered statement, so
+    /// every occurrence reuses the same placeholder, and to mark the parameter as capture-bound for
+    /// the template/binder publication gates. Internal: an engine bookkeeping detail, not part of
+    /// the public contract.
     /// </summary>
-    internal ExpressionKey? CapturedKey { get; set; }
+    internal ParameterSlotKey? CapturedSlotKey { get; set; }
 
     /// <summary>
     /// True when <see cref="Value"/> went through a column converter or a duration-storage

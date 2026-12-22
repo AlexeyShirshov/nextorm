@@ -137,7 +137,7 @@ internal sealed class InvocationSlotBinder
                 || (parameter.HasConversion && parameter.Normalization is null)
                 || (!parameter.Stable
                     && !NormParam.IsName(parameter.Name)
-                    && parameter.CapturedKey is null
+                    && parameter.CapturedSlotKey is null
                     && parameter.ValueList is null
                     && parameter.Source is null))
             {
@@ -148,7 +148,10 @@ internal sealed class InvocationSlotBinder
             for (var j = 0; j < i; j++)
             {
                 if (string.Equals(parameters[j].Name, parameter.Name, StringComparison.Ordinal))
+                {
+                    ParameterBindingCounters.RecordUnprovableDuplicateBindingName();
                     return false;
+                }
             }
 
             // Two distinct captures can share one leaf name (parent and folded child slots).
@@ -161,7 +164,12 @@ internal sealed class InvocationSlotBinder
                 for (var j = 0; j < i; j++)
                 {
                     if (string.Equals(parameters[j].CaptureName, captureName, StringComparison.Ordinal))
+                    {
+                        // DIAG-CAPTURE (#552): the miss semantics are unchanged (no exception to the
+                        // caller), but the reason is observable through the counter instead of silent.
+                        ParameterBindingCounters.RecordUnprovableDuplicateCaptureName();
                         return false;
+                    }
                 }
             }
         }
@@ -196,7 +204,14 @@ internal sealed class InvocationSlotBinder
             else if (parameter.Stable)
                 slot = new FixedSlot(true, parameter.Value ?? DBNull.Value);
             else
+            {
+                // Guard (OQ-552-2): a captured runtime parameter must never be fixed from its
+                // miss-time value; the counter records if that invariant is ever broken. Stable
+                // fixed slots are plan-level by design and are not baked runtime.
+                if (parameter.CapturedSlotKey is not null)
+                    ParameterBindingCounters.RecordBakedRuntime();
                 continue;
+            }
 
             slots ??= new FixedSlot[parameters.Count];
             slots[i] = slot;
@@ -342,7 +357,7 @@ internal sealed class InvocationSlotBinder
                 continue;
             }
 
-            if (parameter.CapturedKey is not null && !parameter.Stable)
+            if (parameter.CapturedSlotKey is not null && !parameter.Stable)
                 return true;
         }
 
@@ -686,6 +701,7 @@ internal sealed class InvocationSlotBinder
             values[fixedValue.Index] = fixedValue.Value;
 
         Interlocked.Increment(ref _bindHits);
+        ParameterBindingCounters.RecordLayoutHit();
         return true;
     }
 
