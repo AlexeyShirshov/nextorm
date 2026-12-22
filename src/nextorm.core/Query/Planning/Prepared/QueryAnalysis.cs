@@ -154,6 +154,7 @@ internal sealed class QueryAnalysis
     internal PackedShapeTokens.Cursor?[] SortingCursors { get; private set; } = [];
     internal PackedShapeTokens.Cursor?[] ArrayJoinCursors { get; private set; } = [];
     internal PackedShapeTokens.Cursor?[] TableFunctionArgCursors { get; private set; } = [];
+    internal PackedShapeTokens.Cursor?[] JoinConditionCursors { get; private set; } = [];
     internal PackedShapeTokens.Cursor? PivotAggregateCursor { get; private set; }
     internal PackedShapeTokens.Cursor? PivotForCursor { get; private set; }
     private readonly Dictionary<int, ParameterSource>? _computedSources;
@@ -259,6 +260,23 @@ internal sealed class QueryAnalysis
         return TryGetExpression(condition, out cursor);
     }
 
+    internal bool TryGetJoinConditionCursor(System.Linq.Expressions.Expression conditionBody, out PackedShapeTokens.Cursor cursor)
+    {
+        if (Roots.Joins is { } joins)
+        {
+            for (var i = 0; i < joins.Length; i++)
+            {
+                if (ReferenceEquals(joins[i].JoinCondition?.Body, conditionBody)
+                    && i < JoinConditionCursors.Length && JoinConditionCursors[i] is { } found)
+                {
+                    cursor = found;
+                    return true;
+                }
+            }
+        }
+        return TryGetExpression(conditionBody, out cursor);
+    }
+
     internal bool TryGetPivotCursor(System.Linq.Expressions.Expression expression, out PackedShapeTokens.Cursor cursor)
     {
         if (ReferenceEquals(expression, Roots.From?.Pivot?.AggregateColumn) && PivotAggregateCursor is { } aggregate)
@@ -299,6 +317,12 @@ internal sealed class QueryAnalysis
             TableFunctionArgCursors = new PackedShapeTokens.Cursor?[arguments.Count];
             for (var i = 0; i < arguments.Count; i++)
                 TableFunctionArgCursors[i] = CursorOf(arguments[i]);
+        }
+        if (Roots.Joins is { Length: > 0 } joins)
+        {
+            JoinConditionCursors = new PackedShapeTokens.Cursor?[joins.Length];
+            for (var i = 0; i < joins.Length; i++)
+                JoinConditionCursors[i] = CursorOf(joins[i].JoinCondition);
         }
     }
 

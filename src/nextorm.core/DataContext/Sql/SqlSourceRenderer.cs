@@ -1584,7 +1584,8 @@ internal static class SqlSourceRenderer
         visitor.PrimaryJoinParameter = primaryJoinParameter;
         var whereAnalysis = AnalysisOf(in ctx);
         if (!(whereAnalysis is not null
-            && whereAnalysis.TryGetWhereCursor(condition, out var wc)
+            && (whereAnalysis.TryGetWhereCursor(condition, out var wc)
+                || whereAnalysis.TryGetJoinConditionCursor(condition, out wc))
             && IrSqlCompiler.TryEmitFromCursor(visitor, whereAnalysis, wc, predicate: true)))
             visitor.VisitCondition(condition);
 
@@ -1604,7 +1605,7 @@ internal static class SqlSourceRenderer
     /// is parsed as a composite-field access there. The parameter provider is shared with the join
     /// conditions and the filter so numbering stays contiguous.
     /// </summary>
-    internal static string MakeUpdateAssignments(in SqlBuildContext ctx, Type entityType, IReadOnlyList<UpdateJoinAssignment> assignments, bool qualifyTarget)
+    internal static string MakeUpdateAssignments(in SqlBuildContext ctx, Type entityType, IReadOnlyList<UpdateJoinAssignment> assignments, bool qualifyTarget, MutationAnalysis? mutation = null)
     {
         var builder = StringBuilderPool.Shared.Get();
         try
@@ -1618,7 +1619,12 @@ internal static class SqlSourceRenderer
 
                 using (var target = ctx.CreateColumnVisitor(entityType, 0, dontNeedAlias: !qualifyTarget))
                 {
-                    target.Visit(assignment.Target);
+                    var targetEmitted = mutation is { Program: not null }
+                        && i < mutation.JoinTargetCursors.Length
+                        && mutation.JoinTargetCursors[i] is { } targetCursor
+                        && IrSqlCompiler.TryEmitFromCursor(target, mutation.ToQueryAnalysisShim(), mutation.Program, targetCursor, predicate: false);
+                    if (!targetEmitted)
+                        target.Visit(assignment.Target);
                     if (!ctx.ParamMode) builder.Append(target.ToString());
                 }
 
@@ -1633,7 +1639,12 @@ internal static class SqlSourceRenderer
                 else
                 {
                     using var value = ctx.CreateColumnVisitor(entityType, 0, dontNeedAlias: false);
-                    value.Visit(assignment.Value!);
+                    var valueEmitted = mutation is { Program: not null }
+                        && i < mutation.JoinValueCursors.Length
+                        && mutation.JoinValueCursors[i] is { } valueCursor
+                        && IrSqlCompiler.TryEmitFromCursor(value, mutation.ToQueryAnalysisShim(), mutation.Program, valueCursor, predicate: false);
+                    if (!valueEmitted)
+                        value.Visit(assignment.Value!);
                     if (!ctx.ParamMode) builder.Append(value.ToString());
                 }
             }

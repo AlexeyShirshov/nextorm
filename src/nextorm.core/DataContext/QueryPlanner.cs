@@ -789,8 +789,19 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                     builder.Append(SqlMutationBuilder.RenderColumnReference(ctx.Dialect, quoteIdentifiers, assignment.Column!, namingConvention, mappingVariant, _metadataProvider));
                     break;
                 default:
-                    using (var visitor = ctx.CreateColumnVisitor(command.EntityType!, 0, dontNeedAlias: true))
+                    var emittedFromIr = false;
+                    if (command.PreparedAnalysis is { Program: not null } mutation
+                        && i < mutation.AssignmentValueCursors.Length
+                        && mutation.AssignmentValueCursors[i] is { } valueCursor)
                     {
+                        using var irVisitor = ctx.CreateColumnVisitor(command.EntityType!, 0, dontNeedAlias: true);
+                        emittedFromIr = IrSqlCompiler.TryEmitFromCursor(irVisitor, mutation.ToQueryAnalysisShim(), mutation.Program, valueCursor, predicate: false);
+                        if (emittedFromIr)
+                            irVisitor.WriteTo(builder, null);
+                    }
+                    if (!emittedFromIr)
+                    {
+                        using var visitor = ctx.CreateColumnVisitor(command.EntityType!, 0, dontNeedAlias: true);
                         visitor.Visit(assignment.Expression!);
 
                         // Expression assignments aren't eligible for a batch update template.

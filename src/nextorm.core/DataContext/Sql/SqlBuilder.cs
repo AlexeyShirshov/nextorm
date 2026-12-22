@@ -1588,7 +1588,7 @@ internal readonly struct SqlBuilder
                 if (inlineHints is { Count: > 0 })
                     sql = ApplyInlineHints(sql, inlineHints);
 
-                var returning = MakeJoinReturning(cmd.ReturningColumns, cmd.ReturningProjection, _ctx.Dialect.SupportsDeleteJoinReturning, "removed");
+                var returning = MakeJoinReturning(cmd.ReturningColumns, cmd.ReturningProjection, _ctx.Dialect.SupportsDeleteJoinReturning, "removed", cmd.PreparedAnalysis);
                 if (returning is not null)
                     sql += _ctx.Dialect.MakeReturning(returning, _ctx.KeywordCase);
 
@@ -1701,7 +1701,7 @@ internal readonly struct SqlBuilder
                 // SQLite keep the SET target unqualified (their UPDATE ... FROM target is implicit); the
                 // alias-style dialects qualify it by the target alias.
                 var assignments = SqlSourceRenderer.MakeUpdateAssignments(in _ctx, entityType, cmd.Assignments,
-                    qualifyTarget: captureInto is null && !_ctx.Dialect.UpdateJoinRequiresFrom);
+                    qualifyTarget: captureInto is null && !_ctx.Dialect.UpdateJoinRequiresFrom, mutation: cmd.PreparedAnalysis);
 
                 if (ir.Where is { } condition)
                     SqlSourceRenderer.MakeWhere(in _ctx, whereSql, entityType, condition, 0);
@@ -1723,7 +1723,7 @@ internal readonly struct SqlBuilder
                 if (inlineHints is { Count: > 0 })
                     sql = ApplyInlineHints(sql, inlineHints);
 
-                var returning = MakeJoinReturning(cmd.ReturningColumns, cmd.ReturningProjection, _ctx.Dialect.SupportsUpdateJoinReturning, "updated");
+                var returning = MakeJoinReturning(cmd.ReturningColumns, cmd.ReturningProjection, _ctx.Dialect.SupportsUpdateJoinReturning, "updated", cmd.PreparedAnalysis);
                 if (returning is not null)
                     sql += _ctx.Dialect.MakeReturning(returning, _ctx.KeywordCase);
 
@@ -1776,13 +1776,15 @@ internal readonly struct SqlBuilder
     /// <param name="projection">The selector that defines the returned columns, or <see langword="null"/>.</param>
     /// <param name="returningSupported">Whether the dialect can return rows from this multi-table mutation.</param>
     /// <param name="operation">The past-tense operation name used in the rejection message.</param>
+    /// <param name="mutation">The prepared mutation analysis whose packed RETURNING item cursors compile each item from IR, or <see langword="null"/> outside a prepared command.</param>
     /// <returns>The rendered returning expressions, or <see langword="null"/>.</returns>
     /// <exception cref="NotSupportedException">Rows were requested but the dialect cannot return them.</exception>
     private IReadOnlyList<string>? MakeJoinReturning(
         IReadOnlyList<IPropertyMetadata>? columns,
         LambdaExpression? projection,
         bool returningSupported,
-        string operation)
+        string operation,
+        MutationAnalysis? mutation = null)
     {
         if (columns is not { Count: > 0 } || projection is null)
             return null;
@@ -1800,9 +1802,14 @@ internal readonly struct SqlBuilder
             for (var i = 0; i < items.Count; i++)
             {
                 using var visitor = _ctx.CreateColumnVisitor(parameter.Type, 0, dontNeedAlias: false);
+                var emittedFromIr = mutation is { Program: not null }
+                    && i < mutation.ReturningItemCursors.Length
+                    && mutation.ReturningItemCursors[i] is { } returningCursor
+                    && IrSqlCompiler.TryEmitFromCursor(visitor, mutation.ToQueryAnalysisShim(), mutation.Program, returningCursor, predicate: false);
                 try
                 {
-                    visitor.Visit(items[i].Expression);
+                    if (!emittedFromIr)
+                        visitor.Visit(items[i].Expression);
                 }
                 catch (BuildSqlCommandException ex) when (isIdentity && TryGetIdentityAddress(items[i].Expression, out var addressSlot, out var addressMember))
                 {
@@ -1842,7 +1849,7 @@ internal readonly struct SqlBuilder
     // Expands a joined returning selector into the member expressions whose column references are
     // qualified in the RETURNING list, paired with the projection member name the outer CTE read
     // addresses.
-    private static List<(Expression Expression, string Name)> EnumerateReturningMembers(LambdaExpression projection)
+    internal static List<(Expression Expression, string Name)> EnumerateReturningMembers(LambdaExpression projection)
     {
         var body = TypeFacts.UnwrapConvert(projection.Body);
         List<(Expression, string)> members;

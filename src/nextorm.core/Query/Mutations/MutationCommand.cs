@@ -97,6 +97,7 @@ internal abstract class MutationCommand
         PrepareEmbeddedQueries(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var analysis = new MutationAnalysis(this);
+        analysis.PackRoots(this);
         PreparedAnalysis = analysis;
         QueryIrDiagnostics.OnIrReady(this, analysis);
         return analysis;
