@@ -25,8 +25,7 @@ Virtual DBMS — группа источников, к которым NextORM п
 
 ![Три слоя поддержки API: 12 провайдеров над тремя ядрами семейств и общий Core внизу.](assets/public-api-classification.svg)
 
-[Открыть схему ядер в SVG](assets/public-api-classification.svg) ·
-[Открыть матрицу в SVG](assets/public-api-provider-matrix.svg)
+![Матрица поддержки публичного API по провайдерам: 97 фич для 12 провайдеров.](assets/public-api-provider-matrix.svg)
 
 ## Матрица поддержки
 

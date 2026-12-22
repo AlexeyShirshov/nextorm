@@ -23,8 +23,9 @@ whether providers outside those families support it.
 Virtual DBMS groups sources that NextORM queries without connecting directly
 to a database management system.
 
-[Provider family diagram (SVG, Russian)](../ru/features/assets/public-api-classification.svg) ·
-[Support matrix (SVG, Russian)](../ru/features/assets/public-api-provider-matrix.svg)
+![Three layers of API support: 12 providers above three family cores and the shared Core at the bottom.](assets/public-api-classification.svg)
+
+![Public API support matrix by provider: 97 features across 12 providers.](assets/public-api-provider-matrix.svg)
 
 ## Support matrix
 
