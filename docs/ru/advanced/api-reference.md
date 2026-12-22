@@ -410,6 +410,14 @@ SQLite, MySQL, MariaDB, ClickHouse и in-memory-провайдер отклон�
 | [`SelectGroupComponent<TEntity>`](xref:NextORM.Extensions.SelectGroupComponent`1) | Публичный [`IQueryComponent`](xref:NextORM.Core.IQueryComponent), который присоединяют операторы группировки: `Slot`, `Contribution` (`ExclusiveGrouping`), состояние формы, несущее условие `HAVING`, `Prepare` и дескриптор, чьи `StructuralHash`/`StructurallyEquals` участвуют в ключе плана. |
 | [`SelectGroupMode`](xref:NextORM.Extensions.SelectGroupMode) | Исход, в который анализ проекции классифицирует запрос (`None`, `Keyed`, `GlobalAggregate`, `ConstantProjection`); его выбирает компонент, поэтому вызывающий код обычно не передаёт его напрямую. |
 
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`SPE-001`](../features/index.md#spe-001) | Роли планирования и выполнения `IDataContext` |
+
 ## См. также
 
 - [Provider overview](../connecting-providers/overview.md)

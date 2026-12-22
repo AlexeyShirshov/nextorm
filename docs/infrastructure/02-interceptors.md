@@ -194,6 +194,16 @@ If you share one interceptor instance across contexts, its callbacks can run con
 * Command callbacks don't observe SQL batch execution. See [Trace SQL batches](06-telemetry.md#trace-sql-batches).
 * There is no exception translation interceptor. To map a provider exception to an application exception, handle it around the terminal operation. For a streaming query, handle it during enumeration.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DOB-002`](../features/index.md#dob-002) | Intercept commands with `IQueryInterceptor` |
+| [`DOB-003`](../features/index.md#dob-003) | Intercept connection opening with `IConnectionInterceptor` |
+| [`DOB-004`](../features/index.md#dob-004) | Observe query preparation with `IQueryPreparationInterceptor` |
+
 ## See also
 
 * [Entity access authorization](../advanced/entity-access.md)

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="760" viewBox="0 0 1260 760"
+     role="img" aria-labelledby="title description">
+  <title id="title">Множества тестов NextORM</title>
+  <desc id="description">В центре — общий контракт Query и Data для всех провайдеров. Среднее кольцо — надстройка Data: команды, схема и сеансы по возможностям источника. Внешнее кольцо — специализированные API, пакеты, адаптеры и инструменты.</desc>
+
+  <rect width="1260" height="760" fill="#edf2f7"/>
+  <rect x="28" y="24" width="1204" height="712" rx="30" fill="#fff" stroke="#d8e2ed"/>
+
+  <g font-family="Segoe UI, DejaVu Sans, Arial, sans-serif" fill="#142742">
+    <text x="70" y="72" fill="#315c9e" font-size="14" font-weight="700" letter-spacing="2">NEXTORM / ЦЕЛЕВОЕ ПОКРЫТИЕ</text>
+    <text x="70" y="122" font-size="40" font-weight="700">Множества тестов NextORM</text>
+    <text x="70" y="158" fill="#425571" font-size="18">Базовый блок Query + Data для всех, надстройка Data и специализированные API</text>
+    <path d="M70 180H1190" stroke="#dbe4ee"/>
+
+    <circle cx="320" cy="437" r="217" fill="#f1eafb" stroke="#d4bfe9" stroke-width="2"/>
+    <circle cx="320" cy="437" r="157" fill="#daf3ee" stroke="#87cabb" stroke-width="2"/>
+    <circle cx="320" cy="437" r="102" fill="#2655bd" stroke="#fff" stroke-width="3"/>
+
+    <g text-anchor="middle">
+      <text x="320" y="325" fill="#126657" font-size="16" font-weight="700">02  Надстройка Data</text>
+      <text x="320" y="435" fill="#fff" font-size="30" font-weight="700">01 Ядро</text>
+      <text x="320" y="464" fill="#fff" font-size="15">Все провайдеры</text>
+      <text x="320" y="620" fill="#684094" font-size="16" font-weight="700">03  Отдельные наборы</text>
+    </g>
+
+    <g fill="none" stroke-width="2">
+      <path d="M407 385L522 276H598" stroke="#5076cc"/>
+      <path d="M476 437H598" stroke="#27917f"/>
+      <path d="M499 558L546 592H598" stroke="#9670bc"/>
+    </g>
+    <circle cx="407" cy="385" r="5" fill="#2655bd" stroke="#fff" stroke-width="2"/>
+    <circle cx="476" cy="437" r="5" fill="#27917f" stroke="#fff" stroke-width="2"/>
+    <circle cx="499" cy="558" r="5" fill="#9670bc" stroke="#fff" stroke-width="2"/>
+
+    <rect x="598" y="207" width="592" height="143" rx="17" fill="#edf3ff" stroke="#cbd9fb"/>
+    <rect x="598" y="365" width="592" height="143" rx="17" fill="#eaf7f3" stroke="#b8ded4"/>
+    <rect x="598" y="523" width="592" height="134" rx="17" fill="#f4eefb" stroke="#dfd0ee"/>
+
+    <g font-size="22" font-weight="700">
+      <text x="623" y="242" fill="#224caa">01  Обязательное ядро для всех</text>
+      <text x="623" y="400" fill="#126657">02  Команды, схема и сеансы</text>
+      <text x="623" y="558" fill="#684094">03  Специализированные API и пакеты</text>
+    </g>
+    <g font-size="16" fill="#273c58">
+      <text x="623" y="268">Query: встроенный QueryCommand, SqlFunctions.Sql.*</text>
+      <text x="623" y="290">и конструкции C#, которые NextORM транслирует в SQL.</text>
+      <text x="623" y="312">Data: IDataContext, метаданные, маршрутизация и наблюдение.</text>
+
+      <text x="623" y="429">Транзакции — только RDBMS с поддержкой.</text>
+      <text x="623" y="452">Non-relational DBMS и Virtual DBMS: транзакции неприменимы.</text>
+      <text x="623" y="475">Запись, операции со схемой и команды — по возможностям.</text>
+
+      <text x="623" y="587">Нативные API, nextorm.extensions, адаптеры и инструменты.</text>
+      <text x="623" y="610">AOT, внутренние инварианты и соглашения проекта.</text>
+    </g>
+
+    <path d="M70 681H1190" stroke="#dbe4ee"/>
+    <text x="70" y="709" fill="#425571" font-size="15">Неподдержанный сценарий ядра — разрыв с контрактом. Модульные и интеграционные тесты учитываются отдельно.</text>
+  </g>
+</svg>

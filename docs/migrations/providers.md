@@ -166,6 +166,14 @@ For mixed-upgrade, apply the global stream once per target database before apply
 
 The shared SQL substitutes the `BUCKET` environment variable as text. Always validate the deployed ID as a canonical nonnegative 32-bit integer before passing it to Goose; never use untrusted raw input. Unchanged templates and snapshots can be reused across environments with the same placement. Only the deployment selects the connection and journal.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DSC-006`](../features/index.md#dsc-006) | NextORM model migration history |
+
 ---
 
 [← Previous: Team workflow and CI/CD](deployment.md) · [Next: Troubleshooting →](reference.md)

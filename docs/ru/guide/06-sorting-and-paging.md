@@ -514,6 +514,15 @@ select exists(select *
 | ClickHouse | `LIMIT` / `OFFSET`; offset без limit генерирует `limit 18446744073709551615 offset n`; null по умолчанию идут последними в **обоих** направлениях, явное размещение нативное (`NULLS FIRST`/`NULLS LAST`). |
 | In-memory | [`OrderBy`](xref:NextORM.Core.EntityBuilder`1.OrderBy(System.Int32)) / [`OrderByDescending`](xref:NextORM.Core.EntityBuilder`1.OrderByDescending(System.Int32)) выполняются через LINQ; null при сортировке по возрастанию идут первыми (компаратор CLR по умолчанию), а явное размещение соблюдается в процессе. |
 
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`QCC-004`](../features/index.md#qcc-004) | Сортировка `OrderBy` по сопоставленному полю |
+| [`QCC-005`](../features/index.md#qcc-005) | Пагинация `Offset` + `Limit` |
+
 ## См. также
 
 * [Запросы и проекции](../engine/index.md)

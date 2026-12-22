@@ -410,6 +410,14 @@ ClickHouse-specific function families include:
 | [`SelectGroupComponent<TEntity>`](xref:NextORM.Extensions.SelectGroupComponent`1) | The public [`IQueryComponent`](xref:NextORM.Core.IQueryComponent) the grouping operators attach: `Slot`, `Contribution` (`ExclusiveGrouping`), the shape state that carries the `HAVING` condition, `Prepare` and a descriptor whose `StructuralHash`/`StructurallyEquals` take part in the plan key. |
 | [`SelectGroupMode`](xref:NextORM.Extensions.SelectGroupMode) | The outcome the projection analysis classifies into (`None`, `Keyed`, `GlobalAggregate`, `ConstantProjection`); the component chooses it, so callers never pass it directly. |
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`SPE-001`](../features/index.md#spe-001) | `IDataContext` planning and execution roles |
+
 ## See also
 
 - [Provider overview](../connecting-providers/overview.md)

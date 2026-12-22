@@ -184,8 +184,8 @@ sort, SQLite last), which is why the sort example excludes the `NULL` group.
 
 `avg` does not return its input type: an integral column produces a fractional result, so `avg` over
 `[1, 2]` is `1.5` instead of the integral value earlier versions returned (`2`; `1` on SQL Server,
-where native integer `AVG` truncates). The result is nullable on every provider, so an empty or
-all-`NULL` input yields `null` rather than an unguarded read.
+where native integer `AVG` truncates). Where the provider supports `avg`, the result is nullable:
+an empty or all-`NULL` input yields `null`. The MongoDB provider does not support aggregates.
 
 | Input | `avg(x)` result |
 |---|---|
@@ -200,7 +200,7 @@ argument. The policy applies to `avg`, `avg_distinct` and the windowed `avg_over
 
 | Provider | Rendered argument |
 |---|---|
-| SQLite, PostgreSQL, MySQL, MariaDB, ClickHouse | `avg(id)` |
+| SQLite, libSQL, PostgreSQL, MySQL, MariaDB, ClickHouse | `avg(id)` |
 | SQL Server | `avg(cast(id as float))` |
 
 The result is nullable: `Avg` returns `double?` (or `float?`/`decimal?` for those inputs). Keep the
@@ -900,6 +900,20 @@ no `CUBE`, so [`GroupByCube`](xref:NextORM.Core.EntityBuilder`1.GroupByCube``1(S
 `GROUP BY GROUPING SETS (...)` is available on SQL Server, PostgreSQL, SQLite and ClickHouse, but not on
 MySQL/MariaDB or the in-memory provider. `WITH TOTALS` is ClickHouse-only; the in-memory provider rejects
 it as well as `ROLLUP`/`CUBE`.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`PEX-001`](../features/index.md#pex-001) | `SelectGroup` by property with `count()` |
+| [`PEX-002`](../features/index.md#pex-002) | `SelectGroupHaving` with a count comparison |
+| [`QCC-011`](../features/index.md#qcc-011) | Group by a field and count rows in each group |
+| [`QFN-001`](../features/index.md#qfn-001) | `SqlFunctions.Sql.count()` without `GroupBy` or pagination |
+| [`QFN-002`](../features/index.md#qfn-002) | `SqlFunctions.Sql.avg(x)` on a numeric field |
+| [`QFN-003`](../features/index.md#qfn-003) | Standard deviation with `SqlFunctions.Sql.stdev(x)` |
+| [`QFN-004`](../features/index.md#qfn-004) | Variance with `SqlFunctions.Sql.var(x)` |
 
 ## See also
 

@@ -726,6 +726,14 @@ array is bound as one parameter; see [Arrays](../scalar-functions/06-arrays.md#a
 Continue with [projections](02-projections.md) to choose which fields the query returns, or see
 [joins](04-joins.md) to combine rows from related tables.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QCC-001`](../features/index.md#qcc-001) | `Where` filter that compares a property to a value |
+
 ## See also
 
 * [Querying and projections](../engine/index.md)

@@ -251,3 +251,11 @@ Sharding is the data rule of the same model: the shard key (or the bucket varian
 the `"sharding"` topology, and `ShardTopology` turns the bucket into a shard host. Nothing in this page
 is required to use sharding, and sharding does not require the structural rules. When both are
 configured, the sharding rule is an ordinary custom resolver that claims the sharded entity types.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DRT-001`](../features/index.md#drt-001) | Route queries by topology with `UseDataRouting` |

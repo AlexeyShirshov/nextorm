@@ -124,6 +124,14 @@
               href: guide/provider-specific-sql/mysql.md
             - name: SQLite
               href: guide/provider-specific-sql/sqlite.md
+- name: Фичи
+  items:
+    - name: Каталог фичей
+      href: features/index.md
+    - name: Матрица фичей
+      href: features/feature-matrix.md
+    - name: Реестр фич по провайдерам
+      href: features/provider-registry.md
 - name: Настройка провайдеров
   items:
     - name: Обзор провайдеров

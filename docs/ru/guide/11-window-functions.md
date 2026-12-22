@@ -345,9 +345,9 @@ select id, row_number() over w as 'rn', sum(id) over w as 'total'
 ```
 
 Имя должно быть обычным SQL-идентификатором. Повтор имени на одном запросе, недопустимое имя или
-`Window` перед последующим `Join` отклоняются. Именованные окна поддерживают PostgreSQL, MySQL,
-MariaDB, ClickHouse и SQLite ([`SupportsNamedWindows`](xref:NextORM.Core.ISqlDialect.SupportsNamedWindows));
-в SQL Server нет `WINDOW`-клаузы, поэтому запрос отклоняется через `NotSupportedException`.
+`Window` перед последующим `Join` отклоняются. NextORM включает именованные окна для PostgreSQL,
+MySQL, MariaDB, ClickHouse и SQLite ([`SupportsNamedWindows`](xref:NextORM.Core.ISqlDialect.SupportsNamedWindows)).
+Провайдеры SQL Server и libSQL отклоняют именованные окна с `NotSupportedException`.
 
 ## Обработка NULL в оконных функциях PostgreSQL 19
 
@@ -382,7 +382,7 @@ var named = e.Window("w", orderBy: [e.Asc(x => x.Id)]).Select(x =>
 Новые возможности гейтятся по отдельности:
 
 - **Именованные окна** ([`SupportsNamedWindows`](xref:NextORM.Core.ISqlDialect.SupportsNamedWindows)) —
-  PostgreSQL, MySQL, MariaDB, ClickHouse и SQLite; в SQL Server нет `WINDOW`-клаузы.
+  см. [`QCC-017` в матрице фичей](../features/feature-matrix.md#qcc-017).
 - **Единица рамки `GROUPS`** ([`SupportsWindowFrameGroups`](xref:NextORM.Core.ISqlDialect.SupportsWindowFrameGroups)) —
   PostgreSQL (11+), ClickHouse и SQLite (3.28+); SQL Server, MySQL и MariaDB её отклоняют.
 - **`EXCLUDE` рамки** ([`SupportsWindowFrameExclusion`](xref:NextORM.Core.ISqlDialect.SupportsWindowFrameExclusion)) —
@@ -466,6 +466,15 @@ var pageLast = ctx.From<Invoice>().OrderBy(i => i.DueDate).Index().Page(3, 2).To
 `Queryable.Index()` на шаг движка. Операторы CLR 0-based, поэтому провайдер сообщает
 `enginePosition - 1`: `Index()` возвращает кортеж `(int Index, T Item)` с 0-based индексом, а
 индексированные перегрузки получают 0-based `i`.
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`QCC-016`](../features/index.md#qcc-016) | `ROW_NUMBER()` с условием окна в `OVER` |
+| [`QCC-017`](../features/index.md#qcc-017) | Именованные окна (`WINDOW`) |
 
 ## См. также
 

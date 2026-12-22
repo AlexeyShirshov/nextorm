@@ -432,3 +432,11 @@ CLR-аргументами, а аргументы-значения образу�
 (`stochastic_linear_regression`, `stochastic_logistic_regression`,
 `exponential_moving_average`: непрозрачные состояния `AggregateFunction`) — см.
 [ClickHouse-specific SQL › Неподдерживаемые функции](../guide/provider-specific-sql/clickhouse.md#неподдерживаемые-функции).
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`QFN-006`](../features/index.md#qfn-006) | `SqlFunctions.Sql.string_agg` |

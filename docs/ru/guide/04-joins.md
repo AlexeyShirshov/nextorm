@@ -460,8 +460,9 @@ var full = dataContext.From<ISimpleEntity>()
     .ToList();
 ```
 
-[`RightJoin`](xref:NextORM.Core.EntityBuilder`1.RightJoin``1(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``0,System.Boolean}},System.Action{NextORM.Core.JoinOptions})) и [`FullJoin`](xref:NextORM.Core.EntityBuilder`1.FullJoin``1(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``0,System.Boolean}},System.Action{NextORM.Core.JoinOptions})) отклоняются с `NotSupportedException` только тогда, когда диалект сообщает
-`SupportsRightFullJoin == false`; все поставляемые с nextorm провайдеры заявляют о поддержке.
+MySQL и MariaDB поддерживают `RightJoin`, но отклоняют `FullJoin` с `NotSupportedException`.
+Для `FullJoin` SQL-диалект должен поддерживать обе возможности: `SupportsRightFullJoin` и
+`SupportsFullJoin`. Провайдеры MongoDB, Valkey Search, OData и CSV/XLSX не поддерживают `Join`.
 
 ## Соединения без явного источника (по типу)
 
@@ -1246,6 +1247,18 @@ select t1.id
 
 Продолжите с разделов [Группировка и агрегаты](05-grouping-and-aggregates.md) или
 [Сортировка и постраничный вывод](06-sorting-and-paging.md).
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`QCC-006`](../features/index.md#qcc-006) | Соединение `INNER JOIN` |
+| [`QCC-007`](../features/index.md#qcc-007) | Соединение `LEFT JOIN` |
+| [`QCC-008`](../features/index.md#qcc-008) | Соединение `RIGHT JOIN` |
+| [`QCC-009`](../features/index.md#qcc-009) | Соединение `FULL JOIN` |
+| [`QCC-010`](../features/index.md#qcc-010) | Соединение `CROSS JOIN` |
 
 ## См. также
 

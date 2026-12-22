@@ -254,3 +254,11 @@ session and retains its own effects. See [Use managed integer variables in a SQL
   and each entry holds its own prepared statement.
 - A variant renames objects; it does not add predicates. A table shared by several tenants still needs the
   tenant column in the query or in a [global query filter](../advanced/query-filters.md).
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DMP-003`](../features/index.md#dmp-003) | `MappingVariant` for a SQL source |

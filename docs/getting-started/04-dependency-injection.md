@@ -170,6 +170,14 @@ that selects the provider differs.
 | ClickHouse | [`UseClickHouse`](xref:NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `string connectionString`, `DbConnection` |
 | In-memory | none | register [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) directly or assign [`Factory`](xref:NextORM.Core.DataContextBuilder.Factory) |
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DCX-002`](../features/index.md#dcx-002) | `IDataContext` registration with dependency injection |
+
 ## See also
 
 * [Installation](01-installation.md)
