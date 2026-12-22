@@ -14,11 +14,11 @@
 Одна фича может входить в несколько ядер семейств. Матрица также показывает её поддержку
 у провайдеров за пределами этих семейств.
 
-| Семейство | Провайдеры | Фич сверх общего Core |
-|---|---|---:|
-| Non-relational DBMS (нереляционные источники) | MongoDB, Valkey Search | 1 |
-| Virtual DBMS (виртуальные источники) | OData, CSV/XLSX, In-memory | 3 |
-| RDBMS (реляционные СУБД) | SQLite, libSQL, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse | 41 |
+| Семейство | Провайдеры | Фич сверх общего Core | Всего фич в ядре семейства |
+|---|---|---:|---:|
+| Non-relational DBMS (нереляционные источники) | MongoDB, Valkey Search | 1 | 15 |
+| Virtual DBMS (виртуальные источники) | OData, CSV/XLSX, In-memory | 3 | 17 |
+| RDBMS (реляционные СУБД) | SQLite, libSQL, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse | 41 | 55 |
 
 Virtual DBMS — группа источников, к которым NextORM применяет API запросов
 без прямого обращения к СУБД.
@@ -43,7 +43,7 @@ Virtual DBMS — группа источников, к которым NextORM п
 
 ### Core — базовый уровень для всех 12 провайдеров
 
-Эти фичи поддерживает каждый провайдер.
+Эти фичи поддерживает каждый провайдер. В этой таблице **14 фич**.
 
 | Категория | Фичи | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Гайды |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -57,7 +57,7 @@ Virtual DBMS — группа источников, к которым NextORM п
 
 ### Non-relational DBMS Core — сверх общего Core
 
-Эта фича общая для MongoDB и Valkey Search.
+Эта фича общая для MongoDB и Valkey Search. В этой таблице **1 фича** сверх общего Core (**15 фич** всего, включая общий Core).
 
 | Категория | Фичи | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Гайды |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -65,7 +65,7 @@ Virtual DBMS — группа источников, к которым NextORM п
 
 ### Virtual DBMS Core — сверх общего Core
 
-Эти фичи общие для OData, файлового провайдера и In-memory.
+Эти фичи общие для OData, файлового провайдера и In-memory. В этой таблице **3 фичи** сверх общего Core (**17 фич** всего, включая общий Core).
 
 | Категория | Фичи | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Гайды |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -74,7 +74,7 @@ Virtual DBMS — группа источников, к которым NextORM п
 
 ### RDBMS Core — сверх общего Core
 
-Эти фичи общие для всех семи SQL-провайдеров.
+Эти фичи общие для всех семи SQL-провайдеров. В этой таблице **41 фича** сверх общего Core (**55 фич** всего, включая общий Core).
 
 | Категория | Фичи | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Гайды |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -99,7 +99,7 @@ Virtual DBMS — группа источников, к которым NextORM п
 
 ### Различия в Query вне ядер
 
-Эти фичи построения, исполнения и трансляции запросов зависят от провайдера.
+Эти фичи построения, исполнения и трансляции запросов зависят от провайдера. В этой таблице **11 фич**.
 
 | Категория | Фичи | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Гайды |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -116,7 +116,7 @@ Virtual DBMS — группа источников, к которым NextORM п
 
 ### Различия в общих сервисах Data вне ядер
 
-Поддержка подключения, маршрутизации и работы с бакетами зависит от провайдера.
+Поддержка подключения, маршрутизации и работы с бакетами зависит от провайдера. В этой таблице **4 фичи**.
 
 | Категория | Фичи | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Гайды |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -125,7 +125,7 @@ Virtual DBMS — группа источников, к которым NextORM п
 
 ### Надстройка Data — вне ядер
 
-Сравните поддержку записи, схемы, команд и транзакций.
+Сравните поддержку записи, схемы, команд и транзакций. В этой таблице **23 фичи**.
 
 | Категория | Фичи | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Гайды |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -152,7 +152,7 @@ Virtual DBMS — группа источников, к которым NextORM п
 
 ### Специализированные API — вне ядер
 
-Поддержка этих интеграций и инструментов зависит от провайдера.
+Поддержка этих интеграций и инструментов зависит от провайдера. В этой таблице **4 фичи**.
 
 | Категория | Фичи | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Гайды |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |

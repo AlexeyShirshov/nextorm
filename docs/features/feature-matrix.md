@@ -14,11 +14,11 @@ support. Each family core adds the features that every provider in that family
 supports. A feature can belong to more than one family core. The matrix also shows
 whether providers outside those families support it.
 
-| Family | Providers | Features beyond the shared Core |
-|---|---|---:|
-| Non-relational DBMS | MongoDB, Valkey Search | 1 |
-| Virtual DBMS | OData, CSV/XLSX, In-memory | 3 |
-| RDBMS (relational database management systems) | SQLite, libSQL, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse | 41 |
+| Family | Providers | Features beyond the shared Core | Total features in the family core |
+|---|---|---:|---:|
+| Non-relational DBMS | MongoDB, Valkey Search | 1 | 15 |
+| Virtual DBMS | OData, CSV/XLSX, In-memory | 3 | 17 |
+| RDBMS (relational database management systems) | SQLite, libSQL, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse | 41 | 55 |
 
 Virtual DBMS groups sources that NextORM queries without connecting directly
 to a database management system.
@@ -41,7 +41,7 @@ and the individual provider guides.
 
 ### Core for all 12 providers
 
-Every provider supports these features.
+Every provider supports these features. This table contains **14 features**.
 
 | Category | Features | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Guides |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -55,7 +55,7 @@ Every provider supports these features.
 
 ### Non-relational DBMS Core
 
-MongoDB and Valkey Search both support this feature.
+MongoDB and Valkey Search both support this feature. This table contains **1 feature** beyond the shared Core (**15 features** in total, including the shared Core).
 
 | Category | Features | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Guides |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -63,7 +63,7 @@ MongoDB and Valkey Search both support this feature.
 
 ### Virtual DBMS Core
 
-OData, file, and In-memory providers all support these features.
+OData, file, and In-memory providers all support these features. This table contains **3 features** beyond the shared Core (**17 features** in total, including the shared Core).
 
 | Category | Features | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Guides |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -72,7 +72,7 @@ OData, file, and In-memory providers all support these features.
 
 ### RDBMS Core
 
-All seven SQL providers support these features.
+All seven SQL providers support these features. This table contains **41 features** beyond the shared Core (**55 features** in total, including the shared Core).
 
 | Category | Features | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Guides |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -97,7 +97,7 @@ All seven SQL providers support these features.
 
 ### Query differences outside the cores
 
-These query composition, execution, and translation features depend on the provider.
+These query composition, execution, and translation features depend on the provider. This table contains **11 features**.
 
 | Category | Features | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Guides |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -114,7 +114,7 @@ These query composition, execution, and translation features depend on the provi
 
 ### Shared data service differences outside the cores
 
-Connection, routing, and bucket support depend on the provider.
+Connection, routing, and bucket support depend on the provider. This table contains **4 features**.
 
 | Category | Features | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Guides |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -123,7 +123,7 @@ Connection, routing, and bucket support depend on the provider.
 
 ### Data operations outside the cores
 
-Compare support for writes, schema operations, commands, and transactions.
+Compare support for writes, schema operations, commands, and transactions. This table contains **23 features**.
 
 | Category | Features | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Guides |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
@@ -150,7 +150,7 @@ Compare support for writes, schema operations, commands, and transactions.
 
 ### Specialized APIs outside the cores
 
-Support for these integrations and tools depends on the provider.
+Support for these integrations and tools depends on the provider. This table contains **4 features**.
 
 | Category | Features | [SQLite](../connecting-providers/sqlite.md) | [libSQL](../connecting-providers/libsql.md) | [PostgreSQL](../connecting-providers/postgres.md) | [SQL Server](../connecting-providers/sqlserver.md) | [MySQL](../connecting-providers/mysql.md) | [MariaDB](../connecting-providers/mariadb.md) | [ClickHouse](../connecting-providers/clickhouse.md) | [MongoDB](../connecting-providers/mongodb.md) | [Valkey Search](../connecting-providers/valkey.md) | [OData](../connecting-providers/odata.md) | [CSV/XLSX](../connecting-providers/file.md) | [In-memory](../connecting-providers/in-memory.md) | Guides |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |
