@@ -1,6 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" aria-labelledby="title description" width="1646" role="img" height="4109" viewBox="0 0 1646 4109">
   <title id="title">NextORM public API support by provider</title>
   <desc id="description">Matrix for 12 providers. 97 features with individual codes from 16 API categories: the shared Core, family cores, and features outside the cores. Within each category, features with the same provider set share one row. The first section shows the shared Core. Above the table, the three family cores sit above the shared Core. A family core includes features beyond the shared Core that are available from every provider in that family. A check mark means the provider implements everything listed in the row; a dash means those features are unavailable through NextORM. Differences in implementing the target base Query and Data contracts are listed separately.</desc>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #161b22; }
+      [fill="#fff"] { fill: #161b22; }
+      [fill="#edf2f7"] { fill: #1c2534; }
+      [fill="#f1eafa"] { fill: #2b2138; }
+      [fill="#e6f4ed"] { fill: #142e26; }
+      [fill="#fff0d8"] { fill: #2e2410; }
+      [fill="#e9f1ff"] { fill: #1b2b42; }
+      [fill="#e8f4ed"] { fill: #123324; }
+      [fill="#f1f3f6"] { fill: #21262e; }
+      [fill="#ecf1f7"] { fill: #1b2534; }
+      [fill="#f3f6fb"] { fill: #1a2331; }
+      [fill="#dce6f3"] { fill: #22344d; }
+      [fill="#fafbfd"] { fill: #1a1f26; }
+      [fill="#126247"] { fill: #4cc38a; }
+      [fill="#142742"] { fill: #c9d6e8; }
+      [fill="#204986"] { fill: #7aa5e8; }
+      [fill="#315c9e"] { fill: #7aa5e8; }
+      [fill="#425571"] { fill: #9fb3c8; }
+      [fill="#566279"] { fill: #9aa7b8; }
+      [fill="#613987"] { fill: #b18ae0; }
+      [fill="#75460a"] { fill: #e3a857; }
+      [stroke="#b8dece"] { stroke: #1f4d3a; }
+      [stroke="#cbd9fb"] { stroke: #2b4a73; }
+      [stroke="#d8e2ed"] { stroke: #334154; }
+      [stroke="#dfd0ee"] { stroke: #4a3566; }
+      [stroke="#f0d5ad"] { stroke: #6b4e22; }
+    }
+  </style>
+  <rect class="bg" x="0" y="0" width="100%" height="100%" fill="#ffffff"/>
   <rect width="1646" fill="#edf2f7" height="4109" />
   <rect x="20" y="18" width="1606" rx="22" fill="#fff" stroke="#d8e2ed" height="4073" />
   <g font-family="Segoe UI, DejaVu Sans, Arial, sans-serif" fill="#142742">
