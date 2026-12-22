@@ -31,7 +31,7 @@ internal sealed class PgInlineDbTransaction : DbTransaction
     internal bool IsCompleted => _disposed || _inner.IsCompleted;
 
     /// <inheritdoc/>
-    protected override DbConnection? DbConnection => _connection;
+    protected override DbConnection? DbConnection => IsCompleted ? null : _connection;
 
     /// <inheritdoc/>
     public override IsolationLevel IsolationLevel => _inner.IsolationLevel switch

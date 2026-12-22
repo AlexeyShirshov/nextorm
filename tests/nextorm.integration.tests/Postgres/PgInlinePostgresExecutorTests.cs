@@ -43,6 +43,7 @@ namespace NextORM.Integration.Tests;
 /// cases fresh ids (60+), delete cases fresh ids (70+) and transaction cases fresh ids (80+; savepoint 120+,
 /// savepoint release 130+), and filter by id, so case order does not matter.
 /// </summary>
+[Collection("PgInline")]
 public class PgInlinePostgresExecutorTests
 {
     private const string PlannerPlaceholderConnectionString =

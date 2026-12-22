@@ -13,6 +13,7 @@ namespace NextORM.Integration.Tests;
 /// SQLite. Seeding uses the engine behind the shared harness context; cases use fresh ids
 /// (insert 44+, transaction 80+) and filter by id, so case order does not matter.
 /// </summary>
+[Collection("PgInline")]
 public class PgInlineDataContextTests
 {
     [Fact]

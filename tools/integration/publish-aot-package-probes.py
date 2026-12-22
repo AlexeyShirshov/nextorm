@@ -130,7 +130,7 @@ def main(artifact_parent, framework, version, pginline_rid=None):
     sqlite = ("nextorm.extensions", "nextorm.sqlite")
     server = ("nextorm.extensions", "nextorm.postgres", "nextorm.sqlserver",
               "nextorm.mysql", "nextorm.mariadb", "nextorm.clickhouse")
-    for project in dict.fromkeys(("nextorm.core", *sqlite, *server)):
+    for project in dict.fromkeys(("nextorm.core", "nextorm.postgres.sql", "nextorm.pginline", *sqlite, *server)):
         run_logged(
             ["dotnet", "pack", str(repo / "src" / project), "-c", "Release",
              f"-p:Version={version}", "-o", str(feed)],
