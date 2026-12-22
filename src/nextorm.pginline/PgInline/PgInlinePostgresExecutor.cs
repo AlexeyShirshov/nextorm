@@ -48,7 +48,7 @@ namespace NextORM.Postgres;
 /// is rendered neutrally without storing it in the shared plan cache), so no cache semantics are
 /// claimed yet.
 /// </remarks>
-public sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
+internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
 {
     private static readonly MethodInfo IsDBNullMI = typeof(IPgInlineRow).GetMethod(nameof(IPgInlineRow.IsDBNull))!;
     private static readonly MethodInfo GetInt16MI = typeof(IPgInlineRow).GetMethod(nameof(IPgInlineRow.GetInt16))!;
@@ -87,6 +87,9 @@ public sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDispos
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         _engine = global::PgInline.PgInline.Open(dataDirectory);
     }
+
+    /// <summary>The engine this executor owns, for the builder context that executes through this executor.</summary>
+    internal global::PgInline.PgInline Engine => _engine;
 
     /// <summary>
     /// Begins the one consumer-owned local synchronous native transaction on this executor's

@@ -9,7 +9,7 @@ using NextORM.Core;
 
 namespace NextORM.Postgres;
 
-public sealed partial class PgInlinePostgresExecutor
+internal sealed partial class PgInlinePostgresExecutor
 {
     private static readonly MethodInfo PgVectorParseMI = typeof(PgVector).GetMethod(nameof(PgVector.Parse), BindingFlags.Public | BindingFlags.Static)!;
     private static readonly MethodInfo PgHalfVectorParseMI = typeof(PgHalfVector).GetMethod(nameof(PgHalfVector.Parse), BindingFlags.Public | BindingFlags.Static)!;

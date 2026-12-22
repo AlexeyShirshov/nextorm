@@ -50,6 +50,9 @@ public sealed class IntegrationSuiteScopingTests
         // in-process one, so an explicit SQLite context is database evidence by itself.
         "SqliteDataContext",
         "SqliteDataContextOptionsBuilderExtensions",
+        // The embedded PgInline context is likewise a real (in-process) PostgreSQL database.
+        "PgInlineDataContext",
+        "PgInlineDataContextOptionsBuilderExtensions",
     };
 
     private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Latest);

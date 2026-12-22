@@ -1,9 +1,17 @@
 # Nextorm embedded PostgreSQL provider
 
-Install `nextorm.pginline` to run Nextorm queries on embedded PostgreSQL without Npgsql or `nextorm.postgres`.
+Install `nextorm.pginline` to run Nextorm queries on embedded PostgreSQL without Npgsql or `nextorm.postgres`:
 
-Build queries with `PostgresSqlDataContext` from `nextorm.postgres.sql` and execute them through `PgInlinePostgresExecutor` (namespace `NextORM.Postgres`). The executor owns the engine for its data directory. Dispose the executor before reopening the directory. The planning context does not execute queries itself.
+```csharp
+using var ctx = new DataContextBuilder()
+    .UsePgInline(dataDirectory)
+    .CreateDataContext();
 
-Call `BeginNativeTransaction()` or `BeginNativeTransactionAsync()` on that executor and pass the returned transaction to its matching execution overloads. End the transaction explicitly with the matching commit or rollback method. Transactional reads support simple single-table queries; the native path buffers results rather than streaming them.
+var rows = ctx.From<Item>().Where(x => x.Id == 42).ToList();
+```
 
-Existing consumers of `nextorm.postgres` can keep their package reference and existing source imports. The two public PgInline types now live in `nextorm.pginline.dll` and are forwarded from `nextorm.postgres.dll`; reflection that enumerates only types defined in the old assembly will no longer list them.
+`UsePgInline(dataDirectory)` works exactly like `UseSqlite(filepath)`: the builder creates a `PgInlineDataContext` that owns the embedded engine for the data directory and executes the ordinary fluent query and mutation API against it. Contexts for the same directory in a process share the one embedded engine; disposing a context releases its share and the engine is disposed when the last sharing context is disposed.
+
+Transactions use the ordinary context transaction API (`ITransactionManager.BeginTransaction()` / `BeginTransactionAsync()`, commit, rollback, savepoints). Results are buffered by the engine rather than streamed.
+
+Existing consumers of `nextorm.postgres` can keep their package reference and existing source imports. The public PgInline types now live in `nextorm.pginline.dll` and are forwarded from `nextorm.postgres.dll`; reflection that enumerates only types defined in the old assembly will no longer list them.

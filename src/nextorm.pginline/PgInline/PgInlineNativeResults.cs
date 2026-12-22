@@ -8,7 +8,7 @@ namespace NextORM.Postgres;
 /// the PgInline engine. Cells are read through the engine's typed accessors; no ADO.NET reader or
 /// stand-in is created.
 /// </summary>
-public sealed class PgInlineRawResult
+internal sealed class PgInlineRawResult
 {
     private readonly PgResult _result;
 
@@ -69,7 +69,7 @@ public sealed class PgInlineRawResult
 }
 
 /// <summary>One parameterised statement of a provider-native PgInline batch.</summary>
-public sealed class PgInlineBatchStatement
+internal sealed class PgInlineBatchStatement
 {
     /// <summary>Creates a batch statement from its SQL text and parameter descriptors.</summary>
     /// <param name="sql">The parameterised statement text (named <c>@name</c> or positional <c>$n</c> placeholders).</param>
@@ -103,7 +103,7 @@ public sealed class PgInlineBatchStatement
 }
 
 /// <summary>How a PgInline native batch executes its statements.</summary>
-public enum PgInlineBatchMode
+internal enum PgInlineBatchMode
 {
     /// <summary>Runs the whole batch in one atomic transaction: a failure rolls back every earlier statement.</summary>
     Atomic = 0,
@@ -113,7 +113,7 @@ public enum PgInlineBatchMode
 }
 
 /// <summary>The rollback outcome reported by a failed PgInline native batch.</summary>
-public enum PgInlineBatchRollback
+internal enum PgInlineBatchRollback
 {
     /// <summary>The engine did not report whether a rollback was performed.</summary>
     NotRequested = 0,
@@ -126,7 +126,7 @@ public enum PgInlineBatchRollback
 }
 
 /// <summary>The buffered result of a provider-native PgInline batch.</summary>
-public sealed class PgInlineBatchResult
+internal sealed class PgInlineBatchResult
 {
     private readonly PgInlineRawResult[] _results;
 
@@ -145,7 +145,7 @@ public sealed class PgInlineBatchResult
 /// Thrown when a statement of a provider-native PgInline batch fails. Carries the failed statement
 /// index, the results completed before the failure and the engine's rollback outcome.
 /// </summary>
-public sealed class PgInlineBatchException : Exception
+internal sealed class PgInlineBatchException : Exception
 {
     internal PgInlineBatchException(PgInline.PgBatchException inner)
         : base(inner.Message, inner)
@@ -175,7 +175,7 @@ public sealed class PgInlineBatchException : Exception
 }
 
 /// <summary>The outcome of a provider-native PgInline COPY transfer.</summary>
-public sealed class PgInlineCopyResult
+internal sealed class PgInlineCopyResult
 {
     internal PgInlineCopyResult(PgInline.PgCopyResult result)
     {
@@ -226,7 +226,7 @@ internal sealed class PgInlineBatchStep
 /// statement, and in <see cref="PgInlineBatchMode.Sequential"/> mode a failure stops the batch and
 /// keeps already completed statements. Created by <see cref="PgInlinePostgresExecutor.Batch()"/>.
 /// </summary>
-public sealed class PgInlineBatchBuilder
+internal sealed class PgInlineBatchBuilder
 {
     private readonly PgInlinePostgresExecutor _executor;
     private readonly PgInlineBatchMode _mode;
@@ -397,7 +397,7 @@ public sealed class PgInlineBatchBuilder
 /// call and materialises the single result-bearing query's rows through the compiled Nextorm mapper.
 /// </summary>
 /// <typeparam name="TResult">The materialised row type.</typeparam>
-public sealed class PgInlineBatchQuery<TResult>
+internal sealed class PgInlineBatchQuery<TResult>
 {
     private readonly PgInlinePostgresExecutor _executor;
     private readonly PgInlineBatchMode _mode;

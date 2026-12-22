@@ -1,0 +1,159 @@
+using System.Data.Common;
+using NextORM.Core;
+
+namespace NextORM.Postgres;
+
+/// <summary>
+/// Data context for embedded PostgreSQL through PgInline: the context executes the ordinary fluent
+/// query and mutation API on the PgInline engine owned by its internal executor, with no
+/// ADO.NET driver and no external server. Configure it with
+/// <see cref="PgInlineDataContextOptionsBuilderExtensions.UsePgInline(DataContextBuilder, string)"/>,
+/// exactly like <c>UseSqlite(filepath)</c> configures the SQLite context:
+/// <code>
+/// using IDataContext ctx = new DataContextBuilder().UsePgInline(dataDirectory).CreateDataContext();
+/// </code>
+/// Several contexts for one data directory in a process share the single embedded engine PgInline
+/// allows per directory (reference-counted): creating a second context reuses the live engine
+/// instead of opening another one, and disposing a context releases its share — the engine is
+/// disposed when the last sharing context is disposed. All sharing contexts execute on the one
+/// engine session, so commands are dispatched sequentially by the engine and at most one
+/// transaction is active on the shared session at a time.
+/// </summary>
+public class PgInlineDataContext : DataContext
+{
+    private static readonly EngineRefCount<PgInlinePostgresExecutor> SharedExecutors = new(
+        static dataDirectory => new PgInlinePostgresExecutor(dataDirectory),
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    private readonly string? _dataDirectory;
+    private readonly PgInlinePostgresExecutor _executor;
+    private bool _executorReleased;
+
+    /// <summary>
+    /// Acquires the shared internal executor for <paramref name="dataDirectory"/> (its engine is
+    /// created when missing) in the calling process, reusing the live executor when another context
+    /// of this process already holds the same directory. The context releases its share on dispose.
+    /// </summary>
+    /// <param name="dataDirectory">The embedded server's data directory.</param>
+    /// <param name="optionsBuilder">The options collected from <c>DataContextBuilder</c>.</param>
+    /// <exception cref="ArgumentException"><paramref name="dataDirectory"/> is null, empty or whitespace.</exception>
+    public PgInlineDataContext(string dataDirectory, DataContextBuilder optionsBuilder)
+        : base(null, null, optionsBuilder)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory, nameof(dataDirectory));
+        _dataDirectory = Path.GetFullPath(dataDirectory);
+        _executor = SharedExecutors.Acquire(_dataDirectory);
+    }
+
+    /// <summary>
+    /// Creates a context over an already-open executor without owning a share of it: disposing this
+    /// context does not dispose the executor. Internal: tests that already hold a shared executor.
+    /// </summary>
+    /// <param name="executor">The executor that owns the engine session.</param>
+    /// <param name="optionsBuilder">The options collected from <c>DataContextBuilder</c>.</param>
+    internal PgInlineDataContext(PgInlinePostgresExecutor executor, DataContextBuilder optionsBuilder)
+        : base(null, null, optionsBuilder)
+    {
+        _executor = executor ?? throw new ArgumentNullException(nameof(executor));
+        _dataDirectory = null;
+    }
+
+    /// <summary>The internal executor this context executes through.</summary>
+    internal PgInlinePostgresExecutor Executor => _executor;
+
+    /// <summary>The embedded engine of <see cref="Executor"/>. Internal: seeding and diagnostics for tests.</summary>
+    internal global::PgInline.PgInline Engine => _executor.Engine;
+
+    /// <inheritdoc/>
+    public override ISqlDialect Dialect => PostgresDialect.Instance;
+
+    /// <summary>Creates a new <c>PgInlineDbConnection</c> over this context's engine.</summary>
+    /// <param name="connectionString">Ignored; the engine was opened by the constructor.</param>
+    /// <returns>A new, unopened connection facade over the shared engine session.</returns>
+    protected override DbConnection CreateDbConnection(string? connectionString)
+        => new PgInlineDbConnection(_executor);
+
+    /// <summary>
+    /// Creates a <c>PgInlineDbParameter</c> carrying <paramref name="value"/>; the command binds it
+    /// through the PgInline parameter conversion at execution time.
+    /// </summary>
+    /// <param name="name">The parameter name, without the provider prefix.</param>
+    /// <param name="value">The parameter value, or <see langword="null"/>.</param>
+    /// <returns>The new parameter.</returns>
+    public override DbParameter CreateParam(string name, object? value)
+        => new PgInlineDbParameter(name, value);
+
+    /// <inheritdoc/>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && !_executorReleased)
+        {
+            _executorReleased = true;
+            if (_dataDirectory is not null)
+                SharedExecutors.Release(_dataDirectory);
+        }
+
+        base.Dispose(disposing);
+    }
+}
+
+/// <summary>
+/// Process-wide refcounted registry of engines keyed by identity (a data directory): the first
+/// acquisition opens the engine, later acquisitions of the same key share it, and the engine is
+/// disposed when the last reference is released. Disposal happens under the gate so a concurrent
+/// acquisition can never open a second engine while the first one is still closing.
+/// </summary>
+internal sealed class EngineRefCount<T> where T : IDisposable
+{
+    private readonly object _gate = new();
+    private readonly Dictionary<string, Entry> _entries;
+    private readonly Func<string, T> _factory;
+
+    internal EngineRefCount(Func<string, T> factory, IEqualityComparer<string>? comparer = null)
+    {
+        _factory = factory ?? throw new ArgumentNullException(nameof(factory));
+        _entries = new Dictionary<string, Entry>(comparer ?? StringComparer.Ordinal);
+    }
+
+    /// <summary>Returns the live engine for <paramref name="key"/>, opening it on first acquisition.</summary>
+    public T Acquire(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        lock (_gate)
+        {
+            if (_entries.TryGetValue(key, out var entry))
+            {
+                entry.References++;
+                return entry.Engine;
+            }
+
+            var engine = _factory(key);
+            _entries[key] = new Entry(engine, references: 1);
+            return engine;
+        }
+    }
+
+    /// <summary>Drops one reference to <paramref name="key"/>'s engine, disposing it at zero.</summary>
+    public void Release(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(key, out var entry))
+                return;
+
+            if (--entry.References > 0)
+                return;
+
+            _entries.Remove(key);
+            entry.Engine.Dispose();
+        }
+    }
+
+    private sealed class Entry(T engine, int references)
+    {
+        public T Engine { get; } = engine;
+
+        public int References { get; set; } = references;
+    }
+}

@@ -108,7 +108,7 @@ internal sealed class PgInlineStreamRow(PgRowReader reader) : IPgInlineRow
 /// executor or transaction.
 /// </summary>
 /// <typeparam name="TResult">The materialised row type.</typeparam>
-public sealed class PgInlinePostgresReader<TResult> : IDisposable, IAsyncDisposable
+internal sealed class PgInlinePostgresReader<TResult> : IDisposable, IAsyncDisposable
 {
     private readonly PgRowReader _reader;
     private readonly Func<IPgInlineRow, TResult> _mapper;

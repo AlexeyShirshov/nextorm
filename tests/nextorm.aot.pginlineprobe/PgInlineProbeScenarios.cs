@@ -7,47 +7,47 @@ using NextORM.Postgres;
 namespace NextORM.AotPgInlineProbe;
 
 /// <summary>
-/// Executable native-consumption scenarios for the candidate <c>nextorm.pginline</c> package.
-/// The same source runs under JIT and Native AOT; every scenario prints an explicit marker and
-/// any failure makes the process exit non-zero. Scenarios cover typed parameterized query/DML,
-/// a native transaction rollback, and PostgreSQL <c>integer[]</c> binding + materialisation.
+/// Executable native-consumption scenarios for the candidate <c>nextorm.pginline</c> package. The
+/// same source runs under JIT and Native AOT; every scenario prints an explicit marker and any
+/// failure makes the process exit non-zero. Scenarios cover typed parameterized query/DML, a
+/// native transaction rollback, and PostgreSQL <c>integer[]</c> binding + materialisation — all
+/// through the public <c>UsePgInline(dataDirectory)</c> builder context.
 /// </summary>
 internal static class PgInlineProbeScenarios
 {
     public static int RunAll(string dataDirectory)
     {
         var failures = 0;
-        using var executor = new PgInlinePostgresExecutor(dataDirectory);
-        // Planning-only context from the driver-free SQL package (a nextorm.pginline dependency):
-        // builders render through it, execution happens only on the PgInline engine.
-        var ctx = new PostgresSqlDataContext(new DataContextBuilder());
+        using var ctx = (PgInlineDataContext)new DataContextBuilder()
+            .UsePgInline(dataDirectory)
+            .CreateDataContext();
 
         failures += Run("typed-dml", () =>
         {
-            Execute(executor, "create table probe_items (id integer primary key, name text not null, score integer not null)");
-            var inserted = executor.ExecuteInsertReturning(
-                ctx.CreateInsertBuilder<ProbeItem>()
-                    .Values(new ProbeItem { Id = 1, Name = "alpha", Score = 10 })
-                    .Returning(x => x.Name));
+            ExecuteRaw(ctx, "create table probe_items (id integer primary key, name text not null, score integer not null)");
+            var inserted = ctx.CreateInsertBuilder<ProbeItem>()
+                .Values(new ProbeItem { Id = 1, Name = "alpha", Score = 10 })
+                .Returning(x => x.Name)
+                .ToList();
             if (inserted.Count != 1 || inserted[0] != "alpha")
                 throw new InvalidOperationException("insert returning mismatch");
 
-            var updated = executor.ExecuteUpdateReturning(
-                ctx.CreateUpdateBuilder<ProbeItem>()
-                    .Set(x => x.Score, 20)
-                    .Where(x => x.Id == 1)
-                    .Returning(x => x.Score));
+            var updated = ctx.CreateUpdateBuilder<ProbeItem>()
+                .Set(x => x.Score, 20)
+                .Where(x => x.Id == 1)
+                .Returning(x => x.Score)
+                .ToList();
             if (updated.Count != 1 || updated[0] != 20)
                 throw new InvalidOperationException("update returning mismatch");
 
-            var rows = executor.ToList<ProbeItem>(ctx, ctx.From<ProbeItem>().Where(x => x.Id == 1));
+            var rows = ctx.From<ProbeItem>().Where(x => x.Id == 1).ToList();
             if (rows.Count != 1 || rows[0].Name != "alpha" || rows[0].Score != 20)
                 throw new InvalidOperationException("typed read mismatch");
 
-            var deleted = executor.ExecuteDeleteReturning(
-                ctx.CreateDeleteBuilder<ProbeItem>()
-                    .Where(x => x.Id == 1)
-                    .Returning(x => x.Name));
+            var deleted = ctx.CreateDeleteBuilder<ProbeItem>()
+                .Where(x => x.Id == 1)
+                .Returning(x => x.Name)
+                .ToList();
             if (deleted.Count != 1 || deleted[0] != "alpha")
                 throw new InvalidOperationException("delete returning mismatch");
             Console.WriteLine("PROBE_TYPED_DML_PASS");
@@ -55,20 +55,20 @@ internal static class PgInlineProbeScenarios
 
         failures += Run("int-array", () =>
         {
-            Execute(executor, "create table probe_arrays (id integer primary key, scores integer[])");
-            Execute(executor, "insert into probe_arrays (id, scores) values (1, ARRAY[7,8,9]), (2, '{}'::integer[]), (3, null)");
-            executor.ExecuteRaw(
+            ExecuteRaw(ctx, "create table probe_arrays (id integer primary key, scores integer[])");
+            ExecuteRaw(ctx, "insert into probe_arrays (id, scores) values (1, ARRAY[7,8,9]), (2, '{}'::integer[]), (3, null)");
+            ExecuteRaw(ctx,
                 "insert into probe_arrays (id, scores) values (@id, @scores)",
                 new ProcedureParameter("id", 4),
                 new ProcedureParameter("scores", new[] { int.MaxValue, -5, int.MinValue }));
-            var matched = executor.ExecuteRaw(
+            using var matched = ctx.ExecuteRaw(
                 "select id from probe_arrays where scores = @scores",
                 new ProcedureParameter("scores", new[] { 7, 8, 9 }));
-            if (matched.RowCount != 1 || matched.Get<int>(0, 0) != 1)
+            var matchedIds = matched.Read<int>();
+            if (matchedIds.Count != 1 || matchedIds[0] != 1)
                 throw new InvalidOperationException("int[] parameter equality mismatch");
 
-            var rows = executor.ToList<ProbeArrayItem>(
-                ctx, ctx.From<ProbeArrayItem>().Where(x => x.Id >= 1 && x.Id <= 4));
+            var rows = ctx.From<ProbeArrayItem>().Where(x => x.Id >= 1 && x.Id <= 4).ToList();
             if (rows.Count != 4
                 || !(rows.Single(r => r.Id == 1).Scores ?? []).SequenceEqual(new[] { 7, 8, 9 })
                 || rows.Single(r => r.Id == 2).Scores is not { Length: 0 }
@@ -80,14 +80,13 @@ internal static class PgInlineProbeScenarios
 
         failures += Run("transaction-rollback", () =>
         {
-            using var transaction = executor.BeginNativeTransaction();
-            executor.ExecuteInsertReturning(
-                ctx.CreateInsertBuilder<ProbeItem>()
-                    .Values(new ProbeItem { Id = 9, Name = "rolled", Score = 1 })
-                    .Returning(x => x.Name),
-                transaction);
+            var transactions = (ITransactionManager)ctx;
+            using var transaction = transactions.BeginTransaction();
+            ctx.CreateInsertBuilder<ProbeItem>()
+                .Values(new ProbeItem { Id = 9, Name = "rolled", Score = 1 })
+                .Insert();
             transaction.Rollback();
-            var rows = executor.ToList<ProbeItem>(ctx, ctx.From<ProbeItem>().Where(x => x.Id == 9));
+            var rows = ctx.From<ProbeItem>().Where(x => x.Id == 9).ToList();
             if (rows.Count != 0)
                 throw new InvalidOperationException("rollback did not discard the insert");
             Console.WriteLine("PROBE_TX_PASS");
@@ -111,11 +110,9 @@ internal static class PgInlineProbeScenarios
         }
     }
 
-    private static void Execute(PgInlinePostgresExecutor executor, string sql)
+    private static void ExecuteRaw(PgInlineDataContext ctx, string sql, params ProcedureParameter[] parameters)
     {
-        // The executor's raw-SQL execution surface used by the test harness seeds the schema;
-        // it goes through the same public raw path as the scenarios themselves.
-        executor.ExecuteRaw(sql);
+        using var result = parameters.Length == 0 ? ctx.ExecuteRaw(sql) : ctx.ExecuteRaw(sql, parameters);
     }
 }
 

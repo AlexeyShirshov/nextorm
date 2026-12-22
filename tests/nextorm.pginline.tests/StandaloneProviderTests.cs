@@ -15,20 +15,21 @@ public sealed class StandaloneProviderTests
         var dataDirectory = Directory.CreateTempSubdirectory("nextorm-pginline-");
         try
         {
-            using var executor = new PgInlinePostgresExecutor(dataDirectory.FullName);
-            using var context = new PostgresSqlDataContext(new DataContextBuilder());
-            executor.Scalar<int>("select pg_backend_pid()").Should().Be(Environment.ProcessId);
-            executor.Execute("create table standalone_items (id integer primary key, name text not null)");
+            using var context = (PgInlineDataContext)new DataContextBuilder()
+                .UsePgInline(dataDirectory.FullName)
+                .CreateDataContext();
+            context.Engine.Scalar<int>("select pg_backend_pid()").Should().Be(Environment.ProcessId);
+            context.Engine.Execute("create table standalone_items (id integer primary key, name text not null)");
 
             var expected = new Item { Id = 10, Name = "standalone" };
-            var insert = context.CreateInsertBuilder<Item>().Values(expected).Returning();
-            executor.ExecuteInsertReturning(insert).Should().ContainSingle().Which.Should().BeEquivalentTo(expected);
+            context.CreateInsertBuilder<Item>().Values(expected).Returning().ToList()
+                .Should().ContainSingle().Which.Should().BeEquivalentTo(expected);
 
             var id = expected.Id;
             var query = context.From<Item>().Where(x => x.Id == id);
-            executor.ToList<Item>(context, query).Should().ContainSingle().Which.Should().BeEquivalentTo(expected);
+            query.ToList().Should().ContainSingle().Which.Should().BeEquivalentTo(expected);
             id++;
-            executor.ToList<Item>(context, query).Should().BeEmpty();
+            query.ToList().Should().BeEmpty();
         }
         finally
         {

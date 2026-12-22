@@ -24,7 +24,7 @@ namespace NextORM.Postgres;
 /// disposal rolls an active transaction back asynchronously and preserves an outcome already chosen
 /// explicitly. The handle is not thread-safe, mirroring the underlying session.
 /// </remarks>
-public sealed class PgInlinePostgresTransaction : IDisposable, IAsyncDisposable
+internal sealed class PgInlinePostgresTransaction : IDisposable, IAsyncDisposable
 {
     private readonly PgInlinePostgresExecutor _owner;
     private readonly global::PgInline.PgTransaction _inner;

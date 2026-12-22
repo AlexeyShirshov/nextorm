@@ -114,6 +114,7 @@ or [export JSON with native COPY](connecting-providers/postgres.md#native-json-c
 - [libSQL](connecting-providers/libsql.md) — run SQL on a remote server or use a local replica with a compatible sync server.
 - [SQL Server](connecting-providers/sqlserver.md)
 - [PostgreSQL](connecting-providers/postgres.md)
+- [PgInline](connecting-providers/pginline.md) — run queries on embedded PostgreSQL in your process, without Npgsql.
 - [MySQL](connecting-providers/mysql.md)
 - [MariaDB](connecting-providers/mariadb.md)
 - [ClickHouse](connecting-providers/clickhouse.md)
@@ -169,6 +170,7 @@ To install a provider for your data source, run the corresponding command:
 - `dotnet add package nextorm.libsql`
 - `dotnet add package nextorm.postgres`
 - `dotnet add package nextorm.postgres.sql` (PostgreSQL SQL dialect without a driver)
+- `dotnet add package nextorm.pginline` (embedded PostgreSQL without Npgsql)
 - `dotnet add package nextorm.mysql`
 - `dotnet add package nextorm.mariadb`
 - `dotnet add package nextorm.clickhouse`

@@ -134,6 +134,8 @@
       href: connecting-providers/sqlserver.md
     - name: PostgreSQL
       href: connecting-providers/postgres.md
+    - name: PgInline
+      href: connecting-providers/pginline.md
     - name: MySQL
       href: connecting-providers/mysql.md
     - name: MariaDB

@@ -4474,7 +4474,7 @@ public class PgInlinePostgresExecutorTests
     /// cases are filtered by the seeded keys and insert cases use fresh keys (44+); the temp
     /// data directory is reclaimed with the OS temp tree.
     /// </summary>
-    private sealed class PgInlineHarness
+    internal sealed class PgInlineHarness
     {
         private static readonly Lazy<PgInlineHarness> SharedLazy = new(
             () => new PgInlineHarness(),

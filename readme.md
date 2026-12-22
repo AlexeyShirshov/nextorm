@@ -24,9 +24,10 @@ without requiring an entity class.
 * **Zero materialization** — read directly from a `DbDataReader` or
   [stream JSON or CSV](https://alexeyshirshov.github.io/nextorm/guide/30-streaming-data.html)
   without creating a result object for each row.
-* **Data source providers** — SQL providers for SQLite, libSQL, SQL Server, PostgreSQL, MySQL,
-  MariaDB, and ClickHouse; document operations for MongoDB; read-only queries for Valkey Search,
-  local CSV and Excel files, and OData v4 services; and a built-in in-memory provider.
+* **Data source providers** — SQL providers for SQLite, libSQL, SQL Server, PostgreSQL (including
+  embedded PostgreSQL through PgInline), MySQL, MariaDB, and ClickHouse; document operations
+  for MongoDB; read-only queries for Valkey Search, local CSV and Excel files, and OData v4
+  services; and a built-in in-memory provider.
 * **PostgreSQL 19** — use [`INSERT … ON CONFLICT DO SELECT`](https://alexeyshirshov.github.io/nextorm/guide/17-insert-statement.html#postgresql-19-insert-or-return-an-existing-row)
   to insert or return an existing row, set `IGNORE NULLS` or `RESPECT NULLS` on supported
   window functions, and export JSON with native `COPY`.
@@ -62,6 +63,7 @@ Choose a provider package for your data source:
 | [`nextorm.libsql`](https://www.nuget.org/packages/nextorm.libsql) | [libSQL](https://alexeyshirshov.github.io/nextorm/connecting-providers/libsql.html): remote SQL or a local replica | [`Turso.Data.Sqlite.Provider`](https://www.nuget.org/packages/Turso.Data.Sqlite.Provider) |
 | [`nextorm.sqlserver`](https://www.nuget.org/packages/nextorm.sqlserver) | [SQL Server](https://alexeyshirshov.github.io/nextorm/connecting-providers/sqlserver.html) | [`Microsoft.Data.SqlClient`](https://www.nuget.org/packages/Microsoft.Data.SqlClient) |
 | [`nextorm.postgres`](https://www.nuget.org/packages/nextorm.postgres) | [PostgreSQL](https://alexeyshirshov.github.io/nextorm/connecting-providers/postgres.html) | [`Npgsql`](https://www.nuget.org/packages/Npgsql) |
+| [`nextorm.pginline`](https://www.nuget.org/packages/nextorm.pginline) | [PgInline](https://alexeyshirshov.github.io/nextorm/connecting-providers/pginline.html): embedded PostgreSQL in-process | [`PgInline`](https://www.nuget.org/packages/PgInline) |
 | [`nextorm.mysql`](https://www.nuget.org/packages/nextorm.mysql) | [MySQL](https://alexeyshirshov.github.io/nextorm/connecting-providers/mysql.html) | [`MySqlConnector`](https://www.nuget.org/packages/MySqlConnector) |
 | [`nextorm.mariadb`](https://www.nuget.org/packages/nextorm.mariadb) | [MariaDB](https://alexeyshirshov.github.io/nextorm/connecting-providers/mariadb.html) | [`MySqlConnector`](https://www.nuget.org/packages/MySqlConnector) |
 | [`nextorm.clickhouse`](https://www.nuget.org/packages/nextorm.clickhouse) | [ClickHouse](https://alexeyshirshov.github.io/nextorm/connecting-providers/clickhouse.html) | [`ClickHouse.Driver`](https://www.nuget.org/packages/ClickHouse.Driver) |
