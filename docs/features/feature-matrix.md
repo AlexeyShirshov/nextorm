@@ -178,27 +178,27 @@ For additional SQL operations and dialect details, see the
 
 A category describes what an API does. For example, `GroupBy` belongs to
 `query.compose` even when a provider rejects grouping. The classification has
-17 categories, including native data source APIs.
+17 categories, including native data source APIs. The counts below sum to the 97 catalogued features; `provider.native` adds none.
 
-| API area | Category | Scope |
-|---|---|---|
-| Query | `query.compose` | Sources, builders, joins, filters, grouping, sorting, projections, subqueries, common table expressions, windows, sets, relationship loading, and vector queries |
-| Query | `query.execute` | `QueryCommand` operations, prepared commands, results and scalars, asynchronous enumeration, cancellation, JSON and CSV export, and streams |
-| Query | `query.functions` | `SqlFunctions.Sql.*` (`CommonFunctions`) and other shared function markers, such as `VectorDistance` |
-| Query | `query.linq` | `IQueryable`, `IRepository`, `RepositoryContext`, and repository operators |
-| Query | `query.sql` | `FromSql`, `WithSql`, `PrepareFromSql`, `ToSql`, SQL parameters, and built-in SQL forms |
-| Shared data services | `data.context` | Context registration, dependency injection, `DataContextBuilder`, and resource ownership and disposal |
-| Shared data services | `data.mapping` | Models, attributes, metadata, relationships, entity filters, columns, converters, and mapping variants |
-| Shared data services | `data.routing` | Topologies, routes, host pinning, shards, buckets, and fan-out |
-| Shared data services | `data.observation` | Interceptors, preparation diagnostics, logging, and access policies |
-| Data operations | `data.write` | Insert, update, delete, merge, bulk insert, `Returning`, and `OutputInto` |
-| Data operations | `data.schema` | Tables, temporary tables and views, truncate, migration history, and design-time migration APIs |
-| Data operations | `data.commands` | Batches, stored procedures, table-valued parameters, and SQL commands outside `QueryCommand` |
-| Data operations | `data.sessions` | Transactions and savepoints through `ITransactionManager` |
-| Specialized APIs | `provider.native` | Provider-specific functions, driver types, context APIs, OData, file queries, and Valkey Search |
-| Specialized APIs | `spi.engine` | Engine extension contracts for planning, execution, materialization, query components, expressions, visitors, and dialect rendering |
-| Specialized APIs | `package.extensions` | `nextorm.extensions` operators, including `SelectGroup` and extreme-row selection |
-| Specialized APIs | `package.integration` | EF Core, LINQPad, and EDM export. The migrations command-line interface is separate from the CLR APIs. |
+| API area | Category | Scope | Features |
+|---|---|---||
+| Query | `query.compose` | Sources, builders, joins, filters, grouping, sorting, projections, subqueries, common table expressions, windows, sets, relationship loading, and vector queries | **24 features:** [`QCC-001`](index.md#qcc-001), [`QCC-002`](index.md#qcc-002), [`QCC-003`](index.md#qcc-003), [`QCC-004`](index.md#qcc-004), [`QCC-005`](index.md#qcc-005), [`QCC-006`](index.md#qcc-006), [`QCC-007`](index.md#qcc-007), [`QCC-008`](index.md#qcc-008), [`QCC-009`](index.md#qcc-009), [`QCC-010`](index.md#qcc-010), [`QCC-011`](index.md#qcc-011), [`QCC-012`](index.md#qcc-012), [`QCC-013`](index.md#qcc-013), [`QCC-014`](index.md#qcc-014), [`QCC-015`](index.md#qcc-015), [`QCC-016`](index.md#qcc-016), [`QCC-017`](index.md#qcc-017), [`QCC-018`](index.md#qcc-018), [`QCC-019`](index.md#qcc-019), [`QCC-020`](index.md#qcc-020), [`QCC-021`](index.md#qcc-021), [`QCC-022`](index.md#qcc-022), [`QCC-023`](index.md#qcc-023), [`QCC-024`](index.md#qcc-024) |
+| Query | `query.execute` | `QueryCommand` operations, prepared commands, results and scalars, asynchronous enumeration, cancellation, JSON and CSV export, and streams | **7 features:** [`QEX-001`](index.md#qex-001), [`QEX-002`](index.md#qex-002), [`QEX-003`](index.md#qex-003), [`QEX-004`](index.md#qex-004), [`QEX-005`](index.md#qex-005), [`QEX-006`](index.md#qex-006), [`QEX-007`](index.md#qex-007) |
+| Query | `query.functions` | `SqlFunctions.Sql.*` (`CommonFunctions`) and other shared function markers, such as `VectorDistance` | **6 features:** [`QFN-001`](index.md#qfn-001), [`QFN-002`](index.md#qfn-002), [`QFN-003`](index.md#qfn-003), [`QFN-004`](index.md#qfn-004), [`QFN-005`](index.md#qfn-005), [`QFN-006`](index.md#qfn-006) |
+| Query | `query.linq` | `IQueryable`, `IRepository`, `RepositoryContext`, and repository operators | **3 features:** [`QLN-001`](index.md#qln-001), [`QLN-002`](index.md#qln-002), [`QLN-003`](index.md#qln-003) |
+| Query | `query.sql` | `FromSql`, `WithSql`, `PrepareFromSql`, `ToSql`, SQL parameters, and built-in SQL forms | **3 features:** [`QSL-001`](index.md#qsl-001), [`QSL-002`](index.md#qsl-002), [`QSL-003`](index.md#qsl-003) |
+| Shared data services | `data.context` | Context registration, dependency injection, `DataContextBuilder`, and resource ownership and disposal | **4 features:** [`DCX-001`](index.md#dcx-001), [`DCX-002`](index.md#dcx-002), [`DCX-003`](index.md#dcx-003), [`DCX-004`](index.md#dcx-004) |
+| Shared data services | `data.mapping` | Models, attributes, metadata, relationships, entity filters, columns, converters, and mapping variants | **3 features:** [`DMP-001`](index.md#dmp-001), [`DMP-002`](index.md#dmp-002), [`DMP-003`](index.md#dmp-003) |
+| Shared data services | `data.routing` | Topologies, routes, host pinning, shards, buckets, and fan-out | **3 features:** [`DRT-001`](index.md#drt-001), [`DRT-002`](index.md#drt-002), [`DRT-003`](index.md#drt-003) |
+| Shared data services | `data.observation` | Interceptors, preparation diagnostics, logging, and access policies | **5 features:** [`DOB-001`](index.md#dob-001), [`DOB-002`](index.md#dob-002), [`DOB-003`](index.md#dob-003), [`DOB-004`](index.md#dob-004), [`DOB-005`](index.md#dob-005) |
+| Data operations | `data.write` | Insert, update, delete, merge, bulk insert, `Returning`, and `OutputInto` | **13 features:** [`DWR-001`](index.md#dwr-001), [`DWR-002`](index.md#dwr-002), [`DWR-003`](index.md#dwr-003), [`DWR-004`](index.md#dwr-004), [`DWR-005`](index.md#dwr-005), [`DWR-006`](index.md#dwr-006), [`DWR-007`](index.md#dwr-007), [`DWR-008`](index.md#dwr-008), [`DWR-009`](index.md#dwr-009), [`DWR-010`](index.md#dwr-010), [`DWR-011`](index.md#dwr-011), [`DWR-012`](index.md#dwr-012), [`DWR-013`](index.md#dwr-013) |
+| Data operations | `data.schema` | Tables, temporary tables and views, truncate, migration history, and design-time migration APIs | **6 features:** [`DSC-001`](index.md#dsc-001), [`DSC-002`](index.md#dsc-002), [`DSC-003`](index.md#dsc-003), [`DSC-004`](index.md#dsc-004), [`DSC-005`](index.md#dsc-005), [`DSC-006`](index.md#dsc-006) |
+| Data operations | `data.commands` | Batches, stored procedures, table-valued parameters, and SQL commands outside `QueryCommand` | **5 features:** [`DCM-001`](index.md#dcm-001), [`DCM-002`](index.md#dcm-002), [`DCM-003`](index.md#dcm-003), [`DCM-004`](index.md#dcm-004), [`DCM-005`](index.md#dcm-005) |
+| Data operations | `data.sessions` | Transactions and savepoints through `ITransactionManager` | **4 features:** [`DSS-001`](index.md#dss-001), [`DSS-002`](index.md#dss-002), [`DSS-003`](index.md#dss-003), [`DSS-004`](index.md#dss-004) |
+| Specialized APIs | `provider.native` | Provider-specific functions, driver types, context APIs, OData, file queries, and Valkey Search | **0 features** — native provider APIs are not part of the catalog |
+| Specialized APIs | `spi.engine` | Engine extension contracts for planning, execution, materialization, query components, expressions, visitors, and dialect rendering | **3 features:** [`SPE-001`](index.md#spe-001), [`SPE-002`](index.md#spe-002), [`SPE-003`](index.md#spe-003) |
+| Specialized APIs | `package.extensions` | `nextorm.extensions` operators, including `SelectGroup` and extreme-row selection | **3 features:** [`PEX-001`](index.md#pex-001), [`PEX-002`](index.md#pex-002), [`PEX-003`](index.md#pex-003) |
+| Specialized APIs | `package.integration` | EF Core, LINQPad, and EDM export. The migrations command-line interface is separate from the CLR APIs. | **5 features:** [`PIN-001`](index.md#pin-001), [`PIN-002`](index.md#pin-002), [`PIN-003`](index.md#pin-003), [`PIN-004`](index.md#pin-004), [`PIN-005`](index.md#pin-005) |
 
 The **target Query contract** covers built-in `QueryCommand` operations, all
 `SqlFunctions.Sql.*` functions, and C# constructs that NextORM translates to SQL.

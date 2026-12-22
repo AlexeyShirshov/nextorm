@@ -182,27 +182,27 @@ Virtual DBMS — группа источников, к которым NextORM п
 
 Категория показывает назначение API. Например, `GroupBy` относится к `query.compose`,
 даже если конкретный провайдер отклоняет группировку. В классификации 17 категорий,
-включая нативные API источников.
+включая нативные API источников. Числа ниже в сумме дают 97 фич каталога; у `provider.native` фич каталога нет.
 
-| Область API | Категория | Что входит |
-|---|---|---|
-| Query | `query.compose` — построение и композиция | Источники `From`, `EntityBuilder`, соединения, фильтры, группировка, сортировка, проекции, подзапросы, CTE, окна, множества, загрузка связей, векторные запросы |
-| Query | `query.execute` — выполнение | Пользовательские операции `QueryCommand`, подготовленные команды, готовые результаты и скаляры, асинхронное перечисление, отмена, JSON/CSV, чтение потоков |
-| Query | `query.functions` — общие функции | Вся ветка `SqlFunctions.Sql.*` (`CommonFunctions`), а также другие общие маркеры функций, например `VectorDistance` |
-| Query | `query.linq` — LINQ и репозитории | `IQueryable`-интеграция, `IRepository`, `RepositoryContext`, операторы репозитория |
-| Query | `query.sql` — SQL в запросах | `FromSql`, `WithSql`, `PrepareFromSql`, `ToSql`, параметры текстового представления запроса и встроенные SQL-формы |
-| Общие сервисы Data | `data.context` — создание и жизнь контекста | Регистрация, DI, конфигурация `DataContextBuilder`, владение ресурсом источника и его освобождение |
-| Общие сервисы Data | `data.mapping` — сопоставление данных | Модели, атрибуты, метаданные, связи, фильтры сущностей, колонки, конвертеры и сопоставление вариантов |
-| Общие сервисы Data | `data.routing` — маршрутизация и шардирование | Топологии, маршруты, привязка к узлу, шарды, бакеты, fan-out |
-| Общие сервисы Data | `data.observation` — наблюдение и политики | Перехватчики, наблюдение за подготовкой, журналирование и политики доступа |
-| Надстройка Data | `data.write` — изменения данных | Insert, update, delete, merge, bulk, `Returning` и `OutputInto` |
-| Надстройка Data | `data.schema` — схема и миграции | Создание таблиц, временные таблицы и представления, truncate, история и API design-time миграций |
-| Надстройка Data | `data.commands` — выполнение команд | Пакеты, процедуры, табличные параметры, исполнение SQL-команд вне `QueryCommand` |
-| Надстройка Data | `data.sessions` — управление сеансом | Транзакционный контракт контекста (`ITransactionManager`) |
-| Специализированные API | `provider.native` — API источников | Нативные функции провайдеров, типы драйверов, особенности контекстов, OData, файловые запросы и Valkey Search |
-| Специализированные API | `spi.engine` — контракты расширения движка | Роли планировщика, исполнителя и материализатора, компоненты запроса, выражения, посетители и рендереры диалектов |
-| Специализированные API | `package.extensions` — операторы дополнительного пакета | `nextorm.extensions`, включая `SelectGroup` и операторы экстремальных строк |
-| Специализированные API | `package.integration` — адаптеры и инструменты | EF Core, LINQPad и генерация EDM. Командный интерфейс миграций учтён отдельно от CLR-символов |
+| Область API | Категория | Что входит | Фичи |
+|---|---|---||
+| Query | `query.compose` — построение и композиция | Источники `From`, `EntityBuilder`, соединения, фильтры, группировка, сортировка, проекции, подзапросы, CTE, окна, множества, загрузка связей, векторные запросы | **24 фичи:** [`QCC-001`](index.md#qcc-001), [`QCC-002`](index.md#qcc-002), [`QCC-003`](index.md#qcc-003), [`QCC-004`](index.md#qcc-004), [`QCC-005`](index.md#qcc-005), [`QCC-006`](index.md#qcc-006), [`QCC-007`](index.md#qcc-007), [`QCC-008`](index.md#qcc-008), [`QCC-009`](index.md#qcc-009), [`QCC-010`](index.md#qcc-010), [`QCC-011`](index.md#qcc-011), [`QCC-012`](index.md#qcc-012), [`QCC-013`](index.md#qcc-013), [`QCC-014`](index.md#qcc-014), [`QCC-015`](index.md#qcc-015), [`QCC-016`](index.md#qcc-016), [`QCC-017`](index.md#qcc-017), [`QCC-018`](index.md#qcc-018), [`QCC-019`](index.md#qcc-019), [`QCC-020`](index.md#qcc-020), [`QCC-021`](index.md#qcc-021), [`QCC-022`](index.md#qcc-022), [`QCC-023`](index.md#qcc-023), [`QCC-024`](index.md#qcc-024) |
+| Query | `query.execute` — выполнение | Пользовательские операции `QueryCommand`, подготовленные команды, готовые результаты и скаляры, асинхронное перечисление, отмена, JSON/CSV, чтение потоков | **7 фич:** [`QEX-001`](index.md#qex-001), [`QEX-002`](index.md#qex-002), [`QEX-003`](index.md#qex-003), [`QEX-004`](index.md#qex-004), [`QEX-005`](index.md#qex-005), [`QEX-006`](index.md#qex-006), [`QEX-007`](index.md#qex-007) |
+| Query | `query.functions` — общие функции | Вся ветка `SqlFunctions.Sql.*` (`CommonFunctions`), а также другие общие маркеры функций, например `VectorDistance` | **6 фич:** [`QFN-001`](index.md#qfn-001), [`QFN-002`](index.md#qfn-002), [`QFN-003`](index.md#qfn-003), [`QFN-004`](index.md#qfn-004), [`QFN-005`](index.md#qfn-005), [`QFN-006`](index.md#qfn-006) |
+| Query | `query.linq` — LINQ и репозитории | `IQueryable`-интеграция, `IRepository`, `RepositoryContext`, операторы репозитория | **3 фичи:** [`QLN-001`](index.md#qln-001), [`QLN-002`](index.md#qln-002), [`QLN-003`](index.md#qln-003) |
+| Query | `query.sql` — SQL в запросах | `FromSql`, `WithSql`, `PrepareFromSql`, `ToSql`, параметры текстового представления запроса и встроенные SQL-формы | **3 фичи:** [`QSL-001`](index.md#qsl-001), [`QSL-002`](index.md#qsl-002), [`QSL-003`](index.md#qsl-003) |
+| Общие сервисы Data | `data.context` — создание и жизнь контекста | Регистрация, DI, конфигурация `DataContextBuilder`, владение ресурсом источника и его освобождение | **4 фичи:** [`DCX-001`](index.md#dcx-001), [`DCX-002`](index.md#dcx-002), [`DCX-003`](index.md#dcx-003), [`DCX-004`](index.md#dcx-004) |
+| Общие сервисы Data | `data.mapping` — сопоставление данных | Модели, атрибуты, метаданные, связи, фильтры сущностей, колонки, конвертеры и сопоставление вариантов | **3 фичи:** [`DMP-001`](index.md#dmp-001), [`DMP-002`](index.md#dmp-002), [`DMP-003`](index.md#dmp-003) |
+| Общие сервисы Data | `data.routing` — маршрутизация и шардирование | Топологии, маршруты, привязка к узлу, шарды, бакеты, fan-out | **3 фичи:** [`DRT-001`](index.md#drt-001), [`DRT-002`](index.md#drt-002), [`DRT-003`](index.md#drt-003) |
+| Общие сервисы Data | `data.observation` — наблюдение и политики | Перехватчики, наблюдение за подготовкой, журналирование и политики доступа | **5 фич:** [`DOB-001`](index.md#dob-001), [`DOB-002`](index.md#dob-002), [`DOB-003`](index.md#dob-003), [`DOB-004`](index.md#dob-004), [`DOB-005`](index.md#dob-005) |
+| Надстройка Data | `data.write` — изменения данных | Insert, update, delete, merge, bulk, `Returning` и `OutputInto` | **13 фич:** [`DWR-001`](index.md#dwr-001), [`DWR-002`](index.md#dwr-002), [`DWR-003`](index.md#dwr-003), [`DWR-004`](index.md#dwr-004), [`DWR-005`](index.md#dwr-005), [`DWR-006`](index.md#dwr-006), [`DWR-007`](index.md#dwr-007), [`DWR-008`](index.md#dwr-008), [`DWR-009`](index.md#dwr-009), [`DWR-010`](index.md#dwr-010), [`DWR-011`](index.md#dwr-011), [`DWR-012`](index.md#dwr-012), [`DWR-013`](index.md#dwr-013) |
+| Надстройка Data | `data.schema` — схема и миграции | Создание таблиц, временные таблицы и представления, truncate, история и API design-time миграций | **6 фич:** [`DSC-001`](index.md#dsc-001), [`DSC-002`](index.md#dsc-002), [`DSC-003`](index.md#dsc-003), [`DSC-004`](index.md#dsc-004), [`DSC-005`](index.md#dsc-005), [`DSC-006`](index.md#dsc-006) |
+| Надстройка Data | `data.commands` — выполнение команд | Пакеты, процедуры, табличные параметры, исполнение SQL-команд вне `QueryCommand` | **5 фич:** [`DCM-001`](index.md#dcm-001), [`DCM-002`](index.md#dcm-002), [`DCM-003`](index.md#dcm-003), [`DCM-004`](index.md#dcm-004), [`DCM-005`](index.md#dcm-005) |
+| Надстройка Data | `data.sessions` — управление сеансом | Транзакционный контракт контекста (`ITransactionManager`) | **4 фичи:** [`DSS-001`](index.md#dss-001), [`DSS-002`](index.md#dss-002), [`DSS-003`](index.md#dss-003), [`DSS-004`](index.md#dss-004) |
+| Специализированные API | `provider.native` — API источников | Нативные функции провайдеров, типы драйверов, особенности контекстов, OData, файловые запросы и Valkey Search | **0 фич** — нативные API провайдеров не входят в каталог |
+| Специализированные API | `spi.engine` — контракты расширения движка | Роли планировщика, исполнителя и материализатора, компоненты запроса, выражения, посетители и рендереры диалектов | **3 фичи:** [`SPE-001`](index.md#spe-001), [`SPE-002`](index.md#spe-002), [`SPE-003`](index.md#spe-003) |
+| Специализированные API | `package.extensions` — операторы дополнительного пакета | `nextorm.extensions`, включая `SelectGroup` и операторы экстремальных строк | **3 фичи:** [`PEX-001`](index.md#pex-001), [`PEX-002`](index.md#pex-002), [`PEX-003`](index.md#pex-003) |
+| Специализированные API | `package.integration` — адаптеры и инструменты | EF Core, LINQPad и генерация EDM. Командный интерфейс миграций учтён отдельно от CLR-символов | **5 фич:** [`PIN-001`](index.md#pin-001), [`PIN-002`](index.md#pin-002), [`PIN-003`](index.md#pin-003), [`PIN-004`](index.md#pin-004), [`PIN-005`](index.md#pin-005) |
 
 **Целевой базовый контракт Query** охватывает встроенные операции `QueryCommand`,
 все `SqlFunctions.Sql.*` и конструкции C#, которые NextORM транслирует в SQL.
