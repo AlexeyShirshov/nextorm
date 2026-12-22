@@ -518,26 +518,180 @@ Approximate требует положительный `topK`, прямой фи�
 
 ## Поддерживаемые фичи
 
-Эта таблица перечисляет фичи, отмеченные для этого провайдера в [матрице фичей](../features/feature-matrix.md). По коду можно открыть описание и гайд.
+В [реестре фич по провайдерам](../features/provider-registry.md) суффикс `MSSQL`
+обозначает этот провайдер. В таблицах перечислены его фичи из [матрицы](../features/feature-matrix.md).
+Требования к версиям и режимам см. в [условиях поддержки](../features/feature-matrix.md#условия-поддержки).
 
-| Категория | Коды фичей |
-| --- | --- |
-| Построение и композиция запросов | [`QCC-001`](../features/index.md#qcc-001), [`QCC-002`](../features/index.md#qcc-002), [`QCC-003`](../features/index.md#qcc-003), [`QCC-004`](../features/index.md#qcc-004), [`QCC-005`](../features/index.md#qcc-005), [`QCC-006`](../features/index.md#qcc-006), [`QCC-007`](../features/index.md#qcc-007), [`QCC-008`](../features/index.md#qcc-008), [`QCC-009`](../features/index.md#qcc-009), [`QCC-010`](../features/index.md#qcc-010), [`QCC-011`](../features/index.md#qcc-011), [`QCC-012`](../features/index.md#qcc-012), [`QCC-013`](../features/index.md#qcc-013), [`QCC-014`](../features/index.md#qcc-014), [`QCC-016`](../features/index.md#qcc-016), [`QCC-018`](../features/index.md#qcc-018), [`QCC-019`](../features/index.md#qcc-019), [`QCC-020`](../features/index.md#qcc-020), [`QCC-021`](../features/index.md#qcc-021), [`QCC-022`](../features/index.md#qcc-022), [`QCC-023`](../features/index.md#qcc-023), [`QCC-024`](../features/index.md#qcc-024) |
-| Выполнение запросов | [`QEX-001`](../features/index.md#qex-001), [`QEX-002`](../features/index.md#qex-002), [`QEX-003`](../features/index.md#qex-003), [`QEX-004`](../features/index.md#qex-004), [`QEX-005`](../features/index.md#qex-005), [`QEX-006`](../features/index.md#qex-006), [`QEX-007`](../features/index.md#qex-007) |
-| Функции запросов | [`QFN-001`](../features/index.md#qfn-001), [`QFN-002`](../features/index.md#qfn-002), [`QFN-003`](../features/index.md#qfn-003), [`QFN-004`](../features/index.md#qfn-004), [`QFN-005`](../features/index.md#qfn-005), [`QFN-006`](../features/index.md#qfn-006) |
-| LINQ и репозитории | [`QLN-001`](../features/index.md#qln-001), [`QLN-002`](../features/index.md#qln-002), [`QLN-003`](../features/index.md#qln-003) |
-| SQL в запросах | [`QSL-001`](../features/index.md#qsl-001), [`QSL-002`](../features/index.md#qsl-002), [`QSL-003`](../features/index.md#qsl-003) |
-| Контексты данных | [`DCX-001`](../features/index.md#dcx-001), [`DCX-002`](../features/index.md#dcx-002), [`DCX-003`](../features/index.md#dcx-003), [`DCX-004`](../features/index.md#dcx-004) |
-| Сопоставление данных | [`DMP-001`](../features/index.md#dmp-001), [`DMP-002`](../features/index.md#dmp-002), [`DMP-003`](../features/index.md#dmp-003) |
-| Маршрутизация и шардирование | [`DRT-001`](../features/index.md#drt-001), [`DRT-002`](../features/index.md#drt-002), [`DRT-003`](../features/index.md#drt-003) |
-| Наблюдение и политики доступа | [`DOB-001`](../features/index.md#dob-001), [`DOB-002`](../features/index.md#dob-002), [`DOB-003`](../features/index.md#dob-003), [`DOB-004`](../features/index.md#dob-004), [`DOB-005`](../features/index.md#dob-005) |
-| Изменение данных | [`DWR-001`](../features/index.md#dwr-001), [`DWR-002`](../features/index.md#dwr-002), [`DWR-003`](../features/index.md#dwr-003), [`DWR-004`](../features/index.md#dwr-004), [`DWR-005`](../features/index.md#dwr-005), [`DWR-006`](../features/index.md#dwr-006), [`DWR-007`](../features/index.md#dwr-007), [`DWR-008`](../features/index.md#dwr-008), [`DWR-009`](../features/index.md#dwr-009), [`DWR-010`](../features/index.md#dwr-010), [`DWR-011`](../features/index.md#dwr-011), [`DWR-012`](../features/index.md#dwr-012), [`DWR-013`](../features/index.md#dwr-013) |
-| Схема и миграции | [`DSC-001`](../features/index.md#dsc-001), [`DSC-003`](../features/index.md#dsc-003), [`DSC-005`](../features/index.md#dsc-005), [`DSC-006`](../features/index.md#dsc-006) |
-| Команды и пакеты | [`DCM-001`](../features/index.md#dcm-001), [`DCM-002`](../features/index.md#dcm-002), [`DCM-003`](../features/index.md#dcm-003), [`DCM-004`](../features/index.md#dcm-004) |
-| Транзакции и точки сохранения | [`DSS-001`](../features/index.md#dss-001), [`DSS-002`](../features/index.md#dss-002), [`DSS-003`](../features/index.md#dss-003) |
-| Расширение движка | [`SPE-001`](../features/index.md#spe-001), [`SPE-002`](../features/index.md#spe-002), [`SPE-003`](../features/index.md#spe-003) |
-| Операторы пакета расширений | [`PEX-001`](../features/index.md#pex-001), [`PEX-002`](../features/index.md#pex-002), [`PEX-003`](../features/index.md#pex-003) |
-| Интеграции и инструменты | [`PIN-001`](../features/index.md#pin-001), [`PIN-002`](../features/index.md#pin-002), [`PIN-003`](../features/index.md#pin-003), [`PIN-004`](../features/index.md#pin-004), [`PIN-005`](../features/index.md#pin-005) |
+### Построение и композиция запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qcc-001-mssql"></a>[`QCC-001-MSSQL`](#qcc-001-mssql) | [Фильтр `Where` по сравнению свойства со значением](../features/index.md#qcc-001) | [Найдите заказы по статусу](../guide/03-filtering-where.md#найдите-заказы-по-статусу) |
+| <a id="qcc-002-mssql"></a>[`QCC-002-MSSQL`](#qcc-002-mssql) | [Фильтр с `??` над nullable-свойством](../features/index.md#qcc-002) | [COALESCE (??) и CAST](../scalar-functions/04-conditionals-and-conversion.md) |
+| <a id="qcc-003-mssql"></a>[`QCC-003-MSSQL`](#qcc-003-mssql) | [Проекция `Select` сопоставленных свойств](../features/index.md#qcc-003) | [Выберите нужные поля](../guide/02-projections.md#выберите-нужные-поля) |
+| <a id="qcc-004-mssql"></a>[`QCC-004-MSSQL`](#qcc-004-mssql) | [Сортировка `OrderBy` по сопоставленному полю](../features/index.md#qcc-004) | [Сортировка и постраничная выборка](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-005-mssql"></a>[`QCC-005-MSSQL`](#qcc-005-mssql) | [Пагинация `Offset` + `Limit`](../features/index.md#qcc-005) | [Сортировка и постраничная выборка](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-006-mssql"></a>[`QCC-006-MSSQL`](#qcc-006-mssql) | [Соединение `INNER JOIN`](../features/index.md#qcc-006) | [Внутреннее соединение](../guide/04-joins.md#внутреннее-соединение) |
+| <a id="qcc-007-mssql"></a>[`QCC-007-MSSQL`](#qcc-007-mssql) | [Соединение `LEFT JOIN`](../features/index.md#qcc-007) | [Внешние соединения](../guide/04-joins.md#внешние-соединения) |
+| <a id="qcc-008-mssql"></a>[`QCC-008-MSSQL`](#qcc-008-mssql) | [Соединение `RIGHT JOIN`](../features/index.md#qcc-008) | [Внешние соединения](../guide/04-joins.md#внешние-соединения) |
+| <a id="qcc-009-mssql"></a>[`QCC-009-MSSQL`](#qcc-009-mssql) | [Соединение `FULL JOIN`](../features/index.md#qcc-009) | [Внешние соединения](../guide/04-joins.md#внешние-соединения) |
+| <a id="qcc-010-mssql"></a>[`QCC-010-MSSQL`](#qcc-010-mssql) | [Соединение `CROSS JOIN`](../features/index.md#qcc-010) | [Перекрёстное соединение](../guide/04-joins.md#перекрёстное-соединение) |
+| <a id="qcc-011-mssql"></a>[`QCC-011-MSSQL`](#qcc-011-mssql) | [Группировка по полю и подсчёт строк в группе](../features/index.md#qcc-011) | [GroupBy](../guide/05-grouping-and-aggregates.md#groupby) |
+| <a id="qcc-012-mssql"></a>[`QCC-012-MSSQL`](#qcc-012-mssql) | [Нерекурсивный CTE (`With`)](../features/index.md#qcc-012) | [Нерекурсивный CTE](../guide/10-cte.md#нерекурсивный-cte) |
+| <a id="qcc-013-mssql"></a>[`QCC-013-MSSQL`](#qcc-013-mssql) | [Типизированный рекурсивный CTE (`AsRecursiveCte`)](../features/index.md#qcc-013) | [Типизированный рекурсивный CTE](../guide/10-cte.md#типизированный-рекурсивный-cte) |
+| <a id="qcc-014-mssql"></a>[`QCC-014-MSSQL`](#qcc-014-mssql) | [`Union` двух совместимых выборок](../features/index.md#qcc-014) | [Union и UnionAll](../guide/08-set-operations.md#union-и-unionall) |
+| <a id="qcc-016-mssql"></a>[`QCC-016-MSSQL`](#qcc-016-mssql) | [`ROW_NUMBER()` с условием окна в `OVER`](../features/index.md#qcc-016) | [Номер строки по секции](../guide/11-window-functions.md#номер-строки-по-секции) |
+| <a id="qcc-018-mssql"></a>[`QCC-018-MSSQL`](#qcc-018-mssql) | [Поиск ближайших векторов через `VectorSearch`](../features/index.md#qcc-018) | [Общий API векторов и поиска](../guide/36-ai-and-vector-search.md#общий-api-векторов-и-поиска) |
+| <a id="qcc-019-mssql"></a>[`QCC-019-MSSQL`](#qcc-019-mssql) | [`UnionAll`](../features/index.md#qcc-019) | [Union и UnionAll](../guide/08-set-operations.md#union-и-unionall) |
+| <a id="qcc-020-mssql"></a>[`QCC-020-MSSQL`](#qcc-020-mssql) | [`Intersect`](../features/index.md#qcc-020) | [Intersect и Except](../guide/08-set-operations.md#intersect-и-except) |
+| <a id="qcc-021-mssql"></a>[`QCC-021-MSSQL`](#qcc-021-mssql) | [`Except`](../features/index.md#qcc-021) | [Intersect и Except](../guide/08-set-operations.md#intersect-и-except) |
+| <a id="qcc-022-mssql"></a>[`QCC-022-MSSQL`](#qcc-022-mssql) | [`UnionBy`](../features/index.md#qcc-022) | [Ключевые операции над множествами (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#ключевые-операции-над-множествами-unionby--intersectby--exceptby) |
+| <a id="qcc-023-mssql"></a>[`QCC-023-MSSQL`](#qcc-023-mssql) | [`IntersectBy`](../features/index.md#qcc-023) | [Ключевые операции над множествами (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#ключевые-операции-над-множествами-unionby--intersectby--exceptby) |
+| <a id="qcc-024-mssql"></a>[`QCC-024-MSSQL`](#qcc-024-mssql) | [`ExceptBy`](../features/index.md#qcc-024) | [Ключевые операции над множествами (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#ключевые-операции-над-множествами-unionby--intersectby--exceptby) |
+
+### Выполнение запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qex-001-mssql"></a>[`QEX-001-MSSQL`](#qex-001-mssql) | [Подготовленная типизированная команда запроса](../features/index.md#qex-001) | [Явная подготовка](../engine/03-plan-cache-and-reuse.md#явная-подготовка) |
+| <a id="qex-002-mssql"></a>[`QEX-002-MSSQL`](#qex-002-mssql) | [Буферизованное чтение `ToListAsync`](../features/index.md#qex-002) | [Терминалы и формы результата](../engine/02-execution-and-rows.md#терминалы-и-формы-результата) |
+| <a id="qex-003-mssql"></a>[`QEX-003-MSSQL`](#qex-003-mssql) | [Асинхронное перечисление `ToAsyncEnumerable`](../features/index.md#qex-003) | [Терминалы и формы результата](../engine/02-execution-and-rows.md#терминалы-и-формы-результата) |
+| <a id="qex-004-mssql"></a>[`QEX-004-MSSQL`](#qex-004-mssql) | [Потоковый экспорт `WriteJson` (плоская проекция)](../features/index.md#qex-004) | [Потоковое сохранение данных: обзор](../guide/30-streaming-data.md#обзор) |
+| <a id="qex-005-mssql"></a>[`QEX-005-MSSQL`](#qex-005-mssql) | [Потоковый экспорт `WriteCsv` (плоская проекция)](../features/index.md#qex-005) | [Потоковое сохранение данных: обзор](../guide/30-streaming-data.md#обзор) |
+| <a id="qex-006-mssql"></a>[`QEX-006-MSSQL`](#qex-006-mssql) | [Поток `ToStream` для одной бинарной колонки](../features/index.md#qex-006) | [Терминалы](../guide/28-large-objects.md#терминалы) |
+| <a id="qex-007-mssql"></a>[`QEX-007-MSSQL`](#qex-007-mssql) | [`ToDataReader` для нескольких колонок](../features/index.md#qex-007) | [Терминалы](../guide/28-large-objects.md#терминалы) |
+
+### Функции запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qfn-001-mssql"></a>[`QFN-001-MSSQL`](#qfn-001-mssql) | [`SqlFunctions.Sql.count()` без `GroupBy` и пагинации](../features/index.md#qfn-001) | [Подсчёт](../guide/05-grouping-and-aggregates.md#подсчёт) |
+| <a id="qfn-002-mssql"></a>[`QFN-002-MSSQL`](#qfn-002-mssql) | [`SqlFunctions.Sql.avg(x)` по числовому полю](../features/index.md#qfn-002) | [Типы результата и аргументы AVG](../guide/05-grouping-and-aggregates.md#типы-результата-и-аргументы-avg) |
+| <a id="qfn-003-mssql"></a>[`QFN-003-MSSQL`](#qfn-003-mssql) | [Стандартное отклонение `SqlFunctions.Sql.stdev(x)`](../features/index.md#qfn-003) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-004-mssql"></a>[`QFN-004-MSSQL`](#qfn-004-mssql) | [Дисперсия `SqlFunctions.Sql.var(x)`](../features/index.md#qfn-004) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-005-mssql"></a>[`QFN-005-MSSQL`](#qfn-005-mssql) | [Календарное усечение `SqlFunctions.Sql.date_trunc`](../features/index.md#qfn-005) | [Усечение даты (PostgreSQL, SQL Server, ClickHouse)](../scalar-functions/03-date-and-time.md#усечение-даты-postgresql-sql-server-clickhouse) |
+| <a id="qfn-006-mssql"></a>[`QFN-006-MSSQL`](#qfn-006-mssql) | [`SqlFunctions.Sql.string_agg`](../features/index.md#qfn-006) | [Агрегаты строк и массивов](../scalar-functions/05-aggregates.md) |
+
+### LINQ и репозитории
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qln-001-mssql"></a>[`QLN-001-MSSQL`](#qln-001-mssql) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-002-mssql"></a>[`QLN-002-MSSQL`](#qln-002-mssql) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-003-mssql"></a>[`QLN-003-MSSQL`](#qln-003-mssql) | [LINQ `Join` по ключам двух сопоставленных источников](../features/index.md#qln-003) | [Составляйте запрос стандартными операторами](../guide/41-linq-provider.md#составляйте-запрос-стандартными-операторами) |
+
+### SQL в запросах
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qsl-001-mssql"></a>[`QSL-001-MSSQL`](#qsl-001-mssql) | [Сырой табличный источник `FromSql`](../features/index.md#qsl-001) | [Композиция сырого SQL как источника FROM](../guide/14-raw-sql.md#композиция-сырого-sql-как-источника-from) |
+| <a id="qsl-002-mssql"></a>[`QSL-002-MSSQL`](#qsl-002-mssql) | [Замена SQL типизированного запроса (`WithSql`)](../features/index.md#qsl-002) | [Необработанный SQL (Raw SQL): обзор](../guide/14-raw-sql.md#обзор) |
+| <a id="qsl-003-mssql"></a>[`QSL-003-MSSQL`](#qsl-003-mssql) | [SQL-параметры в `FromSql`](../features/index.md#qsl-003) | [Необработанный SQL (Raw SQL): обзор](../guide/14-raw-sql.md#обзор) |
+
+### Контексты данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dcx-001-mssql"></a>[`DCX-001-MSSQL`](#dcx-001-mssql) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mssql"></a>[`DCX-002-MSSQL`](#dcx-002-mssql) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-mssql"></a>[`DCX-003-MSSQL`](#dcx-003-mssql) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-004-mssql"></a>[`DCX-004-MSSQL`](#dcx-004-mssql) | [Переданное приложением соединение `DbConnection`](../features/index.md#dcx-004) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+
+### Сопоставление данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dmp-001-mssql"></a>[`DMP-001-MSSQL`](#dmp-001-mssql) | [Привязка сопоставленных свойств CLR к данным](../features/index.md#dmp-001) | [Сущности и метаданные: обзор](../getting-started/03-entities-and-metadata.md#обзор) |
+| <a id="dmp-002-mssql"></a>[`DMP-002-MSSQL`](#dmp-002-mssql) | [Переименование поля источника в метаданных](../features/index.md#dmp-002) | [Сущности и метаданные: атрибуты](../getting-started/03-entities-and-metadata.md#атрибуты) |
+| <a id="dmp-003-mssql"></a>[`DMP-003-MSSQL`](#dmp-003-mssql) | [Вариант маппинга `MappingVariant` для SQL-источника](../features/index.md#dmp-003) | [Runtime mapping variant (вариант сопоставления): термины](../guide/33-runtime-mapping-variant.md#термины) |
+
+### Маршрутизация и шардирование
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="drt-001-mssql"></a>[`DRT-001-MSSQL`](#drt-001-mssql) | [Маршрутизация `UseDataRouting` по топологиям](../features/index.md#drt-001) | [Маршрутизация по структуре](../guide/34-routing-data-to-topologies.md#маршрутизация-по-структуре) |
+| <a id="drt-002-mssql"></a>[`DRT-002-MSSQL`](#drt-002-mssql) | [Выбор бакета по ключу (`WithShardKey`) в SQL-контексте](../features/index.md#drt-002) | [Маршрутизация одной строки](../guide/35-sharding-and-horizontal-partitioning.md#маршрутизация-одной-строки) |
+| <a id="drt-003-mssql"></a>[`DRT-003-MSSQL`](#drt-003-mssql) | [Чтение по нескольким бакетам (`AcrossBuckets`)](../features/index.md#drt-003) | [Fan-out по бакетам](../guide/35-sharding-and-horizontal-partitioning.md#fan-out-по-бакетам) |
+
+### Наблюдение и политики доступа
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dob-001-mssql"></a>[`DOB-001-MSSQL`](#dob-001-mssql) | [Журналирование выполненной SQL-команды](../features/index.md#dob-001) | [Логирование](../infrastructure/04-logging.md) |
+| <a id="dob-002-mssql"></a>[`DOB-002-MSSQL`](#dob-002-mssql) | [Перехват команды (`IQueryInterceptor`)](../features/index.md#dob-002) | [Интерцептор запросов](../infrastructure/02-interceptors.md#интерцептор-запросов) |
+| <a id="dob-003-mssql"></a>[`DOB-003-MSSQL`](#dob-003-mssql) | [Перехват открытия соединения (`IConnectionInterceptor`)](../features/index.md#dob-003) | [Интерцептор соединения](../infrastructure/02-interceptors.md#интерцептор-соединения) |
+| <a id="dob-004-mssql"></a>[`DOB-004-MSSQL`](#dob-004-mssql) | [Наблюдение за подготовкой (`IQueryPreparationInterceptor`)](../features/index.md#dob-004) | [Диагностика подготовки запросов](../infrastructure/02-interceptors.md#диагностика-подготовки-запросов) |
+| <a id="dob-005-mssql"></a>[`DOB-005-MSSQL`](#dob-005-mssql) | [Политика чтения сущности (`IEntityAccessPolicy`)](../features/index.md#dob-005) | [Две разновидности политик: статическая и динамическая](../advanced/entity-access.md#две-разновидности-политик-статическая-и-динамическая) |
+
+### Изменение данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dwr-001-mssql"></a>[`DWR-001-MSSQL`](#dwr-001-mssql) | [Вставка записи с явным ключом](../features/index.md#dwr-001) | [Запись значений](../guide/17-insert-statement.md#запись-значений) |
+| <a id="dwr-002-mssql"></a>[`DWR-002-MSSQL`](#dwr-002-mssql) | [Обновление константой по условию](../features/index.md#dwr-002) | [Присваивания](../guide/19-update-statement.md#присваивания) |
+| <a id="dwr-003-mssql"></a>[`DWR-003-MSSQL`](#dwr-003-mssql) | [Удаление по фильтру](../features/index.md#dwr-003) | [Удаление строк по предикату](../guide/18-delete-statement.md#удаление-строк-по-предикату) |
+| <a id="dwr-004-mssql"></a>[`DWR-004-MSSQL`](#dwr-004-mssql) | [Вставка или обновление по ключу (`Merge`)](../features/index.md#dwr-004) | [Upsert (key merge)](../guide/21-merge-statement.md#upsert-key-merge) |
+| <a id="dwr-005-mssql"></a>[`DWR-005-MSSQL`](#dwr-005-mssql) | [Полный `Merge` с ветками совпадения](../features/index.md#dwr-005) | [Полный MERGE](../guide/21-merge-statement.md#полный-merge) |
+| <a id="dwr-006-mssql"></a>[`DWR-006-MSSQL`](#dwr-006-mssql) | [`UPDATE` по соединению (`CreateUpdateJoinBuilder`)](../features/index.md#dwr-006) | [Обновление из join](../guide/19-update-statement.md#обновление-из-join) |
+| <a id="dwr-007-mssql"></a>[`DWR-007-MSSQL`](#dwr-007-mssql) | [`Delete` по `INNER JOIN`](../features/index.md#dwr-007) | [Удаление по соединению](../guide/18-delete-statement.md#удаление-по-соединению) |
+| <a id="dwr-008-mssql"></a>[`DWR-008-MSSQL`](#dwr-008-mssql) | [Возврат строк после вставки (`Returning`)](../features/index.md#dwr-008) | [Возврат вставленных строк](../guide/17-insert-statement.md#возврат-вставленных-строк) |
+| <a id="dwr-009-mssql"></a>[`DWR-009-MSSQL`](#dwr-009-mssql) | [Возврат строк после обновления (`Returning`)](../features/index.md#dwr-009) | [Возврат обновлённых строк](../guide/19-update-statement.md#возврат-обновлённых-строк) |
+| <a id="dwr-010-mssql"></a>[`DWR-010-MSSQL`](#dwr-010-mssql) | [Возврат строк после удаления (`Returning`)](../features/index.md#dwr-010) | [Возврат удалённых строк](../guide/18-delete-statement.md#возврат-удалённых-строк) |
+| <a id="dwr-011-mssql"></a>[`DWR-011-MSSQL`](#dwr-011-mssql) | [Запись результата DML в таблицу (`OutputInto`)](../features/index.md#dwr-011) | [Запись изменённых строк в таблицу (OUTPUT INTO)](../guide/17-insert-statement.md#запись-изменённых-строк-в-таблицу-output-into) |
+| <a id="dwr-012-mssql"></a>[`DWR-012-MSSQL`](#dwr-012-mssql) | [Массовая вставка `Portable`](../features/index.md#dwr-012) | [Режимы выполнения](../guide/22-bulk-insert.md#режимы-выполнения) |
+| <a id="dwr-013-mssql"></a>[`DWR-013-MSSQL`](#dwr-013-mssql) | [Массовая вставка `Native`](../features/index.md#dwr-013) | [Режимы выполнения](../guide/22-bulk-insert.md#режимы-выполнения) |
+
+### Схема и миграции
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dsc-001-mssql"></a>[`DSC-001-MSSQL`](#dsc-001-mssql) | [Материализация запроса в таблицу (`ToTable`)](../features/index.md#dsc-001) | [Создание постоянной таблицы](../guide/20-create-table-as.md#создание-постоянной-таблицы) |
+| <a id="dsc-003-mssql"></a>[`DSC-003-MSSQL`](#dsc-003-mssql) | [Таблица сеанса SQL Server (`ToTable("#name")`)](../features/index.md#dsc-003) | [Поддержка провайдерами](../guide/20-create-table-as.md#поддержка-провайдерами) |
+| <a id="dsc-005-mssql"></a>[`DSC-005-MSSQL`](#dsc-005-mssql) | [Очистка таблицы (`CreateTruncateBuilder`)](../features/index.md#dsc-005) | [Очистка таблицы (TRUNCATE)](../guide/18-delete-statement.md#очистка-таблицы-truncate) |
+| <a id="dsc-006-mssql"></a>[`DSC-006-MSSQL`](#dsc-006-mssql) | [История модельных миграций средствами NextORM](../features/index.md#dsc-006) | [Провайдеры и шардинг](../migrations/providers.md) |
+
+### Команды и пакеты
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dcm-001-mssql"></a>[`DCM-001-MSSQL`](#dcm-001-mssql) | [Параметризованная команда `ExecuteRaw`](../features/index.md#dcm-001) | [Выполнение сырых команд (ExecuteRaw)](../guide/14-raw-sql.md#выполнение-сырых-команд-executeraw) |
+| <a id="dcm-002-mssql"></a>[`DCM-002-MSSQL`](#dcm-002-mssql) | [Вызов хранимой процедуры (`ExecuteProcedure`)](../features/index.md#dcm-002) | [Хранимые процедуры (ExecuteProcedure)](../guide/14-raw-sql.md#хранимые-процедуры-executeprocedure) |
+| <a id="dcm-003-mssql"></a>[`DCM-003-MSSQL`](#dcm-003-mssql) | [Табличный параметр `ProcedureParameter.Table`](../features/index.md#dcm-003) | [Табличные параметры](../guide/14-raw-sql.md#табличные-параметры) |
+| <a id="dcm-004-mssql"></a>[`DCM-004-MSSQL`](#dcm-004-mssql) | [SQL-пакет читающих запросов (`Batch`)](../features/index.md#dcm-004) | [Выполнение утверждений одним батчем](../guide/25-sql-batch.md) |
+
+### Транзакции и точки сохранения
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dss-001-mssql"></a>[`DSS-001-MSSQL`](#dss-001-mssql) | [Начало, фиксация и откат транзакции](../features/index.md#dss-001) | [Запуск транзакции](../guide/23-transactions.md#запуск-транзакции) |
+| <a id="dss-002-mssql"></a>[`DSS-002-MSSQL`](#dss-002-mssql) | [Присоединение транзакции из переданного `DbConnection`](../features/index.md#dss-002) | [Встраивание в существующую транзакцию](../guide/23-transactions.md#встраивание-в-существующую-транзакцию) |
+| <a id="dss-003-mssql"></a>[`DSS-003-MSSQL`](#dss-003-mssql) | [Создание точки сохранения и откат к ней](../features/index.md#dss-003) | [Вложенные транзакции и savepoints](../guide/23-transactions.md#вложенные-транзакции-и-savepoints) |
+
+### Расширение движка
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="spe-001-mssql"></a>[`SPE-001-MSSQL`](#spe-001-mssql) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-002-mssql"></a>[`SPE-002-MSSQL`](#spe-002-mssql) | [Провайдерный SQL-диалект `ISqlDialect`](../features/index.md#spe-002) | [Карта публичных хуков](../advanced/extensibility.md#карта-публичных-хуков) |
+| <a id="spe-003-mssql"></a>[`SPE-003-MSSQL`](#spe-003-mssql) | [Структурное построение SQL-запроса (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Кто что реализует и кто это вызывает](../advanced/extensibility.md#кто-что-реализует-и-кто-это-вызывает) |
+
+### Операторы пакета расширений
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="pex-001-mssql"></a>[`PEX-001-MSSQL`](#pex-001-mssql) | [`SelectGroup` по свойству с `count()`](../features/index.md#pex-001) | [Группировка, выведенная из проекции: SelectGroup](../guide/05-grouping-and-aggregates.md#группировка-выведенная-из-проекции-selectgroup) |
+| <a id="pex-002-mssql"></a>[`PEX-002-MSSQL`](#pex-002-mssql) | [`SelectGroupHaving` со сравнением счётчика](../features/index.md#pex-002) | [SelectGroupHaving](../guide/05-grouping-and-aggregates.md#selectgrouphaving) |
+| <a id="pex-003-mssql"></a>[`PEX-003-MSSQL`](#pex-003-mssql) | [`SelectWhereMin` / `SelectWhereMax` для одиночного ключа](../features/index.md#pex-003) | [Выбор экстремальной строки (SelectWhereMin / SelectWhereMax)](../advanced/extensions-package.md#выбор-экстремальной-строки-selectwheremin--selectwheremax) |
+
+### Интеграции и инструменты
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="pin-001-mssql"></a>[`PIN-001-MSSQL`](#pin-001-mssql) | [Мост EF Core `CreateNextOrmContext`](../features/index.md#pin-001) | [Интеграция с Entity Framework Core: обзор](../advanced/integration-efcore.md#обзор) |
+| <a id="pin-002-mssql"></a>[`PIN-002-MSSQL`](#pin-002-mssql) | [Драйвер LINQPad: динамический режим](../features/index.md#pin-002) | [Динамический режим: настройка базы данных](../advanced/linqpad-driver.md#динамический-режим-настройка-базы-данных) |
+| <a id="pin-003-mssql"></a>[`PIN-003-MSSQL`](#pin-003-mssql) | [Драйвер LINQPad: статический режим](../features/index.md#pin-003) | [Статический режим: настройка контекста](../advanced/linqpad-driver.md#статический-режим-настройка-контекста) |
+| <a id="pin-004-mssql"></a>[`PIN-004-MSSQL`](#pin-004-mssql) | [CLI модельных миграций `nextorm-migrate`](../features/index.md#pin-004) | [Сгенерируйте миграцию](../migrations/quickstart.md#сгенерируйте-миграцию) |
+| <a id="pin-005-mssql"></a>[`PIN-005-MSSQL`](#pin-005-mssql) | [Экспорт EDM из CLR-модели без подключения к источнику](../features/index.md#pin-005) | [Генерация EDM-документа по типам сущностей](../advanced/edm-metadata-package.md#генерация-edm-документа-по-типам-сущностей) |
 
 ## См. также
 

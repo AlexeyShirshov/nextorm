@@ -4,7 +4,7 @@
 описание объясняет поведение, ссылка на гайд ведёт к примерам, а код — к
 отметкам поддержки у 12 провайдеров в [матрице фичей](feature-matrix.md).
 
-[English version](../../features/index.md)
+[Реестр фич по провайдерам](provider-registry.md) · [English version](../../features/index.md)
 
 ## Построение и композиция запросов
 

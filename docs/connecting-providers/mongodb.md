@@ -97,18 +97,68 @@ Configured query filters are rejected. SQL-specific mappings (including schemas,
 
 ## Supported features
 
-This table lists the features marked as supported for this provider in the [feature matrix](../features/feature-matrix.md). Follow a code for its description and guide.
+In the [provider feature registry](../features/provider-registry.md), `MONGO` identifies this provider.
+These tables list its supported features from the [feature matrix](../features/feature-matrix.md).
+For version and mode restrictions, see the [support requirements](../features/feature-matrix.md#support-requirements).
 
-| Category | Feature codes |
-| --- | --- |
-| Query composition | [`QCC-001`](../features/index.md#qcc-001), [`QCC-003`](../features/index.md#qcc-003), [`QCC-004`](../features/index.md#qcc-004), [`QCC-005`](../features/index.md#qcc-005) |
-| Query execution | [`QEX-001`](../features/index.md#qex-001), [`QEX-002`](../features/index.md#qex-002), [`QEX-003`](../features/index.md#qex-003) |
-| LINQ and repositories | [`QLN-001`](../features/index.md#qln-001), [`QLN-002`](../features/index.md#qln-002) |
-| Data contexts | [`DCX-001`](../features/index.md#dcx-001), [`DCX-002`](../features/index.md#dcx-002), [`DCX-003`](../features/index.md#dcx-003) |
-| Data mapping | [`DMP-001`](../features/index.md#dmp-001), [`DMP-002`](../features/index.md#dmp-002) |
-| Data writes | [`DWR-001`](../features/index.md#dwr-001), [`DWR-002`](../features/index.md#dwr-002), [`DWR-003`](../features/index.md#dwr-003) |
-| Engine extension contracts | [`SPE-001`](../features/index.md#spe-001) |
-| Integrations and tools | [`PIN-005`](../features/index.md#pin-005) |
+### Query composition
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qcc-001-mongo"></a>[`QCC-001-MONGO`](#qcc-001-mongo) | [`Where` filter that compares a property to a value](../features/index.md#qcc-001) | [Find orders by status](../guide/03-filtering-where.md#find-orders-by-status) |
+| <a id="qcc-003-mongo"></a>[`QCC-003-MONGO`](#qcc-003-mongo) | [`Select` projection of mapped properties](../features/index.md#qcc-003) | [Select the fields you need](../guide/02-projections.md#select-the-fields-you-need) |
+| <a id="qcc-004-mongo"></a>[`QCC-004-MONGO`](#qcc-004-mongo) | [`OrderBy` on a mapped field](../features/index.md#qcc-004) | [Sorting and paging](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-005-mongo"></a>[`QCC-005-MONGO`](#qcc-005-mongo) | [Pagination with `Offset` and `Limit`](../features/index.md#qcc-005) | [Sorting and paging](../guide/06-sorting-and-paging.md) |
+
+### Query execution
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qex-001-mongo"></a>[`QEX-001-MONGO`](#qex-001-mongo) | [Prepared typed query command](../features/index.md#qex-001) | [Explicit preparation](../engine/03-plan-cache-and-reuse.md#explicit-preparation) |
+| <a id="qex-002-mongo"></a>[`QEX-002-MONGO`](#qex-002-mongo) | [Buffered reads with `ToListAsync`](../features/index.md#qex-002) | [Terminals and their output shapes](../engine/02-execution-and-rows.md#terminals-and-their-output-shapes) |
+| <a id="qex-003-mongo"></a>[`QEX-003-MONGO`](#qex-003-mongo) | [Asynchronous enumeration with `ToAsyncEnumerable`](../features/index.md#qex-003) | [Terminals and their output shapes](../engine/02-execution-and-rows.md#terminals-and-their-output-shapes) |
+
+### LINQ and repositories
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qln-001-mongo"></a>[`QLN-001-MONGO`](#qln-001-mongo) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-002-mongo"></a>[`QLN-002-MONGO`](#qln-002-mongo) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
+
+### Data contexts
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dcx-001-mongo"></a>[`DCX-001-MONGO`](#dcx-001-mongo) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mongo"></a>[`DCX-002-MONGO`](#dcx-002-mongo) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-mongo"></a>[`DCX-003-MONGO`](#dcx-003-mongo) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+
+### Data mapping
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dmp-001-mongo"></a>[`DMP-001-MONGO`](#dmp-001-mongo) | [Bind mapped CLR properties to data](../features/index.md#dmp-001) | [Entities and metadata: overview](../getting-started/03-entities-and-metadata.md#overview) |
+| <a id="dmp-002-mongo"></a>[`DMP-002-MONGO`](#dmp-002-mongo) | [Rename a source field in metadata](../features/index.md#dmp-002) | [Entities and metadata: attributes](../getting-started/03-entities-and-metadata.md#attributes) |
+
+### Data writes
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dwr-001-mongo"></a>[`DWR-001-MONGO`](#dwr-001-mongo) | [Insert a row with an explicit key](../features/index.md#dwr-001) | [Writing values](../guide/17-insert-statement.md#writing-values) |
+| <a id="dwr-002-mongo"></a>[`DWR-002-MONGO`](#dwr-002-mongo) | [Update matching rows with a constant](../features/index.md#dwr-002) | [Assignments](../guide/19-update-statement.md#assignments) |
+| <a id="dwr-003-mongo"></a>[`DWR-003-MONGO`](#dwr-003-mongo) | [Delete rows by predicate](../features/index.md#dwr-003) | [Deleting rows by predicate](../guide/18-delete-statement.md#deleting-rows-by-predicate) |
+
+### Engine extension contracts
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="spe-001-mongo"></a>[`SPE-001-MONGO`](#spe-001-mongo) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+
+### Integrations and tools
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="pin-005-mongo"></a>[`PIN-005-MONGO`](#pin-005-mongo) | [Export EDM from a CLR model without a connection](../features/index.md#pin-005) | [Generate an EDM document from entity types](../advanced/edm-metadata-package.md#generate-an-edm-document-from-entity-types) |
 
 ## See also
 

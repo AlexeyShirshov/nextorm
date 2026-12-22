@@ -5,7 +5,7 @@ another data source. It compares **97 features** across **16 API categories** an
 **12 providers**. For versions and modes that affect support, see
 [Support requirements](#support-requirements).
 
-[Feature catalog](index.md) · [Русская версия](../ru/features/feature-matrix.md)
+[Feature catalog](index.md) · [Provider feature registry](provider-registry.md) · [Русская версия](../ru/features/feature-matrix.md)
 
 ## Shared Core and provider family cores
 
@@ -168,8 +168,10 @@ A check mark assumes the following versions, configurations, and modes:
 - libSQL supports `BeginTransaction`, `Commit`, and `Rollback` in both direct and replica modes. On SQL Server, `ReleaseSavepoint` is a driver no-op; it leaves the savepoint on the server.
 - EDM export uses the CLR model and requires neither a provider driver nor OData protocol support. The EF Core bridge for MariaDB requires Pomelo.
 
-See the [detailed SQL support matrix](../connecting-providers/overview.md#support-matrix) for additional
-operations, server versions, and dialect restrictions.
+For restrictions on individual features, see
+[provider feature support in Limitations](../advanced/limitations.md#provider-feature-limitations).
+For additional SQL operations and dialect details, see the
+[detailed SQL support matrix](../connecting-providers/overview.md#support-matrix).
 
 ## API categories
 

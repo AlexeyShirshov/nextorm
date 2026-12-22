@@ -169,19 +169,90 @@ The following table summarizes how this provider differs from SQL providers:
 
 ## Supported features
 
-This table lists the features marked as supported for this provider in the [feature matrix](../features/feature-matrix.md). Follow a code for its description and guide.
+In the [provider feature registry](../features/provider-registry.md), `MEM` identifies this provider.
+These tables list its supported features from the [feature matrix](../features/feature-matrix.md).
+For version and mode restrictions, see the [support requirements](../features/feature-matrix.md#support-requirements).
 
-| Category | Feature codes |
-| --- | --- |
-| Query composition | [`QCC-001`](../features/index.md#qcc-001), [`QCC-002`](../features/index.md#qcc-002), [`QCC-003`](../features/index.md#qcc-003), [`QCC-004`](../features/index.md#qcc-004), [`QCC-005`](../features/index.md#qcc-005), [`QCC-006`](../features/index.md#qcc-006), [`QCC-007`](../features/index.md#qcc-007), [`QCC-008`](../features/index.md#qcc-008), [`QCC-009`](../features/index.md#qcc-009), [`QCC-010`](../features/index.md#qcc-010), [`QCC-011`](../features/index.md#qcc-011), [`QCC-014`](../features/index.md#qcc-014), [`QCC-015`](../features/index.md#qcc-015), [`QCC-019`](../features/index.md#qcc-019), [`QCC-020`](../features/index.md#qcc-020), [`QCC-021`](../features/index.md#qcc-021), [`QCC-022`](../features/index.md#qcc-022), [`QCC-023`](../features/index.md#qcc-023), [`QCC-024`](../features/index.md#qcc-024) |
-| Query execution | [`QEX-001`](../features/index.md#qex-001), [`QEX-002`](../features/index.md#qex-002), [`QEX-003`](../features/index.md#qex-003), [`QEX-006`](../features/index.md#qex-006) |
-| Query functions | [`QFN-001`](../features/index.md#qfn-001), [`QFN-002`](../features/index.md#qfn-002), [`QFN-003`](../features/index.md#qfn-003), [`QFN-004`](../features/index.md#qfn-004) |
-| LINQ and repositories | [`QLN-001`](../features/index.md#qln-001), [`QLN-002`](../features/index.md#qln-002), [`QLN-003`](../features/index.md#qln-003) |
-| Data contexts | [`DCX-001`](../features/index.md#dcx-001), [`DCX-002`](../features/index.md#dcx-002) |
-| Data mapping | [`DMP-001`](../features/index.md#dmp-001) |
-| Data writes | [`DWR-004`](../features/index.md#dwr-004) |
-| Engine extension contracts | [`SPE-001`](../features/index.md#spe-001) |
-| Integrations and tools | [`PIN-005`](../features/index.md#pin-005) |
+### Query composition
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qcc-001-mem"></a>[`QCC-001-MEM`](#qcc-001-mem) | [`Where` filter that compares a property to a value](../features/index.md#qcc-001) | [Find orders by status](../guide/03-filtering-where.md#find-orders-by-status) |
+| <a id="qcc-002-mem"></a>[`QCC-002-MEM`](#qcc-002-mem) | [Filter using `??` on a nullable property](../features/index.md#qcc-002) | [COALESCE (??) and CAST](../scalar-functions/04-conditionals-and-conversion.md) |
+| <a id="qcc-003-mem"></a>[`QCC-003-MEM`](#qcc-003-mem) | [`Select` projection of mapped properties](../features/index.md#qcc-003) | [Select the fields you need](../guide/02-projections.md#select-the-fields-you-need) |
+| <a id="qcc-004-mem"></a>[`QCC-004-MEM`](#qcc-004-mem) | [`OrderBy` on a mapped field](../features/index.md#qcc-004) | [Sorting and paging](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-005-mem"></a>[`QCC-005-MEM`](#qcc-005-mem) | [Pagination with `Offset` and `Limit`](../features/index.md#qcc-005) | [Sorting and paging](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-006-mem"></a>[`QCC-006-MEM`](#qcc-006-mem) | [`INNER JOIN`](../features/index.md#qcc-006) | [Inner join](../guide/04-joins.md#inner-join) |
+| <a id="qcc-007-mem"></a>[`QCC-007-MEM`](#qcc-007-mem) | [`LEFT JOIN`](../features/index.md#qcc-007) | [Outer joins](../guide/04-joins.md#outer-joins) |
+| <a id="qcc-008-mem"></a>[`QCC-008-MEM`](#qcc-008-mem) | [`RIGHT JOIN`](../features/index.md#qcc-008) | [Outer joins](../guide/04-joins.md#outer-joins) |
+| <a id="qcc-009-mem"></a>[`QCC-009-MEM`](#qcc-009-mem) | [`FULL JOIN`](../features/index.md#qcc-009) | [Outer joins](../guide/04-joins.md#outer-joins) |
+| <a id="qcc-010-mem"></a>[`QCC-010-MEM`](#qcc-010-mem) | [`CROSS JOIN`](../features/index.md#qcc-010) | [Cross join](../guide/04-joins.md#cross-join) |
+| <a id="qcc-011-mem"></a>[`QCC-011-MEM`](#qcc-011-mem) | [Group by a field and count rows in each group](../features/index.md#qcc-011) | [GroupBy](../guide/05-grouping-and-aggregates.md#groupby) |
+| <a id="qcc-014-mem"></a>[`QCC-014-MEM`](#qcc-014-mem) | [`Union` of two compatible queries](../features/index.md#qcc-014) | [Union and UnionAll](../guide/08-set-operations.md#union-and-unionall) |
+| <a id="qcc-015-mem"></a>[`QCC-015-MEM`](#qcc-015-mem) | [`INTERSECT ALL` / `EXCEPT ALL`](../features/index.md#qcc-015) | [IntersectAll and ExceptAll](../guide/08-set-operations.md#intersectall-and-exceptall) |
+| <a id="qcc-019-mem"></a>[`QCC-019-MEM`](#qcc-019-mem) | [`UnionAll`](../features/index.md#qcc-019) | [Union and UnionAll](../guide/08-set-operations.md#union-and-unionall) |
+| <a id="qcc-020-mem"></a>[`QCC-020-MEM`](#qcc-020-mem) | [`Intersect`](../features/index.md#qcc-020) | [Intersect and Except](../guide/08-set-operations.md#intersect-and-except) |
+| <a id="qcc-021-mem"></a>[`QCC-021-MEM`](#qcc-021-mem) | [`Except`](../features/index.md#qcc-021) | [Intersect and Except](../guide/08-set-operations.md#intersect-and-except) |
+| <a id="qcc-022-mem"></a>[`QCC-022-MEM`](#qcc-022-mem) | [`UnionBy`](../features/index.md#qcc-022) | [Keyed set operations (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#keyed-set-operations-unionby--intersectby--exceptby) |
+| <a id="qcc-023-mem"></a>[`QCC-023-MEM`](#qcc-023-mem) | [`IntersectBy`](../features/index.md#qcc-023) | [Keyed set operations (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#keyed-set-operations-unionby--intersectby--exceptby) |
+| <a id="qcc-024-mem"></a>[`QCC-024-MEM`](#qcc-024-mem) | [`ExceptBy`](../features/index.md#qcc-024) | [Keyed set operations (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#keyed-set-operations-unionby--intersectby--exceptby) |
+
+### Query execution
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qex-001-mem"></a>[`QEX-001-MEM`](#qex-001-mem) | [Prepared typed query command](../features/index.md#qex-001) | [Explicit preparation](../engine/03-plan-cache-and-reuse.md#explicit-preparation) |
+| <a id="qex-002-mem"></a>[`QEX-002-MEM`](#qex-002-mem) | [Buffered reads with `ToListAsync`](../features/index.md#qex-002) | [Terminals and their output shapes](../engine/02-execution-and-rows.md#terminals-and-their-output-shapes) |
+| <a id="qex-003-mem"></a>[`QEX-003-MEM`](#qex-003-mem) | [Asynchronous enumeration with `ToAsyncEnumerable`](../features/index.md#qex-003) | [Terminals and their output shapes](../engine/02-execution-and-rows.md#terminals-and-their-output-shapes) |
+| <a id="qex-006-mem"></a>[`QEX-006-MEM`](#qex-006-mem) | [Binary stream for one column with `ToStream`](../features/index.md#qex-006) | [Terminals](../guide/28-large-objects.md#terminals) |
+
+### Query functions
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qfn-001-mem"></a>[`QFN-001-MEM`](#qfn-001-mem) | [`SqlFunctions.Sql.count()` without `GroupBy` or pagination](../features/index.md#qfn-001) | [Counting](../guide/05-grouping-and-aggregates.md#counting) |
+| <a id="qfn-002-mem"></a>[`QFN-002-MEM`](#qfn-002-mem) | [`SqlFunctions.Sql.avg(x)` on a numeric field](../features/index.md#qfn-002) | [AVG result types and argument policy](../guide/05-grouping-and-aggregates.md#avg-result-types-and-argument-policy) |
+| <a id="qfn-003-mem"></a>[`QFN-003-MEM`](#qfn-003-mem) | [Standard deviation with `SqlFunctions.Sql.stdev(x)`](../features/index.md#qfn-003) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-004-mem"></a>[`QFN-004-MEM`](#qfn-004-mem) | [Variance with `SqlFunctions.Sql.var(x)`](../features/index.md#qfn-004) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+
+### LINQ and repositories
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qln-001-mem"></a>[`QLN-001-MEM`](#qln-001-mem) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-002-mem"></a>[`QLN-002-MEM`](#qln-002-mem) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-003-mem"></a>[`QLN-003-MEM`](#qln-003-mem) | [LINQ `Join` on keys from two mapped sources](../features/index.md#qln-003) | [Compose with standard operators](../guide/41-linq-provider.md#compose-with-standard-operators) |
+
+### Data contexts
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dcx-001-mem"></a>[`DCX-001-MEM`](#dcx-001-mem) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mem"></a>[`DCX-002-MEM`](#dcx-002-mem) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+
+### Data mapping
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dmp-001-mem"></a>[`DMP-001-MEM`](#dmp-001-mem) | [Bind mapped CLR properties to data](../features/index.md#dmp-001) | [Entities and metadata: overview](../getting-started/03-entities-and-metadata.md#overview) |
+
+### Data writes
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dwr-004-mem"></a>[`DWR-004-MEM`](#dwr-004-mem) | [Insert or update by key (`Merge`)](../features/index.md#dwr-004) | [Upsert (key merge)](../guide/21-merge-statement.md#upsert-key-merge) |
+
+### Engine extension contracts
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="spe-001-mem"></a>[`SPE-001-MEM`](#spe-001-mem) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+
+### Integrations and tools
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="pin-005-mem"></a>[`PIN-005-MEM`](#pin-005-mem) | [Export EDM from a CLR model without a connection](../features/index.md#pin-005) | [Generate an EDM document from entity types](../advanced/edm-metadata-package.md#generate-an-edm-document-from-entity-types) |
 
 ## See also
 

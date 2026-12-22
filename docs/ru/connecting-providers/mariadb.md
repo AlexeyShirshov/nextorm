@@ -171,26 +171,174 @@ MariaDB отличается от [MySQL](mysql.md) поддержкой опе�
 
 ## Поддерживаемые фичи
 
-Эта таблица перечисляет фичи, отмеченные для этого провайдера в [матрице фичей](../features/feature-matrix.md). По коду можно открыть описание и гайд.
+В [реестре фич по провайдерам](../features/provider-registry.md) суффикс `MARIADB`
+обозначает этот провайдер. В таблицах перечислены его фичи из [матрицы](../features/feature-matrix.md).
+Требования к версиям и режимам см. в [условиях поддержки](../features/feature-matrix.md#условия-поддержки).
 
-| Категория | Коды фичей |
-| --- | --- |
-| Построение и композиция запросов | [`QCC-001`](../features/index.md#qcc-001), [`QCC-002`](../features/index.md#qcc-002), [`QCC-003`](../features/index.md#qcc-003), [`QCC-004`](../features/index.md#qcc-004), [`QCC-005`](../features/index.md#qcc-005), [`QCC-006`](../features/index.md#qcc-006), [`QCC-007`](../features/index.md#qcc-007), [`QCC-008`](../features/index.md#qcc-008), [`QCC-010`](../features/index.md#qcc-010), [`QCC-011`](../features/index.md#qcc-011), [`QCC-012`](../features/index.md#qcc-012), [`QCC-013`](../features/index.md#qcc-013), [`QCC-014`](../features/index.md#qcc-014), [`QCC-015`](../features/index.md#qcc-015), [`QCC-016`](../features/index.md#qcc-016), [`QCC-017`](../features/index.md#qcc-017), [`QCC-019`](../features/index.md#qcc-019), [`QCC-020`](../features/index.md#qcc-020), [`QCC-021`](../features/index.md#qcc-021), [`QCC-022`](../features/index.md#qcc-022), [`QCC-023`](../features/index.md#qcc-023), [`QCC-024`](../features/index.md#qcc-024) |
-| Выполнение запросов | [`QEX-001`](../features/index.md#qex-001), [`QEX-002`](../features/index.md#qex-002), [`QEX-003`](../features/index.md#qex-003), [`QEX-004`](../features/index.md#qex-004), [`QEX-005`](../features/index.md#qex-005) |
-| Функции запросов | [`QFN-001`](../features/index.md#qfn-001), [`QFN-002`](../features/index.md#qfn-002), [`QFN-003`](../features/index.md#qfn-003), [`QFN-004`](../features/index.md#qfn-004), [`QFN-006`](../features/index.md#qfn-006) |
-| LINQ и репозитории | [`QLN-001`](../features/index.md#qln-001), [`QLN-002`](../features/index.md#qln-002), [`QLN-003`](../features/index.md#qln-003) |
-| SQL в запросах | [`QSL-001`](../features/index.md#qsl-001), [`QSL-002`](../features/index.md#qsl-002), [`QSL-003`](../features/index.md#qsl-003) |
-| Контексты данных | [`DCX-001`](../features/index.md#dcx-001), [`DCX-002`](../features/index.md#dcx-002), [`DCX-003`](../features/index.md#dcx-003), [`DCX-004`](../features/index.md#dcx-004) |
-| Сопоставление данных | [`DMP-001`](../features/index.md#dmp-001), [`DMP-002`](../features/index.md#dmp-002), [`DMP-003`](../features/index.md#dmp-003) |
-| Маршрутизация и шардирование | [`DRT-001`](../features/index.md#drt-001), [`DRT-002`](../features/index.md#drt-002), [`DRT-003`](../features/index.md#drt-003) |
-| Наблюдение и политики доступа | [`DOB-001`](../features/index.md#dob-001), [`DOB-002`](../features/index.md#dob-002), [`DOB-003`](../features/index.md#dob-003), [`DOB-004`](../features/index.md#dob-004), [`DOB-005`](../features/index.md#dob-005) |
-| Изменение данных | [`DWR-001`](../features/index.md#dwr-001), [`DWR-002`](../features/index.md#dwr-002), [`DWR-003`](../features/index.md#dwr-003), [`DWR-004`](../features/index.md#dwr-004), [`DWR-006`](../features/index.md#dwr-006), [`DWR-007`](../features/index.md#dwr-007), [`DWR-009`](../features/index.md#dwr-009), [`DWR-012`](../features/index.md#dwr-012), [`DWR-013`](../features/index.md#dwr-013) |
-| Схема и миграции | [`DSC-001`](../features/index.md#dsc-001), [`DSC-002`](../features/index.md#dsc-002), [`DSC-005`](../features/index.md#dsc-005), [`DSC-006`](../features/index.md#dsc-006) |
-| Команды и пакеты | [`DCM-001`](../features/index.md#dcm-001), [`DCM-002`](../features/index.md#dcm-002), [`DCM-003`](../features/index.md#dcm-003), [`DCM-004`](../features/index.md#dcm-004) |
-| Транзакции и точки сохранения | [`DSS-001`](../features/index.md#dss-001), [`DSS-002`](../features/index.md#dss-002), [`DSS-003`](../features/index.md#dss-003), [`DSS-004`](../features/index.md#dss-004) |
-| Расширение движка | [`SPE-001`](../features/index.md#spe-001), [`SPE-002`](../features/index.md#spe-002), [`SPE-003`](../features/index.md#spe-003) |
-| Операторы пакета расширений | [`PEX-001`](../features/index.md#pex-001), [`PEX-002`](../features/index.md#pex-002), [`PEX-003`](../features/index.md#pex-003) |
-| Интеграции и инструменты | [`PIN-001`](../features/index.md#pin-001), [`PIN-002`](../features/index.md#pin-002), [`PIN-003`](../features/index.md#pin-003), [`PIN-004`](../features/index.md#pin-004), [`PIN-005`](../features/index.md#pin-005) |
+### Построение и композиция запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qcc-001-mariadb"></a>[`QCC-001-MARIADB`](#qcc-001-mariadb) | [Фильтр `Where` по сравнению свойства со значением](../features/index.md#qcc-001) | [Найдите заказы по статусу](../guide/03-filtering-where.md#найдите-заказы-по-статусу) |
+| <a id="qcc-002-mariadb"></a>[`QCC-002-MARIADB`](#qcc-002-mariadb) | [Фильтр с `??` над nullable-свойством](../features/index.md#qcc-002) | [COALESCE (??) и CAST](../scalar-functions/04-conditionals-and-conversion.md) |
+| <a id="qcc-003-mariadb"></a>[`QCC-003-MARIADB`](#qcc-003-mariadb) | [Проекция `Select` сопоставленных свойств](../features/index.md#qcc-003) | [Выберите нужные поля](../guide/02-projections.md#выберите-нужные-поля) |
+| <a id="qcc-004-mariadb"></a>[`QCC-004-MARIADB`](#qcc-004-mariadb) | [Сортировка `OrderBy` по сопоставленному полю](../features/index.md#qcc-004) | [Сортировка и постраничная выборка](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-005-mariadb"></a>[`QCC-005-MARIADB`](#qcc-005-mariadb) | [Пагинация `Offset` + `Limit`](../features/index.md#qcc-005) | [Сортировка и постраничная выборка](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-006-mariadb"></a>[`QCC-006-MARIADB`](#qcc-006-mariadb) | [Соединение `INNER JOIN`](../features/index.md#qcc-006) | [Внутреннее соединение](../guide/04-joins.md#внутреннее-соединение) |
+| <a id="qcc-007-mariadb"></a>[`QCC-007-MARIADB`](#qcc-007-mariadb) | [Соединение `LEFT JOIN`](../features/index.md#qcc-007) | [Внешние соединения](../guide/04-joins.md#внешние-соединения) |
+| <a id="qcc-008-mariadb"></a>[`QCC-008-MARIADB`](#qcc-008-mariadb) | [Соединение `RIGHT JOIN`](../features/index.md#qcc-008) | [Внешние соединения](../guide/04-joins.md#внешние-соединения) |
+| <a id="qcc-010-mariadb"></a>[`QCC-010-MARIADB`](#qcc-010-mariadb) | [Соединение `CROSS JOIN`](../features/index.md#qcc-010) | [Перекрёстное соединение](../guide/04-joins.md#перекрёстное-соединение) |
+| <a id="qcc-011-mariadb"></a>[`QCC-011-MARIADB`](#qcc-011-mariadb) | [Группировка по полю и подсчёт строк в группе](../features/index.md#qcc-011) | [GroupBy](../guide/05-grouping-and-aggregates.md#groupby) |
+| <a id="qcc-012-mariadb"></a>[`QCC-012-MARIADB`](#qcc-012-mariadb) | [Нерекурсивный CTE (`With`)](../features/index.md#qcc-012) | [Нерекурсивный CTE](../guide/10-cte.md#нерекурсивный-cte) |
+| <a id="qcc-013-mariadb"></a>[`QCC-013-MARIADB`](#qcc-013-mariadb) | [Типизированный рекурсивный CTE (`AsRecursiveCte`)](../features/index.md#qcc-013) | [Типизированный рекурсивный CTE](../guide/10-cte.md#типизированный-рекурсивный-cte) |
+| <a id="qcc-014-mariadb"></a>[`QCC-014-MARIADB`](#qcc-014-mariadb) | [`Union` двух совместимых выборок](../features/index.md#qcc-014) | [Union и UnionAll](../guide/08-set-operations.md#union-и-unionall) |
+| <a id="qcc-015-mariadb"></a>[`QCC-015-MARIADB`](#qcc-015-mariadb) | [`INTERSECT ALL` / `EXCEPT ALL`](../features/index.md#qcc-015) | [IntersectAll и ExceptAll](../guide/08-set-operations.md#intersectall-и-exceptall) |
+| <a id="qcc-016-mariadb"></a>[`QCC-016-MARIADB`](#qcc-016-mariadb) | [`ROW_NUMBER()` с условием окна в `OVER`](../features/index.md#qcc-016) | [Номер строки по секции](../guide/11-window-functions.md#номер-строки-по-секции) |
+| <a id="qcc-017-mariadb"></a>[`QCC-017-MARIADB`](#qcc-017-mariadb) | [Именованные окна (`WINDOW`)](../features/index.md#qcc-017) | [Именованные окна](../guide/11-window-functions.md#именованные-окна) |
+| <a id="qcc-019-mariadb"></a>[`QCC-019-MARIADB`](#qcc-019-mariadb) | [`UnionAll`](../features/index.md#qcc-019) | [Union и UnionAll](../guide/08-set-operations.md#union-и-unionall) |
+| <a id="qcc-020-mariadb"></a>[`QCC-020-MARIADB`](#qcc-020-mariadb) | [`Intersect`](../features/index.md#qcc-020) | [Intersect и Except](../guide/08-set-operations.md#intersect-и-except) |
+| <a id="qcc-021-mariadb"></a>[`QCC-021-MARIADB`](#qcc-021-mariadb) | [`Except`](../features/index.md#qcc-021) | [Intersect и Except](../guide/08-set-operations.md#intersect-и-except) |
+| <a id="qcc-022-mariadb"></a>[`QCC-022-MARIADB`](#qcc-022-mariadb) | [`UnionBy`](../features/index.md#qcc-022) | [Ключевые операции над множествами (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#ключевые-операции-над-множествами-unionby--intersectby--exceptby) |
+| <a id="qcc-023-mariadb"></a>[`QCC-023-MARIADB`](#qcc-023-mariadb) | [`IntersectBy`](../features/index.md#qcc-023) | [Ключевые операции над множествами (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#ключевые-операции-над-множествами-unionby--intersectby--exceptby) |
+| <a id="qcc-024-mariadb"></a>[`QCC-024-MARIADB`](#qcc-024-mariadb) | [`ExceptBy`](../features/index.md#qcc-024) | [Ключевые операции над множествами (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#ключевые-операции-над-множествами-unionby--intersectby--exceptby) |
+
+### Выполнение запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qex-001-mariadb"></a>[`QEX-001-MARIADB`](#qex-001-mariadb) | [Подготовленная типизированная команда запроса](../features/index.md#qex-001) | [Явная подготовка](../engine/03-plan-cache-and-reuse.md#явная-подготовка) |
+| <a id="qex-002-mariadb"></a>[`QEX-002-MARIADB`](#qex-002-mariadb) | [Буферизованное чтение `ToListAsync`](../features/index.md#qex-002) | [Терминалы и формы результата](../engine/02-execution-and-rows.md#терминалы-и-формы-результата) |
+| <a id="qex-003-mariadb"></a>[`QEX-003-MARIADB`](#qex-003-mariadb) | [Асинхронное перечисление `ToAsyncEnumerable`](../features/index.md#qex-003) | [Терминалы и формы результата](../engine/02-execution-and-rows.md#терминалы-и-формы-результата) |
+| <a id="qex-004-mariadb"></a>[`QEX-004-MARIADB`](#qex-004-mariadb) | [Потоковый экспорт `WriteJson` (плоская проекция)](../features/index.md#qex-004) | [Потоковое сохранение данных: обзор](../guide/30-streaming-data.md#обзор) |
+| <a id="qex-005-mariadb"></a>[`QEX-005-MARIADB`](#qex-005-mariadb) | [Потоковый экспорт `WriteCsv` (плоская проекция)](../features/index.md#qex-005) | [Потоковое сохранение данных: обзор](../guide/30-streaming-data.md#обзор) |
+
+### Функции запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qfn-001-mariadb"></a>[`QFN-001-MARIADB`](#qfn-001-mariadb) | [`SqlFunctions.Sql.count()` без `GroupBy` и пагинации](../features/index.md#qfn-001) | [Подсчёт](../guide/05-grouping-and-aggregates.md#подсчёт) |
+| <a id="qfn-002-mariadb"></a>[`QFN-002-MARIADB`](#qfn-002-mariadb) | [`SqlFunctions.Sql.avg(x)` по числовому полю](../features/index.md#qfn-002) | [Типы результата и аргументы AVG](../guide/05-grouping-and-aggregates.md#типы-результата-и-аргументы-avg) |
+| <a id="qfn-003-mariadb"></a>[`QFN-003-MARIADB`](#qfn-003-mariadb) | [Стандартное отклонение `SqlFunctions.Sql.stdev(x)`](../features/index.md#qfn-003) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-004-mariadb"></a>[`QFN-004-MARIADB`](#qfn-004-mariadb) | [Дисперсия `SqlFunctions.Sql.var(x)`](../features/index.md#qfn-004) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-006-mariadb"></a>[`QFN-006-MARIADB`](#qfn-006-mariadb) | [`SqlFunctions.Sql.string_agg`](../features/index.md#qfn-006) | [Агрегаты строк и массивов](../scalar-functions/05-aggregates.md) |
+
+### LINQ и репозитории
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qln-001-mariadb"></a>[`QLN-001-MARIADB`](#qln-001-mariadb) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-002-mariadb"></a>[`QLN-002-MARIADB`](#qln-002-mariadb) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-003-mariadb"></a>[`QLN-003-MARIADB`](#qln-003-mariadb) | [LINQ `Join` по ключам двух сопоставленных источников](../features/index.md#qln-003) | [Составляйте запрос стандартными операторами](../guide/41-linq-provider.md#составляйте-запрос-стандартными-операторами) |
+
+### SQL в запросах
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qsl-001-mariadb"></a>[`QSL-001-MARIADB`](#qsl-001-mariadb) | [Сырой табличный источник `FromSql`](../features/index.md#qsl-001) | [Композиция сырого SQL как источника FROM](../guide/14-raw-sql.md#композиция-сырого-sql-как-источника-from) |
+| <a id="qsl-002-mariadb"></a>[`QSL-002-MARIADB`](#qsl-002-mariadb) | [Замена SQL типизированного запроса (`WithSql`)](../features/index.md#qsl-002) | [Необработанный SQL (Raw SQL): обзор](../guide/14-raw-sql.md#обзор) |
+| <a id="qsl-003-mariadb"></a>[`QSL-003-MARIADB`](#qsl-003-mariadb) | [SQL-параметры в `FromSql`](../features/index.md#qsl-003) | [Необработанный SQL (Raw SQL): обзор](../guide/14-raw-sql.md#обзор) |
+
+### Контексты данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dcx-001-mariadb"></a>[`DCX-001-MARIADB`](#dcx-001-mariadb) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mariadb"></a>[`DCX-002-MARIADB`](#dcx-002-mariadb) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-mariadb"></a>[`DCX-003-MARIADB`](#dcx-003-mariadb) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-004-mariadb"></a>[`DCX-004-MARIADB`](#dcx-004-mariadb) | [Переданное приложением соединение `DbConnection`](../features/index.md#dcx-004) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+
+### Сопоставление данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dmp-001-mariadb"></a>[`DMP-001-MARIADB`](#dmp-001-mariadb) | [Привязка сопоставленных свойств CLR к данным](../features/index.md#dmp-001) | [Сущности и метаданные: обзор](../getting-started/03-entities-and-metadata.md#обзор) |
+| <a id="dmp-002-mariadb"></a>[`DMP-002-MARIADB`](#dmp-002-mariadb) | [Переименование поля источника в метаданных](../features/index.md#dmp-002) | [Сущности и метаданные: атрибуты](../getting-started/03-entities-and-metadata.md#атрибуты) |
+| <a id="dmp-003-mariadb"></a>[`DMP-003-MARIADB`](#dmp-003-mariadb) | [Вариант маппинга `MappingVariant` для SQL-источника](../features/index.md#dmp-003) | [Runtime mapping variant (вариант сопоставления): термины](../guide/33-runtime-mapping-variant.md#термины) |
+
+### Маршрутизация и шардирование
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="drt-001-mariadb"></a>[`DRT-001-MARIADB`](#drt-001-mariadb) | [Маршрутизация `UseDataRouting` по топологиям](../features/index.md#drt-001) | [Маршрутизация по структуре](../guide/34-routing-data-to-topologies.md#маршрутизация-по-структуре) |
+| <a id="drt-002-mariadb"></a>[`DRT-002-MARIADB`](#drt-002-mariadb) | [Выбор бакета по ключу (`WithShardKey`) в SQL-контексте](../features/index.md#drt-002) | [Маршрутизация одной строки](../guide/35-sharding-and-horizontal-partitioning.md#маршрутизация-одной-строки) |
+| <a id="drt-003-mariadb"></a>[`DRT-003-MARIADB`](#drt-003-mariadb) | [Чтение по нескольким бакетам (`AcrossBuckets`)](../features/index.md#drt-003) | [Fan-out по бакетам](../guide/35-sharding-and-horizontal-partitioning.md#fan-out-по-бакетам) |
+
+### Наблюдение и политики доступа
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dob-001-mariadb"></a>[`DOB-001-MARIADB`](#dob-001-mariadb) | [Журналирование выполненной SQL-команды](../features/index.md#dob-001) | [Логирование](../infrastructure/04-logging.md) |
+| <a id="dob-002-mariadb"></a>[`DOB-002-MARIADB`](#dob-002-mariadb) | [Перехват команды (`IQueryInterceptor`)](../features/index.md#dob-002) | [Интерцептор запросов](../infrastructure/02-interceptors.md#интерцептор-запросов) |
+| <a id="dob-003-mariadb"></a>[`DOB-003-MARIADB`](#dob-003-mariadb) | [Перехват открытия соединения (`IConnectionInterceptor`)](../features/index.md#dob-003) | [Интерцептор соединения](../infrastructure/02-interceptors.md#интерцептор-соединения) |
+| <a id="dob-004-mariadb"></a>[`DOB-004-MARIADB`](#dob-004-mariadb) | [Наблюдение за подготовкой (`IQueryPreparationInterceptor`)](../features/index.md#dob-004) | [Диагностика подготовки запросов](../infrastructure/02-interceptors.md#диагностика-подготовки-запросов) |
+| <a id="dob-005-mariadb"></a>[`DOB-005-MARIADB`](#dob-005-mariadb) | [Политика чтения сущности (`IEntityAccessPolicy`)](../features/index.md#dob-005) | [Две разновидности политик: статическая и динамическая](../advanced/entity-access.md#две-разновидности-политик-статическая-и-динамическая) |
+
+### Изменение данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dwr-001-mariadb"></a>[`DWR-001-MARIADB`](#dwr-001-mariadb) | [Вставка записи с явным ключом](../features/index.md#dwr-001) | [Запись значений](../guide/17-insert-statement.md#запись-значений) |
+| <a id="dwr-002-mariadb"></a>[`DWR-002-MARIADB`](#dwr-002-mariadb) | [Обновление константой по условию](../features/index.md#dwr-002) | [Присваивания](../guide/19-update-statement.md#присваивания) |
+| <a id="dwr-003-mariadb"></a>[`DWR-003-MARIADB`](#dwr-003-mariadb) | [Удаление по фильтру](../features/index.md#dwr-003) | [Удаление строк по предикату](../guide/18-delete-statement.md#удаление-строк-по-предикату) |
+| <a id="dwr-004-mariadb"></a>[`DWR-004-MARIADB`](#dwr-004-mariadb) | [Вставка или обновление по ключу (`Merge`)](../features/index.md#dwr-004) | [Upsert (key merge)](../guide/21-merge-statement.md#upsert-key-merge) |
+| <a id="dwr-006-mariadb"></a>[`DWR-006-MARIADB`](#dwr-006-mariadb) | [`UPDATE` по соединению (`CreateUpdateJoinBuilder`)](../features/index.md#dwr-006) | [Обновление из join](../guide/19-update-statement.md#обновление-из-join) |
+| <a id="dwr-007-mariadb"></a>[`DWR-007-MARIADB`](#dwr-007-mariadb) | [`Delete` по `INNER JOIN`](../features/index.md#dwr-007) | [Удаление по соединению](../guide/18-delete-statement.md#удаление-по-соединению) |
+| <a id="dwr-009-mariadb"></a>[`DWR-009-MARIADB`](#dwr-009-mariadb) | [Возврат строк после обновления (`Returning`)](../features/index.md#dwr-009) | [Возврат обновлённых строк](../guide/19-update-statement.md#возврат-обновлённых-строк) |
+| <a id="dwr-012-mariadb"></a>[`DWR-012-MARIADB`](#dwr-012-mariadb) | [Массовая вставка `Portable`](../features/index.md#dwr-012) | [Режимы выполнения](../guide/22-bulk-insert.md#режимы-выполнения) |
+| <a id="dwr-013-mariadb"></a>[`DWR-013-MARIADB`](#dwr-013-mariadb) | [Массовая вставка `Native`](../features/index.md#dwr-013) | [Режимы выполнения](../guide/22-bulk-insert.md#режимы-выполнения) |
+
+### Схема и миграции
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dsc-001-mariadb"></a>[`DSC-001-MARIADB`](#dsc-001-mariadb) | [Материализация запроса в таблицу (`ToTable`)](../features/index.md#dsc-001) | [Создание постоянной таблицы](../guide/20-create-table-as.md#создание-постоянной-таблицы) |
+| <a id="dsc-002-mariadb"></a>[`DSC-002-MARIADB`](#dsc-002-mariadb) | [Материализация во временную таблицу (`ToTempTable`)](../features/index.md#dsc-002) | [Создание временной таблицы](../guide/20-create-table-as.md#создание-временной-таблицы) |
+| <a id="dsc-005-mariadb"></a>[`DSC-005-MARIADB`](#dsc-005-mariadb) | [Очистка таблицы (`CreateTruncateBuilder`)](../features/index.md#dsc-005) | [Очистка таблицы (TRUNCATE)](../guide/18-delete-statement.md#очистка-таблицы-truncate) |
+| <a id="dsc-006-mariadb"></a>[`DSC-006-MARIADB`](#dsc-006-mariadb) | [История модельных миграций средствами NextORM](../features/index.md#dsc-006) | [Провайдеры и шардинг](../migrations/providers.md) |
+
+### Команды и пакеты
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dcm-001-mariadb"></a>[`DCM-001-MARIADB`](#dcm-001-mariadb) | [Параметризованная команда `ExecuteRaw`](../features/index.md#dcm-001) | [Выполнение сырых команд (ExecuteRaw)](../guide/14-raw-sql.md#выполнение-сырых-команд-executeraw) |
+| <a id="dcm-002-mariadb"></a>[`DCM-002-MARIADB`](#dcm-002-mariadb) | [Вызов хранимой процедуры (`ExecuteProcedure`)](../features/index.md#dcm-002) | [Хранимые процедуры (ExecuteProcedure)](../guide/14-raw-sql.md#хранимые-процедуры-executeprocedure) |
+| <a id="dcm-003-mariadb"></a>[`DCM-003-MARIADB`](#dcm-003-mariadb) | [Табличный параметр `ProcedureParameter.Table`](../features/index.md#dcm-003) | [Табличные параметры](../guide/14-raw-sql.md#табличные-параметры) |
+| <a id="dcm-004-mariadb"></a>[`DCM-004-MARIADB`](#dcm-004-mariadb) | [SQL-пакет читающих запросов (`Batch`)](../features/index.md#dcm-004) | [Выполнение утверждений одним батчем](../guide/25-sql-batch.md) |
+
+### Транзакции и точки сохранения
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dss-001-mariadb"></a>[`DSS-001-MARIADB`](#dss-001-mariadb) | [Начало, фиксация и откат транзакции](../features/index.md#dss-001) | [Запуск транзакции](../guide/23-transactions.md#запуск-транзакции) |
+| <a id="dss-002-mariadb"></a>[`DSS-002-MARIADB`](#dss-002-mariadb) | [Присоединение транзакции из переданного `DbConnection`](../features/index.md#dss-002) | [Встраивание в существующую транзакцию](../guide/23-transactions.md#встраивание-в-существующую-транзакцию) |
+| <a id="dss-003-mariadb"></a>[`DSS-003-MARIADB`](#dss-003-mariadb) | [Создание точки сохранения и откат к ней](../features/index.md#dss-003) | [Вложенные транзакции и savepoints](../guide/23-transactions.md#вложенные-транзакции-и-savepoints) |
+| <a id="dss-004-mariadb"></a>[`DSS-004-MARIADB`](#dss-004-mariadb) | [Освобождение точки сохранения на сервере](../features/index.md#dss-004) | [Вложенные транзакции и savepoints](../guide/23-transactions.md#вложенные-транзакции-и-savepoints) |
+
+### Расширение движка
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="spe-001-mariadb"></a>[`SPE-001-MARIADB`](#spe-001-mariadb) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-002-mariadb"></a>[`SPE-002-MARIADB`](#spe-002-mariadb) | [Провайдерный SQL-диалект `ISqlDialect`](../features/index.md#spe-002) | [Карта публичных хуков](../advanced/extensibility.md#карта-публичных-хуков) |
+| <a id="spe-003-mariadb"></a>[`SPE-003-MARIADB`](#spe-003-mariadb) | [Структурное построение SQL-запроса (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Кто что реализует и кто это вызывает](../advanced/extensibility.md#кто-что-реализует-и-кто-это-вызывает) |
+
+### Операторы пакета расширений
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="pex-001-mariadb"></a>[`PEX-001-MARIADB`](#pex-001-mariadb) | [`SelectGroup` по свойству с `count()`](../features/index.md#pex-001) | [Группировка, выведенная из проекции: SelectGroup](../guide/05-grouping-and-aggregates.md#группировка-выведенная-из-проекции-selectgroup) |
+| <a id="pex-002-mariadb"></a>[`PEX-002-MARIADB`](#pex-002-mariadb) | [`SelectGroupHaving` со сравнением счётчика](../features/index.md#pex-002) | [SelectGroupHaving](../guide/05-grouping-and-aggregates.md#selectgrouphaving) |
+| <a id="pex-003-mariadb"></a>[`PEX-003-MARIADB`](#pex-003-mariadb) | [`SelectWhereMin` / `SelectWhereMax` для одиночного ключа](../features/index.md#pex-003) | [Выбор экстремальной строки (SelectWhereMin / SelectWhereMax)](../advanced/extensions-package.md#выбор-экстремальной-строки-selectwheremin--selectwheremax) |
+
+### Интеграции и инструменты
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="pin-001-mariadb"></a>[`PIN-001-MARIADB`](#pin-001-mariadb) | [Мост EF Core `CreateNextOrmContext`](../features/index.md#pin-001) | [Интеграция с Entity Framework Core: обзор](../advanced/integration-efcore.md#обзор) |
+| <a id="pin-002-mariadb"></a>[`PIN-002-MARIADB`](#pin-002-mariadb) | [Драйвер LINQPad: динамический режим](../features/index.md#pin-002) | [Динамический режим: настройка базы данных](../advanced/linqpad-driver.md#динамический-режим-настройка-базы-данных) |
+| <a id="pin-003-mariadb"></a>[`PIN-003-MARIADB`](#pin-003-mariadb) | [Драйвер LINQPad: статический режим](../features/index.md#pin-003) | [Статический режим: настройка контекста](../advanced/linqpad-driver.md#статический-режим-настройка-контекста) |
+| <a id="pin-004-mariadb"></a>[`PIN-004-MARIADB`](#pin-004-mariadb) | [CLI модельных миграций `nextorm-migrate`](../features/index.md#pin-004) | [Сгенерируйте миграцию](../migrations/quickstart.md#сгенерируйте-миграцию) |
+| <a id="pin-005-mariadb"></a>[`PIN-005-MARIADB`](#pin-005-mariadb) | [Экспорт EDM из CLR-модели без подключения к источнику](../features/index.md#pin-005) | [Генерация EDM-документа по типам сущностей](../advanced/edm-metadata-package.md#генерация-edm-документа-по-типам-сущностей) |
 
 ## См. также
 

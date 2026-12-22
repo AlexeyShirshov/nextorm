@@ -500,26 +500,180 @@ For the shared vector contract and an application-level embedding/search workflo
 
 ## Supported features
 
-This table lists the features marked as supported for this provider in the [feature matrix](../features/feature-matrix.md). Follow a code for its description and guide.
+In the [provider feature registry](../features/provider-registry.md), `MSSQL` identifies this provider.
+These tables list its supported features from the [feature matrix](../features/feature-matrix.md).
+For version and mode restrictions, see the [support requirements](../features/feature-matrix.md#support-requirements).
 
-| Category | Feature codes |
-| --- | --- |
-| Query composition | [`QCC-001`](../features/index.md#qcc-001), [`QCC-002`](../features/index.md#qcc-002), [`QCC-003`](../features/index.md#qcc-003), [`QCC-004`](../features/index.md#qcc-004), [`QCC-005`](../features/index.md#qcc-005), [`QCC-006`](../features/index.md#qcc-006), [`QCC-007`](../features/index.md#qcc-007), [`QCC-008`](../features/index.md#qcc-008), [`QCC-009`](../features/index.md#qcc-009), [`QCC-010`](../features/index.md#qcc-010), [`QCC-011`](../features/index.md#qcc-011), [`QCC-012`](../features/index.md#qcc-012), [`QCC-013`](../features/index.md#qcc-013), [`QCC-014`](../features/index.md#qcc-014), [`QCC-016`](../features/index.md#qcc-016), [`QCC-018`](../features/index.md#qcc-018), [`QCC-019`](../features/index.md#qcc-019), [`QCC-020`](../features/index.md#qcc-020), [`QCC-021`](../features/index.md#qcc-021), [`QCC-022`](../features/index.md#qcc-022), [`QCC-023`](../features/index.md#qcc-023), [`QCC-024`](../features/index.md#qcc-024) |
-| Query execution | [`QEX-001`](../features/index.md#qex-001), [`QEX-002`](../features/index.md#qex-002), [`QEX-003`](../features/index.md#qex-003), [`QEX-004`](../features/index.md#qex-004), [`QEX-005`](../features/index.md#qex-005), [`QEX-006`](../features/index.md#qex-006), [`QEX-007`](../features/index.md#qex-007) |
-| Query functions | [`QFN-001`](../features/index.md#qfn-001), [`QFN-002`](../features/index.md#qfn-002), [`QFN-003`](../features/index.md#qfn-003), [`QFN-004`](../features/index.md#qfn-004), [`QFN-005`](../features/index.md#qfn-005), [`QFN-006`](../features/index.md#qfn-006) |
-| LINQ and repositories | [`QLN-001`](../features/index.md#qln-001), [`QLN-002`](../features/index.md#qln-002), [`QLN-003`](../features/index.md#qln-003) |
-| SQL in queries | [`QSL-001`](../features/index.md#qsl-001), [`QSL-002`](../features/index.md#qsl-002), [`QSL-003`](../features/index.md#qsl-003) |
-| Data contexts | [`DCX-001`](../features/index.md#dcx-001), [`DCX-002`](../features/index.md#dcx-002), [`DCX-003`](../features/index.md#dcx-003), [`DCX-004`](../features/index.md#dcx-004) |
-| Data mapping | [`DMP-001`](../features/index.md#dmp-001), [`DMP-002`](../features/index.md#dmp-002), [`DMP-003`](../features/index.md#dmp-003) |
-| Routing and sharding | [`DRT-001`](../features/index.md#drt-001), [`DRT-002`](../features/index.md#drt-002), [`DRT-003`](../features/index.md#drt-003) |
-| Diagnostics and access policies | [`DOB-001`](../features/index.md#dob-001), [`DOB-002`](../features/index.md#dob-002), [`DOB-003`](../features/index.md#dob-003), [`DOB-004`](../features/index.md#dob-004), [`DOB-005`](../features/index.md#dob-005) |
-| Data writes | [`DWR-001`](../features/index.md#dwr-001), [`DWR-002`](../features/index.md#dwr-002), [`DWR-003`](../features/index.md#dwr-003), [`DWR-004`](../features/index.md#dwr-004), [`DWR-005`](../features/index.md#dwr-005), [`DWR-006`](../features/index.md#dwr-006), [`DWR-007`](../features/index.md#dwr-007), [`DWR-008`](../features/index.md#dwr-008), [`DWR-009`](../features/index.md#dwr-009), [`DWR-010`](../features/index.md#dwr-010), [`DWR-011`](../features/index.md#dwr-011), [`DWR-012`](../features/index.md#dwr-012), [`DWR-013`](../features/index.md#dwr-013) |
-| Schema and migrations | [`DSC-001`](../features/index.md#dsc-001), [`DSC-003`](../features/index.md#dsc-003), [`DSC-005`](../features/index.md#dsc-005), [`DSC-006`](../features/index.md#dsc-006) |
-| Commands and batches | [`DCM-001`](../features/index.md#dcm-001), [`DCM-002`](../features/index.md#dcm-002), [`DCM-003`](../features/index.md#dcm-003), [`DCM-004`](../features/index.md#dcm-004) |
-| Transactions and savepoints | [`DSS-001`](../features/index.md#dss-001), [`DSS-002`](../features/index.md#dss-002), [`DSS-003`](../features/index.md#dss-003) |
-| Engine extension contracts | [`SPE-001`](../features/index.md#spe-001), [`SPE-002`](../features/index.md#spe-002), [`SPE-003`](../features/index.md#spe-003) |
-| Extension package operators | [`PEX-001`](../features/index.md#pex-001), [`PEX-002`](../features/index.md#pex-002), [`PEX-003`](../features/index.md#pex-003) |
-| Integrations and tools | [`PIN-001`](../features/index.md#pin-001), [`PIN-002`](../features/index.md#pin-002), [`PIN-003`](../features/index.md#pin-003), [`PIN-004`](../features/index.md#pin-004), [`PIN-005`](../features/index.md#pin-005) |
+### Query composition
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qcc-001-mssql"></a>[`QCC-001-MSSQL`](#qcc-001-mssql) | [`Where` filter that compares a property to a value](../features/index.md#qcc-001) | [Find orders by status](../guide/03-filtering-where.md#find-orders-by-status) |
+| <a id="qcc-002-mssql"></a>[`QCC-002-MSSQL`](#qcc-002-mssql) | [Filter using `??` on a nullable property](../features/index.md#qcc-002) | [COALESCE (??) and CAST](../scalar-functions/04-conditionals-and-conversion.md) |
+| <a id="qcc-003-mssql"></a>[`QCC-003-MSSQL`](#qcc-003-mssql) | [`Select` projection of mapped properties](../features/index.md#qcc-003) | [Select the fields you need](../guide/02-projections.md#select-the-fields-you-need) |
+| <a id="qcc-004-mssql"></a>[`QCC-004-MSSQL`](#qcc-004-mssql) | [`OrderBy` on a mapped field](../features/index.md#qcc-004) | [Sorting and paging](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-005-mssql"></a>[`QCC-005-MSSQL`](#qcc-005-mssql) | [Pagination with `Offset` and `Limit`](../features/index.md#qcc-005) | [Sorting and paging](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-006-mssql"></a>[`QCC-006-MSSQL`](#qcc-006-mssql) | [`INNER JOIN`](../features/index.md#qcc-006) | [Inner join](../guide/04-joins.md#inner-join) |
+| <a id="qcc-007-mssql"></a>[`QCC-007-MSSQL`](#qcc-007-mssql) | [`LEFT JOIN`](../features/index.md#qcc-007) | [Outer joins](../guide/04-joins.md#outer-joins) |
+| <a id="qcc-008-mssql"></a>[`QCC-008-MSSQL`](#qcc-008-mssql) | [`RIGHT JOIN`](../features/index.md#qcc-008) | [Outer joins](../guide/04-joins.md#outer-joins) |
+| <a id="qcc-009-mssql"></a>[`QCC-009-MSSQL`](#qcc-009-mssql) | [`FULL JOIN`](../features/index.md#qcc-009) | [Outer joins](../guide/04-joins.md#outer-joins) |
+| <a id="qcc-010-mssql"></a>[`QCC-010-MSSQL`](#qcc-010-mssql) | [`CROSS JOIN`](../features/index.md#qcc-010) | [Cross join](../guide/04-joins.md#cross-join) |
+| <a id="qcc-011-mssql"></a>[`QCC-011-MSSQL`](#qcc-011-mssql) | [Group by a field and count rows in each group](../features/index.md#qcc-011) | [GroupBy](../guide/05-grouping-and-aggregates.md#groupby) |
+| <a id="qcc-012-mssql"></a>[`QCC-012-MSSQL`](#qcc-012-mssql) | [Non-recursive CTE (`With`)](../features/index.md#qcc-012) | [Non-recursive CTE](../guide/10-cte.md#non-recursive-cte) |
+| <a id="qcc-013-mssql"></a>[`QCC-013-MSSQL`](#qcc-013-mssql) | [Typed recursive CTE (`AsRecursiveCte`)](../features/index.md#qcc-013) | [Typed recursive CTE](../guide/10-cte.md#typed-recursive-cte) |
+| <a id="qcc-014-mssql"></a>[`QCC-014-MSSQL`](#qcc-014-mssql) | [`Union` of two compatible queries](../features/index.md#qcc-014) | [Union and UnionAll](../guide/08-set-operations.md#union-and-unionall) |
+| <a id="qcc-016-mssql"></a>[`QCC-016-MSSQL`](#qcc-016-mssql) | [`ROW_NUMBER()` with an `OVER` clause](../features/index.md#qcc-016) | [Row number over a partition](../guide/11-window-functions.md#row-number-over-a-partition) |
+| <a id="qcc-018-mssql"></a>[`QCC-018-MSSQL`](#qcc-018-mssql) | [Nearest-vector search with `VectorSearch`](../features/index.md#qcc-018) | [Shared vector and search API](../guide/36-ai-and-vector-search.md#shared-vector-and-search-api) |
+| <a id="qcc-019-mssql"></a>[`QCC-019-MSSQL`](#qcc-019-mssql) | [`UnionAll`](../features/index.md#qcc-019) | [Union and UnionAll](../guide/08-set-operations.md#union-and-unionall) |
+| <a id="qcc-020-mssql"></a>[`QCC-020-MSSQL`](#qcc-020-mssql) | [`Intersect`](../features/index.md#qcc-020) | [Intersect and Except](../guide/08-set-operations.md#intersect-and-except) |
+| <a id="qcc-021-mssql"></a>[`QCC-021-MSSQL`](#qcc-021-mssql) | [`Except`](../features/index.md#qcc-021) | [Intersect and Except](../guide/08-set-operations.md#intersect-and-except) |
+| <a id="qcc-022-mssql"></a>[`QCC-022-MSSQL`](#qcc-022-mssql) | [`UnionBy`](../features/index.md#qcc-022) | [Keyed set operations (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#keyed-set-operations-unionby--intersectby--exceptby) |
+| <a id="qcc-023-mssql"></a>[`QCC-023-MSSQL`](#qcc-023-mssql) | [`IntersectBy`](../features/index.md#qcc-023) | [Keyed set operations (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#keyed-set-operations-unionby--intersectby--exceptby) |
+| <a id="qcc-024-mssql"></a>[`QCC-024-MSSQL`](#qcc-024-mssql) | [`ExceptBy`](../features/index.md#qcc-024) | [Keyed set operations (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#keyed-set-operations-unionby--intersectby--exceptby) |
+
+### Query execution
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qex-001-mssql"></a>[`QEX-001-MSSQL`](#qex-001-mssql) | [Prepared typed query command](../features/index.md#qex-001) | [Explicit preparation](../engine/03-plan-cache-and-reuse.md#explicit-preparation) |
+| <a id="qex-002-mssql"></a>[`QEX-002-MSSQL`](#qex-002-mssql) | [Buffered reads with `ToListAsync`](../features/index.md#qex-002) | [Terminals and their output shapes](../engine/02-execution-and-rows.md#terminals-and-their-output-shapes) |
+| <a id="qex-003-mssql"></a>[`QEX-003-MSSQL`](#qex-003-mssql) | [Asynchronous enumeration with `ToAsyncEnumerable`](../features/index.md#qex-003) | [Terminals and their output shapes](../engine/02-execution-and-rows.md#terminals-and-their-output-shapes) |
+| <a id="qex-004-mssql"></a>[`QEX-004-MSSQL`](#qex-004-mssql) | [Streaming JSON export with `WriteJson` (flat projection)](../features/index.md#qex-004) | [Streaming data to a Stream: overview](../guide/30-streaming-data.md#overview) |
+| <a id="qex-005-mssql"></a>[`QEX-005-MSSQL`](#qex-005-mssql) | [Streaming CSV export with `WriteCsv` (flat projection)](../features/index.md#qex-005) | [Streaming data to a Stream: overview](../guide/30-streaming-data.md#overview) |
+| <a id="qex-006-mssql"></a>[`QEX-006-MSSQL`](#qex-006-mssql) | [Binary stream for one column with `ToStream`](../features/index.md#qex-006) | [Terminals](../guide/28-large-objects.md#terminals) |
+| <a id="qex-007-mssql"></a>[`QEX-007-MSSQL`](#qex-007-mssql) | [`ToDataReader` for multiple columns](../features/index.md#qex-007) | [Terminals](../guide/28-large-objects.md#terminals) |
+
+### Query functions
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qfn-001-mssql"></a>[`QFN-001-MSSQL`](#qfn-001-mssql) | [`SqlFunctions.Sql.count()` without `GroupBy` or pagination](../features/index.md#qfn-001) | [Counting](../guide/05-grouping-and-aggregates.md#counting) |
+| <a id="qfn-002-mssql"></a>[`QFN-002-MSSQL`](#qfn-002-mssql) | [`SqlFunctions.Sql.avg(x)` on a numeric field](../features/index.md#qfn-002) | [AVG result types and argument policy](../guide/05-grouping-and-aggregates.md#avg-result-types-and-argument-policy) |
+| <a id="qfn-003-mssql"></a>[`QFN-003-MSSQL`](#qfn-003-mssql) | [Standard deviation with `SqlFunctions.Sql.stdev(x)`](../features/index.md#qfn-003) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-004-mssql"></a>[`QFN-004-MSSQL`](#qfn-004-mssql) | [Variance with `SqlFunctions.Sql.var(x)`](../features/index.md#qfn-004) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-005-mssql"></a>[`QFN-005-MSSQL`](#qfn-005-mssql) | [Date truncation with `SqlFunctions.Sql.date_trunc`](../features/index.md#qfn-005) | [Date truncation (PostgreSQL, SQL Server, ClickHouse)](../scalar-functions/03-date-and-time.md#date-truncation-postgresql-sql-server-clickhouse) |
+| <a id="qfn-006-mssql"></a>[`QFN-006-MSSQL`](#qfn-006-mssql) | [`SqlFunctions.Sql.string_agg`](../features/index.md#qfn-006) | [String and array aggregates](../scalar-functions/05-aggregates.md) |
+
+### LINQ and repositories
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qln-001-mssql"></a>[`QLN-001-MSSQL`](#qln-001-mssql) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-002-mssql"></a>[`QLN-002-MSSQL`](#qln-002-mssql) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-003-mssql"></a>[`QLN-003-MSSQL`](#qln-003-mssql) | [LINQ `Join` on keys from two mapped sources](../features/index.md#qln-003) | [Compose with standard operators](../guide/41-linq-provider.md#compose-with-standard-operators) |
+
+### SQL in queries
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qsl-001-mssql"></a>[`QSL-001-MSSQL`](#qsl-001-mssql) | [Raw SQL table source with `FromSql`](../features/index.md#qsl-001) | [Compositing raw SQL as a FROM source](../guide/14-raw-sql.md#compositing-raw-sql-as-a-from-source) |
+| <a id="qsl-002-mssql"></a>[`QSL-002-MSSQL`](#qsl-002-mssql) | [Replace the SQL of a typed query with `WithSql`](../features/index.md#qsl-002) | [Raw SQL: overview](../guide/14-raw-sql.md#overview) |
+| <a id="qsl-003-mssql"></a>[`QSL-003-MSSQL`](#qsl-003-mssql) | [SQL parameters in `FromSql`](../features/index.md#qsl-003) | [Raw SQL: overview](../guide/14-raw-sql.md#overview) |
+
+### Data contexts
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dcx-001-mssql"></a>[`DCX-001-MSSQL`](#dcx-001-mssql) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mssql"></a>[`DCX-002-MSSQL`](#dcx-002-mssql) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-mssql"></a>[`DCX-003-MSSQL`](#dcx-003-mssql) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-004-mssql"></a>[`DCX-004-MSSQL`](#dcx-004-mssql) | [Application-supplied `DbConnection`](../features/index.md#dcx-004) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+
+### Data mapping
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dmp-001-mssql"></a>[`DMP-001-MSSQL`](#dmp-001-mssql) | [Bind mapped CLR properties to data](../features/index.md#dmp-001) | [Entities and metadata: overview](../getting-started/03-entities-and-metadata.md#overview) |
+| <a id="dmp-002-mssql"></a>[`DMP-002-MSSQL`](#dmp-002-mssql) | [Rename a source field in metadata](../features/index.md#dmp-002) | [Entities and metadata: attributes](../getting-started/03-entities-and-metadata.md#attributes) |
+| <a id="dmp-003-mssql"></a>[`DMP-003-MSSQL`](#dmp-003-mssql) | [`MappingVariant` for a SQL source](../features/index.md#dmp-003) | [Runtime mapping variant: terms](../guide/33-runtime-mapping-variant.md#terms) |
+
+### Routing and sharding
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="drt-001-mssql"></a>[`DRT-001-MSSQL`](#drt-001-mssql) | [Route queries by topology with `UseDataRouting`](../features/index.md#drt-001) | [Route by structure](../guide/34-routing-data-to-topologies.md#route-by-structure) |
+| <a id="drt-002-mssql"></a>[`DRT-002-MSSQL`](#drt-002-mssql) | [Select a bucket by key with `WithShardKey` in a SQL context](../features/index.md#drt-002) | [Route a single row](../guide/35-sharding-and-horizontal-partitioning.md#route-a-single-row) |
+| <a id="drt-003-mssql"></a>[`DRT-003-MSSQL`](#drt-003-mssql) | [Read across buckets with `AcrossBuckets`](../features/index.md#drt-003) | [Fan out over buckets](../guide/35-sharding-and-horizontal-partitioning.md#fan-out-over-buckets) |
+
+### Diagnostics and access policies
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dob-001-mssql"></a>[`DOB-001-MSSQL`](#dob-001-mssql) | [Log executed SQL commands](../features/index.md#dob-001) | [Logging](../infrastructure/04-logging.md) |
+| <a id="dob-002-mssql"></a>[`DOB-002-MSSQL`](#dob-002-mssql) | [Intercept commands with `IQueryInterceptor`](../features/index.md#dob-002) | [A query interceptor](../infrastructure/02-interceptors.md#a-query-interceptor) |
+| <a id="dob-003-mssql"></a>[`DOB-003-MSSQL`](#dob-003-mssql) | [Intercept connection opening with `IConnectionInterceptor`](../features/index.md#dob-003) | [A connection interceptor](../infrastructure/02-interceptors.md#a-connection-interceptor) |
+| <a id="dob-004-mssql"></a>[`DOB-004-MSSQL`](#dob-004-mssql) | [Observe query preparation with `IQueryPreparationInterceptor`](../features/index.md#dob-004) | [Query preparation diagnostics](../infrastructure/02-interceptors.md#query-preparation-diagnostics) |
+| <a id="dob-005-mssql"></a>[`DOB-005-MSSQL`](#dob-005-mssql) | [Entity read policy with `IEntityAccessPolicy`](../features/index.md#dob-005) | [Two kinds of policies: static and dynamic](../advanced/entity-access.md#two-kinds-of-policies-static-and-dynamic) |
+
+### Data writes
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dwr-001-mssql"></a>[`DWR-001-MSSQL`](#dwr-001-mssql) | [Insert a row with an explicit key](../features/index.md#dwr-001) | [Writing values](../guide/17-insert-statement.md#writing-values) |
+| <a id="dwr-002-mssql"></a>[`DWR-002-MSSQL`](#dwr-002-mssql) | [Update matching rows with a constant](../features/index.md#dwr-002) | [Assignments](../guide/19-update-statement.md#assignments) |
+| <a id="dwr-003-mssql"></a>[`DWR-003-MSSQL`](#dwr-003-mssql) | [Delete rows by predicate](../features/index.md#dwr-003) | [Deleting rows by predicate](../guide/18-delete-statement.md#deleting-rows-by-predicate) |
+| <a id="dwr-004-mssql"></a>[`DWR-004-MSSQL`](#dwr-004-mssql) | [Insert or update by key (`Merge`)](../features/index.md#dwr-004) | [Upsert (key merge)](../guide/21-merge-statement.md#upsert-key-merge) |
+| <a id="dwr-005-mssql"></a>[`DWR-005-MSSQL`](#dwr-005-mssql) | [Full `Merge` with match branches](../features/index.md#dwr-005) | [Full MERGE](../guide/21-merge-statement.md#full-merge) |
+| <a id="dwr-006-mssql"></a>[`DWR-006-MSSQL`](#dwr-006-mssql) | [Update from a join (`CreateUpdateJoinBuilder`)](../features/index.md#dwr-006) | [Updating from a join](../guide/19-update-statement.md#updating-from-a-join) |
+| <a id="dwr-007-mssql"></a>[`DWR-007-MSSQL`](#dwr-007-mssql) | [Delete based on an `INNER JOIN`](../features/index.md#dwr-007) | [Delete based on a join](../guide/18-delete-statement.md#delete-based-on-a-join) |
+| <a id="dwr-008-mssql"></a>[`DWR-008-MSSQL`](#dwr-008-mssql) | [Return rows after insert (`Returning`)](../features/index.md#dwr-008) | [Returning the inserted rows](../guide/17-insert-statement.md#returning-the-inserted-rows) |
+| <a id="dwr-009-mssql"></a>[`DWR-009-MSSQL`](#dwr-009-mssql) | [Return rows after update (`Returning`)](../features/index.md#dwr-009) | [Returning the updated rows](../guide/19-update-statement.md#returning-the-updated-rows) |
+| <a id="dwr-010-mssql"></a>[`DWR-010-MSSQL`](#dwr-010-mssql) | [Return rows after delete (`Returning`)](../features/index.md#dwr-010) | [Returning the removed rows](../guide/18-delete-statement.md#returning-the-removed-rows) |
+| <a id="dwr-011-mssql"></a>[`DWR-011-MSSQL`](#dwr-011-mssql) | [Write modified rows into a table (`OutputInto`)](../features/index.md#dwr-011) | [Writing the modified rows into a table (OUTPUT INTO)](../guide/17-insert-statement.md#writing-the-modified-rows-into-a-table-output-into) |
+| <a id="dwr-012-mssql"></a>[`DWR-012-MSSQL`](#dwr-012-mssql) | [`Portable` bulk insert](../features/index.md#dwr-012) | [Execution modes](../guide/22-bulk-insert.md#execution-modes) |
+| <a id="dwr-013-mssql"></a>[`DWR-013-MSSQL`](#dwr-013-mssql) | [`Native` bulk insert](../features/index.md#dwr-013) | [Execution modes](../guide/22-bulk-insert.md#execution-modes) |
+
+### Schema and migrations
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dsc-001-mssql"></a>[`DSC-001-MSSQL`](#dsc-001-mssql) | [Materialize a query into a table (`ToTable`)](../features/index.md#dsc-001) | [Creating a persistent table](../guide/20-create-table-as.md#creating-a-persistent-table) |
+| <a id="dsc-003-mssql"></a>[`DSC-003-MSSQL`](#dsc-003-mssql) | [SQL Server session-scoped table (`ToTable("#name")`)](../features/index.md#dsc-003) | [Provider support](../guide/20-create-table-as.md#provider-support) |
+| <a id="dsc-005-mssql"></a>[`DSC-005-MSSQL`](#dsc-005-mssql) | [Truncate a table (`CreateTruncateBuilder`)](../features/index.md#dsc-005) | [Truncating a table](../guide/18-delete-statement.md#truncating-a-table) |
+| <a id="dsc-006-mssql"></a>[`DSC-006-MSSQL`](#dsc-006-mssql) | [NextORM model migration history](../features/index.md#dsc-006) | [Providers and sharding](../migrations/providers.md) |
+
+### Commands and batches
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dcm-001-mssql"></a>[`DCM-001-MSSQL`](#dcm-001-mssql) | [Parameterized `ExecuteRaw` command](../features/index.md#dcm-001) | [Executing raw commands (ExecuteRaw)](../guide/14-raw-sql.md#executing-raw-commands-executeraw) |
+| <a id="dcm-002-mssql"></a>[`DCM-002-MSSQL`](#dcm-002-mssql) | [Call a stored procedure (`ExecuteProcedure`)](../features/index.md#dcm-002) | [Stored procedures (ExecuteProcedure)](../guide/14-raw-sql.md#stored-procedures-executeprocedure) |
+| <a id="dcm-003-mssql"></a>[`DCM-003-MSSQL`](#dcm-003-mssql) | [Table-valued parameter (`ProcedureParameter.Table`)](../features/index.md#dcm-003) | [Table-valued parameters](../guide/14-raw-sql.md#table-valued-parameters) |
+| <a id="dcm-004-mssql"></a>[`DCM-004-MSSQL`](#dcm-004-mssql) | [SQL batch of read queries (`Batch`)](../features/index.md#dcm-004) | [Executing statements in one batch](../guide/25-sql-batch.md) |
+
+### Transactions and savepoints
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dss-001-mssql"></a>[`DSS-001-MSSQL`](#dss-001-mssql) | [Start, commit, and roll back a transaction](../features/index.md#dss-001) | [Starting a transaction](../guide/23-transactions.md#starting-a-transaction) |
+| <a id="dss-002-mssql"></a>[`DSS-002-MSSQL`](#dss-002-mssql) | [Enlist a transaction from an application-supplied `DbConnection`](../features/index.md#dss-002) | [Enlisting an existing transaction](../guide/23-transactions.md#enlisting-an-existing-transaction) |
+| <a id="dss-003-mssql"></a>[`DSS-003-MSSQL`](#dss-003-mssql) | [Create a savepoint and roll back to it](../features/index.md#dss-003) | [Nested transactions and savepoints](../guide/23-transactions.md#nested-transactions-and-savepoints) |
+
+### Engine extension contracts
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="spe-001-mssql"></a>[`SPE-001-MSSQL`](#spe-001-mssql) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-002-mssql"></a>[`SPE-002-MSSQL`](#spe-002-mssql) | [SQL provider dialect (`ISqlDialect`)](../features/index.md#spe-002) | [Map of public hooks](../advanced/extensibility.md#map-of-public-hooks) |
+| <a id="spe-003-mssql"></a>[`SPE-003-MSSQL`](#spe-003-mssql) | [Structural SQL query construction (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Who implements what, and who calls it](../advanced/extensibility.md#who-implements-what-and-who-calls-it) |
+
+### Extension package operators
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="pex-001-mssql"></a>[`PEX-001-MSSQL`](#pex-001-mssql) | [`SelectGroup` by property with `count()`](../features/index.md#pex-001) | [Grouping inferred from the projection: SelectGroup](../guide/05-grouping-and-aggregates.md#grouping-inferred-from-the-projection-selectgroup) |
+| <a id="pex-002-mssql"></a>[`PEX-002-MSSQL`](#pex-002-mssql) | [`SelectGroupHaving` with a count comparison](../features/index.md#pex-002) | [SelectGroupHaving](../guide/05-grouping-and-aggregates.md#selectgrouphaving) |
+| <a id="pex-003-mssql"></a>[`PEX-003-MSSQL`](#pex-003-mssql) | [`SelectWhereMin` / `SelectWhereMax` for a single key](../features/index.md#pex-003) | [Extreme-row selection (SelectWhereMin / SelectWhereMax)](../advanced/extensions-package.md#extreme-row-selection-selectwheremin--selectwheremax) |
+
+### Integrations and tools
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="pin-001-mssql"></a>[`PIN-001-MSSQL`](#pin-001-mssql) | [EF Core bridge (`CreateNextOrmContext`)](../features/index.md#pin-001) | [Entity Framework Core integration: overview](../advanced/integration-efcore.md#overview) |
+| <a id="pin-002-mssql"></a>[`PIN-002-MSSQL`](#pin-002-mssql) | [LINQPad driver in dynamic mode](../features/index.md#pin-002) | [Dynamic mode: configure a database](../advanced/linqpad-driver.md#dynamic-mode-configure-a-database) |
+| <a id="pin-003-mssql"></a>[`PIN-003-MSSQL`](#pin-003-mssql) | [LINQPad driver in static mode](../features/index.md#pin-003) | [Static mode: configure your context](../advanced/linqpad-driver.md#static-mode-configure-your-context) |
+| <a id="pin-004-mssql"></a>[`PIN-004-MSSQL`](#pin-004-mssql) | [Model migrations CLI (`nextorm-migrate`)](../features/index.md#pin-004) | [Generate the migration](../migrations/quickstart.md#generate-the-migration) |
+| <a id="pin-005-mssql"></a>[`PIN-005-MSSQL`](#pin-005-mssql) | [Export EDM from a CLR model without a connection](../features/index.md#pin-005) | [Generate an EDM document from entity types](../advanced/edm-metadata-package.md#generate-an-edm-document-from-entity-types) |
 
 ## See also
 

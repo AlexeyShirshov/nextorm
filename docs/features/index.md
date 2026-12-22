@@ -4,7 +4,7 @@ Look up a feature by name or stable code. The catalog covers **97 features**.
 The description explains the behavior, the guide shows how to use it, and the
 code links to its support row for all 12 providers in the [feature matrix](feature-matrix.md).
 
-[Русская версия](../ru/features/index.md)
+[Provider feature registry](provider-registry.md) · [Русская версия](../ru/features/index.md)
 
 ## Query composition
 
