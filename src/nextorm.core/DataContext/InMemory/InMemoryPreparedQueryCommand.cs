@@ -50,4 +50,10 @@ public sealed class InMemoryPreparedQueryCommand<TResult>(object compiledQuery, 
     /// values, skipping the per-call data resolution / joins / sorting checks. Built on first use.
     /// </summary>
     public Func<object[]?, IAsyncEnumerator<TResult>>? Resolver;
+
+    /// <summary>
+    /// Interpreter state built at preparation (issue #551): when present, execution uses the
+    /// packed-IR programs in this state and never the generic compiled-query dispatch.
+    /// </summary>
+    internal InMemoryIrState? IrState { get; set; }
 }

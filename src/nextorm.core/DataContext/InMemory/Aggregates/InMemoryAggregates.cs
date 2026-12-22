@@ -240,22 +240,13 @@ internal static class InMemoryAggregates
     }
 
     /// <summary>
-    /// Per-closed-type numeric converter compiled once. Unconstrained generic code cannot select the
-    /// primitive <c>Convert.ToDouble</c> overloads, so folding through <c>Convert</c> would box each
-    /// value; the compiled expression avoids that.
+    /// Per-closed-type numeric converter. Unconstrained generic code cannot select the
+    /// primitive <c>Convert.ToDouble</c> overloads, so the conversion goes through
+    /// <see cref="System.Convert.ToDouble(object)"/> (issue #551: no compiled delegate).
     /// </summary>
     private static class DoubleConverter<T>
     {
-        public static readonly Func<T, double> Convert = Build();
-
-        private static Func<T, double> Build()
-        {
-            var parameter = Expression.Parameter(typeof(T));
-            Expression body = Nullable.GetUnderlyingType(typeof(T)) is { } underlying && underlying != typeof(T)
-                ? Expression.Convert(Expression.Property(parameter, "Value"), typeof(double))
-                : Expression.Convert(parameter, typeof(double));
-            return Expression.Lambda<Func<T, double>>(body, parameter).Compile();
-        }
+        internal static readonly Func<T, double> Convert = value => System.Convert.ToDouble(value!);
     }
 }
 

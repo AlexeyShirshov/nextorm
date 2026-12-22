@@ -47,6 +47,7 @@ internal static class InMemoryJoin
         var joinPayload = (IEnumerable<TRight>)vr!;
 
         var res = new List<TResult>();
+        var condition = GetJoinCondition<TLeft, TRight>(context, queryCommand, join, dim);
 
         switch (join.JoinType)
         {
@@ -63,7 +64,6 @@ internal static class InMemoryJoin
 
             case JoinType.Inner:
                 {
-                    var condition = InMemoryProjectionFactory.CompileJoinCondition<TLeft, TRight>(join);
 
                     foreach (var item in leftData)
                     {
@@ -80,7 +80,6 @@ internal static class InMemoryJoin
 
             case JoinType.Left:
                 {
-                    var condition = InMemoryProjectionFactory.CompileJoinCondition<TLeft, TRight>(join);
 
                     foreach (var item in leftData)
                     {
@@ -102,7 +101,6 @@ internal static class InMemoryJoin
 
             case JoinType.Right:
                 {
-                    var condition = InMemoryProjectionFactory.CompileJoinCondition<TLeft, TRight>(join);
 
                     foreach (var itemInner in joinPayload)
                     {
@@ -124,7 +122,6 @@ internal static class InMemoryJoin
 
             case JoinType.Full:
                 {
-                    var condition = InMemoryProjectionFactory.CompileJoinCondition<TLeft, TRight>(join);
 
                     foreach (var item in leftData)
                     {
@@ -165,5 +162,29 @@ internal static class InMemoryJoin
         }
 
         return res;
+    }
+
+    // IR interpretation path (issue #551): decode the packed join-condition root once per join
+    // and evaluate it per pair; the authored JoinCondition lambda is not compiled. Decode
+    // failure keeps the legacy compiled condition (counted fallback).
+    private static Func<TLeft, TRight, bool> GetJoinCondition<TLeft, TRight>(
+        InMemoryDataContext context, QueryCommand queryCommand, JoinExpression join, int dim)
+    {
+        var analysis = queryCommand.EnsureAnalysis();
+        var joinIndex = dim - 2;
+        if (joinIndex >= 0 && joinIndex < analysis.JoinConditionCursors.Length
+            && analysis.JoinConditionCursors[joinIndex] is { } cursor
+            && InMemoryIrInterpreter.TryBuildFromCursor(analysis, cursor, out var program))
+        {
+            return (left, right) => InMemoryIrInterpreter.EvalBool(
+                program!,
+                InMemoryIrInterpreter.NewEnv(analysis, left, context, sources: [left, right]));
+        }
+
+        if (join.JoinCondition is null)
+            return static (_, _) => true;
+
+        InMemoryIrFallbackCounters.Increment("join");
+        return InMemoryProjectionFactory.CompileJoinCondition<TLeft, TRight>(join);
     }
 }

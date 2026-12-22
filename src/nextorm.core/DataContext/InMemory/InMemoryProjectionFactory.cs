@@ -53,9 +53,6 @@ internal static class InMemoryProjectionFactory
 
             // var memberInit = Expression.MemberInit(ctor, bindings);
 
-            // var lambda = Expression.Lambda(memberInit);
-
-            // return lambda.Compile().DynamicInvoke()!;
         }
         if (left is null && dim >= 3)
         {
@@ -71,17 +68,5 @@ internal static class InMemoryProjectionFactory
 
         throw new NotSupportedException($"Joins of dimension {dim} are not supported");
 
-        // static (List<Type>, List<object?>) ExtractTypesFromProjection(TLeft projection)
-        // {
-        //     var types = new List<Type>();
-        //     var values = new List<object?>();
-        //     var leftType = typeof(TLeft);
-        //     foreach (var propInfo in leftType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-        //     {
-        //         types.Add(propInfo.PropertyType);
-        //         values.Add(propInfo.GetValue(projection));
-        //     }
-        //     return (types, values);
-        // }
     }
 }

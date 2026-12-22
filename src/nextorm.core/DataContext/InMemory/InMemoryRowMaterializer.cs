@@ -38,6 +38,13 @@ internal static class InMemoryRowMaterializer
 
         return () =>
         {
+            // IR interpretation path (issue #551): decode the packed select-list columns once and
+            // materialize per row without compiling the projection lambda. Correlated projections
+            // keep the rewrite+compile path below (counted fallback).
+            if (TryBuildIrMap<TResult, TEntity>(context, queryCommand, resultType, out var irMap))
+                return irMap;
+            InMemoryIrFallbackCounters.Increment("project");
+
             Expression<Func<TEntity, TResult>> lambda;
             if (!InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand))
             {
@@ -119,6 +126,104 @@ internal static class InMemoryRowMaterializer
 
         //         (_dataProvider as SqlDataProvider).MapCache[key] = del;
         //     }
+    }
+
+    internal static bool TryBuildIrPrograms(
+        QueryAnalysis analysis,
+        QueryCommand queryCommand,
+        out InMemoryIrInterpreter.Program[] programs,
+        out SelectExpression[] selectList)
+    {
+        programs = [];
+        selectList = [];
+        // No IsNeeded gate here (issue #551): correlated projections fail decode on their
+        // captured-command members and fall back naturally; the gate would also block the
+        // outer command whose WHERE carries the correlation but whose projection is plain.
+        var list = queryCommand.SelectList;
+        if (list is not { Length: > 0 } || analysis.Result?.ColumnCursors is not { } cursors || cursors.Length != list.Length)
+            return false;
+
+        var built = new InMemoryIrInterpreter.Program?[list.Length];
+        for (var i = 0; i < cursors.Length; i++)
+        {
+            if (cursors[i] is not { } cursor
+                || !InMemoryIrInterpreter.TryBuildFromCursor(analysis, cursor, out built[i])
+                || built[i] is null)
+            {
+                return false;
+            }
+        }
+
+        programs = built!;
+        selectList = list;
+        return true;
+    }
+
+    internal static Func<object, object?> BuildBoxedMap(
+        InMemoryDataContext context,
+        QueryAnalysis analysis,
+        InMemoryIrInterpreter.Program[] programs,
+        SelectExpression[] selectList,
+        Type resultType)
+        => row =>
+        {
+            var env = InMemoryIrInterpreter.NewEnv(analysis, row, context);
+            var values = new object?[programs.Length];
+            for (var i = 0; i < programs.Length; i++)
+                values[i] = InMemoryIrInterpreter.EvalRoot(programs[i], env);
+            return MaterializeProjected(values, selectList, resultType);
+        };
+
+    private static bool TryBuildIrMap<TResult, TEntity>(
+        InMemoryDataContext context,
+        QueryCommand<TResult> queryCommand,
+        Type resultType,
+        out Func<TEntity, TResult> map)
+    {
+        map = null!;
+        var analysis = queryCommand.EnsureAnalysis();
+        if (!TryBuildIrPrograms(analysis, queryCommand, out var programs, out var selectList))
+            return false;
+
+        map = entity =>
+        {
+            var materialized = BuildBoxedMap(context, analysis, programs, selectList, resultType)(entity!);
+            return (TResult)InMemoryIrInterpreter.ConvertValue(materialized, resultType)!;
+        };
+        return true;
+    }
+
+    internal static object? MaterializeProjected(object?[] values, SelectExpression[] selectList, Type resultType)
+    {
+        if (values.Length == 1)
+        {
+            var single = values[0];
+            if (single is null || resultType.IsAssignableFrom(single.GetType()))
+                return single;
+        }
+
+        var constructors = resultType.GetConstructors();
+        foreach (var ctor in constructors)
+        {
+            var parameters = ctor.GetParameters();
+            if (parameters.Length != values.Length)
+                continue;
+            var args = new object?[values.Length];
+            for (var i = 0; i < values.Length; i++)
+                args[i] = InMemoryIrInterpreter.ConvertValue(values[i], parameters[i].ParameterType);
+            return ctor.Invoke(args);
+        }
+
+        var instance = Activator.CreateInstance(resultType)
+            ?? throw new InMemoryIrInterpreter.InMemoryIrUnsupportedException($"Projection type '{resultType.Name}' has no usable constructor.");
+        for (var i = 0; i < selectList.Length; i++)
+        {
+            var target = selectList[i].PropertyInfo
+                ?? (selectList[i].PropertyName is { } propertyName ? resultType.GetProperty(propertyName) : null);
+            if (target is { CanWrite: true } property)
+                property.SetValue(instance, InMemoryIrInterpreter.ConvertValue(values[i], property.PropertyType));
+        }
+        return instance;
     }
 
     private static Expression EnsureType(Expression expression, Type type)

@@ -613,9 +613,13 @@ internal sealed class MetadataEagerLoadKeyPlan<TEntity, TChild>
     private static Func<T, object?> CompileGetter<T>(PropertyInfo property)
     {
         var parameter = Expression.Parameter(typeof(T), "x");
-        return Expression.Lambda<Func<T, object?>>(
+        var lambda = Expression.Lambda<Func<T, object?>>(
             Expression.Convert(Expression.Property(parameter, property), typeof(object)),
-            parameter).Compile();
+            parameter);
+        if (InMemoryIrInterpreter.TryCreateFunc<T, object?>(lambda, out var interpreted))
+            return interpreted;
+        InMemoryIrFallbackCounters.Increment("eager-getter");
+        return lambda.Compile();
     }
 }
 
@@ -873,10 +877,10 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
         RequestedMode = requestedMode;
         _metadataKey = metadataKey;
         _planShapeKey = planShapeKey;
-        _collectionGetter = collection.Compile();
+        _collectionGetter = InMemoryIrInterpreter.CreateFuncOrFallback<TEntity, ICollection<TChild>>(collection, "eager-collection");
         _childQuery = childQuery;
-        _parentKey = parentKey.Compile();
-        _childKey = childKey.Compile();
+        _parentKey = InMemoryIrInterpreter.CreateFuncOrFallback<TEntity, TKey>(parentKey, "eager-key");
+        _childKey = InMemoryIrInterpreter.CreateFuncOrFallback<TChild, TKey>(childKey, "eager-key");
         _collection = collection;
         _parentKeyExpression = parentKey;
         _childKeyExpression = childKey;
@@ -891,11 +895,18 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
             _member = member.Member;
             if (CanAssign(member.Member))
             {
-                var valueParameter = Expression.Parameter(typeof(ICollection<TChild>), "value");
-                _collectionSetter = Expression.Lambda<Action<TEntity, ICollection<TChild>>>(
-                    Expression.Assign(member, Expression.Convert(valueParameter, member.Type)),
-                    collection.Parameters[0],
-                    valueParameter).Compile();
+                _collectionSetter = (entity, value) =>
+                {
+                    switch (member.Member)
+                    {
+                        case PropertyInfo writableProperty:
+                            writableProperty.SetValue(entity, value);
+                            break;
+                        case FieldInfo writableField:
+                            writableField.SetValue(entity, value);
+                            break;
+                    }
+                };
             }
         }
     }

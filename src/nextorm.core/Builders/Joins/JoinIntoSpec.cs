@@ -225,7 +225,7 @@ internal sealed class JoinIntoSpec<TEntity, TChild> : IJoinIntoSpec<TEntity>
         var parentKeyExpression = JoinIntoSpecHelpers.BuildKeySelector<TEntity>(principalKey);
         var childKeyExpression = JoinIntoSpecHelpers.BuildKeySelector<TChild>(foreignKey);
 
-        _parentKey = parentKeyExpression.Compile();
+        _parentKey = InMemoryIrInterpreter.CreateFuncOrFallback<TEntity, object>(parentKeyExpression, "joininto-key");
         _childIdentity = JoinIntoSpecHelpers.BuildIdentitySelector<TChild>();
         _eager = new EagerLoadSpec<TEntity, TChild, object>(
             collection,
@@ -353,7 +353,7 @@ internal sealed class JoinIntoSpec<TEntity, TChild, TKey> : IJoinIntoSpec<TEntit
         ChildKey = childKey;
         JoinType = joinType;
 
-        var compiledParentKey = parentKey.Compile();
+        Func<TEntity, TKey> compiledParentKey = InMemoryIrInterpreter.CreateFuncOrFallback<TEntity, TKey>(parentKey, "joininto-key");
         _parentKey = parent => compiledParentKey(parent);
         _childIdentity = JoinIntoSpecHelpers.BuildIdentitySelector<TChild>();
         _eager = new EagerLoadSpec<TEntity, TChild, TKey>(
@@ -475,7 +475,8 @@ internal sealed class JoinIntoReferenceSpec<TEntity, TChild> : IJoinIntoSpec<TEn
 
         var principalKey = relationship.PrincipalKey.Select(static p => p.PropertyInfo).ToArray();
 
-        _parentKey = JoinIntoSpecHelpers.BuildKeySelector<TEntity>(principalKey).Compile();
+        var principalKeySelector = JoinIntoSpecHelpers.BuildKeySelector<TEntity>(principalKey);
+        _parentKey = InMemoryIrInterpreter.CreateFuncOrFallback<TEntity, object>(principalKeySelector, "joininto-key");
         _childIdentity = JoinIntoSpecHelpers.BuildIdentitySelector<TChild>();
 
         Identity = new JoinIntoIdentity
@@ -758,7 +759,11 @@ internal static class JoinIntoSpecHelpers
                 typeof(object));
         }
 
-        return Expression.Lambda<Func<object, object?>>(body, parameter).Compile();
+        var lambda = Expression.Lambda<Func<object, object?>>(body, parameter);
+        if (InMemoryIrInterpreter.TryCreateFunc<object, object?>(lambda, out var interpreted))
+            return interpreted;
+        InMemoryIrFallbackCounters.Increment("joininto-key");
+        return lambda.Compile();
     }
 
     /// <summary>
@@ -824,7 +829,11 @@ internal static class JoinIntoSpecHelpers
                 typeof(object));
         }
 
-        return Expression.Lambda<Func<T, object?>>(body, parameter).Compile();
+        var lambda = Expression.Lambda<Func<T, object?>>(body, parameter);
+        if (InMemoryIrInterpreter.TryCreateFunc<T, object?>(lambda, out var interpreted))
+            return interpreted;
+        InMemoryIrFallbackCounters.Increment("joininto-identity");
+        return lambda.Compile();
     }
 
     /// <summary>Unwraps a <see cref="Nullable{T}"/> type to its underlying type.</summary>

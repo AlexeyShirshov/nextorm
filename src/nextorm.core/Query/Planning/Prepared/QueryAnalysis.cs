@@ -157,6 +157,8 @@ internal sealed class QueryAnalysis
     internal PackedShapeTokens.Cursor?[] JoinConditionCursors { get; private set; } = [];
     internal PackedShapeTokens.Cursor? PivotAggregateCursor { get; private set; }
     internal PackedShapeTokens.Cursor? PivotForCursor { get; private set; }
+    internal PackedShapeTokens.Cursor?[] GroupingKeyCursors { get; private set; } = [];
+    internal PackedShapeTokens.Cursor? HavingCursor { get; private set; }
     private readonly Dictionary<int, ParameterSource>? _computedSources;
     internal Dictionary<int, int[]> ComputedBindingSlots { get; } = [];
     private readonly Dictionary<int, ParameterSource>? _convertedBranchSources;
@@ -324,6 +326,13 @@ internal sealed class QueryAnalysis
             for (var i = 0; i < joins.Length; i++)
                 JoinConditionCursors[i] = CursorOf(joins[i].JoinCondition);
         }
+        if (Roots.GroupingList is { Length: > 0 } grouping)
+        {
+            GroupingKeyCursors = new PackedShapeTokens.Cursor?[grouping.Length];
+            for (var i = 0; i < grouping.Length; i++)
+                GroupingKeyCursors[i] = CursorOf(grouping[i].Expression);
+        }
+        HavingCursor = CursorOf(Roots.EffectiveHaving ?? Roots.PreparedHaving ?? Roots.Having);
     }
 
     internal bool TryGetSlot(MemberExpression node, out int slot)

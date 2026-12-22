@@ -40,6 +40,13 @@ public sealed class AotNativeRunTests
         "load-with-nested-single-query",
         "generated-row-materializer",
         "streaming-writers",
+        "inmemory-filter",
+        "inmemory-join",
+        "inmemory-group-aggregate",
+        "inmemory-sort-project",
+        "inmemory-nullable-navigation",
+        "inmemory-correlated-capture",
+        "inmemory-setop",
     }.Concat(AotScenarioCatalog.Sqlite.Select(scenario => scenario.Id)).ToArray();
 
     [Fact]
@@ -317,6 +324,31 @@ public sealed class AotNativeRunTests
         return directory?.FullName ?? throw new DirectoryNotFoundException("Could not locate repository root from test output directory.");
     }
 
+    private static InMemoryDataContext CreateAotMemContext()
+    {
+        var memCtx = new InMemoryDataContext();
+        memCtx.From<AotMemCity>().WithData(new[]
+        {
+            new AotMemCity { Id = 1, Name = "Riga" },
+            new AotMemCity { Id = 2, Name = "Oslo" },
+        });
+        memCtx.From<AotMemPerson>().WithData(new[]
+        {
+            new AotMemPerson { Id = 1, Name = "Ann", Age = 25, CityId = 1 },
+            new AotMemPerson { Id = 2, Name = "Bob", Age = 35, CityId = 1 },
+            new AotMemPerson { Id = 3, Name = "Cy", Age = 45, CityId = 2 },
+            new AotMemPerson { Id = 4, Name = "Dee", Age = null, CityId = 2 },
+        });
+        memCtx.From<AotMemNode>(b => b.HasOne(n => n.Parent, n => n.ParentId));
+        memCtx.From<AotMemNode>().WithData(new[]
+        {
+            new AotMemNode { Id = 1, ParentId = 0, Name = "root" },
+            new AotMemNode { Id = 2, ParentId = 1, Name = "mid" },
+            new AotMemNode { Id = 3, ParentId = 2, Name = "leaf" },
+        });
+        return memCtx;
+    }
+
     private static Dictionary<string, JitScenarioResult> RunJitScenarios(string databasePath)
     {
         using var context = new SqliteDataContext(
@@ -470,6 +502,49 @@ public sealed class AotNativeRunTests
                 using var jsonOutput = new MemoryStream();
                 context.From<SimpleEntity>().Where(x => x.Id <= 3).OrderBy(x => x.Id).WriteJson(jsonOutput, new JsonStreamOptions());
                 return $"csv={Encoding.UTF8.GetString(csvOutput.ToArray())}|json={Encoding.UTF8.GetString(jsonOutput.ToArray())}";
+            }),
+            ["inmemory-filter"] = CaptureJit(() =>
+            {
+                using var memCtx = CreateAotMemContext();
+                return string.Join(",", memCtx.From<AotMemPerson>().Where(x => x.Age > 30).Select(x => x.Id).ToList());
+            }),
+            ["inmemory-join"] = CaptureJit(() =>
+            {
+                using var memCtx = CreateAotMemContext();
+                return string.Join(";", memCtx.From<AotMemPerson>().Join(memCtx.From<AotMemCity>(), (a, b) => a.CityId == b.Id).Where(p => p.Item1.Age > 30).Select(p => p.Item1.Name + "@" + p.Item2.Name).ToList());
+            }),
+            ["inmemory-group-aggregate"] = CaptureJit(() =>
+            {
+                using var memCtx = CreateAotMemContext();
+                return string.Join(";", memCtx.From<AotMemPerson>().GroupBy(x => x.CityId).Select(x => new { x.CityId, Count = SqlFunctions.Sql.count() }).ToList().Select(r => $"{r.CityId}:{r.Count}"));
+            }),
+            ["inmemory-sort-project"] = CaptureJit(() =>
+            {
+                using var memCtx = CreateAotMemContext();
+                return string.Join(",", memCtx.From<AotMemPerson>().OrderByDescending(x => x.Name).Select(x => x.Name).ToList());
+            }),
+            ["inmemory-nullable-navigation"] = CaptureJit(() =>
+            {
+                using var memCtx = CreateAotMemContext();
+                return string.Join(";", memCtx.From<AotMemNode>().OrderBy(n => n.Id).Select(n => n.Parent!.Name).ToList().Select(v => v ?? "null"));
+            }),
+            ["inmemory-correlated-capture"] = CaptureJit(() =>
+            {
+                using var memCtx = CreateAotMemContext();
+                var minAge = 30;
+                string RunOnce() => string.Join(",", memCtx.From<AotMemPerson>()
+                    .Where(it => SqlFunctions.Sql.exists(memCtx.From<AotMemPerson>().Where(s => s.Id == it.Id && s.Age > minAge)))
+                    .Select(it => it.Id)
+                    .ToList());
+                var first = RunOnce();
+                minAge = 40;
+                var second = RunOnce();
+                return $"first={first};second={second}";
+            }),
+            ["inmemory-setop"] = CaptureJit(() =>
+            {
+                using var memCtx = CreateAotMemContext();
+                return string.Join(",", memCtx.From<AotMemPerson>().Where(x => x.Id <= 2).Select(x => x.Id).Union(memCtx.From<AotMemPerson>().Where(x => x.Id >= 3).Select(x => x.Id)).ToList());
             }),
             ["generated-row-materializer"] = CaptureJit(() =>
             {
@@ -888,4 +963,45 @@ public sealed class AotNavPerson
     public int Id { get; set; }
     [Column("name")]
     public string? Name { get; set; }
+}
+
+public sealed class AotMemPerson
+{
+    [Key]
+    [Column("id")]
+    public int Id { get; set; }
+
+    [Column("name")]
+    public string Name { get; set; } = "";
+
+    [Column("age")]
+    public int? Age { get; set; }
+
+    [Column("city_id")]
+    public int CityId { get; set; }
+}
+
+public sealed class AotMemCity
+{
+    [Key]
+    [Column("id")]
+    public int Id { get; set; }
+
+    [Column("name")]
+    public string Name { get; set; } = "";
+}
+
+public sealed class AotMemNode
+{
+    [Key]
+    [Column("id")]
+    public int Id { get; set; }
+
+    [Column("parent_id")]
+    public int ParentId { get; set; }
+
+    [Column("name")]
+    public string? Name { get; set; }
+
+    public AotMemNode? Parent { get; set; }
 }

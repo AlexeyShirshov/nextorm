@@ -205,8 +205,11 @@ public partial class InMemoryDataContext : IDataContext
     private IAsyncEnumerator<TResult> CreateEnumerator<TResult, TEntity>(QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, object[] @params, CancellationToken cancellationToken)
         => InMemoryQueryBuilder.CreateEnumerator<TResult, TEntity>(this, queryCommand, cacheEntry, @params, cancellationToken);
 
+    internal IAsyncEnumerator<TResult> CreateEnumeratorForBuilder<TResult, TEntity>(QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, object[] @params, CancellationToken cancellationToken)
+        => CreateEnumerator<TResult, TEntity>(queryCommand, cacheEntry, @params, cancellationToken);
+
     private Delegate? GetAggregateSelector<TEntity>(Expression? selectorBody, ParameterExpression? parameter, Type valueType, QueryCommand queryCommand)
-        => InMemoryGrouping.GetAggregateSelector<TEntity>(selectorBody, parameter, valueType, queryCommand, _aggregateSelectorCache);
+        => InMemoryGrouping.GetAggregateSelectorCore<TEntity>(this, selectorBody, parameter, valueType, queryCommand, _aggregateSelectorCache);
 
     private static bool TryGetAggregate(QueryCommand queryCommand, out string? name, out ParameterExpression? parameter, out Expression? selectorBody)
         => InMemoryGrouping.TryGetAggregate(queryCommand, out name, out parameter, out selectorBody);
@@ -232,28 +235,11 @@ public partial class InMemoryDataContext : IDataContext
         QueryCommand queryCommand,
         CancellationToken cancellationToken)
         => InMemoryOrdering.OrderAsyncEnumerable(this, source, queryCommand, cancellationToken, _sortingSelectorCache);
-#if !PARAM_CONDITION
-    private Func<TEntity, bool>? GetCondition<TEntity>(Expression? condition, object[] @params)
-    {
-        if (condition is not null && @params is not null && @params.Length > 0)
-        {
-            var replaceParam = new ParamExpressionVisitor(@params);
-            var lambda = (Expression<Func<TEntity, bool>>)replaceParam.Visit(condition);
-            var expKey = new ExpressionKey(lambda);
-            if (!_expCache.TryGetValue(expKey, out var del))
-            {
-                del = lambda.Compile();
-                _expCache[expKey] = del;
-            }
-
-            return (Func<TEntity, bool>)del;
-        }
-
-        return null;
-    }
-#endif
     IEnumerable<TResult> LoopJoin<TLeft, TRight, TResult>(QueryCommand queryCommand, IEnumerable<TLeft>? leftData, JoinExpression join, int dim)
         => InMemoryJoin.LoopJoin<TLeft, TRight, TResult>(this, queryCommand, leftData, join, dim);
+
+    internal IEnumerable<TResult> LoopJoinForBuilder<TLeft, TRight, TResult>(QueryCommand queryCommand, IEnumerable<TLeft>? leftData, JoinExpression join, int dim)
+        => LoopJoin<TLeft, TRight, TResult>(queryCommand, leftData, join, dim);
 
     private static Func<TLeft, TRight, bool> CompileJoinCondition<TLeft, TRight>(JoinExpression join)
         => InMemoryProjectionFactory.CompileJoinCondition<TLeft, TRight>(join);
@@ -339,34 +325,6 @@ public partial class InMemoryDataContext : IDataContext
     }
 
     internal bool IsDisposed => _disposedValue;
-    // public void Compile<TResult>(QueryCommand<TResult> queryCommand, bool nonStreamUsing, bool storeInCache, CancellationToken cancellationToken)
-    // {
-    //     if (!queryCommand.IsPrepared)
-    //         queryCommand.PrepareCommand(cancellationToken);
-
-    //     //query.Compiled = CreateCompiledQuery(query);
-
-    //     var @this = Expression.Constant(this);
-    //     var param = Expression.Parameter(typeof(QueryCommand<TResult>));
-    //     var callExp = Expression.Call(@this, miCreateCompiledQuery.MakeGenericMethod(typeof(TResult), queryCommand.EntityType),
-    //         param
-    //     );
-
-    //     var key = new ExpressionKey(callExp, _expCache, queryCommand);
-    //     Func<QueryCommand<TResult>, object> createCompiledQueryDelegate;
-    //     if (!_expCache.TryGetValue(key, out var del))
-    //     {
-    //         var body = Expression.Convert(callExp, typeof(object));
-    //         createCompiledQueryDelegate = Expression.Lambda<Func<QueryCommand<TResult>, object>>(body, param).Compile();
-    //         _expCache[key] = createCompiledQueryDelegate;
-    //     }
-    //     else
-    //         createCompiledQueryDelegate = (Func<QueryCommand<TResult>, object>)del;
-
-    //     var ce = new InMemoryPreparedQueryCommand<TResult>(createCompiledQueryDelegate(queryCommand), BuildCreateEnumeratorDelegate(queryCommand, cancellationToken));
-    //     queryCommand._compiledQuery = ce;
-    //     ce.Enumerator = ce.CreateEnumerator(queryCommand, ce, null, cancellationToken)!;
-    // }
 
     private PreparedQueryCommand<TResult, TEntity> CreateCompiledQuery<TResult, TEntity>(QueryCommand<TResult> query)
         => InMemoryQueryBuilder.CreateCompiledQuery<TResult, TEntity>(this, query);
@@ -416,6 +374,9 @@ public partial class InMemoryDataContext : IDataContext
     /// <returns>An async enumerator over the result rows.</returns>
     protected IAsyncEnumerator<TResult> CreateAsyncEnumerator<TResult>(QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
         => InMemoryQueryBuilder.CreateAsyncEnumerator(this, queryCommand, @params, cancellationToken);
+
+    internal IAsyncEnumerator<TResult> CreateAsyncEnumeratorForBuilder<TResult>(QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
+        => CreateAsyncEnumerator(queryCommand, @params, cancellationToken);
     /// <summary>Creates an async enumerator over the prepared command's rows.</summary>
     /// <typeparam name="TResult">The projected result type.</typeparam>
     /// <param name="preparedQueryCommand">The prepared command to enumerate.</param>

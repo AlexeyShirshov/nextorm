@@ -687,17 +687,15 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
         else
         {
             var parameter = Expression.Parameter(typeof(TEntity), "p");
-            _referenceGetter = Expression.Lambda<Func<TEntity, TChild?>>(
+            var referenceLambda = Expression.Lambda<Func<TEntity, TChild?>>(
                 Expression.Property(parameter, binding.Navigation),
-                parameter).Compile();
+                parameter);
+            _referenceGetter = InMemoryIrInterpreter.CreateFuncOrFallback<TEntity, TChild?>(referenceLambda, "eager-reference-getter");
 
             if (binding.Navigation.CanWrite)
             {
-                var value = Expression.Parameter(typeof(TChild), "value");
-                _referenceSetter = Expression.Lambda<Action<TEntity, TChild?>>(
-                    Expression.Assign(Expression.Property(parameter, binding.Navigation), value),
-                    parameter,
-                    value).Compile();
+                var navigationProperty = binding.Navigation;
+                _referenceSetter = (entity, value) => navigationProperty.SetValue(entity, value);
             }
         }
     }

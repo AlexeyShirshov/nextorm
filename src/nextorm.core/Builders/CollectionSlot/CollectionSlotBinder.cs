@@ -326,12 +326,16 @@ internal static class CollectionSlotReaderFactory
         if (slot.IsReference)
         {
             // The reference route already materialized the navigation; the reader only reads it.
-            return Expression.Lambda<Func<TEntity, object?>>(
-                Expression.Convert(slot.Navigation, typeof(object)), root).Compile();
+            return InMemoryIrInterpreter.CreateFuncOrFallback<TEntity, object?>(
+                Expression.Lambda<Func<TEntity, object?>>(
+                    Expression.Convert(slot.Navigation, typeof(object)), root),
+                "coll-navigation");
         }
 
         var child = Expression.Parameter(typeof(TChild), "slotChild");
-        var navigation = Expression.Lambda<Func<TEntity, IEnumerable<TChild>?>>(slot.Navigation, root).Compile();
+        var navigation = InMemoryIrInterpreter.CreateFuncOrFallback<TEntity, IEnumerable<TChild>?>(
+            Expression.Lambda<Func<TEntity, IEnumerable<TChild>?>>(slot.Navigation, root),
+            "coll-navigation");
 
         Func<TChild, TEntity, bool>? where = null;
         var orderings = new List<(Func<TChild, TEntity, object?> Selector, bool Descending, bool ThenBy)>();
@@ -354,7 +358,9 @@ internal static class CollectionSlotReaderFactory
                     break;
 
                 case CollectionSlotLimit take:
-                    limit = Expression.Lambda<Func<TEntity, int>>(Expression.Convert(take.Count, typeof(int)), root).Compile();
+                    limit = InMemoryIrInterpreter.CreateFuncOrFallback<TEntity, int>(
+                        Expression.Lambda<Func<TEntity, int>>(Expression.Convert(take.Count, typeof(int)), root),
+                        "coll-limit");
                     break;
 
                 case CollectionSlotSelect projection:
@@ -438,8 +444,10 @@ internal static class CollectionSlotReaderFactory
     {
         if (nested.IsReference)
         {
-            return Expression.Lambda<Func<TChild, object?>>(
-                Expression.Convert(nested.Navigation, typeof(object)), nested.Root).Compile();
+            return InMemoryIrInterpreter.CreateFuncOrFallback<TChild, object?>(
+                Expression.Lambda<Func<TChild, object?>>(
+                    Expression.Convert(nested.Navigation, typeof(object)), nested.Root),
+                "coll-navigation");
         }
 
         return (Func<TChild, object?>)typeof(CollectionSlotReaderFactory)
@@ -454,7 +462,9 @@ internal static class CollectionSlotReaderFactory
         if (body.Type != typeof(TOut))
             body = Expression.Convert(body, typeof(TOut));
 
-        return Expression.Lambda<Func<TChild, TEntity, TOut>>(body, child, root).Compile();
+        return InMemoryIrInterpreter.CreateFuncOrFallback2<TChild, TEntity, TOut>(
+            Expression.Lambda<Func<TChild, TEntity, TOut>>(body, child, root),
+            "coll-op");
     }
 
     private sealed class SlotComparer : IComparer<object?>
@@ -491,7 +501,9 @@ internal static class CollectionSlotProjector
             indices[nodes[i]] = i;
 
         var body = new SlotReplacementVisitor(indices, values).Visit(lambda.Body)!;
-        return Expression.Lambda<Func<TInput, object?[], TOutput>>(body, lambda.Parameters[0], values).Compile();
+        return InMemoryIrInterpreter.CreateFuncOrFallback2<TInput, object?[], TOutput>(
+            Expression.Lambda<Func<TInput, object?[], TOutput>>(body, lambda.Parameters[0], values),
+            "coll-projector");
     }
 
     private sealed class SlotReplacementVisitor(Dictionary<Expression, int> indices, ParameterExpression values) : ExpressionVisitor

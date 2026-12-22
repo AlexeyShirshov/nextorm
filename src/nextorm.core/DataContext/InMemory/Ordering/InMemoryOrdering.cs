@@ -18,9 +18,11 @@ internal static class InMemoryOrdering
     public static IEnumerable<TEntity> ApplyOrdering<TEntity>(InMemoryDataContext context, IEnumerable<TEntity> data, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> sortingSelectorCache)
     {
         IOrderedEnumerable<TEntity>? intData = null;
-        foreach (var sorting in queryCommand.Sorting!)
+        var sortings = queryCommand.EnsureAnalysis().Roots.Sorting ?? queryCommand.Sorting!;
+        for (var sortingIndex = 0; sortingIndex < sortings.Length; sortingIndex++)
         {
-            var del = GetSortingSelector<TEntity>(context, sorting, queryCommand, sortingSelectorCache);
+            var sorting = sortings[sortingIndex];
+            var del = GetSortingSelector<TEntity>(context, sorting, queryCommand, sortingSelectorCache, sortingIndex);
             var nullsPosition = NullsOrderingRenderer.Validate(sorting.NullsPosition);
             if (nullsPosition == NullsPosition.Default)
             {
@@ -52,8 +54,27 @@ internal static class InMemoryOrdering
     /// ordered query recompiled its selector on every execution, which dominated <c>Last</c>/ordered
     /// iteration.
     /// </summary>
-    private static Func<TEntity, object> GetSortingSelector<TEntity>(InMemoryDataContext context, Sorting sorting, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> sortingSelectorCache)
+    private static Func<TEntity, object> GetSortingSelector<TEntity>(InMemoryDataContext context, Sorting sorting, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> sortingSelectorCache, int sortingIndex = -1)
     {
+        // IR interpretation path (issue #551): decode the packed sorting root by its role cursor
+        // and evaluate the key per row; the authored ordering lambda is not compiled.
+        if (!InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand))
+        {
+            var analysis = queryCommand.EnsureAnalysis();
+            if (sortingIndex < 0)
+                sortingIndex = queryCommand.Sorting is { } sortings ? Array.IndexOf(sortings, sorting) : -1;
+            if (sortingIndex >= 0 && sortingIndex < analysis.SortingCursors.Length
+                && analysis.SortingCursors[sortingIndex] is { } cursor
+                && InMemoryIrInterpreter.TryBuildFromCursor(analysis, cursor, out var irProgram))
+            {
+                return entity => InMemoryIrInterpreter.EvalRoot(
+                    irProgram!,
+                    InMemoryIrInterpreter.NewEnv(analysis, entity, context))!;
+            }
+            if (sortingIndex >= 0)
+                InMemoryIrFallbackCounters.Increment("sort");
+        }
+
         Expression<Func<TEntity, object>> expression;
         if (InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand))
         {

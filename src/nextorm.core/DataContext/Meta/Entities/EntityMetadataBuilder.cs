@@ -448,7 +448,21 @@ public class EntityMetadataBuilder<T>
 
         foreach (var interf in entityType.GetInterfaces())
         {
-            var intMap = entityType.GetInterfaceMap(interf);
+            InterfaceMapping intMap;
+            try
+            {
+                intMap = entityType.GetInterfaceMap(interf);
+            }
+            catch (Exception ex) when (ex is InvalidCastException or PlatformNotSupportedException)
+            {
+                // NativeAOT trimming can drop the interface map for a type reached only through
+                // reflection roots; fall back to a name/type match (issue #551 AOT gate).
+                var byName = interf.GetProperties().FirstOrDefault(p =>
+                    p.Name == prop.Name && p.PropertyType == prop.PropertyType);
+                if (byName is not null)
+                    return byName;
+                continue;
+            }
 
             var implIdx = Array.IndexOf(intMap.TargetMethods, prop.GetMethod);
             if (implIdx >= 0)

@@ -17,6 +17,9 @@ namespace NextORM.Core;
 internal static class InMemoryGrouping
 {
     public static Delegate? GetAggregateSelector<TEntity>(Expression? selectorBody, ParameterExpression? parameter, Type valueType, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> aggregateSelectorCache)
+        => GetAggregateSelectorCore<TEntity>(null!, selectorBody, parameter, valueType, queryCommand, aggregateSelectorCache);
+
+    internal static Delegate? GetAggregateSelectorCore<TEntity>(InMemoryDataContext context, Expression? selectorBody, ParameterExpression? parameter, Type valueType, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> aggregateSelectorCache)
     {
         if (selectorBody is null || parameter is null) return null;
 
@@ -24,6 +27,20 @@ internal static class InMemoryGrouping
         if (aggregateSelectorCache.TryGetValue(key, out var cached))
             return cached;
 
+        // IR interpretation path (issue #551): pack the selector lambda once at preparation and
+        // evaluate it per row; the authored selector is not compiled. Decode failure keeps the
+        // legacy compiled selector (counted fallback).
+        var selectorLambda = Expression.Lambda<Func<TEntity, object>>(
+            selectorBody.Type == typeof(object) ? selectorBody : Expression.Convert(selectorBody, typeof(object)),
+            parameter);
+        if (InMemoryIrInterpreter.TryBuildFromLambda(selectorLambda, out var irProgram))
+        {
+            var interpreted = InMemoryIrInterpreter.CreateSelectorDelegate<TEntity>(irProgram!, valueType, context);
+            aggregateSelectorCache[key] = interpreted;
+            return interpreted;
+        }
+
+        InMemoryIrFallbackCounters.Increment("aggregate");
         var compiled = InMemoryAggregates.CompileSelector<TEntity>(selectorBody, parameter, valueType);
         aggregateSelectorCache[key] = compiled;
         return compiled;
@@ -83,7 +100,7 @@ internal static class InMemoryGrouping
         IEnumerable<TEntity> data,
         object[]? @params)
     {
-        if (queryCommand.ProjectionExpression is not LambdaExpression projection)
+        if ((queryCommand.EnsureAnalysis().Roots.ProjectionExpression ?? queryCommand.ProjectionExpression) is not LambdaExpression projection)
             throw new NotSupportedException("GroupBy requires a projection in the in-memory provider.");
 
         if (queryCommand.GroupingType != GroupingType.None)
@@ -92,21 +109,93 @@ internal static class InMemoryGrouping
         if (queryCommand.GroupByWithTotals)
             throw new NotSupportedException("The GROUP BY ... WITH TOTALS modifier is not supported by the in-memory provider.");
 
-        if (cacheEntry.CompiledQuery is not InMemoryCompiledQuery<TResult, TEntity> compiled)
+        Func<TEntity, bool>? predicate;
+        if (cacheEntry.IrState?.Condition is { } irCondition)
         {
-            compiled = (InMemoryCompiledQuery<TResult, TEntity>)context.GetCompiledQuery<TResult, TEntity>(queryCommand);
-            cacheEntry.CompiledQuery = compiled;
+            predicate = row => irCondition((object)row!, @params);
         }
+        else
+        {
+            if (cacheEntry.CompiledQuery is not InMemoryCompiledQuery<TResult, TEntity> compiled)
+            {
+                compiled = (InMemoryCompiledQuery<TResult, TEntity>)context.GetCompiledQuery<TResult, TEntity>(queryCommand);
+                cacheEntry.CompiledQuery = compiled;
+            }
 
-        Func<TEntity, bool>? predicate = compiled.ConditionDirect;
-        if (compiled.ConditionFactory is not null && @params is not null)
-            predicate = compiled.ConditionFactory(@params);
+            predicate = compiled.ConditionDirect;
+            if (compiled.ConditionFactory is not null && @params is not null)
+                predicate = compiled.ConditionFactory(@params);
+        }
 
         var source = predicate is null ? data : data.Where(predicate);
 
         var entityParam = (ParameterExpression)projection.Parameters[0];
-        var keySelectorBody = Expression.Convert(queryCommand.GroupBy!.Body, typeof(object));
-        var keySelector = Expression.Lambda<Func<TEntity, object?>>(keySelectorBody, (ParameterExpression)queryCommand.GroupBy.Parameters[0]).Compile();
+        var analysis = queryCommand.EnsureAnalysis();
+
+        // IR interpretation path (issue #551): grouping keys, HAVING and the grouped projection
+        // are decoded packed roots evaluated per group; each part falls back to the legacy
+        // compiled selector only on decode failure (counted per part).
+        var keyPrograms = new List<InMemoryIrInterpreter.Program>();
+        var irKeys = analysis.GroupingKeyCursors.Length > 0;
+        if (irKeys)
+        {
+            foreach (var cursor in analysis.GroupingKeyCursors)
+            {
+                if (cursor is not { } keyCursor
+                    || !InMemoryIrInterpreter.TryBuildFromCursor(analysis, keyCursor, out var keyProgram))
+                {
+                    irKeys = false;
+                    break;
+                }
+                keyPrograms.Add(keyProgram!);
+            }
+            if (!irKeys)
+                InMemoryIrFallbackCounters.Increment("group-key");
+        }
+
+        Func<TEntity, object?>? keySelector = null;
+        if (!irKeys)
+        {
+            var keySelectorBody = Expression.Convert(queryCommand.GroupBy!.Body, typeof(object));
+            keySelector = Expression.Lambda<Func<TEntity, object?>>(keySelectorBody, (ParameterExpression)queryCommand.GroupBy.Parameters[0]).Compile();
+        }
+
+        InMemoryIrInterpreter.Program? havingProgram = null;
+        if (queryCommand.Having is not null || analysis.HavingCursor is not null)
+        {
+            if (analysis.HavingCursor is { } havingCursor
+                && InMemoryIrInterpreter.TryBuildFromCursor(analysis, havingCursor, out havingProgram))
+            {
+                // Interpreted below per group.
+            }
+            else
+            {
+                havingProgram = null;
+                InMemoryIrFallbackCounters.Increment("group-having");
+            }
+        }
+
+        var mapPrograms = new List<InMemoryIrInterpreter.Program>();
+        var mapCursors = analysis.Result?.ColumnCursors;
+        var mapSelectList = queryCommand.SelectList;
+        var irMap = mapCursors is not null
+            && mapSelectList is not null
+            && mapCursors.Length == mapSelectList.Length;
+        if (irMap)
+        {
+            foreach (var cursor in mapCursors!)
+            {
+                if (cursor is not { } mapCursor
+                    || !InMemoryIrInterpreter.TryBuildFromCursor(analysis, mapCursor, out var mapProgram))
+                {
+                    irMap = false;
+                    break;
+                }
+                mapPrograms.Add(mapProgram!);
+            }
+            if (!irMap)
+                InMemoryIrFallbackCounters.Increment("group-map");
+        }
 
         // Grouping by value: anonymous types and records expose structural equality. A linear scan
         // keeps null keys working without a null-hostile dictionary key.
@@ -114,11 +203,14 @@ internal static class InMemoryGrouping
         var groups = new List<List<TEntity>>();
         foreach (var row in source)
         {
-            var key = keySelector(row);
+            var key = irKeys
+                ? keyPrograms.Select(program => InMemoryIrInterpreter.EvalRoot(program,
+                    InMemoryIrInterpreter.NewEnv(analysis, row, context))).ToArray()
+                : keySelector!(row);
             var found = false;
             for (var i = 0; i < keys.Count; i++)
             {
-                if (Equals(keys[i], key))
+                if (KeysEqual(keys[i], key))
                 {
                     groups[i].Add(row);
                     found = true;
@@ -136,17 +228,44 @@ internal static class InMemoryGrouping
         var results = new List<TResult>(groups.Count);
         foreach (var group in groups)
         {
-            if (queryCommand.Having is not null)
+            var groupRows = group.Cast<object?>().ToList();
+            if (queryCommand.Having is not null || havingProgram is not null)
             {
-                var havingParam = (ParameterExpression)queryCommand.Having.Parameters[0];
-                var havingBody = new InMemoryGroupAggregateVisitor<TEntity>(group, havingParam).Visit(queryCommand.Having.Body);
-                var having = Expression.Lambda<Func<TEntity, bool>>(havingBody, havingParam).Compile();
-                if (!having(group[0])) continue;
+                if (havingProgram is not null)
+                {
+                    var havingEnv = InMemoryIrInterpreter.NewEnv(analysis, group[0], context);
+                    havingEnv.GroupRows = groupRows;
+                    if (!InMemoryIrInterpreter.EvalBool(havingProgram, havingEnv)) continue;
+                }
+                else if (queryCommand.Having is { } havingLambda)
+                {
+                    var havingParam = (ParameterExpression)havingLambda.Parameters[0];
+                    var havingBody = new InMemoryGroupAggregateVisitor<TEntity>(group, havingParam).Visit(havingLambda.Body);
+                    var having = Expression.Lambda<Func<TEntity, bool>>(havingBody, havingParam).Compile();
+                    if (!having(group[0])) continue;
+                }
+                else
+                {
+                    throw new NotSupportedException("HAVING without an authored lambda or a decodable packed root is not supported by the in-memory provider.");
+                }
             }
 
-            var projectionBody = new InMemoryGroupAggregateVisitor<TEntity>(group, entityParam).Visit(projection.Body);
-            var map = Expression.Lambda<Func<TEntity, TResult>>(projectionBody, entityParam).Compile();
-            results.Add(map(group[0]));
+            if (irMap)
+            {
+                var mapEnv = InMemoryIrInterpreter.NewEnv(analysis, group[0], context);
+                mapEnv.GroupRows = groupRows;
+                var values = mapPrograms
+                    .Select(program => InMemoryIrInterpreter.EvalRoot(program, mapEnv))
+                    .ToArray();
+                var materialized = InMemoryRowMaterializer.MaterializeProjected(values, queryCommand.SelectList!, typeof(TResult));
+                results.Add((TResult)InMemoryIrInterpreter.ConvertValue(materialized, typeof(TResult))!);
+            }
+            else
+            {
+                var projectionBody = new InMemoryGroupAggregateVisitor<TEntity>(group, entityParam).Visit(projection.Body);
+                var map = Expression.Lambda<Func<TEntity, TResult>>(projectionBody, entityParam).Compile();
+                results.Add(map(group[0]));
+            }
         }
 
         if (queryCommand.Sorting is not null)
@@ -154,56 +273,20 @@ internal static class InMemoryGrouping
 
         return new InMemoryListEnumerator<TResult>(results, queryCommand.IsDistinct);
     }
-    private static bool PassesHaving<TEntity>(QueryCommand queryCommand, List<TEntity> group)
+    private static bool KeysEqual(object? left, object? right)
     {
-        if (queryCommand.Having is not { } having)
-            return true;
-
-        var havingParam = (ParameterExpression)having.Parameters[0];
-        var havingBody = new InMemoryGroupAggregateVisitor<TEntity>(group, havingParam).Visit(having.Body);
-        var predicate = Expression.Lambda<Func<TEntity, bool>>(havingBody, havingParam).Compile();
-        return predicate(group[0]);
-    }
-
-    /// <summary>
-    /// Compiles a row-to-<c>object?[]</c> vector selector over <paramref name="entityParam"/>. Each
-    /// element expression is re-anchored to that exact parameter instance by type: the raw keys and
-    /// outputs come from the projection lambda itself, but a structurally equal expression may carry a
-    /// different <see cref="ParameterExpression"/> instance, and <see cref="Expression.Lambda(Expression, ParameterExpression[])"/>
-    /// validates by reference.
-    /// </summary>
-    private static Func<TEntity, object?[]> CompileVectorSelector<TEntity>(
-        IReadOnlyList<Expression> elements,
-        ParameterExpression entityParam)
-    {
-        var replacer = new EntityParameterReplacer<TEntity>(entityParam);
-        var boxed = new Expression[elements.Count];
-        for (var i = 0; i < elements.Count; i++)
-            boxed[i] = Expression.Convert(replacer.Visit(elements[i])!, typeof(object));
-
-        var body = Expression.NewArrayInit(typeof(object), boxed);
-        return Expression.Lambda<Func<TEntity, object?[]>>(body, entityParam).Compile();
-    }
-
-    private static bool VectorEquals(object?[] left, object?[] right)
-    {
-        if (left.Length != right.Length)
-            return false;
-
-        for (var i = 0; i < left.Length; i++)
+        if (left is object?[] leftVector && right is object?[] rightVector)
         {
-            if (!Equals(left[i], right[i]))
+            if (leftVector.Length != rightVector.Length)
                 return false;
+            for (var i = 0; i < leftVector.Length; i++)
+            {
+                if (!InMemoryIrInterpreter.ValuesEqual(leftVector[i], rightVector[i]))
+                    return false;
+            }
+            return true;
         }
-
-        return true;
-    }
-
-    /// <summary>Re-anchors every parameter of type <typeparamref name="TEntity"/> to the projection parameter.</summary>
-    private sealed class EntityParameterReplacer<TEntity>(ParameterExpression parameter) : ExpressionVisitor
-    {
-        protected override Expression VisitParameter(ParameterExpression node)
-            => node.Type == typeof(TEntity) ? parameter : base.VisitParameter(node);
+        return Equals(left, right);
     }
 
 }

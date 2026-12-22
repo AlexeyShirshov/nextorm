@@ -47,10 +47,10 @@ internal static class InMemoryLinqSource
     public static IAsyncEnumerator<TResult> ApplySelectMany<TOuter, TCollection, TResult>(InMemoryDataContext context, LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken)
     {
         var outer = InMemoryQueryBuilder.CreateAsyncEnumerator(context, (QueryCommand<TOuter>)source.OuterCommand, @params, cancellationToken);
-        var collectionSelector = GetCompiledLinqSelector<Func<TOuter, IEnumerable<TCollection>>>(source.CollectionSelector!, source.OuterCommand, context.LinqSelectorCache);
+        var collectionSelector = GetCompiledLinqSelectorCore<Func<TOuter, IEnumerable<TCollection>>>(context, source.CollectionSelector!, source.OuterCommand, context.LinqSelectorCache);
         var resultSelector = source.ResultSelector is null
             ? null
-            : GetCompiledLinqSelector<Func<TOuter, TCollection, TResult>>(source.ResultSelector, source.OuterCommand, context.LinqSelectorCache);
+            : GetCompiledLinqSelectorCore<Func<TOuter, TCollection, TResult>>(context, source.ResultSelector, source.OuterCommand, context.LinqSelectorCache);
 
         var rows = new List<TResult>();
         Enumerate(outer, current =>
@@ -69,9 +69,9 @@ internal static class InMemoryLinqSource
     /// </summary>
     public static IAsyncEnumerator<TResult> ApplyGroupJoin<TOuter, TInner, TKey, TResult>(InMemoryDataContext context, LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken)
     {
-        var outerKeySelector = GetCompiledLinqSelector<Func<TOuter, TKey>>(source.OuterKeySelector!, source.OuterCommand, context.LinqSelectorCache);
-        var innerKeySelector = GetCompiledLinqSelector<Func<TInner, TKey>>(source.InnerKeySelector!, source.InnerCommand!, context.LinqSelectorCache);
-        var resultSelector = GetCompiledLinqSelector<Func<TOuter, IEnumerable<TInner>, TResult>>(source.ResultSelector!, source.OuterCommand, context.LinqSelectorCache);
+        var outerKeySelector = GetCompiledLinqSelectorCore<Func<TOuter, TKey>>(context, source.OuterKeySelector!, source.OuterCommand, context.LinqSelectorCache);
+        var innerKeySelector = GetCompiledLinqSelectorCore<Func<TInner, TKey>>(context, source.InnerKeySelector!, source.InnerCommand!, context.LinqSelectorCache);
+        var resultSelector = GetCompiledLinqSelectorCore<Func<TOuter, IEnumerable<TInner>, TResult>>(context, source.ResultSelector!, source.OuterCommand, context.LinqSelectorCache);
 
         var innerRows = new List<TInner>();
         Materialize(InMemoryQueryBuilder.CreateAsyncEnumerator(context, (QueryCommand<TInner>)source.InnerCommand!, @params, cancellationToken), innerRows);
@@ -120,11 +120,25 @@ internal static class InMemoryLinqSource
     /// than the per-row work, so the operator must not recompile on every call.
     /// </summary>
     public static TDelegate GetCompiledLinqSelector<TDelegate>(LambdaExpression selector, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> linqSelectorCache) where TDelegate : Delegate
+        => GetCompiledLinqSelectorCore<TDelegate>(null!, selector, queryCommand, linqSelectorCache);
+
+    private static TDelegate GetCompiledLinqSelectorCore<TDelegate>(InMemoryDataContext context, LambdaExpression selector, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> linqSelectorCache) where TDelegate : Delegate
     {
         var key = new ExpressionKey(selector, queryCommand);
         if (linqSelectorCache.TryGetValue(key, out var cached))
             return (TDelegate)cached;
 
+        // IR interpretation path (issue #551 LINQSRC): pack the selector lambda at preparation
+        // and evaluate it per row; the authored selector is not compiled. Decode failure keeps
+        // the legacy compiled selector (counted fallback).
+        if (InMemoryIrInterpreter.TryBuildFromLambda(selector, out var irProgram))
+        {
+            var interpreted = InMemoryIrInterpreter.CreateLinqSelector<TDelegate>(irProgram!, context);
+            linqSelectorCache[key] = interpreted;
+            return interpreted;
+        }
+
+        InMemoryIrFallbackCounters.Increment("linqsrc");
         var compiled = (TDelegate)selector.Compile();
         linqSelectorCache[key] = compiled;
         return compiled;

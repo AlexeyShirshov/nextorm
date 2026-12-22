@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -68,24 +69,52 @@ internal static class InMemoryQueryBuilder
 
         if (planCache is null)
         {
-            var @this = Expression.Constant(context);
-            var param = Expression.Parameter(typeof(QueryCommand<TResult>));
-            var callExp = Expression.Call(@this, InMemoryDataContext.miCreateCompiledQuery.MakeGenericMethod(typeof(TResult), queryCommand.EntityType!),
-                param
-            );
-
-            var key = new ExpressionKey(callExp, queryCommand);
-            Func<QueryCommand<TResult>, object> createCompiledQueryDelegate;
-            if (!context.ExpressionsCache.TryGetValue(key, out var del))
+            var irState = TryBuildIrState(context, queryCommand, analysis, queryCommand.EntityType!);
+            InMemoryPreparedQueryCommand<TResult> ce;
+            if (irState is not null)
             {
-                var body = Expression.Convert(callExp, typeof(object));
-                createCompiledQueryDelegate = Expression.Lambda<Func<QueryCommand<TResult>, object>>(body, param).Compile();
-                context.ExpressionsCache[key] = createCompiledQueryDelegate;
+                // Validation parity: the legacy factory creation carries the rejection checks
+                // (LIMIT BY/DISTINCT ON/locks/hints/PREWHERE/ARRAY JOIN/TVF/PIVOT, raw sources).
+                // Building (and discarding) it keeps those throws identical on the IR path.
+                _ = BuildCreateEnumeratorDelegate(context, queryCommand, cancellationToken);
+
+                // Interpreter path (issue #551): no generic compiled-query dispatch at all —
+                // execution evaluates the decoded packed programs held in the state.
+                ce = new InMemoryPreparedQueryCommand<TResult>(irState,
+                    (cmd, prepared, p, ct) => CreateIrEnumeratorCore(context, cmd, prepared, p, ct)
+                        ?? (IAsyncEnumerator<TResult>)InvokeUnwrapped(
+                            typeof(InMemoryQueryBuilder).GetMethods(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)
+                                .First(m => m.Name == nameof(CreateEnumerator) && m.GetParameters().Length == 5)
+                                .MakeGenericMethod(typeof(TResult), cmd.EntityType!),
+                            [context, cmd, prepared, p, ct])!,
+                    queryCommand)
+                {
+                    IrState = irState,
+                };
             }
             else
-                createCompiledQueryDelegate = (Func<QueryCommand<TResult>, object>)del;
+            {
+                var @this = Expression.Constant(context);
+                var param = Expression.Parameter(typeof(QueryCommand<TResult>));
+                var callExp = Expression.Call(@this, InMemoryDataContext.miCreateCompiledQuery.MakeGenericMethod(typeof(TResult), queryCommand.EntityType!),
+                    param
+                );
 
-            var ce = new InMemoryPreparedQueryCommand<TResult>(createCompiledQueryDelegate(queryCommand), BuildCreateEnumeratorDelegate(context, queryCommand, cancellationToken), queryCommand);
+                var key = new ExpressionKey(callExp, queryCommand);
+                Func<QueryCommand<TResult>, object> createCompiledQueryDelegate;
+                if (!context.ExpressionsCache.TryGetValue(key, out var del))
+                {
+                    // Direct delegate (issue #551 ADJ-ENUM): the compiled-query factory is a plain
+                    // method call, so no Expression.Compile wrapper is needed on this path.
+                    var compiledMethod = GetMethod(nameof(CreateCompiledQueryDirect)).MakeGenericMethod(typeof(TResult), queryCommand.EntityType!);
+                    createCompiledQueryDelegate = cmd => InvokeUnwrapped(compiledMethod, [context, cmd])!;
+                    context.ExpressionsCache[key] = createCompiledQueryDelegate;
+                }
+                else
+                    createCompiledQueryDelegate = (Func<QueryCommand<TResult>, object>)del;
+
+                ce = new InMemoryPreparedQueryCommand<TResult>(createCompiledQueryDelegate(queryCommand), BuildCreateEnumeratorDelegate(context, queryCommand, cancellationToken), queryCommand);
+            }
             ce.Enumerator = ce.CreateEnumerator(queryCommand, ce, null, cancellationToken)!;
 
             planCache = ce;
@@ -99,6 +128,165 @@ internal static class InMemoryQueryBuilder
         }
 
         return planCache!;
+    }
+
+    private static InMemoryIrState? TryBuildIrState<TResult>(
+        InMemoryDataContext context,
+        QueryCommand<TResult> queryCommand,
+        QueryAnalysis analysis,
+        Type entityType)
+    {
+        // Subquery/LINQ sources and CTE bodies keep the legacy dispatch (their execution
+        // shapes are not single-source row streams). Set operations get a minimal state:
+        // the set-operation enumerator materializes both operands through prepared commands
+        // (each interpreted) and ignores this command's own map/condition.
+        if (queryCommand.From?.SubQuery is not null
+            || queryCommand.From?.LinqSource is not null
+            || queryCommand.Ctes is { Count: > 0 })
+            return null;
+
+        if (queryCommand.UnionQuery is not null)
+        {
+            return new InMemoryIrState
+            {
+                Analysis = analysis,
+                Map = row => row,
+            };
+        }
+
+        var resultType = queryCommand.BoxedResultType ?? typeof(TResult);
+
+        // Map (boxed): identity for entity results, packed columns otherwise.
+        Func<object, object?> map;
+        InMemoryIrInterpreter.Program[]? mapPrograms = null;
+        SelectExpression[]? mapSelectList = null;
+        if (resultType == entityType)
+        {
+            map = row => row;
+        }
+        else
+        {
+            if (!InMemoryRowMaterializer.TryBuildIrPrograms(analysis, queryCommand, out var programs, out var selectList))
+            {
+                InMemoryIrFallbackCounters.Increment("project");
+                return null;
+            }
+            mapPrograms = programs;
+            mapSelectList = selectList;
+            map = InMemoryRowMaterializer.BuildBoxedMap(context, analysis, programs, selectList, resultType);
+        }
+
+        // Condition: packed WHERE root (markers bind from execution @params on inner clones).
+        InMemoryIrInterpreter.Program? conditionProgram = null;
+        var conditionRawOnly = false;
+        if (analysis.WhereCursor is { } whereCursor)
+        {
+            if (!InMemoryIrInterpreter.TryBuildFromCursor(analysis, whereCursor, out var cursorProgram))
+            {
+                InMemoryIrFallbackCounters.Increment("filter");
+                return null;
+            }
+            var hasOuterMarkers = cursorProgram!.Ops.Any(operation =>
+                operation.NodeType == ExpressionType.New && operation.ResultType.Name == "OuterRefMarker");
+            if (hasOuterMarkers)
+            {
+                conditionProgram = cursorProgram;
+                conditionRawOnly = true;
+            }
+            else if (!InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand)
+                || cursorProgram.SubqueriesByOp is { Count: > 0 })
+            {
+                conditionProgram = cursorProgram;
+            }
+            else
+            {
+                InMemoryIrFallbackCounters.Increment("filter");
+                return null;
+            }
+        }
+
+        // Grouping keys / having.
+        InMemoryIrInterpreter.Program[]? groupKeyPrograms = null;
+        if (analysis.GroupingKeyCursors.Length > 0)
+        {
+            var built = new InMemoryIrInterpreter.Program?[analysis.GroupingKeyCursors.Length];
+            for (var i = 0; i < built.Length; i++)
+            {
+                if (analysis.GroupingKeyCursors[i] is not { } keyCursor
+                    || !InMemoryIrInterpreter.TryBuildFromCursor(analysis, keyCursor, out built[i])
+                    || built[i] is null)
+                {
+                    InMemoryIrFallbackCounters.Increment("group-key");
+                    return null;
+                }
+            }
+            groupKeyPrograms = built!;
+        }
+
+        InMemoryIrInterpreter.Program? havingProgram = null;
+        if (analysis.HavingCursor is { } havingCursor)
+        {
+            if (!InMemoryIrInterpreter.TryBuildFromCursor(analysis, havingCursor, out havingProgram))
+            {
+                InMemoryIrFallbackCounters.Increment("group-having");
+                return null;
+            }
+        }
+
+        // Terminal aggregate detection from the single packed column program.
+        (string Name, InMemoryIrInterpreter.Program Program, int SelectorIndex)? aggregate = null;
+        if (mapPrograms is { Length: 1 })
+        {
+            var program = mapPrograms[0];
+            var rootIndex = program.Ops.Length > 0 && program.Ops[0].NodeType == ExpressionType.Lambda
+                ? program.Ops[0].ChildIndex ?? -1
+                : 0;
+            if (rootIndex >= 0 && program.Ops[rootIndex].NodeType == ExpressionType.Call
+                && program.Ops[rootIndex].Symbol is MethodInfo aggregateMethod
+                && InMemoryAggregates.IsAggregate(aggregateMethod.Name))
+            {
+                var callOp = program.Ops[rootIndex];
+                var operands = callOp.CallOperands ?? [];
+                var firstArg = callOp.HasCallReceiver && operands.Length > 1 ? operands[1] : operands.Length > 0 ? operands[0] : -1;
+                if (firstArg >= 0)
+                {
+                    var first = program.Ops[firstArg];
+                    if (first.NodeType is ExpressionType.NewArrayInit or ExpressionType.NewArrayBounds
+                        && first.ArrayElements is { Length: 1 } single)
+                    {
+                        aggregate = (aggregateMethod.Name, program, single[0]);
+                    }
+                    else if (!(first.NodeType is ExpressionType.NewArrayInit or ExpressionType.NewArrayBounds) || first.ArrayElements is not { Length: 0 })
+                    {
+                        aggregate = (aggregateMethod.Name, program, firstArg);
+                    }
+                    else
+                    {
+                        aggregate = (aggregateMethod.Name, program, -1);
+                    }
+                }
+            }
+        }
+
+        Func<object, object[]?, bool>? condition = conditionProgram is null
+            ? null
+            : (row, parameters) => InMemoryIrInterpreter.EvalBool(
+                conditionProgram,
+                InMemoryIrInterpreter.NewEnv(analysis, row, context, parameters: parameters));
+
+        return new InMemoryIrState
+        {
+            Analysis = analysis,
+            ConditionProgram = conditionProgram,
+            ConditionRawOnly = conditionRawOnly,
+            Condition = condition,
+            Map = map,
+            MapPrograms = mapPrograms,
+            MapSelectList = mapSelectList,
+            GroupKeyPrograms = groupKeyPrograms,
+            HavingProgram = havingProgram,
+            Aggregate = aggregate,
+        };
     }
 
     private static InMemoryPreparedQueryCommand<TResult> GetCacheEntry<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, CancellationToken cancellationToken)
@@ -170,24 +358,12 @@ internal static class InMemoryQueryBuilder
             //var delPayload = subQuery.GetOrAddPayload(() =>
             //{
 
-            var @this = Expression.Constant(context);
-            var p1 = Expression.Parameter(typeof(QueryCommand<TResult>));
-            var p2 = Expression.Parameter(typeof(InMemoryPreparedQueryCommand<TResult>));
-            var p3 = Expression.Parameter(typeof(CancellationToken));
-            var p4 = Expression.Parameter(typeof(object[]));
-            var callCreateEnumerator = Expression.Call(@this, InMemoryDataContext.miCreateAsyncEnumerator.MakeGenericMethod(resultType),
-                Expression.Convert(Expression.Property(p1, nameof(QueryCommand.FromQuery)), subQueryType), p4, p3
-            );
-
-
-            var callCreateEnumeratorAdapter = Expression.Call(@this, InMemoryDataContext.miCreateEnumeratorAdapter.MakeGenericMethod(typeof(TResult), resultType),
-                p1, p2, callCreateEnumerator
-            );
-
-            var del = Expression.Lambda<CreateEnumeratorDelegate<TResult>>(callCreateEnumeratorAdapter, p1, p2, p4, p3).Compile();
-            //var delPayload = new CreateMainEnumeratorPayload();
-            // });
-
+            // Direct delegate (issue #551 ADJ-ENUM): subquery enumeration is a plain generic
+            // call chain, dispatched through a closed generic helper at preparation time.
+            var helper = typeof(InMemoryQueryBuilder).GetMethod(nameof(CreateSubQueryEnumerator), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(typeof(TResult), resultType);
+            CreateEnumeratorDelegate<TResult> del = (cmd, prepared, p, ct) =>
+                (IAsyncEnumerator<TResult>)InvokeUnwrapped(helper, [context, cmd, prepared, p, ct])!;
             return del;
         }
         else
@@ -208,7 +384,9 @@ internal static class InMemoryQueryBuilder
             CreateEnumeratorDelegate<TResult> factory;
             if (!context.ExpressionsCache.TryGetValue(key, out var d))
             {
-                factory = Expression.Lambda<CreateEnumeratorDelegate<TResult>>(callExp, p1, p2, p4, p3).Compile();
+                // Direct delegate (issue #551 ADJ-ENUM), cached under the same key as before.
+                var enumeratorMethod = GetMethod(nameof(CreateEnumeratorDirect)).MakeGenericMethod(typeof(TResult), queryCommand.EntityType!);
+                factory = (cmd, prepared, p, ct) => (IAsyncEnumerator<TResult>)InvokeUnwrapped(enumeratorMethod, [context, cmd, prepared, p, ct])!;
                 context.ExpressionsCache[key] = factory;
             }
             else
@@ -303,12 +481,11 @@ internal static class InMemoryQueryBuilder
                     var key = new ExpressionKey(callExp, queryCommand);
                     if (!context.ExpressionsCache.TryGetValue(key, out var del))
                     {
-                        var d = Expression.Lambda<Func<QueryCommand, object?, JoinExpression, int, object>>(callExp,
-                            p1,
-                            p2,
-                            p3,
-                            p4
-                        ).Compile();
+                        // Direct dispatch (issue #551 ADJ-ENUM): a closed generic helper invoked
+                        // through a cached invoker instance; no Expression.Compile wrapper.
+                        var loopMethod = typeof(InMemoryQueryBuilder).GetMethod(nameof(LoopJoinCall), BindingFlags.NonPublic | BindingFlags.Static)!
+                            .MakeGenericMethod(firstType, secondType, prjType);
+                        var d = new LoopJoinInvoker(context, loopMethod).Invoke;
                         context.ExpressionsCache[key] = d;
                         del = d;
                     }
@@ -337,16 +514,37 @@ internal static class InMemoryQueryBuilder
             if (queryCommand.JunctionChildFilter is { } junctionChildFilter)
                 data = ApplyJunctionChildFilter(context, data!, junctionChildFilter);
 
-            if (queryCommand.GroupBy is not null)
+            // Gates read the Roots snapshot (issue #551 strip): authored GroupBy/Sorting fields
+            // on the command may be stripped after preparation without losing the clause.
+            var dispatchAnalysis = queryCommand.EnsureAnalysis();
+            if (queryCommand.GroupBy is not null || dispatchAnalysis.GroupingKeyCursors.Length > 0)
                 return InMemoryGrouping.CreateGroupedEnumerator<TResult, TEntity>(context, queryCommand, cacheEntry, data!, @params);
 
-            if (queryCommand.Sorting is not null)
+            if (queryCommand.Sorting is not null || dispatchAnalysis.SortingCursors.Length > 0)
             {
                 data = InMemoryOrdering.ApplyOrdering(context, data, queryCommand, context.SortingSelectorCache);
             }
             cacheEntry.Data = data;
 
-            if (InMemoryGrouping.TryGetAggregate(queryCommand, out var aggregateName, out var aggregateParam, out var aggregateBody))
+            if (cacheEntry.IrState?.Aggregate is { } irAggregate)
+            {
+                var foldedValues = new List<object?>();
+                foreach (var row in data!)
+                {
+                    var boxed = (object)row!;
+                    if (cacheEntry.IrState.Condition is { } irCondition && !irCondition(boxed, @params))
+                        continue;
+                    foldedValues.Add(irAggregate.SelectorIndex < 0
+                        ? boxed
+                        : InMemoryIrInterpreter.Eval(irAggregate.Program, irAggregate.SelectorIndex,
+                            InMemoryIrInterpreter.NewEnv(cacheEntry.IrState.Analysis, boxed, context, parameters: @params)));
+                }
+
+                var folded = InMemoryIrInterpreter.FoldAggregate(irAggregate.Name, foldedValues);
+                return new InMemoryScalarEnumerator<TResult>((TResult)InMemoryIrInterpreter.ConvertValue(folded, typeof(TResult))!);
+            }
+
+            if (cacheEntry.IrState is null && InMemoryGrouping.TryGetAggregate(queryCommand, out var aggregateName, out var aggregateParam, out var aggregateBody))
             {
                 if (cacheEntry.CompiledQuery is not InMemoryCompiledQuery<TResult, TEntity> aggregateCompiled)
                 {
@@ -363,10 +561,21 @@ internal static class InMemoryQueryBuilder
                 var aggregateSource = aggregatePredicate is null ? data! : data!.Where(aggregatePredicate);
 
                 var aggregateValueType = aggregateBody?.Type ?? typeof(object);
-                var aggregateSelector = InMemoryGrouping.GetAggregateSelector<TEntity>(aggregateBody, aggregateParam, aggregateValueType, queryCommand, context.AggregateSelectorCache);
+                var aggregateSelector = InMemoryGrouping.GetAggregateSelectorCore<TEntity>(context, aggregateBody, aggregateParam, aggregateValueType, queryCommand, context.AggregateSelectorCache);
                 var aggregateValue = InMemoryAggregates.Compute(aggregateSource, aggregateName!, aggregateSelector, new AggregateTypeInfo(typeof(TEntity), typeof(TResult), aggregateValueType));
 
                 return new InMemoryScalarEnumerator<TResult>((TResult)aggregateValue!);
+            }
+
+            if (cacheEntry.IrState is { } irEnumeratorState)
+            {
+                return new InMemoryIrEnumerator<TResult>(
+                    data!.Cast<object>(),
+                    irEnumeratorState.Condition,
+                    irEnumeratorState.Map,
+                    @params,
+                    queryCommand.IsDistinct,
+                    cancellationToken);
             }
 
             if (cacheEntry.Enumerator is not InMemoryEnumerator<TResult, TEntity> enumerator)
@@ -406,6 +615,44 @@ internal static class InMemoryQueryBuilder
             throw new NotImplementedException("joins");
         }
 
+        if (cacheEntry.IrState is { } adapterState)
+        {
+            if (adapterState.Aggregate is { } adapterAggregate)
+            {
+                if (enumerator is not IEnumerator<TEntity> syncAdapter)
+                    throw new NotSupportedException($"Aggregate '{adapterAggregate.Name}' over an async subquery is not supported by the in-memory provider.");
+
+                var foldedValues = new List<object?>();
+                try
+                {
+                    while (syncAdapter.MoveNext())
+                    {
+                        var boxed = (object)syncAdapter.Current!;
+                        if (adapterState.Condition is { } adapterCondition && !adapterCondition(boxed, null))
+                            continue;
+                        foldedValues.Add(adapterAggregate.SelectorIndex < 0
+                            ? boxed
+                            : InMemoryIrInterpreter.Eval(adapterAggregate.Program, adapterAggregate.SelectorIndex,
+                                InMemoryIrInterpreter.NewEnv(adapterState.Analysis, boxed, context)));
+                    }
+                }
+                finally
+                {
+                    (syncAdapter as IDisposable)?.Dispose();
+                }
+
+                var folded = InMemoryIrInterpreter.FoldAggregate(adapterAggregate.Name, foldedValues);
+                return new InMemoryScalarEnumerator<TResult>((TResult)InMemoryIrInterpreter.ConvertValue(folded, typeof(TResult))!);
+            }
+
+            return new InMemoryIrAdapterEnumerator<TResult, TEntity>(
+                enumerator,
+                adapterState.Condition,
+                adapterState.Map,
+                null,
+                queryCommand.IsDistinct);
+        }
+
         if (cacheEntry.CompiledQuery is not InMemoryCompiledQuery<TResult, TEntity> compiledQuery)
         {
             compiledQuery = (InMemoryCompiledQuery<TResult, TEntity>)CreateCompiledQuery<TResult, TEntity>(context, queryCommand);
@@ -433,7 +680,7 @@ internal static class InMemoryQueryBuilder
                 rows = rows.Where(compiledQuery.ConditionDirect).ToList();
 
             var aggregateValueType = aggregateBody?.Type ?? typeof(object);
-            var aggregateSelector = InMemoryGrouping.GetAggregateSelector<TEntity>(aggregateBody, aggregateParam, aggregateValueType, queryCommand, context.AggregateSelectorCache);
+            var aggregateSelector = InMemoryGrouping.GetAggregateSelectorCore<TEntity>(context, aggregateBody, aggregateParam, aggregateValueType, queryCommand, context.AggregateSelectorCache);
             var aggregateValue = InMemoryAggregates.Compute(rows, aggregateName!, aggregateSelector, new AggregateTypeInfo(typeof(TEntity), typeof(TResult), aggregateValueType));
 
             return new InMemoryScalarEnumerator<TResult>((TResult)aggregateValue!);
@@ -448,22 +695,80 @@ internal static class InMemoryQueryBuilder
         Func<object[]?, Func<TEntity, bool>>? conditionFactory = null;
         Func<TEntity, bool>? conditionDirect = null;
 
-        if (query.PreparedCondition is Expression<Func<TEntity, bool>> condition)
-        {
-            // A combined correlated subquery (`exists(...) || predicate`) is prepared as a real
-            // boolean predicate carrying a free registry parameter, so the correlated evaluator has to
-            // replace it before the raw delegate is compiled or the registry parameter stays unbound.
-            if (InMemoryCorrelatedSubqueryRewriter.IsNeeded(query))
-                condition = (Expression<Func<TEntity, bool>>)new InMemoryCorrelatedSubqueryRewriter(context, query).Rewrite(condition);
+        // IR interpretation path (issue #551): the packed WHERE root is decoded once at
+        // preparation and evaluated per row; the authored condition tree and compiled delegates
+        // are not consulted. Entry is gated on the analysis role cursor (Roots snapshot), not
+        // on the authored PreparedCondition field, so stripping authored trees after
+        // preparation still executes (fresh miss, OQ-551-2). Correlated outer conditions keep
+        // the rewrite+compile path (counted fallback): their packed roots contain
+        // captured-command members the decoder refuses by design. A correlated inner clone's
+        // adopted packed root still carries OuterRefMarker operands; its effective (already
+        // rewritten to Parameter placeholders) condition is packed instead and bound from the
+        // per-row outer values.
+        var analysis = query.EnsureAnalysis();
+        Expression<Func<TEntity, bool>>? condition = query.PreparedCondition as Expression<Func<TEntity, bool>>;
+        if (condition is not null && InMemoryCorrelatedSubqueryRewriter.IsNeeded(query))
+            condition = (Expression<Func<TEntity, bool>>)new InMemoryCorrelatedSubqueryRewriter(context, query).Rewrite(condition);
 
+        InMemoryIrInterpreter.Program? irProgram = null;
+        var irRawOnly = false;
+        if (analysis.WhereCursor is { } whereCursor
+            && InMemoryIrInterpreter.TryBuildFromCursor(analysis, whereCursor, out var cursorProgram))
+        {
+            var hasOuterMarkers = cursorProgram!.Ops.Any(operation =>
+                operation.NodeType == ExpressionType.New && operation.ResultType.Name == "OuterRefMarker");
+            if (hasOuterMarkers)
+            {
+                // Correlated inner clone: the adopted packed root carries OuterRefMarker
+                // operands; bind them from the per-row outer values (execution @params)
+                // through the factory delegate (never the direct delegate).
+                irProgram = cursorProgram;
+                irRawOnly = true;
+            }
+            else if (!InMemoryCorrelatedSubqueryRewriter.IsNeeded(query)
+                || cursorProgram!.SubqueriesByOp is { Count: > 0 })
+            {
+                // Correlated terminals (exists/in/scalar) resolve through the referenced-query
+                // annotation and the correlated plan; the legacy rewrite is only the fallback
+                // when no subquery annotation exists.
+                irProgram = cursorProgram;
+            }
+        }
+
+        if (irProgram is not null)
+        {
+            conditionDelegate = (entity, parameters) => InMemoryIrInterpreter.EvalBool(
+                irProgram,
+                InMemoryIrInterpreter.NewEnv(analysis, entity, context, parameters: parameters));
+            // The enumerator's List/Array fast paths consume only typed predicates, and the
+            // raw delegate only with a non-null parameter array: positional programs also get
+            // the factory; parameter-free programs also get the direct delegate so the
+            // predicate is never skipped (captures are read from IR slots, not @params).
+            if (!irRawOnly && !irProgram.Ops.Any(operation => operation.Operand.Kind == IrOperandKind.PositionalParameter))
+            {
+                conditionDirect = entity => InMemoryIrInterpreter.EvalBool(
+                    irProgram,
+                    InMemoryIrInterpreter.NewEnv(analysis, entity, context));
+            }
+            else
+            {
+                conditionFactory = parameters => entity => InMemoryIrInterpreter.EvalBool(
+                    irProgram,
+                    InMemoryIrInterpreter.NewEnv(analysis, entity, context, parameters: parameters));
+            }
+        }
+        else if (condition is not null)
+        {
+            if (analysis.WhereCursor is not null)
+                InMemoryIrFallbackCounters.Increment("filter");
             var key = new ExpressionKey(condition, query);
             if (!context.ExpressionsCache.TryGetValue(key, out var d))
             {
-                var p = Expression.Parameter(typeof(object[]));
-                var replaceParam = new ParameterBinderVisitor(p);
+                var bindParam = Expression.Parameter(typeof(object[]));
+                var replaceParam = new ParameterBinderVisitor(bindParam);
                 var lambda = (LambdaExpression)replaceParam.Visit(condition)!;
 
-                var @params = new List<ParameterExpression>(lambda.Parameters) { p };
+                var @params = new List<ParameterExpression>(lambda.Parameters) { bindParam };
                 conditionDelegate = Expression.Lambda<Func<TEntity, object[]?, bool>>(lambda.Body, @params).Compile();
                 context.ExpressionsCache[key] = conditionDelegate;
             }
@@ -472,7 +777,148 @@ internal static class InMemoryQueryBuilder
 
             (conditionFactory, conditionDirect) = InMemoryConditionFactory.GetConditionPredicates(context, query, condition, context.ConditionFactoryCache, context.ConditionDirectCache);
         }
+
         return new InMemoryCompiledQuery<TResult, TEntity>(context.GetMap<TResult, TEntity>(query), conditionDelegate, conditionFactory, conditionDirect);
+    }
+
+    private static object? InvokeUnwrapped(MethodInfo method, object?[] args)
+    {
+        try
+        {
+            return method.Invoke(null, args);
+        }
+        catch (System.Reflection.TargetInvocationException tie) when (tie.InnerException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(tie.InnerException).Throw();
+            throw;
+        }
+    }
+
+    private static MethodInfo GetMethod(string name)
+        => typeof(InMemoryQueryBuilder).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    private static object CreateCompiledQueryDirect<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> cmd)
+        => context.GetCompiledQuery<TResult, TEntity>(cmd);
+
+    private static IAsyncEnumerator<TResult> CreateEnumeratorDirect<TResult, TEntity>(
+        InMemoryDataContext context, QueryCommand<TResult> cmd, InMemoryPreparedQueryCommand<TResult> prepared, object[]? @params, CancellationToken cancellationToken)
+        => context.CreateEnumeratorForBuilder<TResult, TEntity>(cmd, prepared, @params!, cancellationToken);
+
+    // Object-row core for the interpreter path (issue #551): sync in-memory sources only, no
+    // runtime generic dispatch — joins go through the existing reflective invoker (rooted
+    // instantiations), grouping/sorting/aggregation evaluate decoded programs over boxed rows.
+    // Returns null for async sources (legacy generic path handles them, AOT boundary).
+    private static IAsyncEnumerator<TResult>? CreateIrEnumeratorCore<TResult>(
+        InMemoryDataContext context,
+        QueryCommand<TResult> queryCommand,
+        InMemoryPreparedQueryCommand<TResult> cacheEntry,
+        object[]? @params,
+        CancellationToken cancellationToken)
+    {
+        if (cacheEntry.IrState is not { } state)
+            return null;
+        // Correlated ORDER BY keeps the legacy dispatch: its selector rewrite is typed over
+        // the entity parameter and cannot rebind onto the object-row core.
+        if (state.Analysis.SortingCursors.Length > 0
+            && InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand))
+            return null;
+        // Subquery/LINQ sources and CTE bodies keep the legacy dispatch (their execution
+        // shapes are not single-source row streams); set operations dispatch directly.
+        if (queryCommand.From?.SubQuery is not null
+            || queryCommand.From?.LinqSource is not null
+            || queryCommand.Ctes is { Count: > 0 })
+            return null;
+
+        if (queryCommand.UnionQuery is not null)
+            return InMemorySetOperations.CreateSetOperationEnumerator(context, queryCommand, @params, cancellationToken);
+        var entityType = queryCommand.EntityType!;
+        if (!context.Data.TryGetValue(entityType, out var stored) || stored is not IEnumerable)
+            return null;
+
+        var data = ((IEnumerable)stored).Cast<object>().ToList();
+
+        if (queryCommand.Joins is { Length: > 0 })
+        {
+            var dim = 2;
+            object? joinResult = null;
+            Type? firstType = null;
+            foreach (var join in queryCommand.Joins)
+            {
+                firstType ??= join.JoinCondition?.Parameters[0].Type ?? entityType.GetGenericArguments()[0];
+                var secondType = join.JoinCondition?.Parameters[1].Type ?? join.EntityType
+                    ?? throw new NotSupportedException($"A {join.JoinType} join requires a join condition or an entity type");
+                var prjType = InMemoryProjectionFactory.CreateProjectionType(firstType, secondType, dim);
+                var loopMethod = GetMethod(nameof(LoopJoinCall)).MakeGenericMethod(firstType, secondType, prjType);
+                joinResult = InvokeUnwrapped(loopMethod, [context, queryCommand, joinResult, join, dim]);
+                data = ((IEnumerable)joinResult!).Cast<object>().ToList();
+                firstType = prjType;
+                dim++;
+            }
+        }
+
+        if (queryCommand.JunctionChildFilter is { } junctionFilter)
+        {
+            var childKeys = new HashSet<object?>();
+            if (context.Data.TryGetValue(junctionFilter.ChildType, out var childData) && childData is IEnumerable children)
+            {
+                foreach (var child in children)
+                    childKeys.Add(junctionFilter.ChildKey.GetValue(child));
+            }
+            data = data.Where(row =>
+            {
+                var key = junctionFilter.JunctionForeignKey.GetValue(row);
+                return key is not null && childKeys.Contains(key);
+            }).ToList();
+        }
+
+        var analysis = state.Analysis;
+        if (state.GroupKeyPrograms is not null)
+            return InMemoryGrouping.CreateGroupedEnumerator<TResult, object>(context, queryCommand, cacheEntry, data, @params);
+
+        if (analysis.SortingCursors.Length > 0)
+            data = InMemoryOrdering.ApplyOrdering(context, data, queryCommand, context.SortingSelectorCache).Cast<object>().ToList();
+
+        if (state.Aggregate is { } aggregate)
+        {
+            var values = new List<object?>();
+            foreach (var row in data)
+            {
+                if (state.Condition is { } condition && !condition(row, @params))
+                    continue;
+                values.Add(aggregate.SelectorIndex < 0
+                    ? row
+                    : InMemoryIrInterpreter.Eval(aggregate.Program, aggregate.SelectorIndex,
+                        InMemoryIrInterpreter.NewEnv(analysis, row, context, parameters: @params)));
+            }
+            var folded = InMemoryIrInterpreter.FoldAggregate(aggregate.Name, values);
+            return new InMemoryScalarEnumerator<TResult>((TResult)InMemoryIrInterpreter.ConvertValue(folded, typeof(TResult))!);
+        }
+
+        return new InMemoryIrEnumerator<TResult>(
+            data,
+            state.Condition,
+            state.Map,
+            @params,
+            queryCommand.IsDistinct,
+            cancellationToken);
+    }
+
+    private sealed class LoopJoinInvoker(InMemoryDataContext context, MethodInfo method)
+    {
+        internal object Invoke(QueryCommand cmd, object? left, JoinExpression join, int dim)
+            => InvokeUnwrapped(method, [context, cmd, left, join, dim])!;
+    }
+
+    private static object LoopJoinCall<TLeft, TRight, TResult>(
+        InMemoryDataContext context, QueryCommand cmd, object? left, JoinExpression join, int dim)
+        => context.LoopJoinForBuilder<TLeft, TRight, TResult>(cmd, (IEnumerable<TLeft>?)left, join, dim);
+
+    private static IAsyncEnumerator<TResult> CreateSubQueryEnumerator<TResult, TSub>(
+        InMemoryDataContext context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> prepared, object[]? @params, CancellationToken cancellationToken)
+    {
+        var subQuery = (QueryCommand<TSub>)(object)queryCommand.FromQuery!;
+        var enumerator = context.CreateAsyncEnumeratorForBuilder(subQuery, @params, cancellationToken);
+        return CreateEnumeratorAdapter(context, queryCommand, prepared, enumerator);
     }
 
     private static IEnumerable<TEntity> ApplyJunctionChildFilter<TEntity>(InMemoryDataContext context, IEnumerable<TEntity> data, JunctionChildFilter filter)

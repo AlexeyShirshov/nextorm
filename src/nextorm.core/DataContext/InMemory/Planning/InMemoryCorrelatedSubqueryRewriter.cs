@@ -185,7 +185,17 @@ internal sealed class InMemoryCorrelatedSubqueryRewriter : ExpressionVisitor
     }
 
     private static object? CompileValue(Expression expression)
-        => Expression.Lambda(Expression.Convert(expression, typeof(object))).Compile().DynamicInvoke();
+    {
+        // IR interpretation path (issue #551): pack the value expression once and evaluate it
+        // without compiling a delegate or DynamicInvoke. Decode failure keeps the legacy
+        // compiled evaluation (counted fallback).
+        var lambda = Expression.Lambda(Expression.Convert(expression, typeof(object)));
+        if (InMemoryIrInterpreter.TryBuildFromLambda(lambda, out var program))
+            return InMemoryIrInterpreter.EvalRoot(program!, InMemoryIrInterpreter.NewEnv(null, null, null));
+
+        InMemoryIrFallbackCounters.Increment("correlated-value");
+        return Expression.Lambda(Expression.Convert(expression, typeof(object))).Compile().DynamicInvoke();
+    }
 
     private static Expression ConstantOf(object? value, Type type)
     {

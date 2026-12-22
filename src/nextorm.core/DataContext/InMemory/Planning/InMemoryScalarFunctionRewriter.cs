@@ -257,6 +257,51 @@ internal sealed class InMemoryScalarFunctionRewriter : ExpressionVisitor
 
     internal static Expression Rewrite(Expression expression) => new InMemoryScalarFunctionRewriter().Visit(expression)!;
 
+    /// <summary>
+    /// Resolves the in-memory scalar helper for a source function call (issue #551): the same
+    /// dispatch <see cref="VisitMethodCall"/> applies, minus expression rewriting. Returns the
+    /// helper method to invoke, or <see langword="null"/> when the call passes through unmapped.
+    /// Refusal sets throw <see cref="NotSupportedException"/> with the rewriter's messages, so the
+    /// interpreter fails closed exactly where the compiled path did.
+    /// </summary>
+    internal static MethodInfo? ResolveScalarHelper(MethodInfo method)
+    {
+        var declaring = method.DeclaringType;
+        if (declaring is not null && typeof(MySqlFunctions).IsAssignableFrom(declaring))
+            throw new NotSupportedException(
+                $"The {method.Name} function requires a MySQL/MariaDB provider and cannot be evaluated by the in-memory provider.");
+        if (declaring == typeof(SqlServerFunctions))
+            throw new NotSupportedException($"The {method.Name} function is not supported by the in-memory provider.");
+        if (declaring == typeof(ClickHouseFunctions)
+            && method.Name is "log2" or "cbrt" or "exp2" or "exp10")
+            throw new NotSupportedException($"The {method.Name} function is not supported by the in-memory provider.");
+        if (SessionInfoFunctionTranslator.IsIdentityFunction(declaring, method.Name))
+            throw new NotSupportedException($"The {method.Name} function is not supported by the in-memory provider.");
+
+        if (declaring == typeof(CommonFunctions))
+        {
+            if (PortableBinaryFunctionNames.Contains(method.Name))
+                throw new NotSupportedException($"The {method.Name} function is not supported by the in-memory provider.");
+            return Helpers.TryGetValue(method.Name, out var helper) ? helper : null;
+        }
+        if (declaring == typeof(SqliteFunctions))
+        {
+            if (SqliteFtsFunctionNames.Contains(method.Name))
+                throw new NotSupportedException($"The {method.Name} function is not supported by the in-memory provider.");
+            if (SqliteHelpers.TryGetValue(method.Name, out var sqliteHelper))
+                return sqliteHelper;
+            throw new NotSupportedException(
+                $"The SQLite function '{method.Name}' is not supported by this provider.");
+        }
+        if (declaring == typeof(PostgresFunctions))
+        {
+            if (PostgresSqlOnlyScalarFunctionNames.Contains(method.Name))
+                throw new NotSupportedException($"The {method.Name} function is not supported by the in-memory provider.");
+            return PostgresRangeHelpers.TryGetValue(method.Name, out var rangeHelper) ? rangeHelper : null;
+        }
+        return null;
+    }
+
     protected override Expression VisitMethodCall(MethodCallExpression node)
     {
         if (node.Method.DeclaringType is { } declaring && typeof(MySqlFunctions).IsAssignableFrom(declaring))

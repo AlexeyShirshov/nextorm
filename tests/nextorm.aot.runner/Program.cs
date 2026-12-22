@@ -260,6 +260,49 @@ Run("streaming-writers", () =>
     context.From<SimpleEntity>().Where(x => x.Id <= 3).OrderBy(x => x.Id).WriteJson(jsonOutput, new JsonStreamOptions());
     return $"csv={Encoding.UTF8.GetString(csvOutput.ToArray())}|json={Encoding.UTF8.GetString(jsonOutput.ToArray())}";
 });
+{
+    // Issue #551: the in-memory IR interpreter exercised named scenarios (five operations,
+    // nullable/navigation, aggregate, correlated capture change, set operation). The native
+    // harness compares these outputs byte-for-byte with the JIT control run.
+    using var memCtx = new InMemoryDataContext();
+    memCtx.From<AotMemCity>().WithData(new[]
+    {
+        new AotMemCity { Id = 1, Name = "Riga" },
+        new AotMemCity { Id = 2, Name = "Oslo" },
+    });
+    memCtx.From<AotMemPerson>().WithData(new[]
+    {
+        new AotMemPerson { Id = 1, Name = "Ann", Age = 25, CityId = 1 },
+        new AotMemPerson { Id = 2, Name = "Bob", Age = 35, CityId = 1 },
+        new AotMemPerson { Id = 3, Name = "Cy", Age = 45, CityId = 2 },
+        new AotMemPerson { Id = 4, Name = "Dee", Age = null, CityId = 2 },
+    });
+    memCtx.From<AotMemNode>(b => b.HasOne(n => n.Parent, n => n.ParentId));
+    memCtx.From<AotMemNode>().WithData(new[]
+    {
+        new AotMemNode { Id = 1, ParentId = 0, Name = "root" },
+        new AotMemNode { Id = 2, ParentId = 1, Name = "mid" },
+        new AotMemNode { Id = 3, ParentId = 2, Name = "leaf" },
+    });
+    Run("inmemory-filter", () => string.Join(",", memCtx.From<AotMemPerson>().Where(x => x.Age > 30).Select(x => x.Id).ToList()));
+    Run("inmemory-join", () => string.Join(";", memCtx.From<AotMemPerson>().Join(memCtx.From<AotMemCity>(), (a, b) => a.CityId == b.Id).Where(p => p.Item1.Age > 30).Select(p => p.Item1.Name + "@" + p.Item2.Name).ToList()));
+    Run("inmemory-group-aggregate", () => string.Join(";", memCtx.From<AotMemPerson>().GroupBy(x => x.CityId).Select(x => new { x.CityId, Count = SqlFunctions.Sql.count() }).ToList().Select(r => $"{r.CityId}:{r.Count}")));
+    Run("inmemory-sort-project", () => string.Join(",", memCtx.From<AotMemPerson>().OrderByDescending(x => x.Name).Select(x => x.Name).ToList()));
+    Run("inmemory-nullable-navigation", () => string.Join(";", memCtx.From<AotMemNode>().OrderBy(n => n.Id).Select(n => n.Parent!.Name).ToList().Select(v => v ?? "null")));
+    Run("inmemory-correlated-capture", () =>
+    {
+        var minAge = 30;
+        string RunOnce() => string.Join(",", memCtx.From<AotMemPerson>()
+            .Where(it => SqlFunctions.Sql.exists(memCtx.From<AotMemPerson>().Where(s => s.Id == it.Id && s.Age > minAge)))
+            .Select(it => it.Id)
+            .ToList());
+        var first = RunOnce();
+        minAge = 40;
+        var second = RunOnce();
+        return $"first={first};second={second}";
+    });
+    Run("inmemory-setop", () => string.Join(",", memCtx.From<AotMemPerson>().Where(x => x.Id <= 2).Select(x => x.Id).Union(memCtx.From<AotMemPerson>().Where(x => x.Id >= 3).Select(x => x.Id)).ToList()));
+}
 foreach (var scenario in AotScenarioCatalog.Sqlite)
     Run(scenario.Id, () => scenario.Run(context));
 RunComponentSlices(args[0]);
@@ -702,6 +745,47 @@ public sealed class SimpleEntity
     [Key]
     [Column("id")]
     public int Id { get; set; }
+}
+
+public sealed class AotMemPerson
+{
+    [Key]
+    [Column("id")]
+    public int Id { get; set; }
+
+    [Column("name")]
+    public string Name { get; set; } = "";
+
+    [Column("age")]
+    public int? Age { get; set; }
+
+    [Column("city_id")]
+    public int CityId { get; set; }
+}
+
+public sealed class AotMemCity
+{
+    [Key]
+    [Column("id")]
+    public int Id { get; set; }
+
+    [Column("name")]
+    public string Name { get; set; } = "";
+}
+
+public sealed class AotMemNode
+{
+    [Key]
+    [Column("id")]
+    public int Id { get; set; }
+
+    [Column("parent_id")]
+    public int ParentId { get; set; }
+
+    [Column("name")]
+    public string? Name { get; set; }
+
+    public AotMemNode? Parent { get; set; }
 }
 
 [SqlTable("complex_entity")]
