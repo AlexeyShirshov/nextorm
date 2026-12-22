@@ -10,19 +10,11 @@ namespace NextORM.Core;
 // must not leave a partial parameter or evaluate a getter on a rejected translation.
 internal static class IrSqlCompiler
 {
-    internal static bool TryEmit(BaseExpressionVisitor visitor, Expression root, bool predicate)
-    {
-        if (visitor.IsParamMode || visitor.QueryProvider is not QueryCommand command
-            || command.Prep?.Analysis is not { Body: { } program } analysis
-            || !analysis.TryGetExpression(root, out var cursor))
-            return false;
-
-        return TryEmitCore(visitor, command, analysis, program, cursor, root, predicate);
-    }
-
     /// <summary>
-    /// Emits one packed-IR root registered by cursor (issue #542 RES column cursors): the same
-    /// decode/compile pipeline as <see cref="TryEmit"/> without an authored expression object.
+    /// The single compilation entry (issue #549): emits one packed-IR root positioned by cursor
+    /// against the already-prepared program. No authored Expression and no QueryCommand is
+    /// accepted as emission input; provider context comes from the visitor, execution context
+    /// (diagnostics, slot-source evaluation) from the analysis itself.
     /// </summary>
     internal static bool TryEmitFromCursor(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         PackedShapeTokens.Cursor cursor, bool predicate)
@@ -34,12 +26,13 @@ internal static class IrSqlCompiler
         if (visitor.IsParamMode || program is null)
             return false;
 
-        return TryEmitCore(visitor, visitor.QueryProvider as QueryCommand, analysis, program, cursor, root: null, predicate);
+        return TryEmitCore(visitor, analysis, program, cursor, predicate);
     }
 
-    private static bool TryEmitCore(BaseExpressionVisitor visitor, QueryCommand? command, QueryAnalysis analysis,
-        PackedShapeTokens program, PackedShapeTokens.Cursor cursorStart, Expression? root, bool predicate)
+    private static bool TryEmitCore(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        PackedShapeTokens program, PackedShapeTokens.Cursor cursorStart, bool predicate)
     {
+        var command = analysis.CommandRef;
         var cursor = cursorStart;
 
         var node = cursor.Next(program);
@@ -58,12 +51,9 @@ internal static class IrSqlCompiler
             return false;
 
         if ((ExpressionType)node.Bits is ExpressionType.Call or ExpressionType.New or ExpressionType.MemberAccess
-            && (root is not null
-                ? TryEmitDecodedCall(visitor, analysis, program, root, predicate)
-                : TryEmitDecodedCallFromCursor(visitor, analysis, program, cursorStart, predicate)))
+            && TryEmitDecodedCallFromCursor(visitor, analysis, program, cursorStart, predicate))
         {
-            if (command is not null)
-                QueryIrDiagnostics.OnDecodedSqlCallEmitted(command, analysis);
+            QueryIrDiagnostics.OnDecodedSqlCallEmitted(analysis.CommandRef, analysis);
             return true;
         }
 
@@ -75,19 +65,9 @@ internal static class IrSqlCompiler
             return false;
         if (!Compile(visitor, analysis, program, ref cursor, node, predicate, emit: true))
             throw new InvalidOperationException("The resolved SQL operand changed during rendering.");
-        if (predicate && command is not null)
+        if (predicate)
             QueryIrDiagnostics.OnDecodedSqlPredicateEmitted(command, analysis);
         return true;
-    }
-
-    private static bool TryEmitDecodedCall(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        PackedShapeTokens program, Expression root, bool predicate)
-    {
-        if (!analysis.TryGetExpression(root, out var cursor)
-            || !IrOperationDecoder.TryDecode(program, ref cursor, analysis.Captures, out var operations, analysis))
-            return false;
-
-        return TryEmitDecodedOperations(visitor, analysis, program, operations, predicate);
     }
 
     private static bool TryEmitDecodedCallFromCursor(BaseExpressionVisitor visitor, QueryAnalysis analysis,
@@ -147,8 +127,8 @@ internal static class IrSqlCompiler
             && analysis.FindComputedSource(call.InstructionIndex) is { } foldedSource
             && InvocationSlotBinder.TryResolveSourceHandles(foldedSource, analysis.Captures, analysis.Handles, out var foldedHandles))
         {
-            if (visitor.QueryProvider is not QueryCommand queryCommand
-                || !foldedSource.TryEvaluate(queryCommand, foldedHandles, out var foldedValue))
+            if (!ReferenceEquals(visitor.QueryProvider, analysis.CommandRef)
+                || !foldedSource.TryEvaluate(analysis.CommandRef, foldedHandles, out var foldedValue))
                 return false;
             visitor.NeedAliasForColumn = true;
             visitor.EmitPreparedFoldedParameter(foldedValue, stable: false, foldedSource);
@@ -770,7 +750,7 @@ internal static class IrSqlCompiler
             visitor.Builder!.Append(formattedValue);
             return true;
         }
-        if (TryRenderDynamicStoreFact(visitor, operations, call, predicate, out var storeFact))
+        if (TryRenderDynamicStoreFact(visitor, analysis, operations, call, predicate, out var storeFact))
         {
             visitor.Builder!.Append(storeFact);
             if (!predicate && call.Symbol is MethodInfo && call.CallOperands is [_, var key])
@@ -889,7 +869,7 @@ internal static class IrSqlCompiler
         return true;
     }
 
-    private static bool TryRenderDynamicStoreFact(BaseExpressionVisitor visitor, IrOperation[] operations,
+    private static bool TryRenderDynamicStoreFact(BaseExpressionVisitor visitor, QueryAnalysis analysis, IrOperation[] operations,
         IrOperation operation, bool predicate, out string sql)
     {
         sql = "";
@@ -913,7 +893,7 @@ internal static class IrSqlCompiler
             SourceType: { } entityType, AliasOrdinal: -1 } storeOperand
             || (storeOperand.ProjectionSlot is null
                 ? entityType != visitor.EntityType
-                : visitor.QueryProvider is not QueryCommand command || !IsDirectProjectionSource(command, storeOperand.ProjectionType, storeOperand.ProjectionSlot.Value))
+                : !ReferenceEquals(visitor.QueryProvider, analysis.CommandRef) || !IsDirectProjectionSource(analysis.CommandRef, storeOperand.ProjectionType, storeOperand.ProjectionSlot.Value))
             || !DataContextCache.Metadata.TryGetValue(entityType, out var metadata)
             || metadata.DynamicColumnsStore?.PropertyInfo.Equals(property) != true)
             return false;
@@ -928,7 +908,7 @@ internal static class IrSqlCompiler
                 // The decoded store above belongs to the direct entity parameter,
                 // not a projection slot or injected navigation occurrence.
                 if (storeOperand.ProjectionSlot is null
-                        && (visitor.QueryProvider is not QueryCommand rootCommand || rootCommand.Joins is { Length: > 0 })
+                        && (analysis.Roots.Joins is { Length: > 0 })
                     || visitor.ColumnsProvider.FindAlias(entityType, occurrence, false, visitor.IncludeNestedSources) is not int index
                     || (alias = visitor.AliasProvider?.FindAlias(index)) is null)
                     return false;
@@ -2301,9 +2281,9 @@ internal static class IrSqlCompiler
             return false;
 
         var source = ParameterSource.FromCapture(analysis.Captures[slot]);
-        if (visitor.QueryProvider is not QueryCommand command
+        if (!ReferenceEquals(visitor.QueryProvider, analysis.CommandRef)
             || !InvocationSlotBinder.TryResolveSourceHandles(source, analysis.Captures, analysis.Handles, out var handles)
-            || !source.TryEvaluate(command, handles, out var evaluated)
+            || !source.TryEvaluate(analysis.CommandRef, handles, out var evaluated)
             || evaluated is not (null or byte[]))
             return false;
 
@@ -2374,9 +2354,9 @@ internal static class IrSqlCompiler
             source = ParameterSource.FromByteArrayElements(new ShapeCapture?[lengthValue], new byte[lengthValue]);
         }
 
-        if (visitor.QueryProvider is not QueryCommand command
+        if (!ReferenceEquals(visitor.QueryProvider, analysis.CommandRef)
             || !InvocationSlotBinder.TryResolveSourceHandles(source, analysis.Captures, analysis.Handles, out var handles)
-            || !source.TryEvaluate(command, handles, out var evaluated)
+            || !source.TryEvaluate(analysis.CommandRef, handles, out var evaluated)
             || evaluated is not byte[] value)
             return false;
 
@@ -7206,8 +7186,8 @@ internal static class IrSqlCompiler
 
         if (analysis.FindComputedSource(operation.InstructionIndex) is { } computed
             && InvocationSlotBinder.TryResolveSourceHandles(computed, analysis.Captures, analysis.Handles, out var handles)
-            && visitor.QueryProvider is QueryCommand command
-            && computed.TryEvaluate(command, handles, out var computedValue)
+            && ReferenceEquals(visitor.QueryProvider, analysis.CommandRef)
+            && computed.TryEvaluate(analysis.CommandRef, handles, out var computedValue)
             && computedValue is string computedText)
         {
             using var computedArgumentVisitor = visitor.Clone();
@@ -7318,7 +7298,7 @@ internal static class IrSqlCompiler
         }
         else if (columnOperand.AliasOrdinal >= 0)
         {
-            if (visitor.DontNeedAlias || visitor.QueryProvider is not QueryCommand { Joins: { } joins })
+            if (visitor.DontNeedAlias || (analysis?.CommandRef.Joins ?? (visitor.QueryProvider as QueryCommand)?.Joins) is not { } joins)
                 return false;
             var ordinal = columnOperand.AliasOrdinal;
             foreach (var join in joins)
@@ -8607,8 +8587,8 @@ internal static class IrSqlCompiler
             if (AnalysisComputedSource(analysis, outer.InstructionIndex, out var source, out var handles)
                 || AnalysisComputedSource(analysis, value.InstructionIndex, out source, out handles))
             {
-                if (visitor.QueryProvider is not QueryCommand command
-                    || !source!.TryEvaluate(command, handles, out var evaluated))
+                if (!ReferenceEquals(visitor.QueryProvider, analysis.CommandRef)
+                    || !source!.TryEvaluate(analysis.CommandRef, handles, out var evaluated))
                     return false;
                 using var child = visitor.Clone();
                 child.EmitPreparedFoldedParameter(evaluated, stable: false, source);
@@ -8676,13 +8656,13 @@ internal static class IrSqlCompiler
         }
         if (hasComputed)
         {
-            if (visitor.QueryProvider is not QueryCommand command)
+            if (!ReferenceEquals(visitor.QueryProvider, analysis.CommandRef))
                 return false;
             for (var i = 0; i < arguments.Length; i++)
             {
                 if (computedSources[i] is not { } source)
                     continue;
-                if (!source.TryEvaluate(command, computedHandles[i], out var value))
+                if (!source.TryEvaluate(analysis.CommandRef, computedHandles[i], out var value))
                     return false;
                 using var child = visitor.Clone();
                 child.EmitPreparedFoldedParameter(value, stable: false, source);
@@ -10973,7 +10953,7 @@ internal static class IrSqlCompiler
             for (var i = 0; i < keys.Count; i++)
             {
                 var key = keys[i];
-                var fragment = RenderRuntimeWindowKey(visitor, key);
+                var fragment = RenderRuntimeWindowKey(visitor, analysis, key);
                 fragments[i] = key.Descending ? fragment + visitor.Kw(" desc") : fragment;
             }
             boundKeys[index] = string.Join(", ", fragments);
@@ -10987,13 +10967,13 @@ internal static class IrSqlCompiler
     private sealed record RuntimeWindowKey(string? Sql, ParameterSource? Source, object? Handle, bool Descending,
         RuntimeWindowKey? Left = null, RuntimeWindowKey? Right = null);
 
-    private static string RenderRuntimeWindowKey(BaseExpressionVisitor visitor, RuntimeWindowKey key)
+    private static string RenderRuntimeWindowKey(BaseExpressionVisitor visitor, QueryAnalysis analysis, RuntimeWindowKey key)
     {
         if (key.Left is { } left && key.Right is { } right)
-            return "(" + RenderRuntimeWindowKey(visitor, left) + key.Sql + RenderRuntimeWindowKey(visitor, right) + ")";
+            return "(" + RenderRuntimeWindowKey(visitor, analysis, left) + key.Sql + RenderRuntimeWindowKey(visitor, analysis, right) + ")";
         if (key.Source is not { } source)
             return key.Sql!;
-        if (!source.TryEvaluate(visitor.QueryProvider as QueryCommand, [key.Handle], out var value))
+        if (!source.TryEvaluate(analysis.CommandRef, [key.Handle], out var value))
             throw new InvalidOperationException("The proved runtime window key could not be evaluated.");
         using var child = visitor.Clone();
         child.EmitPreparedFoldedParameter(value, stable: false, source);
@@ -11090,7 +11070,7 @@ internal static class IrSqlCompiler
         IrOperation[] operations, IrOperation call, out string sql)
     {
         sql = "";
-        if (!visitor.Dialect.SupportsPercentileWindow || visitor.QueryProvider is not QueryCommand command
+        if (!visitor.Dialect.SupportsPercentileWindow || !ReferenceEquals(visitor.QueryProvider, analysis.CommandRef)
             || call.Symbol is not MethodInfo { Name: nameof(WindowFunction<int>.Over) }
             || !call.HasCallReceiver || call.CallOperands is not { Length: > 0 } over
             || operations[over[0]] is not { CallOperands: [_, var index, _],
@@ -11116,7 +11096,7 @@ internal static class IrSqlCompiler
             AdvancedAggregateTranslator.ValidateFraction(Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture), name, provider);
             return value;
         });
-        if (!source.TryEvaluate(command, handles, out var value))
+        if (!source.TryEvaluate(analysis.CommandRef, handles, out var value))
             return false;
         using var operand = visitor.Clone();
         operand.EmitPreparedFoldedParameter(value, stable: false, source);
@@ -11201,8 +11181,7 @@ internal static class IrSqlCompiler
         if (emit)
         {
             visitor.Builder!.Append(sql);
-            if (visitor.QueryProvider is QueryCommand command)
-                QueryIrDiagnostics.OnDecodedSqlDerivedColumnEmitted(command, analysis);
+            QueryIrDiagnostics.OnDecodedSqlDerivedColumnEmitted(analysis.CommandRef, analysis);
         }
         return true;
     }
@@ -11307,11 +11286,11 @@ internal static class IrSqlCompiler
             {
                 if (emit)
                 {
-                    if (visitor.QueryProvider is not QueryCommand queryCommand
-                        || !computed.TryEvaluate(queryCommand, handles, out var value))
+                    if (!ReferenceEquals(visitor.QueryProvider, analysis.CommandRef)
+                        || !computed.TryEvaluate(analysis.CommandRef, handles, out var value))
                         return false;
                     visitor.EmitPreparedFoldedParameter(value, stable: false, computed);
-                    QueryIrDiagnostics.OnDecodedSqlCallEmitted(queryCommand, analysis);
+                    QueryIrDiagnostics.OnDecodedSqlCallEmitted(analysis.CommandRef, analysis);
                 }
                 cursor = end;
                 return true;
@@ -11331,7 +11310,7 @@ internal static class IrSqlCompiler
         if (op == ExpressionType.Not && node.Payload is Type notType && TypeFacts.IsBoolean(notType))
             return CompileLogicalNot(visitor, analysis, program, ref cursor, emit);
         if (op == ExpressionType.MemberAccess &&
-            TryCompilePresence(visitor, program, ref cursor, node, negated: false, emit))
+            TryCompilePresence(visitor, analysis, program, ref cursor, node, negated: false, emit))
             return true;
 
         if (op is ExpressionType.Conditional or ExpressionType.Switch)
@@ -11372,7 +11351,7 @@ internal static class IrSqlCompiler
                     ? TryRenderPureCallOperand(visitor, analysis, decoded, predicate, emit, out var fragment)
                     : TryRenderScalarMember(visitor, decoded, decoded[0], out fragment, analysis, emit)
                         || TryRenderInlineTupleElement(visitor, decoded, decoded[0], out fragment, analysis)
-                        || TryRenderDynamicStoreFact(visitor, decoded, decoded[0], predicate, out fragment)))
+                        || TryRenderDynamicStoreFact(visitor, analysis, decoded, decoded[0], predicate, out fragment)))
             {
                 cursor = end;
                 if (emit)
@@ -11432,7 +11411,7 @@ internal static class IrSqlCompiler
                 && op is ExpressionType.MemberAccess or ExpressionType.Constant)
             {
                 using var scalar = visitor.Clone();
-                if (!ReadOperand(scalar, program, ref cursor, node, out var boolean, allowBoolean: true))
+                if (!ReadOperand(scalar, program, ref cursor, node, out var boolean, allowBoolean: true, analysis: analysis))
                     return false;
                 if (emit)
                 {
@@ -11443,7 +11422,7 @@ internal static class IrSqlCompiler
                 }
                 return true;
             }
-            if (predicate || !ReadOperand(visitor, program, ref cursor, node, out var value))
+            if (predicate || !ReadOperand(visitor, program, ref cursor, node, out var value, analysis: analysis))
                 return false;
             if (emit)
                 value.Emit(visitor, analysis);
@@ -11590,13 +11569,13 @@ internal static class IrSqlCompiler
         cursor = end;
         if (!emit)
             return true;
-        if (visitor.QueryProvider is not QueryCommand command)
+        if (!ReferenceEquals(visitor.QueryProvider, analysis.CommandRef))
             return false;
         for (var i = 0; i < fragments.Length; i++)
         {
             if (computed[i] is not { } source)
                 continue;
-            if (!source.TryEvaluate(command, handles[i], out var value))
+            if (!source.TryEvaluate(analysis.CommandRef, handles[i], out var value))
                 return false;
             using var child = visitor.Clone();
             child.EmitPreparedFoldedParameter(value, stable: false, source);
@@ -11619,7 +11598,7 @@ internal static class IrSqlCompiler
                     capture.NotifyUnresolved();
         visitor.NeedAliasForColumn = true;
         visitor.Builder!.Append(sql);
-        QueryIrDiagnostics.OnDecodedSqlCallEmitted(command, analysis);
+        QueryIrDiagnostics.OnDecodedSqlCallEmitted(analysis.CommandRef, analysis);
         return true;
     }
 
@@ -11634,10 +11613,10 @@ internal static class IrSqlCompiler
             return false;
         var underlying = Nullable.GetUnderlyingType(type) ?? type;
         if (!(type == typeof(string) || type != underlying && (underlying == typeof(int) || underlying == typeof(long)))
-            || !ReadOperand(visitor, program, ref end, token, out var first))
+            || !ReadOperand(visitor, program, ref end, token, out var first, analysis: analysis))
             return false;
         token = end.Next(program);
-        if (token.Payload as Type != type || !ReadOperand(visitor, program, ref end, token, out var second))
+        if (token.Payload as Type != type || !ReadOperand(visitor, program, ref end, token, out var second, analysis: analysis))
             return false;
 
         var column = first.Column is not null ? first : second;
@@ -11689,7 +11668,7 @@ internal static class IrSqlCompiler
             || header.Method is not null || header.HasConversion)
             return false;
         var operand = cursor.Next(program);
-        if (TryCompilePresence(visitor, program, ref cursor, operand, negated: true, emit))
+        if (TryCompilePresence(visitor, analysis, program, ref cursor, operand, negated: true, emit))
             return true;
         // Presence checks and bare boolean values have distinct legacy lowering.
         if ((ExpressionType)operand.Bits is not (ExpressionType.Equal or ExpressionType.NotEqual
@@ -11708,7 +11687,7 @@ internal static class IrSqlCompiler
         return true;
     }
 
-    private static bool TryCompilePresence(BaseExpressionVisitor visitor, PackedShapeTokens program,
+    private static bool TryCompilePresence(BaseExpressionVisitor visitor, QueryAnalysis analysis, PackedShapeTokens program,
         ref PackedShapeTokens.Cursor cursor, RawShapeToken node, bool negated, bool emit)
     {
         if (!visitor.NullSafePredicateEnabled || node.Kind != RawShapeTokenKind.Node
@@ -11720,7 +11699,7 @@ internal static class IrSqlCompiler
             || Nullable.GetUnderlyingType(owner) is null)
             return false;
         var receiver = end.Next(program);
-        if (!ReadOperand(visitor, program, ref end, receiver, out var column) || column.Column is null)
+        if (!ReadOperand(visitor, program, ref end, receiver, out var column, analysis: analysis) || column.Column is null)
             return false;
         cursor = end;
         if (emit)
@@ -11772,7 +11751,7 @@ internal static class IrSqlCompiler
             {
                 if (emit)
                 {
-                    if (branch.QueryProvider is not QueryCommand command || !source.TryEvaluate(command, handles, out var value))
+                    if (!ReferenceEquals(branch.QueryProvider, analysis.CommandRef) || !source.TryEvaluate(analysis.CommandRef, handles, out var value))
                         return false;
                     branch.EmitPreparedFoldedParameter(value, stable: false, source);
                 }
@@ -11788,7 +11767,7 @@ internal static class IrSqlCompiler
         // ordinary literal/capture/column operand grammar here.
         if (first.Payload is Type type && TypeFacts.IsBoolean(type))
         {
-            if (!ReadOperand(branch, program, ref position, first, out var value, allowBoolean: true))
+            if (!ReadOperand(branch, program, ref position, first, out var value, allowBoolean: true, analysis: analysis))
                 return false;
             if (emit)
                 value.Emit(branch, analysis);
@@ -12043,7 +12022,7 @@ internal static class IrSqlCompiler
     {
         var end = cursor;
         if (!IrOperationDecoder.TryDecodeOperand(program, ref end, analysis.Captures, node, out var operations)
-            || !TryRenderDynamicStoreFact(visitor, operations, operations[0], false, out var sql))
+            || !TryRenderDynamicStoreFact(visitor, analysis, operations, operations[0], false, out var sql))
             return false;
         cursor = end;
         if (emit)
@@ -12051,7 +12030,7 @@ internal static class IrSqlCompiler
             visitor.Builder!.Append(sql);
             if (operations[0].Symbol is MethodInfo && operations[0].CallOperands is [_, var key])
                 visitor.ColumnName = operations[key].Operand.LiteralValue as string;
-            QueryIrDiagnostics.OnDecodedSqlCallEmitted((QueryCommand)visitor.QueryProvider, analysis);
+            QueryIrDiagnostics.OnDecodedSqlCallEmitted(analysis.CommandRef, analysis);
         }
         return true;
     }
@@ -12059,13 +12038,13 @@ internal static class IrSqlCompiler
     private static bool TryCompileMembership(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         PackedShapeTokens program, ref PackedShapeTokens.Cursor cursor, RawShapeToken node, bool emit)
     {
-        if (visitor.QueryProvider is not QueryCommand { Prep: { } prep } command)
+        if (analysis.CommandRef.Prep is not { } prep)
             return false;
         InValuesRefreshRuntime.PreparedMembership membership = default;
         var position = cursor.Index - 1;
         var prepared = prep.WhereValueRuntime?.TryGetPreparedMembership(program, position, out membership) == true
             || prep.PreWhereValueRuntime?.TryGetPreparedMembership(program, position, out membership) == true;
-        if (!prepared && command.Cache)
+        if (!prepared && analysis.CommandRef.Cache)
             return false;
         var end = cursor;
         if (!IrOperationDecoder.TryDecodeOperand(program, ref end, analysis.Captures, node, out var operations)
@@ -12106,7 +12085,7 @@ internal static class IrSqlCompiler
                 var values = cache.ReadSlot(analysis, slot, visitor.QueryProvider);
                 InValuesTranslator.RenderPreparedScalar(visitor, unkeyedColumn, elementType,
                     InValues.Partition(values), analysis.Captures[slot], null, negated, enumerable, global);
-                QueryIrDiagnostics.OnDecodedSqlCallEmitted(command, analysis);
+                QueryIrDiagnostics.OnDecodedSqlCallEmitted(analysis.CommandRef, analysis);
             }
             return true;
         }
@@ -12139,7 +12118,7 @@ internal static class IrSqlCompiler
             {
                 InValuesTranslator.RenderPreparedTuple(visitor, renderer, tuple, lhs, types,
                     membership.ElementType, membership.Capture, membership.Computed, negated, global);
-                QueryIrDiagnostics.OnDecodedSqlCallEmitted(command, analysis);
+                QueryIrDiagnostics.OnDecodedSqlCallEmitted(analysis.CommandRef, analysis);
             }
             return true;
         }
@@ -12154,7 +12133,7 @@ internal static class IrSqlCompiler
         {
             InValuesTranslator.RenderPreparedScalar(visitor, sql, membership.ElementType, membership.Partition,
                 membership.Capture, membership.Computed, negated, enumerable, global);
-            QueryIrDiagnostics.OnDecodedSqlCallEmitted(command, analysis);
+            QueryIrDiagnostics.OnDecodedSqlCallEmitted(analysis.CommandRef, analysis);
         }
         return true;
     }
@@ -12180,7 +12159,7 @@ internal static class IrSqlCompiler
     private static bool TryCompileLookup(BaseExpressionVisitor visitor, QueryAnalysis analysis, PackedShapeTokens program,
         ref PackedShapeTokens.Cursor cursor, RawShapeToken node, bool emit)
     {
-        if (visitor.QueryProvider is not QueryCommand { Prep: { } prep } command)
+        if (analysis.CommandRef.Prep is not { } prep)
             return false;
         var position = cursor.Index - 1;
         InValuesRefreshRuntime.PreparedLookup lookup = default;
@@ -12204,7 +12183,7 @@ internal static class IrSqlCompiler
         if (emit)
         {
             DictionaryLookupTranslator.EmitPreparedLookup(visitor, keySql, type, lookup.Entries, lookup.Binding);
-            QueryIrDiagnostics.OnDecodedSqlCallEmitted(command, analysis);
+            QueryIrDiagnostics.OnDecodedSqlCallEmitted(analysis.CommandRef, analysis);
         }
         return true;
     }
@@ -12534,8 +12513,8 @@ internal static class IrSqlCompiler
                 sql = "";
                 return true;
             }
-            if (visitor.QueryProvider is not QueryCommand command
-                || !computed.TryEvaluate(command, handles, out var value))
+            if (!ReferenceEquals(visitor.QueryProvider, analysis.CommandRef)
+                || !computed.TryEvaluate(analysis.CommandRef, handles, out var value))
                 return false;
             using var child = visitor.Clone();
             child.EmitPreparedFoldedParameter(value, stable: false, computed);
@@ -12976,7 +12955,7 @@ internal static class IrSqlCompiler
             && TryRenderInlineTupleElement(visitor, operations, operation, out sql, analysis))
             return true;
         if (operation.NodeType is ExpressionType.Call or ExpressionType.MemberAccess
-            && TryRenderDynamicStoreFact(visitor, operations, operation, predicate: false, out sql))
+            && TryRenderDynamicStoreFact(visitor, analysis, operations, operation, predicate: false, out sql))
             return true;
         return TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql, emit);
     }
@@ -13294,8 +13273,7 @@ internal static class IrSqlCompiler
             visitor.Builder!.Append(sql);
             if (columnName is not null)
                 visitor.ColumnName = columnName;
-            if (visitor.QueryProvider is QueryCommand command)
-                QueryIrDiagnostics.OnDecodedSqlOuterMarkerEmitted(command, analysis);
+            QueryIrDiagnostics.OnDecodedSqlOuterMarkerEmitted(analysis.CommandRef, analysis);
         }
         return true;
     }
@@ -13419,7 +13397,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool ReadOperand(BaseExpressionVisitor visitor, PackedShapeTokens program,
-        ref PackedShapeTokens.Cursor cursor, RawShapeToken node, out Operand operand, bool allowBoolean = false)
+        ref PackedShapeTokens.Cursor cursor, RawShapeToken node, out Operand operand, bool allowBoolean = false, QueryAnalysis? analysis = null)
     {
         operand = default;
         if (node.Kind != RawShapeTokenKind.Node || node.Payload is not Type type)
@@ -13505,7 +13483,7 @@ internal static class IrSqlCompiler
                  string? alias = null;
                  if (visitor is ConditionalTestVisitor && visitor.ColumnsProvider.HasAliases && !visitor.DontNeedAlias)
                  {
-                     if (visitor.QueryProvider is not QueryCommand command || command.Joins is { Length: > 0 }
+                     if (((analysis?.CommandRef.Joins ?? visitor.ColumnsProvider.FindInScopeQueryCommand(visitor.EntityType)?.Command?.Joins) is { Length: > 0 })
                          || (alias = visitor.AliasProvider?.FindAlias(visitor.Dim)) is null)
                          return false;
                  }

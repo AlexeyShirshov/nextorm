@@ -404,7 +404,7 @@ public sealed class IrTypedOperationTests
             frame.PushOuterSlotSource(projection, 2, 1);
         }
         using var visitor = build.CreateWhereVisitor(projection.Type, 0, false);
-        IrSqlCompiler.TryEmit(visitor, root, predicate: true).Should().BeTrue();
+        CompilerTestEmit.TryEmit(visitor, root, predicate: true).Should().BeTrue();
         visitor.ToString().Should().StartWith(alias).And.Contain(" like ");
     }
 
@@ -428,7 +428,7 @@ public sealed class IrTypedOperationTests
             build.AliasProvider!.GetNextAlias(command);
             using var visitor = build.CreateWhereVisitor(root.Parameters[0].Type, 0, false);
             if (ir)
-                IrSqlCompiler.TryEmit(visitor, root, predicate: true).Should().BeTrue();
+                CompilerTestEmit.TryEmit(visitor, root, predicate: true).Should().BeTrue();
             else
                 visitor.VisitCondition(root);
             return visitor.ToString();
@@ -653,7 +653,7 @@ public sealed class IrTypedOperationTests
             build.AliasProvider!.GetNextAlias(command);
             using var visitor = build.CreateColumnVisitor(typeof(TypedDynamicRow), 0, false);
             if (ir)
-                IrSqlCompiler.TryEmit(visitor, root, predicate: false).Should().BeTrue();
+                CompilerTestEmit.TryEmit(visitor, root, predicate: false).Should().BeTrue();
             else
                 visitor.Visit(root);
             return visitor.ToString();
@@ -947,7 +947,7 @@ public sealed class IrTypedOperationTests
             : build.CreateColumnVisitor(entityType, 0, true);
         if (ir)
         {
-            IrSqlCompiler.TryEmit(visitor, root, predicate).Should().BeTrue(
+            CompilerTestEmit.TryEmit(visitor, root, predicate).Should().BeTrue(
                 "the expanded typed-operation compiler covers this supported form");
         }
         else if (predicate)
@@ -1104,7 +1104,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -1294,7 +1294,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -1513,7 +1513,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -1558,7 +1558,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -1642,7 +1642,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -1683,7 +1683,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -1764,7 +1764,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -1801,7 +1801,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -1838,7 +1838,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -1954,7 +1954,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -1990,7 +1990,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -2026,7 +2026,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -2102,7 +2102,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -2120,7 +2120,7 @@ public sealed class IrTypedOperationTests
         var predicateDirectBuild = CreateBuild(predicateCommand) with { Dialect = SqlServerDialect.Instance };
         predicateDirectBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var predicateVisitor = predicateDirectBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(predicateVisitor, predicateRoot, predicate: true).Should().BeTrue("xml_exist-predicate");
+        CompilerTestEmit.TryEmit(predicateVisitor, predicateRoot, predicate: true).Should().BeTrue("xml_exist-predicate");
         var predicateSql = predicateVisitor.ToString();
         var predicateParameters = predicateDirectBuild.Params;
         var predicateLegacyBuild = CreateBuild(predicateCommand) with { Dialect = SqlServerDialect.Instance };
@@ -2155,7 +2155,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -2258,7 +2258,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -2332,7 +2332,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -2379,7 +2379,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -2452,7 +2452,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -2670,7 +2670,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -2705,7 +2705,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -2755,7 +2755,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
@@ -2871,7 +2871,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -2923,7 +2923,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
@@ -3204,7 +3204,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -3241,7 +3241,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -3287,7 +3287,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -3325,7 +3325,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -3405,7 +3405,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -3460,7 +3460,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -3634,7 +3634,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -3670,7 +3670,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -3769,7 +3769,7 @@ public sealed class IrTypedOperationTests
                 emitted++;
         });
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("inline literal Postgres array_element");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("inline literal Postgres array_element");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -3837,7 +3837,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpMapEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -3882,7 +3882,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -4152,7 +4152,7 @@ public sealed class IrTypedOperationTests
             using var directVisitor = predicate
                 ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
                 : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -4190,7 +4190,7 @@ public sealed class IrTypedOperationTests
             using var directVisitor = predicate
                 ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
                 : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -4527,7 +4527,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             assert(act.Should().Throw<Exception>(label).Which);
         }
 
@@ -4536,7 +4536,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        FluentActions.Invoking(() => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false))
+        FluentActions.Invoking(() => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false))
             .Should().Throw<NotSupportedException>()
             .WithMessage("The ordered-set aggregates (percentile_cont/percentile_disc/mode) are not supported by this provider.");
     }
@@ -4594,7 +4594,7 @@ public sealed class IrTypedOperationTests
             using var directVisitor = predicate
                 ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
                 : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command);
@@ -4622,7 +4622,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command);
@@ -4661,7 +4661,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe?.Reads.Should().Be(1, label + " validation must not evaluate captured getters");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -4892,7 +4892,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -4928,7 +4928,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -5287,7 +5287,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -5320,7 +5320,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -5344,7 +5344,7 @@ public sealed class IrTypedOperationTests
         var postgresDirect = CreateBuild(projection) with { Dialect = PostgresDialect.Instance };
         postgresDirect.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var postgresDirectVisitor = postgresDirect.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(postgresDirectVisitor, projectionRoot, predicate: false).Should().BeTrue("structured tuple operand");
+        CompilerTestEmit.TryEmit(postgresDirectVisitor, projectionRoot, predicate: false).Should().BeTrue("structured tuple operand");
         var postgresLegacy = CreateBuild(projection) with { Dialect = PostgresDialect.Instance };
         postgresLegacy.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         var postgresRendered = RenderWith(postgresLegacy, projectionRoot, predicate: false, ir: false);
@@ -5357,7 +5357,7 @@ public sealed class IrTypedOperationTests
         var elementDirect = CreateBuild(tupleElement);
         elementDirect.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var elementVisitor = elementDirect.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(elementVisitor, elementRoot, predicate: false).Should().BeTrue("inline tuple element");
+        CompilerTestEmit.TryEmit(elementVisitor, elementRoot, predicate: false).Should().BeTrue("inline tuple element");
         var elementLegacy = CreateBuild(tupleElement);
         elementLegacy.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         var elementRendered = RenderWith(elementLegacy, elementRoot, predicate: false, ir: false);
@@ -5371,7 +5371,7 @@ public sealed class IrTypedOperationTests
         var comparisonDirect = CreateBuild(comparison);
         comparisonDirect.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var comparisonVisitor = comparisonDirect.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(comparisonVisitor, comparisonRoot, predicate: true).Should().BeTrue("tuple comparison");
+        CompilerTestEmit.TryEmit(comparisonVisitor, comparisonRoot, predicate: true).Should().BeTrue("tuple comparison");
         var comparisonLegacy = CreateBuild(comparison);
         comparisonLegacy.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         var comparisonRendered = RenderWith(comparisonLegacy, comparisonRoot, predicate: true, ir: false);
@@ -5388,7 +5388,7 @@ public sealed class IrTypedOperationTests
         var clickHouseDirect = CreateBuild(clickHouseTuple) with { Dialect = ClickHouseDialect.Instance };
         clickHouseDirect.ColumnsProvider.Add(typeof(TypedOpTupleEntity), false);
         using var clickHouseDirectVisitor = clickHouseDirect.CreateColumnVisitor(typeof(TypedOpTupleEntity), 0, true);
-        IrSqlCompiler.TryEmit(clickHouseDirectVisitor, clickHouseRoot, predicate: false).Should().BeTrue("clickhouse tuple function");
+        CompilerTestEmit.TryEmit(clickHouseDirectVisitor, clickHouseRoot, predicate: false).Should().BeTrue("clickhouse tuple function");
         var clickHouseLegacy = CreateBuild(clickHouseTuple) with { Dialect = ClickHouseDialect.Instance };
         clickHouseLegacy.ColumnsProvider.Add(typeof(TypedOpTupleEntity), false);
         var clickHouseRendered = RenderWith(clickHouseLegacy, clickHouseRoot, predicate: false, ir: false, typeof(TypedOpTupleEntity));
@@ -5418,7 +5418,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -5453,7 +5453,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -5490,7 +5490,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -5525,7 +5525,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command);
@@ -5559,7 +5559,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -5594,7 +5594,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -5629,7 +5629,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -5664,7 +5664,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -5701,7 +5701,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpVectorEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpVectorEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -5738,7 +5738,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpVectorEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpVectorEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -5774,7 +5774,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
@@ -5809,7 +5809,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -5832,7 +5832,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpStringEntity), false);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpStringEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse overlay computed input");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse overlay computed input");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
@@ -5866,7 +5866,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -5901,7 +5901,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -5924,7 +5924,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse date computed input");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse date computed input");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
@@ -5958,7 +5958,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = SqliteDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = SqliteDialect.Instance };
@@ -5993,7 +5993,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = SqliteDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -6029,7 +6029,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -6064,7 +6064,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -6099,7 +6099,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -6137,7 +6137,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -6176,7 +6176,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -6215,7 +6215,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -6249,7 +6249,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -6284,7 +6284,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -6316,7 +6316,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -6350,7 +6350,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = SqliteDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -6373,7 +6373,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = SqliteDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("sqlite fts computed query");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("sqlite fts computed query");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = SqliteDialect.Instance };
@@ -6404,7 +6404,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>()
                 .WithMessage($"SqlFunctions.SqlServer.{name} ({token}) is refused:*");
         }
@@ -6424,7 +6424,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpHigherOrderArrayEntity), false);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpHigherOrderArrayEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse array_fold computed arithmetic accumulator");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse array_fold computed arithmetic accumulator");
         probe.Reads.Should().Be(1, "clickhouse array_fold direct rendering must read the computed capture once");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -6449,7 +6449,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpHigherOrderArrayEntity), false);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpHigherOrderArrayEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse array_fold computed accumulator");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse array_fold computed accumulator");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
@@ -6472,7 +6472,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpTupleEntity), false);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpTupleEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse nested tuple operand");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse nested tuple operand");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
@@ -6507,7 +6507,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -6533,7 +6533,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("sqlserver choose computed operands");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("sqlserver choose computed operands");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -6559,7 +6559,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse multi_if computed operands");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse multi_if computed operands");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
@@ -6584,7 +6584,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpVectorEntity), false);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpVectorEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("postgres vector nested call");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("postgres vector nested call");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -6616,7 +6616,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue($"clickhouse global_in {label}");
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue($"clickhouse global_in {label}");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
@@ -6666,7 +6666,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("SqlFunctions.Column marker");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("SqlFunctions.Column marker");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -6690,7 +6690,7 @@ public sealed class IrTypedOperationTests
         directBuild.AliasProvider!.GetNextAlias(command);
         directBuild.AliasProvider!.GetNextAlias(command);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(Projection<TypedOpEntity, TypedOpEntity>), 0, false);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("projected SqlFunctions.Column marker");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("projected SqlFunctions.Column marker");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -6717,7 +6717,7 @@ public sealed class IrTypedOperationTests
         directBuild.ColumnsProvider.Add(typeof(TableAlias), false);
         directBuild.AliasProvider!.GetNextAlias(command);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TableAlias), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("PIVOT marker");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("PIVOT marker");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -6749,7 +6749,7 @@ public sealed class IrTypedOperationTests
             directBuild.ColumnsProvider.Add(typeof(TableAlias), false);
             directBuild.AliasProvider!.GetNextAlias(command);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TableAlias), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -6794,7 +6794,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedSpatialEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedSpatialEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue("captured spatial operand in predicate");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue("captured spatial operand in predicate");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -6823,7 +6823,7 @@ public sealed class IrTypedOperationTests
                 emitted++;
         });
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("captured window frame bound/exclusion values");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("captured window frame bound/exclusion values");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command);
@@ -6851,7 +6851,7 @@ public sealed class IrTypedOperationTests
                 emitted++;
         });
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("captured window frame bound offset");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("captured window frame bound offset");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command);
@@ -6890,7 +6890,7 @@ public sealed class IrTypedOperationTests
             using var directVisitor = predicate
                 ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
                 : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -6924,7 +6924,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -6962,7 +6962,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = dialect };
@@ -6990,7 +6990,7 @@ public sealed class IrTypedOperationTests
                 emitted++;
         });
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedSpatialEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("captured SQL Server spatial operand");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("captured SQL Server spatial operand");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -7010,13 +7010,13 @@ public sealed class IrTypedOperationTests
         var sqlServer = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
         sqlServer.ColumnsProvider.Add(typeof(TypedSpatialEntity), false);
         using var visitor = sqlServer.CreateColumnVisitor(typeof(TypedSpatialEntity), 0, true);
-        IrSqlCompiler.TryEmit(visitor, root, predicate: false).Should().BeTrue();
+        CompilerTestEmit.TryEmit(visitor, root, predicate: false).Should().BeTrue();
         visitor.ToString().Should().Contain(".STDistance(");
 
         var sqlite = CreateBuild(command);
         sqlite.ColumnsProvider.Add(typeof(TypedSpatialEntity), false);
         using var unsupported = sqlite.CreateColumnVisitor(typeof(TypedSpatialEntity), 0, true);
-        IrSqlCompiler.TryEmit(unsupported, root, predicate: false).Should().BeFalse();
+        CompilerTestEmit.TryEmit(unsupported, root, predicate: false).Should().BeFalse();
         unsupported.ToString().Should().BeEmpty();
     }
 
@@ -7057,7 +7057,7 @@ public sealed class IrTypedOperationTests
             using var directVisitor = predicate
                 ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
                 : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -7095,7 +7095,7 @@ public sealed class IrTypedOperationTests
             using var directVisitor = predicate
                 ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
                 : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command);
@@ -7172,7 +7172,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command);
@@ -7199,7 +7199,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
@@ -7238,7 +7238,7 @@ public sealed class IrTypedOperationTests
             using var directVisitor = predicate
                 ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
                 : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -7270,7 +7270,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -7302,7 +7302,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command);
@@ -7334,7 +7334,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command);
@@ -7368,7 +7368,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -7403,7 +7403,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -7438,7 +7438,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -7489,7 +7489,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command);
@@ -7529,7 +7529,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -7575,7 +7575,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command);
@@ -7614,7 +7614,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -7670,7 +7670,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -7765,7 +7765,7 @@ public sealed class IrTypedOperationTests
             var scope = new MemberTranslator.ResolvedConverter(new ConditionalBranchConverter(), typeof(int));
             visitor.ConverterContext = scope;
             if (ir)
-                IrSqlCompiler.TryEmit(visitor, root, predicate: false).Should().BeTrue();
+                CompilerTestEmit.TryEmit(visitor, root, predicate: false).Should().BeTrue();
             else
                 visitor.Visit(root);
             visitor.ConverterContext.Should().Be(scope);
@@ -7876,7 +7876,7 @@ public sealed class IrTypedOperationTests
             var capture = new SqlParameterTemplateCapture();
             var build = CreateBuild(command) with { Capture = capture, Dialect = SqlServerDialect.Instance };
             using var visitor = build.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(visitor, root, predicate: true).Should().BeTrue();
+            CompilerTestEmit.TryEmit(visitor, root, predicate: true).Should().BeTrue();
             var sql = capture.RegisterFragment(visitor.ToString(), visitor.Recorder!);
             var template = capture.Finalize(sql, build.Params);
             template.Should().NotBeNull();
@@ -7895,7 +7895,7 @@ public sealed class IrTypedOperationTests
         var build = CreateBuild(command) with { Capture = capture, Dialect = SqlServerDialect.Instance };
         build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var visitor = build.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(visitor, root, predicate: true).Should().BeTrue();
+        CompilerTestEmit.TryEmit(visitor, root, predicate: true).Should().BeTrue();
         var recorder = visitor.Recorder ?? throw new InvalidOperationException("Expected a parameter recorder.");
         var sql = capture.RegisterFragment(visitor.ToString(), recorder);
         var template = capture.Finalize(sql, build.Params);
@@ -8075,7 +8075,7 @@ public sealed class IrTypedOperationTests
         var refusalBuild = CreateBuild(refusal) with { Dialect = SqlServerDialect.Instance };
         refusalBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var visitor = refusalBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var act = () => IrSqlCompiler.TryEmit(visitor, refusalRoot, predicate: false);
+        var act = () => CompilerTestEmit.TryEmit(visitor, refusalRoot, predicate: false);
         act.Should().Throw<NotSupportedException>()
             .WithMessage("string.Format is only supported with CultureInfo.InvariantCulture; the current/other cultures have no portable SQL form.");
     }
@@ -8097,7 +8097,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command);
@@ -8131,7 +8131,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the captured getter once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -8167,7 +8167,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -8204,7 +8204,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -8240,7 +8240,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -8277,7 +8277,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -8300,7 +8300,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpArrayEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-clickhouse-array-string-concat-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8322,7 +8322,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-clickhouse-region-to-name-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8344,7 +8344,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-clickhouse-dict-get-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8366,7 +8366,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-clickhouse-json-merge-patch-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8388,7 +8388,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-clickhouse-json-array-length-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8410,7 +8410,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-mysql-statement-digest-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8432,7 +8432,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-mysql-substring-index-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8454,7 +8454,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-mysql-conv-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8476,7 +8476,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-mysql-bin-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8498,7 +8498,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-mysql-make-set-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8520,7 +8520,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-mysql-export-set-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8542,7 +8542,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-mysql-inet-ntoa-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8564,7 +8564,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-mysql-format-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8586,7 +8586,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-mysql-quote-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8608,7 +8608,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-mysql-dayname-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8630,7 +8630,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-mysql-date-format-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8652,7 +8652,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-sqlite-timediff-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8674,7 +8674,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-sqlite-typeof-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8696,7 +8696,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-sqlite-json-patch-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8718,7 +8718,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-sqlite-hex-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8740,7 +8740,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-sqlite-printf-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8763,7 +8763,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-postgres-array-to-json-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8786,7 +8786,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-postgres-jsonb-set-lax-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8808,7 +8808,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-postgres-jsonb-set-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8830,7 +8830,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-postgres-json-build-array-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8852,7 +8852,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-postgres-json-path-tz-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8874,7 +8874,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-postgres-json-concat-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8896,7 +8896,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-clickhouse-to-json-string-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8918,7 +8918,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-postgres-json-typeof-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8940,7 +8940,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-sqlserver-xml-value-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8962,7 +8962,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-mysql-json-quote-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -8984,7 +8984,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command);
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-sqlite-json-get-text-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -9006,7 +9006,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-clickhouse-json-value-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -9028,7 +9028,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-clickhouse-json-extract-string-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -9050,7 +9050,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-postgres-json-value-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -9072,7 +9072,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-sqlserver-json-value-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -9095,7 +9095,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-and-cardinality-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -9117,7 +9117,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-json-get-text-not-null-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -9139,7 +9139,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpArrayEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-postgres-array-element-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -9163,7 +9163,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpCoreVectorEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpCoreVectorEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-vector-distance-less-than");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -9205,7 +9205,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
                 $"where-postgres-scalar-catalog-{method}");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -9257,7 +9257,7 @@ public sealed class IrTypedOperationTests
             using var directVisitor = predicate
                 ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
                 : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -9334,7 +9334,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
             if (probe is not null)
                 probe.Reads.Should().Be(1, label + " direct validation must not read the computed capture");
             var directSql = directVisitor.ToString();
@@ -9387,7 +9387,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             if (probe is not null)
                 probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
@@ -9449,7 +9449,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
             if (probe is not null)
                 probe.Reads.Should().Be(1, label + " direct validation must not read the computed capture");
             var directSql = directVisitor.ToString();
@@ -9492,7 +9492,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -9546,7 +9546,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = dialect };
@@ -9599,7 +9599,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -9651,7 +9651,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = dialect };
@@ -9698,7 +9698,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -9768,7 +9768,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
             if (probe is not null)
                 probe.Reads.Should().Be(1, label + " direct validation must not read the computed capture");
             var directSql = directVisitor.ToString();
@@ -9813,7 +9813,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -9876,7 +9876,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
             if (probe is not null)
                 probe.Reads.Should().Be(1, label + " direct validation must not read the computed capture");
             var directSql = directVisitor.ToString();
@@ -9926,7 +9926,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = dialect };
@@ -9977,7 +9977,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
             if (probe is not null)
                 probe.Reads.Should().Be(1, label + " direct validation must not read the computed capture");
             var directSql = directVisitor.ToString();
@@ -10037,7 +10037,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             if (probe is not null)
                 probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
@@ -10079,7 +10079,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(entityType, false);
             using var directVisitor = directBuild.CreateWhereVisitor(entityType, 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = dialect };
@@ -10123,7 +10123,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(entityType, false);
             using var directVisitor = directBuild.CreateColumnVisitor(entityType, 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = dialect };
@@ -10201,7 +10201,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.SqlServer.SqlServerDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-sqlserver-isjson-comparison");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -10242,7 +10242,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(entityType, false);
             using var directVisitor = directBuild.CreateWhereVisitor(entityType, 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
             directVisitor.ToString().Should().Be(legacy.Sql, label);
             SerializeParameters(directBuild.Params).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
@@ -10261,7 +10261,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpArrayEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "clickhouse-has-computed-element-comparison");
         probe.Reads.Should().Be(1,
             "the validation pass must not read the computed capture before emission");
@@ -10328,7 +10328,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = dialect };
             directBuild.ColumnsProvider.Add(entityType, false);
             using var directVisitor = directBuild.CreateColumnVisitor(entityType, 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = dialect };
@@ -10352,7 +10352,7 @@ public sealed class IrTypedOperationTests
         var build = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
         build.ColumnsProvider.Add(typeof(TypedOpMapEntity), false);
         using var visitor = build.CreateColumnVisitor(typeof(TypedOpMapEntity), 0, true);
-        FluentActions.Invoking(() => IrSqlCompiler.TryEmit(visitor, root, predicate: false))
+        FluentActions.Invoking(() => CompilerTestEmit.TryEmit(visitor, root, predicate: false))
             .Should().Throw<NotSupportedException>()
             .WithMessage("*requires an inline lambda argument*");
     }
@@ -10370,7 +10370,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command);
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-or-else-null-safe-comparison-nested-constructor");
         probe.Reads.Should().Be(1, "direct rendering must read the computed capture once");
         var directSql = directVisitor.ToString();
@@ -10395,7 +10395,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-or-else-regex-ismatch-nested-constructor");
         probe.Reads.Should().Be(1, "direct rendering must read the computed capture once");
         var directSql = directVisitor.ToString();
@@ -10420,7 +10420,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command);
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-or-else-startswith-nested-constructor");
         probe.Reads.Should().Be(1, "direct rendering must read the computed capture once");
         var directSql = directVisitor.ToString();
@@ -10445,7 +10445,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command);
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
             "where-or-else-isnullorempty-nested-constructor");
         probe.Reads.Should().Be(1, "direct rendering must read the computed capture once");
         var directSql = directVisitor.ToString();
@@ -10483,7 +10483,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10520,7 +10520,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10556,7 +10556,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10582,7 +10582,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild((QueryCommand)command);
         directBuild.ColumnsProvider.Add(typeof(TypedDynamicRow), false);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedDynamicRow), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("dynamic-store-indexer-under-format-concat");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("dynamic-store-indexer-under-format-concat");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
         var legacyBuild = CreateBuild((QueryCommand)command);
@@ -10616,7 +10616,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10653,7 +10653,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10689,7 +10689,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpArrayEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10725,7 +10725,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10761,7 +10761,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10797,7 +10797,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10833,7 +10833,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10875,7 +10875,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10911,7 +10911,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10947,7 +10947,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -10983,7 +10983,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -11019,7 +11019,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -11055,7 +11055,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -11091,7 +11091,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -11128,7 +11128,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -11164,7 +11164,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -11199,7 +11199,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -11234,7 +11234,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -11273,7 +11273,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe?.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -11346,7 +11346,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -11375,7 +11375,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
@@ -11507,7 +11507,7 @@ public sealed class IrTypedOperationTests
         var zeroBuild = CreateBuild(zero) with { Dialect = PostgresDialect.Instance };
         zeroBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var zeroVisitor = zeroBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var zeroAct = () => IrSqlCompiler.TryEmit(zeroVisitor, zeroRoot, predicate: false);
+        var zeroAct = () => CompilerTestEmit.TryEmit(zeroVisitor, zeroRoot, predicate: false);
         zeroAct.Should().Throw<ArgumentOutOfRangeException>();
 
         var refused = new (QueryCommand Command, string Method)[]
@@ -11522,7 +11522,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>()
                 .WithMessage($"The {method} function is not supported by this provider.");
         }
@@ -11561,7 +11561,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -11602,7 +11602,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
@@ -11637,7 +11637,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -11662,7 +11662,7 @@ public sealed class IrTypedOperationTests
         var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
         directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("datetime-datepart-computed-arithmetic-receiver");
+        CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("datetime-datepart-computed-arithmetic-receiver");
         daysProbe.Reads.Should().Be(1, "datetime date-part direct rendering must read the computed capture once");
         var directSql = directVisitor.ToString();
         var directParameters = directBuild.Params;
@@ -11696,7 +11696,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -11731,7 +11731,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command);
@@ -12091,7 +12091,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The extended scalar function library is not supported by this provider: these functions require PostgreSQL.");
     }
@@ -12194,7 +12194,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The extended scalar function library is not supported by this provider: these functions require PostgreSQL.");
     }
@@ -12244,7 +12244,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The extended scalar function library is not supported by this provider: these functions require PostgreSQL.");
     }
@@ -12316,7 +12316,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The native text-search functions (to_tsvector/to_tsquery/ts_rank/ts_headline/@@) require PostgreSQL.");
     }
@@ -12369,7 +12369,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The extended scalar function library is not supported by this provider: these functions require PostgreSQL.");
 
@@ -12378,7 +12378,7 @@ public sealed class IrTypedOperationTests
         var seedBuild = CreateBuild(seedCommand) with { Dialect = SqliteDialect.Instance };
         seedBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var seedGuard = seedBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var seedAct = () => IrSqlCompiler.TryEmit(seedGuard, seedRoot, predicate: false);
+        var seedAct = () => CompilerTestEmit.TryEmit(seedGuard, seedRoot, predicate: false);
         seedAct.Should().Throw<NotSupportedException>()
             .WithMessage("The random seed function (setseed) requires PostgreSQL.");
     }
@@ -12430,7 +12430,7 @@ public sealed class IrTypedOperationTests
         var formatBuild = CreateBuild(formatCommand) with { Dialect = SqliteDialect.Instance };
         formatBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var formatGuard = formatBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var formatAct = () => IrSqlCompiler.TryEmit(formatGuard, formatRoot, predicate: false);
+        var formatAct = () => CompilerTestEmit.TryEmit(formatGuard, formatRoot, predicate: false);
         formatAct.Should().Throw<NotSupportedException>()
             .WithMessage("The extended scalar function library is not supported by this provider: these functions require PostgreSQL.");
     }
@@ -12484,7 +12484,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The cryptographic hash functions (digest/sha256/sha224/sha384/sha512) require PostgreSQL.");
     }
@@ -12574,7 +12574,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The pg_postmaster_start_time function is not supported by this provider.");
     }
@@ -12640,7 +12640,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The array_to_tsvector function is not supported by this provider.");
     }
@@ -12697,7 +12697,7 @@ public sealed class IrTypedOperationTests
         var refusalBuild = CreateBuild(refusal) with { Dialect = PostgresDialect.Instance };
         refusalBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var refusalVisitor = refusalBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var refusalAct = () => IrSqlCompiler.TryEmit(refusalVisitor, refusalRoot, predicate: false);
+        var refusalAct = () => CompilerTestEmit.TryEmit(refusalVisitor, refusalRoot, predicate: false);
         refusalAct.Should().Throw<NotSupportedException>().WithMessage("*any_value*polymorphic*");
 
         var guardCommand = commands[2].Command;
@@ -12705,7 +12705,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The xmlagg function is not supported by this provider.");
     }
@@ -12763,7 +12763,7 @@ public sealed class IrTypedOperationTests
         var crcBuild = CreateBuild(crcCommand) with { Dialect = PostgresDialect.Instance };
         crcBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var crcGuard = crcBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var crcAct = () => IrSqlCompiler.TryEmit(crcGuard, crcRoot, predicate: false);
+        var crcAct = () => CompilerTestEmit.TryEmit(crcGuard, crcRoot, predicate: false);
         crcAct.Should().Throw<NotSupportedException>()
             .WithMessage("The crc32 function requires an explicit PostgreSQL 18 or later dialect.");
 
@@ -12772,7 +12772,7 @@ public sealed class IrTypedOperationTests
         var errorBuild = CreateBuild(errorCommand) with { Dialect = PostgresDialect.Instance };
         errorBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var errorGuard = errorBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var errorAct = () => IrSqlCompiler.TryEmit(errorGuard, errorRoot, predicate: false);
+        var errorAct = () => CompilerTestEmit.TryEmit(errorGuard, errorRoot, predicate: false);
         errorAct.Should().Throw<NotSupportedException>()
             .WithMessage("error_on_null requires a PostgreSQL dialect configured for version 19 or later.");
 
@@ -12781,7 +12781,7 @@ public sealed class IrTypedOperationTests
         var tidBuild = CreateBuild(tidCommand) with { Dialect = PostgresDialect.Instance };
         tidBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var tidGuard = tidBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var tidAct = () => IrSqlCompiler.TryEmit(tidGuard, tidRoot, predicate: false);
+        var tidAct = () => CompilerTestEmit.TryEmit(tidGuard, tidRoot, predicate: false);
         tidAct.Should().Throw<NotSupportedException>()
             .WithMessage("TID accessors require a PostgreSQL dialect configured for version 19 or later.");
     }
@@ -12839,7 +12839,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpCoreVectorEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpCoreVectorEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("Vector distance and nearest-neighbor search are not supported by the SqliteDialect provider.");
 
@@ -12850,7 +12850,7 @@ public sealed class IrTypedOperationTests
         var badMetricBuild = CreateBuild(badMetricCommand) with { Dialect = PostgresDialect.Instance };
         badMetricBuild.ColumnsProvider.Add(typeof(TypedOpCoreVectorEntity), false);
         using var badMetricVisitor = badMetricBuild.CreateColumnVisitor(typeof(TypedOpCoreVectorEntity), 0, true);
-        var badMetricAct = () => IrSqlCompiler.TryEmit(badMetricVisitor, badMetricRoot, predicate: false);
+        var badMetricAct = () => CompilerTestEmit.TryEmit(badMetricVisitor, badMetricRoot, predicate: false);
         badMetricAct.Should().Throw<NotSupportedException>()
             .WithMessage("SqlFunctions.VectorDistance requires a constant VectorDistanceMetric so the provider can select the matching operator.");
 
@@ -12861,7 +12861,7 @@ public sealed class IrTypedOperationTests
         var badModeBuild = CreateBuild(badModeCommand) with { Dialect = PostgresDialect.Instance };
         badModeBuild.ColumnsProvider.Add(typeof(TypedOpCoreVectorEntity), false);
         using var badModeVisitor = badModeBuild.CreateColumnVisitor(typeof(TypedOpCoreVectorEntity), 0, true);
-        var badModeAct = () => IrSqlCompiler.TryEmit(badModeVisitor, badModeRoot, predicate: false);
+        var badModeAct = () => CompilerTestEmit.TryEmit(badModeVisitor, badModeRoot, predicate: false);
         badModeAct.Should().Throw<NotSupportedException>()
             .WithMessage("VectorSearch requires a constant VectorSearchMode so the provider can preserve the requested search semantics.");
 
@@ -12870,7 +12870,7 @@ public sealed class IrTypedOperationTests
         var serverGuardBuild = CreateBuild(serverGuardCommand) with { Dialect = SqlServerDialect.Instance };
         serverGuardBuild.ColumnsProvider.Add(typeof(TypedOpCoreVectorEntity), false);
         using var serverGuard = serverGuardBuild.CreateColumnVisitor(typeof(TypedOpCoreVectorEntity), 0, true);
-        var serverGuardAct = () => IrSqlCompiler.TryEmit(serverGuard, serverGuardRoot, predicate: false);
+        var serverGuardAct = () => CompilerTestEmit.TryEmit(serverGuard, serverGuardRoot, predicate: false);
         serverGuardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The VECTOR_DISTANCE function requires SQL Server major version 17 or later; declared major version: unspecified.");
 
@@ -12880,7 +12880,7 @@ public sealed class IrTypedOperationTests
         var serverMetricBuild = CreateBuild(serverMetricCommand) with { Dialect = sqlServer17.Dialect };
         serverMetricBuild.ColumnsProvider.Add(typeof(TypedOpCoreVectorEntity), false);
         using var serverMetricVisitor = serverMetricBuild.CreateColumnVisitor(typeof(TypedOpCoreVectorEntity), 0, true);
-        var serverMetricAct = () => IrSqlCompiler.TryEmit(serverMetricVisitor, serverMetricRoot, predicate: false);
+        var serverMetricAct = () => CompilerTestEmit.TryEmit(serverMetricVisitor, serverMetricRoot, predicate: false);
         serverMetricAct.Should().Throw<NotSupportedException>()
             .WithMessage("The vector distance metric '99' is not supported by SQL Server.");
     }
@@ -12942,7 +12942,7 @@ public sealed class IrTypedOperationTests
         var boolBuild = CreateBuild(boolCommand) with { Dialect = SqliteDialect.Instance };
         boolBuild.ColumnsProvider.Add(typeof(TypedOpAggregateEntity), false);
         using var boolGuard = boolBuild.CreateColumnVisitor(typeof(TypedOpAggregateEntity), 0, true);
-        var boolAct = () => IrSqlCompiler.TryEmit(boolGuard, boolRoot, predicate: false);
+        var boolAct = () => CompilerTestEmit.TryEmit(boolGuard, boolRoot, predicate: false);
         boolAct.Should().Throw<NotSupportedException>()
             .WithMessage("The bool_and/bool_or/every aggregates are not supported by this provider.");
 
@@ -12951,7 +12951,7 @@ public sealed class IrTypedOperationTests
         var bitBuild = CreateBuild(bitCommand) with { Dialect = SqliteDialect.Instance };
         bitBuild.ColumnsProvider.Add(typeof(TypedOpAggregateEntity), false);
         using var bitGuard = bitBuild.CreateColumnVisitor(typeof(TypedOpAggregateEntity), 0, true);
-        var bitAct = () => IrSqlCompiler.TryEmit(bitGuard, bitRoot, predicate: false);
+        var bitAct = () => CompilerTestEmit.TryEmit(bitGuard, bitRoot, predicate: false);
         bitAct.Should().Throw<NotSupportedException>()
             .WithMessage("The bit_and/bit_or/bit_xor aggregates are not supported by this provider.");
 
@@ -12960,7 +12960,7 @@ public sealed class IrTypedOperationTests
         var statisticalBuild = CreateBuild(statisticalCommand) with { Dialect = SqliteDialect.Instance };
         statisticalBuild.ColumnsProvider.Add(typeof(TypedOpAggregateEntity), false);
         using var statisticalGuard = statisticalBuild.CreateColumnVisitor(typeof(TypedOpAggregateEntity), 0, true);
-        var statisticalAct = () => IrSqlCompiler.TryEmit(statisticalGuard, statisticalRoot, predicate: false);
+        var statisticalAct = () => CompilerTestEmit.TryEmit(statisticalGuard, statisticalRoot, predicate: false);
         statisticalAct.Should().Throw<NotSupportedException>()
             .WithMessage("The statistical (corr/covar) aggregates are not supported by this provider.");
 
@@ -12969,7 +12969,7 @@ public sealed class IrTypedOperationTests
         var regressionBuild = CreateBuild(regressionCommand) with { Dialect = SqliteDialect.Instance };
         regressionBuild.ColumnsProvider.Add(typeof(TypedOpAggregateEntity), false);
         using var regressionGuard = regressionBuild.CreateColumnVisitor(typeof(TypedOpAggregateEntity), 0, true);
-        var regressionAct = () => IrSqlCompiler.TryEmit(regressionGuard, regressionRoot, predicate: false);
+        var regressionAct = () => CompilerTestEmit.TryEmit(regressionGuard, regressionRoot, predicate: false);
         regressionAct.Should().Throw<NotSupportedException>()
             .WithMessage("The regr_* aggregates are not supported by this provider.");
     }
@@ -13046,7 +13046,7 @@ public sealed class IrTypedOperationTests
         var arrayBuild = CreateBuild(arrayCommand) with { Dialect = SqliteDialect.Instance };
         arrayBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var arrayGuard = arrayBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var arrayAct = () => IrSqlCompiler.TryEmit(arrayGuard, arrayRoot, predicate: false);
+        var arrayAct = () => CompilerTestEmit.TryEmit(arrayGuard, arrayRoot, predicate: false);
         arrayAct.Should().Throw<NotSupportedException>()
             .WithMessage("The string_agg/array_agg aggregates are not supported by this provider.");
 
@@ -13056,7 +13056,7 @@ public sealed class IrTypedOperationTests
         var mysqlSeparatorBuild = CreateBuild(mysqlSeparatorCommand) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
         mysqlSeparatorBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var mysqlSeparatorGuard = mysqlSeparatorBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var mysqlSeparatorAct = () => IrSqlCompiler.TryEmit(mysqlSeparatorGuard, mysqlSeparatorRoot, predicate: false);
+        var mysqlSeparatorAct = () => CompilerTestEmit.TryEmit(mysqlSeparatorGuard, mysqlSeparatorRoot, predicate: false);
         mysqlSeparatorAct.Should().Throw<NotSupportedException>()
             .WithMessage("The GROUP_CONCAT separator on MySQL/MariaDB requires a non-null constant string literal: the SEPARATOR grammar accepts a text token, not a parameter or an expression.");
     }
@@ -13128,7 +13128,7 @@ public sealed class IrTypedOperationTests
             var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
             guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+            var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
             guardAct.Should().Throw<NotSupportedException>().WithMessage(message);
         }
     }
@@ -13167,7 +13167,7 @@ public sealed class IrTypedOperationTests
         var capturedBuild = CreateBuild(capturedCommand) with { Dialect = ClickHouseDialect.Instance };
         capturedBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var capturedVisitor = capturedBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var capturedAct = () => IrSqlCompiler.TryEmit(capturedVisitor, capturedRoot, predicate: false);
+        var capturedAct = () => CompilerTestEmit.TryEmit(capturedVisitor, capturedRoot, predicate: false);
         capturedAct.Should().Throw<NotSupportedException>()
             .WithMessage("The quantiles levels must be inline expressions, not a captured array.");
 
@@ -13175,7 +13175,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The quantile/median aggregates are not supported by this provider.");
     }
@@ -13248,7 +13248,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The entropy aggregate is not supported by this provider.");
     }
@@ -13306,7 +13306,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The quantile_tdigest aggregate is not supported by this provider.");
     }
@@ -13361,7 +13361,7 @@ public sealed class IrTypedOperationTests
         var capturedBuild = CreateBuild(capturedCommand) with { Dialect = ClickHouseDialect.Instance };
         capturedBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var capturedVisitor = capturedBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var capturedAct = () => IrSqlCompiler.TryEmit(capturedVisitor, capturedRoot, predicate: false);
+        var capturedAct = () => CompilerTestEmit.TryEmit(capturedVisitor, capturedRoot, predicate: false);
         capturedAct.Should().Throw<NotSupportedException>()
             .WithMessage("The quantiles levels must be inline expressions, not a captured array.");
 
@@ -13370,7 +13370,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The quantiles_exact aggregate is not supported by this provider.");
     }
@@ -13426,7 +13426,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The group_concat aggregate is not supported by this provider.");
     }
@@ -13474,7 +13474,7 @@ public sealed class IrTypedOperationTests
         var capturedBuild = CreateBuild(capturedCommand) with { Dialect = ClickHouseDialect.Instance };
         capturedBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var capturedVisitor = capturedBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var capturedAct = () => IrSqlCompiler.TryEmit(capturedVisitor, capturedRoot, predicate: false);
+        var capturedAct = () => CompilerTestEmit.TryEmit(capturedVisitor, capturedRoot, predicate: false);
         capturedAct.Should().Throw<NotSupportedException>()
             .WithMessage("The windowFunnel/retention/sequenceMatch conditions must be inline expressions, not a captured array.");
 
@@ -13483,7 +13483,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The windowFunnel/retention/sequenceMatch aggregates are not supported by this provider.");
     }
@@ -13538,7 +13538,7 @@ public sealed class IrTypedOperationTests
         fallbackDirectBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using (var fallbackVisitor = fallbackDirectBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true))
         {
-            IrSqlCompiler.TryEmit(fallbackVisitor, fallbackRoot, predicate: false).Should().BeFalse();
+            CompilerTestEmit.TryEmit(fallbackVisitor, fallbackRoot, predicate: false).Should().BeFalse();
             fallbackDirectBuild.Params.Should().BeEmpty("a rejected direct filter emission must not bind parameters");
             fallbackVisitor.ToString().Should().BeEmpty();
         }
@@ -13552,7 +13552,7 @@ public sealed class IrTypedOperationTests
         var unsupportedFilterBuild = CreateBuild(unsupportedFilterCommand) with { Dialect = SqlServerDialect.Instance };
         unsupportedFilterBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var unsupportedFilterVisitor = unsupportedFilterBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var unsupportedFilterAct = () => IrSqlCompiler.TryEmit(unsupportedFilterVisitor, unsupportedFilterRoot, predicate: false);
+        var unsupportedFilterAct = () => CompilerTestEmit.TryEmit(unsupportedFilterVisitor, unsupportedFilterRoot, predicate: false);
         unsupportedFilterAct.Should().Throw<NotSupportedException>()
             .WithMessage("The FILTER clause is not supported by this provider.");
     }
@@ -13599,7 +13599,7 @@ public sealed class IrTypedOperationTests
         var capturedBuild = CreateBuild(capturedCommand) with { Dialect = ClickHouseDialect.Instance };
         capturedBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var capturedVisitor = capturedBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var capturedAct = () => IrSqlCompiler.TryEmit(capturedVisitor, capturedRoot, predicate: false);
+        var capturedAct = () => CompilerTestEmit.TryEmit(capturedVisitor, capturedRoot, predicate: false);
         capturedAct.Should().Throw<NotSupportedException>()
             .WithMessage("The sequence_count conditions must be inline expressions, not a captured array.");
 
@@ -13608,7 +13608,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The sequence_count aggregate is not supported by this provider.");
     }
@@ -13667,7 +13667,7 @@ public sealed class IrTypedOperationTests
         var nextNodeBuild = CreateBuild(nextNodeCommand) with { Dialect = ClickHouseDialect.Instance };
         nextNodeBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var nextNodeVisitor = nextNodeBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var nextNodeAct = () => IrSqlCompiler.TryEmit(nextNodeVisitor, nextNodeRoot, predicate: false);
+        var nextNodeAct = () => CompilerTestEmit.TryEmit(nextNodeVisitor, nextNodeRoot, predicate: false);
         nextNodeAct.Should().Throw<NotSupportedException>()
             .WithMessage("The sequence_next_node events must be inline expressions, not a captured array.");
 
@@ -13679,7 +13679,7 @@ public sealed class IrTypedOperationTests
         var groupFormatBuild = CreateBuild(groupFormatCommand) with { Dialect = ClickHouseDialect.Instance };
         groupFormatBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var groupFormatVisitor = groupFormatBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var groupFormatAct = () => IrSqlCompiler.TryEmit(groupFormatVisitor, groupFormatRoot, predicate: false);
+        var groupFormatAct = () => CompilerTestEmit.TryEmit(groupFormatVisitor, groupFormatRoot, predicate: false);
         groupFormatAct.Should().Throw<NotSupportedException>()
             .WithMessage("The group_format values must be inline expressions, not a captured array.");
     }
@@ -13726,7 +13726,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpArrayEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The max_map aggregate is not supported by this provider.");
     }
@@ -13772,7 +13772,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The sparkbar aggregate is not supported by this provider.");
     }
@@ -13830,7 +13830,7 @@ public sealed class IrTypedOperationTests
         var capturedBuild = CreateBuild(capturedCommand) with { Dialect = ClickHouseDialect.Instance };
         capturedBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var capturedVisitor = capturedBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var capturedAct = () => IrSqlCompiler.TryEmit(capturedVisitor, capturedRoot, predicate: false);
+        var capturedAct = () => CompilerTestEmit.TryEmit(capturedVisitor, capturedRoot, predicate: false);
         capturedAct.Should().Throw<NotSupportedException>()
             .WithMessage("The multiIf branches must be inline when(...)/otherwise(...) calls.");
 
@@ -13842,7 +13842,7 @@ public sealed class IrTypedOperationTests
         var missingElseBuild = CreateBuild(missingElseCommand) with { Dialect = ClickHouseDialect.Instance };
         missingElseBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var missingElseVisitor = missingElseBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var missingElseAct = () => IrSqlCompiler.TryEmit(missingElseVisitor, missingElseRoot, predicate: false);
+        var missingElseAct = () => CompilerTestEmit.TryEmit(missingElseVisitor, missingElseRoot, predicate: false);
         missingElseAct.Should().Throw<NotSupportedException>()
             .WithMessage("multiIf requires a final otherwise(...) branch.");
 
@@ -13851,7 +13851,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The multiIf conditional function is not supported by this provider.");
     }
@@ -13903,7 +13903,7 @@ public sealed class IrTypedOperationTests
         var emptyGreatestBuild = CreateBuild(emptyGreatest) with { Dialect = PostgresDialect.Instance };
         emptyGreatestBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var emptyGreatestVisitor = emptyGreatestBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var emptyGreatestAct = () => IrSqlCompiler.TryEmit(emptyGreatestVisitor, emptyGreatestRoot, predicate: false);
+        var emptyGreatestAct = () => CompilerTestEmit.TryEmit(emptyGreatestVisitor, emptyGreatestRoot, predicate: false);
         emptyGreatestAct.Should().Throw<NotSupportedException>()
             .WithMessage("greatest/least requires at least one argument.");
 
@@ -13912,7 +13912,7 @@ public sealed class IrTypedOperationTests
         var chooseBuild = CreateBuild(chooseCommand) with { Dialect = PostgresDialect.Instance };
         chooseBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var chooseVisitor = chooseBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var chooseAct = () => IrSqlCompiler.TryEmit(chooseVisitor, chooseRoot, predicate: false);
+        var chooseAct = () => CompilerTestEmit.TryEmit(chooseVisitor, chooseRoot, predicate: false);
         chooseAct.Should().Throw<NotSupportedException>()
             .WithMessage("The choose conditional function is not supported by this provider.");
     }
@@ -13965,7 +13965,7 @@ public sealed class IrTypedOperationTests
         var capturedFieldBuild = CreateBuild(capturedFieldCommand) with { Dialect = PostgresDialect.Instance };
         capturedFieldBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var capturedFieldVisitor = capturedFieldBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var capturedFieldAct = () => IrSqlCompiler.TryEmit(capturedFieldVisitor, capturedFieldRoot, predicate: false);
+        var capturedFieldAct = () => CompilerTestEmit.TryEmit(capturedFieldVisitor, capturedFieldRoot, predicate: false);
         capturedFieldAct.Should().Throw<NotSupportedException>()
             .WithMessage("The date_trunc field must be a constant string.");
 
@@ -13974,7 +13974,7 @@ public sealed class IrTypedOperationTests
         var sqliteTruncBuild = CreateBuild(sqliteTruncCommand) with { Dialect = SqliteDialect.Instance };
         sqliteTruncBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var sqliteTruncVisitor = sqliteTruncBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var sqliteTruncAct = () => IrSqlCompiler.TryEmit(sqliteTruncVisitor, sqliteTruncRoot, predicate: false);
+        var sqliteTruncAct = () => CompilerTestEmit.TryEmit(sqliteTruncVisitor, sqliteTruncRoot, predicate: false);
         sqliteTruncAct.Should().Throw<NotSupportedException>()
             .WithMessage("The date_trunc function is not supported by this provider.");
     }
@@ -14032,7 +14032,7 @@ public sealed class IrTypedOperationTests
         var capturedPartBuild = CreateBuild(capturedPartCommand) with { Dialect = PostgresDialect.Instance };
         capturedPartBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var capturedPartVisitor = capturedPartBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var capturedPartAct = () => IrSqlCompiler.TryEmit(capturedPartVisitor, capturedPartRoot, predicate: false);
+        var capturedPartAct = () => CompilerTestEmit.TryEmit(capturedPartVisitor, capturedPartRoot, predicate: false);
         capturedPartAct.Should().Throw<NotSupportedException>()
             .WithMessage("The date part must be a constant string.");
 
@@ -14041,7 +14041,7 @@ public sealed class IrTypedOperationTests
         var numericWrongBuild = CreateBuild(numericWrong) with { Dialect = PostgresDialect.Instance };
         numericWrongBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var numericWrongVisitor = numericWrongBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var numericWrongAct = () => IrSqlCompiler.TryEmit(numericWrongVisitor, numericWrongRoot, predicate: false);
+        var numericWrongAct = () => CompilerTestEmit.TryEmit(numericWrongVisitor, numericWrongRoot, predicate: false);
         numericWrongAct.Should().Throw<NotSupportedException>()
             .WithMessage("date_part only provides the numeric 'epoch' part; use extract for the 'year' part.");
 
@@ -14050,7 +14050,7 @@ public sealed class IrTypedOperationTests
         var epochExtractBuild = CreateBuild(epochExtract) with { Dialect = PostgresDialect.Instance };
         epochExtractBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var epochExtractVisitor = epochExtractBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var epochExtractAct = () => IrSqlCompiler.TryEmit(epochExtractVisitor, epochExtractRoot, predicate: false);
+        var epochExtractAct = () => CompilerTestEmit.TryEmit(epochExtractVisitor, epochExtractRoot, predicate: false);
         epochExtractAct.Should().Throw<NotSupportedException>()
             .WithMessage("'epoch' is a numeric date part; use date_part.");
 
@@ -14059,7 +14059,7 @@ public sealed class IrTypedOperationTests
         var unsupportedPartBuild = CreateBuild(unsupportedPart) with { Dialect = PostgresDialect.Instance };
         unsupportedPartBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var unsupportedPartVisitor = unsupportedPartBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var unsupportedPartAct = () => IrSqlCompiler.TryEmit(unsupportedPartVisitor, unsupportedPartRoot, predicate: false);
+        var unsupportedPartAct = () => CompilerTestEmit.TryEmit(unsupportedPartVisitor, unsupportedPartRoot, predicate: false);
         unsupportedPartAct.Should().Throw<NotSupportedException>()
             .WithMessage("'decade' is not a supported date part for this provider.");
 
@@ -14068,7 +14068,7 @@ public sealed class IrTypedOperationTests
         var sqliteFullTextBuild = CreateBuild(sqliteFullText) with { Dialect = SqliteDialect.Instance };
         sqliteFullTextBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var sqliteFullTextVisitor = sqliteFullTextBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var sqliteFullTextAct = () => IrSqlCompiler.TryEmit(sqliteFullTextVisitor, sqliteFullTextRoot, predicate: false);
+        var sqliteFullTextAct = () => CompilerTestEmit.TryEmit(sqliteFullTextVisitor, sqliteFullTextRoot, predicate: false);
         sqliteFullTextAct.Should().Throw<NotSupportedException>()
             .WithMessage("The full-text predicates (contains/freetext) are not supported by this provider.");
     }
@@ -14123,7 +14123,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The patindex function is not supported by this provider.");
     }
@@ -14184,7 +14184,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The acos function is not supported by this provider.");
     }
@@ -14264,7 +14264,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The col_length function is not supported by this provider.");
     }
@@ -14318,7 +14318,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The datename function is not supported by this provider.");
     }
@@ -14372,7 +14372,7 @@ public sealed class IrTypedOperationTests
         var nonConstantBuild = CreateBuild(nonConstant) with { Dialect = SqlServerDialect.Instance };
         nonConstantBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var nonConstantVisitor = nonConstantBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var nonConstantAct = () => IrSqlCompiler.TryEmit(nonConstantVisitor, nonConstantRoot, predicate: false);
+        var nonConstantAct = () => CompilerTestEmit.TryEmit(nonConstantVisitor, nonConstantRoot, predicate: false);
         nonConstantAct.Should().Throw<NotSupportedException>()
             .WithMessage("The datetime2fromparts precision must be a constant integer between 0 and 7.");
 
@@ -14384,7 +14384,7 @@ public sealed class IrTypedOperationTests
         var outOfRangeBuild = CreateBuild(outOfRange) with { Dialect = SqlServerDialect.Instance };
         outOfRangeBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var outOfRangeVisitor = outOfRangeBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var outOfRangeAct = () => IrSqlCompiler.TryEmit(outOfRangeVisitor, outOfRangeRoot, predicate: false);
+        var outOfRangeAct = () => CompilerTestEmit.TryEmit(outOfRangeVisitor, outOfRangeRoot, predicate: false);
         outOfRangeAct.Should().Throw<NotSupportedException>()
             .WithMessage("The datetime2fromparts precision must be between 0 and 7.");
     }
@@ -14436,7 +14436,7 @@ public sealed class IrTypedOperationTests
         var runtimeArrayBuild = CreateBuild(runtimeArrayCommand) with { Dialect = SqlServerDialect.Instance };
         runtimeArrayBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var runtimeArrayVisitor = runtimeArrayBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var runtimeArrayAct = () => IrSqlCompiler.TryEmit(runtimeArrayVisitor, runtimeArrayRoot, predicate: false);
+        var runtimeArrayAct = () => CompilerTestEmit.TryEmit(runtimeArrayVisitor, runtimeArrayRoot, predicate: false);
         runtimeArrayAct.Should().Throw<NotSupportedException>()
             .WithMessage("The json_array function does not support a runtime array argument; pass the values directly.");
 
@@ -14445,7 +14445,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The json_array function is not supported by this provider.");
     }
@@ -14502,7 +14502,7 @@ public sealed class IrTypedOperationTests
         var emptyChecksumBuild = CreateBuild(emptyChecksum) with { Dialect = SqlServerDialect.Instance };
         emptyChecksumBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var emptyChecksumVisitor = emptyChecksumBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var emptyChecksumAct = () => IrSqlCompiler.TryEmit(emptyChecksumVisitor, emptyChecksumRoot, predicate: false);
+        var emptyChecksumAct = () => CompilerTestEmit.TryEmit(emptyChecksumVisitor, emptyChecksumRoot, predicate: false);
         emptyChecksumAct.Should().Throw<NotSupportedException>()
             .WithMessage("The checksum function requires at least one argument.");
 
@@ -14511,7 +14511,7 @@ public sealed class IrTypedOperationTests
         var runtimeChecksumBuild = CreateBuild(runtimeChecksum) with { Dialect = SqlServerDialect.Instance };
         runtimeChecksumBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var runtimeChecksumVisitor = runtimeChecksumBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var runtimeChecksumAct = () => IrSqlCompiler.TryEmit(runtimeChecksumVisitor, runtimeChecksumRoot, predicate: false);
+        var runtimeChecksumAct = () => CompilerTestEmit.TryEmit(runtimeChecksumVisitor, runtimeChecksumRoot, predicate: false);
         runtimeChecksumAct.Should().Throw<NotSupportedException>()
             .WithMessage("The checksum function does not support a runtime array argument; pass the values directly.");
 
@@ -14520,7 +14520,7 @@ public sealed class IrTypedOperationTests
         var runtimeFormatBuild = CreateBuild(runtimeFormat) with { Dialect = SqlServerDialect.Instance };
         runtimeFormatBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var runtimeFormatVisitor = runtimeFormatBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var runtimeFormatAct = () => IrSqlCompiler.TryEmit(runtimeFormatVisitor, runtimeFormatRoot, predicate: false);
+        var runtimeFormatAct = () => CompilerTestEmit.TryEmit(runtimeFormatVisitor, runtimeFormatRoot, predicate: false);
         runtimeFormatAct.Should().Throw<NotSupportedException>()
             .WithMessage("The formatmessage function does not support a runtime array argument; pass the values directly.");
 
@@ -14529,7 +14529,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The checksum function is not supported by this provider.");
     }
@@ -14579,7 +14579,7 @@ public sealed class IrTypedOperationTests
         var capturedNameBuild = CreateBuild(capturedNameCommand) with { Dialect = SqlServerDialect.Instance };
         capturedNameBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var capturedNameVisitor = capturedNameBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var capturedNameAct = () => IrSqlCompiler.TryEmit(capturedNameVisitor, capturedNameRoot, predicate: false);
+        var capturedNameAct = () => CompilerTestEmit.TryEmit(capturedNameVisitor, capturedNameRoot, predicate: false);
         capturedNameAct.Should().Throw<NotSupportedException>()
             .WithMessage("The next_value_for function requires a constant string sequence name.");
 
@@ -14588,7 +14588,7 @@ public sealed class IrTypedOperationTests
         var tooManyPartsBuild = CreateBuild(tooManyParts) with { Dialect = SqlServerDialect.Instance };
         tooManyPartsBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var tooManyPartsVisitor = tooManyPartsBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var tooManyPartsAct = () => IrSqlCompiler.TryEmit(tooManyPartsVisitor, tooManyPartsRoot, predicate: false);
+        var tooManyPartsAct = () => CompilerTestEmit.TryEmit(tooManyPartsVisitor, tooManyPartsRoot, predicate: false);
         tooManyPartsAct.Should().Throw<NotSupportedException>()
             .WithMessage("The next_value_for sequence name must have at most two components (schema.name).");
 
@@ -14597,7 +14597,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The next_value_for function is not supported by this provider.");
     }
@@ -14648,7 +14648,7 @@ public sealed class IrTypedOperationTests
         var unmappedBuild = CreateBuild(unmapped) with { Dialect = SqlServerDialect.Instance };
         unmappedBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var unmappedVisitor = unmappedBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var unmappedAct = () => IrSqlCompiler.TryEmit(unmappedVisitor, unmappedRoot, predicate: false);
+        var unmappedAct = () => CompilerTestEmit.TryEmit(unmappedVisitor, unmappedRoot, predicate: false);
         unmappedAct.Should().Throw<NotSupportedException>()
             .WithMessage("The TRY_CAST function cannot map CLR target 'DateOnly' to a supported SQL Server conversion type.");
 
@@ -14657,7 +14657,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The try_cast function is not supported by this provider.");
     }
@@ -14720,7 +14720,7 @@ public sealed class IrTypedOperationTests
         var wideBuild = CreateBuild(wideCommand) with { Dialect = sqlServer17.Dialect };
         wideBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var wideVisitor = wideBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var wideAct = () => IrSqlCompiler.TryEmit(wideVisitor, wideRoot, predicate: false);
+        var wideAct = () => CompilerTestEmit.TryEmit(wideVisitor, wideRoot, predicate: false);
         wideAct.Should().Throw<NotSupportedException>()
             .WithMessage("The edit_distance maximum_distance argument must fit a 32-bit integer; the 'Int64' operand would be truncated.");
 
@@ -14729,7 +14729,7 @@ public sealed class IrTypedOperationTests
         var versionGuardBuild = CreateBuild(versionGuardCommand) with { Dialect = SqlServerDialect.Instance };
         versionGuardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var versionGuard = versionGuardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var versionGuardAct = () => IrSqlCompiler.TryEmit(versionGuard, versionGuardRoot, predicate: false);
+        var versionGuardAct = () => CompilerTestEmit.TryEmit(versionGuard, versionGuardRoot, predicate: false);
         versionGuardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The REGEXP_COUNT function requires SQL Server major version 17 or later; declared major version: unspecified.");
     }
@@ -14781,7 +14781,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqlServerDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The LEFT_SHIFT function requires SQL Server major version 16 or later; declared major version: unspecified.");
     }
@@ -14827,7 +14827,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The square function is not supported by this provider.");
     }
@@ -14888,7 +14888,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The SQLite function 'acos' is not supported by this provider.");
     }
@@ -14948,7 +14948,7 @@ public sealed class IrTypedOperationTests
         var refusalBuild = CreateBuild(refusalCommand) with { Dialect = SqliteDialect.Instance };
         refusalBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var refusalVisitor = refusalBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var refusalAct = () => IrSqlCompiler.TryEmit(refusalVisitor, refusalRoot, predicate: false);
+        var refusalAct = () => CompilerTestEmit.TryEmit(refusalVisitor, refusalRoot, predicate: false);
         refusalAct.Should().Throw<NotSupportedException>()
             .WithMessage("The SQLite function 'soundex' is not supported by this provider.");
     }
@@ -15012,7 +15012,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The SQLite function 'json' is not supported by this provider.");
     }
@@ -15059,7 +15059,7 @@ public sealed class IrTypedOperationTests
         var medianBuild = CreateBuild(medianCommand) with { Dialect = PostgresDialect.Instance };
         medianBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var medianVisitor = medianBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var medianAct = () => IrSqlCompiler.TryEmit(medianVisitor, medianRoot, predicate: false);
+        var medianAct = () => CompilerTestEmit.TryEmit(medianVisitor, medianRoot, predicate: false);
         medianAct.Should().Throw<NotSupportedException>()
             .WithMessage("The median function is not supported by SQLite.");
 
@@ -15068,7 +15068,7 @@ public sealed class IrTypedOperationTests
         var percentileBuild = CreateBuild(percentileCommand) with { Dialect = SqliteDialect.Instance };
         percentileBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var percentileVisitor = percentileBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var percentileAct = () => IrSqlCompiler.TryEmit(percentileVisitor, percentileRoot, predicate: false);
+        var percentileAct = () => CompilerTestEmit.TryEmit(percentileVisitor, percentileRoot, predicate: false);
         percentileAct.Should().Throw<NotSupportedException>()
             .WithMessage("The percentile function is not supported by SQLite.");
     }
@@ -15151,7 +15151,7 @@ public sealed class IrTypedOperationTests
         var invalidMatchBuild = CreateBuild(invalidMatch) with { Dialect = SqliteDialect.Instance };
         invalidMatchBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var invalidMatchVisitor = invalidMatchBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var invalidMatchAct = () => IrSqlCompiler.TryEmit(invalidMatchVisitor, invalidMatchRoot, predicate: false);
+        var invalidMatchAct = () => CompilerTestEmit.TryEmit(invalidMatchVisitor, invalidMatchRoot, predicate: false);
         invalidMatchAct.Should().Throw<NotSupportedException>()
             .WithMessage("The first argument of the SQLite function 'Match' must be a mapped column or a constant non-empty table/alias token; a computed value is not accepted.");
 
@@ -15160,7 +15160,7 @@ public sealed class IrTypedOperationTests
         var invalidAuxBuild = CreateBuild(invalidAux) with { Dialect = SqliteDialect.Instance };
         invalidAuxBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var invalidAuxVisitor = invalidAuxBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var invalidAuxAct = () => IrSqlCompiler.TryEmit(invalidAuxVisitor, invalidAuxRoot, predicate: false);
+        var invalidAuxAct = () => CompilerTestEmit.TryEmit(invalidAuxVisitor, invalidAuxRoot, predicate: false);
         invalidAuxAct.Should().Throw<NotSupportedException>()
             .WithMessage("The first argument of the SQLite function 'Highlight' must be a constant non-empty table/alias token; a computed value is not accepted.");
     }
@@ -15217,7 +15217,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The find_in_set function is not supported by this provider.");
     }
@@ -15290,7 +15290,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The bin function is not supported by this provider.");
     }
@@ -15384,7 +15384,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The adddate function is not supported by this provider.");
     }
@@ -15439,7 +15439,7 @@ public sealed class IrTypedOperationTests
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using (var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true))
         {
-            var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+            var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
             guardAct.Should().Throw<NotSupportedException>()
                 .WithMessage("The field function is not supported by this provider.");
         }
@@ -15450,7 +15450,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>().WithMessage(expected);
         }
 
@@ -15518,7 +15518,7 @@ public sealed class IrTypedOperationTests
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using (var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true))
         {
-            var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+            var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
             guardAct.Should().Throw<NotSupportedException>()
                 .WithMessage("The get_format function is not supported by this provider.");
         }
@@ -15529,7 +15529,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>().WithMessage(expected);
         }
 
@@ -15615,7 +15615,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The json_arrayagg function is not supported by this provider.");
     }
@@ -15674,7 +15674,7 @@ public sealed class IrTypedOperationTests
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using (var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true))
         {
-            var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+            var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
             guardAct.Should().Throw<NotSupportedException>()
                 .WithMessage("The json_array function is not supported by this provider.");
         }
@@ -15685,7 +15685,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>().WithMessage(expected);
         }
 
@@ -15794,7 +15794,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = dialect };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>().WithMessage(expected);
         }
 
@@ -15873,7 +15873,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = dialect };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>().WithMessage(expected);
         }
 
@@ -15945,7 +15945,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = guardDialect };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>().WithMessage(expected);
         }
 
@@ -16021,7 +16021,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = guardDialect };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>().WithMessage(expected);
         }
 
@@ -16080,7 +16080,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = dialect };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>().WithMessage(expected);
         }
 
@@ -16111,7 +16111,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>($"{@case} must be refused before SQL generation")
                 .WithMessage(expected);
         }
@@ -16159,7 +16159,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = dialect };
             build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>().WithMessage(expected);
         }
 
@@ -16269,7 +16269,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
             build.ColumnsProvider.Add(typeof(TypedOpMapEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpMapEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>().WithMessage(pattern);
         }
 
@@ -16278,7 +16278,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpMapEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpMapEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The map function is not supported by this provider.");
     }
@@ -16334,7 +16334,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(commands[0].Command) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpMapEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpMapEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The map_filter function is not supported by this provider.");
     }
@@ -16387,7 +16387,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpMapEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false)
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false)
                 .Should().BeTrue($"{label}: the expanded typed-operation compiler covers this supported form");
             var direct = (Sql: directVisitor.ToString(), Parameters: directBuild.Params);
             var legacyBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
@@ -16407,7 +16407,7 @@ public sealed class IrTypedOperationTests
         var refusedBuild = CreateBuild(refused) with { Dialect = ClickHouseDialect.Instance };
         refusedBuild.ColumnsProvider.Add(typeof(TypedOpMapEntity), false);
         using var refusedVisitor = refusedBuild.CreateColumnVisitor(typeof(TypedOpMapEntity), 0, true);
-        IrSqlCompiler.TryEmit(refusedVisitor, refusedRoot, predicate: false)
+        CompilerTestEmit.TryEmit(refusedVisitor, refusedRoot, predicate: false)
             .Should().BeFalse("a nested conditional remains on the legacy refusal path");
     }
 
@@ -16474,7 +16474,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpHigherOrderArrayEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false)
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false)
                 .Should().BeTrue($"{label}: the expanded typed-operation compiler covers this supported form");
             var direct = (Sql: directVisitor.ToString(), Parameters: directBuild.Params);
             var legacyBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
@@ -16493,7 +16493,7 @@ public sealed class IrTypedOperationTests
         var memberBuild = CreateBuild(memberAccess) with { Dialect = ClickHouseDialect.Instance };
         memberBuild.ColumnsProvider.Add(typeof(TypedOpHigherOrderArrayEntity), false);
         using var memberVisitor = memberBuild.CreateColumnVisitor(typeof(TypedOpHigherOrderArrayEntity), 0, true);
-        IrSqlCompiler.TryEmit(memberVisitor, memberAccessRoot, predicate: false)
+        CompilerTestEmit.TryEmit(memberVisitor, memberAccessRoot, predicate: false)
             .Should().BeFalse("member access on an array lambda parameter remains on the legacy refusal path");
 
         Expression<Func<int, int>> doubled = v => v + v;
@@ -16505,14 +16505,14 @@ public sealed class IrTypedOperationTests
         var nonInlineBuild = CreateBuild(nonInline) with { Dialect = ClickHouseDialect.Instance };
         nonInlineBuild.ColumnsProvider.Add(typeof(TypedOpHigherOrderArrayEntity), false);
         using var nonInlineVisitor = nonInlineBuild.CreateColumnVisitor(typeof(TypedOpHigherOrderArrayEntity), 0, true);
-        IrSqlCompiler.TryEmit(nonInlineVisitor, nonInlineRoot, predicate: false)
+        CompilerTestEmit.TryEmit(nonInlineVisitor, nonInlineRoot, predicate: false)
             .Should().BeFalse("a non-inline lambda remains on the legacy refusal path");
 
         var guardRoot = Prepare(commands[0].Command).Roots.Projection![0].Expression!;
         var guardBuild = CreateBuild(commands[0].Command) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpHigherOrderArrayEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpHigherOrderArrayEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>().WithMessage(
             "The higher-order array functions (arrayMap/arrayFilter/arrayExists/arrayAll/arrayCount/arrayFirst*/arrayLast*) require a provider that supports them (ClickHouse).");
 
@@ -16524,7 +16524,7 @@ public sealed class IrTypedOperationTests
         var foldGuardBuild = CreateBuild(foldCommand) with { Dialect = PostgresDialect.Instance };
         foldGuardBuild.ColumnsProvider.Add(typeof(TypedOpHigherOrderArrayEntity), false);
         using var foldGuard = foldGuardBuild.CreateColumnVisitor(typeof(TypedOpHigherOrderArrayEntity), 0, true);
-        var foldGuardAct = () => IrSqlCompiler.TryEmit(foldGuard, foldRoot, predicate: false);
+        var foldGuardAct = () => CompilerTestEmit.TryEmit(foldGuard, foldRoot, predicate: false);
         foldGuardAct.Should().Throw<NotSupportedException>().WithMessage(
             "The array functions require a provider with a native array type that supports them (ClickHouse).");
     }
@@ -16560,7 +16560,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpRangeEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false)
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false)
                 .Should().BeTrue($"{label}: the expanded typed-operation compiler covers this supported form");
             var direct = (Sql: directVisitor.ToString(), Parameters: directBuild.Params);
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -16575,7 +16575,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(commands[0].Command) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpRangeEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpRangeEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The range_agg/range_intersect_agg aggregates are not supported by this provider.");
     }
@@ -16614,7 +16614,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false)
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false)
                 .Should().BeTrue($"{method}: the expanded typed-operation compiler covers this supported form");
             var direct = (Sql: directVisitor.ToString(), Parameters: directBuild.Params);
             var legacyBuild = CreateBuild(command) with { Dialect = v18 };
@@ -16644,7 +16644,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var direct = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            FluentActions.Invoking(() => IrSqlCompiler.TryEmit(direct, root, predicate: false))
+            FluentActions.Invoking(() => CompilerTestEmit.TryEmit(direct, root, predicate: false))
                 .Should().Throw<NotSupportedException>(because: method)
                 .Which.Message.Should().Be(legacyMessage);
         }
@@ -16785,7 +16785,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(commands[0].Command) with { Dialect = SqlServerDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The FILTER clause is not supported by this provider.");
     }
@@ -16822,7 +16822,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(filtered[0].Command) with { Dialect = SqlServerDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The FILTER clause is not supported by this provider.");
 
@@ -16890,7 +16890,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(filtered[0].Command) with { Dialect = SqlServerDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The FILTER clause is not supported by this provider.");
 
@@ -16991,7 +16991,7 @@ public sealed class IrTypedOperationTests
         var incompatibleBuild = CreateBuild(incompatible) with { Dialect = PostgresDialect.Instance };
         incompatibleBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var incompatibleVisitor = incompatibleBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        FluentActions.Invoking(() => IrSqlCompiler.TryEmit(incompatibleVisitor, incompatibleRoot, predicate: false))
+        FluentActions.Invoking(() => CompilerTestEmit.TryEmit(incompatibleVisitor, incompatibleRoot, predicate: false))
             .Should().Throw<NotSupportedException>()
             .WithMessage("Null-safe comparison requires compatible operand types.");
     }
@@ -17045,7 +17045,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(commands[0].Command) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpMapEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpMapEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The map_sort function is not supported by this provider.");
     }
@@ -17113,7 +17113,7 @@ public sealed class IrTypedOperationTests
             var build = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
             build.ColumnsProvider.Add(typeof(TypedOpTupleEntity), false);
             using var visitor = build.CreateColumnVisitor(typeof(TypedOpTupleEntity), 0, true);
-            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            var act = () => CompilerTestEmit.TryEmit(visitor, root, predicate: false);
             act.Should().Throw<NotSupportedException>().WithMessage(pattern);
         }
 
@@ -17122,7 +17122,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpTupleEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpTupleEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The tuple_plus function is not supported by this provider.");
     }
@@ -17195,7 +17195,7 @@ public sealed class IrTypedOperationTests
         var threeBuild = CreateBuild(arrayExceptThree) with { Dialect = version259 };
         threeBuild.ColumnsProvider.Add(typeof(TypedOpArraySetEntity), false);
         using var threeVisitor = threeBuild.CreateColumnVisitor(typeof(TypedOpArraySetEntity), 0, true);
-        var threeAct = () => IrSqlCompiler.TryEmit(threeVisitor, arrayExceptThreeRoot, predicate: false);
+        var threeAct = () => CompilerTestEmit.TryEmit(threeVisitor, arrayExceptThreeRoot, predicate: false);
         threeAct.Should().Throw<NotSupportedException>()
             .WithMessage("The array_except function is not supported by this provider with 3 array argument(s): ClickHouse's arrayExcept takes exactly two arrays.");
 
@@ -17204,7 +17204,7 @@ public sealed class IrTypedOperationTests
         var emptyBuild = CreateBuild(arrayExceptEmpty) with { Dialect = version259 };
         emptyBuild.ColumnsProvider.Add(typeof(TypedOpArraySetEntity), false);
         using var emptyVisitor = emptyBuild.CreateColumnVisitor(typeof(TypedOpArraySetEntity), 0, true);
-        var emptyAct = () => IrSqlCompiler.TryEmit(emptyVisitor, arrayExceptEmptyRoot, predicate: false);
+        var emptyAct = () => CompilerTestEmit.TryEmit(emptyVisitor, arrayExceptEmptyRoot, predicate: false);
         emptyAct.Should().Throw<NotSupportedException>()
             .WithMessage("The array_except function is not supported by this provider with 0 array argument(s): ClickHouse's arrayExcept takes exactly two arrays.");
 
@@ -17213,7 +17213,7 @@ public sealed class IrTypedOperationTests
         var baselineBuild = CreateBuild(baselineExcept) with { Dialect = ClickHouseDialect.Instance };
         baselineBuild.ColumnsProvider.Add(typeof(TypedOpArraySetEntity), false);
         using var baselineVisitor = baselineBuild.CreateColumnVisitor(typeof(TypedOpArraySetEntity), 0, true);
-        var baselineAct = () => IrSqlCompiler.TryEmit(baselineVisitor, baselineExceptRoot, predicate: false);
+        var baselineAct = () => CompilerTestEmit.TryEmit(baselineVisitor, baselineExceptRoot, predicate: false);
         baselineAct.Should().Throw<NotSupportedException>()
             .WithMessage("The array_except function is not supported by this provider.");
 
@@ -17222,7 +17222,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpArraySetEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpArraySetEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The array_concat function is not supported by this provider.");
     }
@@ -17274,7 +17274,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpBitmapMapEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpBitmapMapEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The group_bitmap function is not supported by this provider.");
     }
@@ -17385,7 +17385,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpConversionEntity), false);
             using var direct = directBuild.CreateColumnVisitor(typeof(TypedOpConversionEntity), 0, true);
-            var directAct = () => IrSqlCompiler.TryEmit(direct, root, predicate: false);
+            var directAct = () => CompilerTestEmit.TryEmit(direct, root, predicate: false);
             directAct.Should().Throw<NotSupportedException>().Which.Message.Should().Be(legacyMessage).And.Be(message);
         }
 
@@ -17395,7 +17395,7 @@ public sealed class IrTypedOperationTests
             var providerBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             providerBuild.ColumnsProvider.Add(typeof(TypedOpConversionEntity), false);
             using var provider = providerBuild.CreateColumnVisitor(typeof(TypedOpConversionEntity), 0, true);
-            var providerAct = () => IrSqlCompiler.TryEmit(provider, root, predicate: false);
+            var providerAct = () => CompilerTestEmit.TryEmit(provider, root, predicate: false);
             providerAct.Should().Throw<NotSupportedException>();
         }
 
@@ -17404,7 +17404,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpConversionEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpConversionEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The to_int8 function is not supported by this provider.");
     }
@@ -17486,7 +17486,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpConversionEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpConversionEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The reinterpret_as_uint8 function is not supported by this provider.");
     }
@@ -17579,7 +17579,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpStringExtraEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpStringExtraEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The lower_utf8 function is not supported by this provider.");
     }
@@ -17675,7 +17675,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpStringEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpStringEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The overlay function is not supported by this provider.");
     }
@@ -17767,7 +17767,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpUuidEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpUuidEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The uuid_string_to_num function is not supported by this provider.");
     }
@@ -17891,7 +17891,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEncodingEntity), false);
             using var direct = directBuild.CreateColumnVisitor(typeof(TypedOpEncodingEntity), 0, true);
-            var directAct = () => IrSqlCompiler.TryEmit(direct, root, predicate: false);
+            var directAct = () => CompilerTestEmit.TryEmit(direct, root, predicate: false);
             directAct.Should().Throw<NotSupportedException>().Which.Message.Should().Be(legacyMessage).And.Be(message);
         }
         {
@@ -17907,7 +17907,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(refusedWitness) with { Dialect = ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpEncodingEntity), false);
             using var direct = directBuild.CreateColumnVisitor(typeof(TypedOpEncodingEntity), 0, true);
-            var directAct = () => IrSqlCompiler.TryEmit(direct, root, predicate: false);
+            var directAct = () => CompilerTestEmit.TryEmit(direct, root, predicate: false);
             directAct.Should().Throw<NotSupportedException>().Which.Message.Should().Be(legacyMessage)
                 .And.Be("The bech32_encode witness version must be a compile-time constant in 0..31: 0 selects Bech32 and 1..31 select Bech32m.");
         }
@@ -17917,7 +17917,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEncodingEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEncodingEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The bin function is not supported by this provider.");
     }
@@ -18006,14 +18006,14 @@ public sealed class IrTypedOperationTests
         var invalidScaleBuild = CreateBuild(invalidScale) with { Dialect = ClickHouseDialect.Instance };
         invalidScaleBuild.ColumnsProvider.Add(typeof(TypedOpDateTimeEntity), false);
         using var invalidScaleVisitor = invalidScaleBuild.CreateColumnVisitor(typeof(TypedOpDateTimeEntity), 0, true);
-        var invalidScaleAct = () => IrSqlCompiler.TryEmit(invalidScaleVisitor, invalidScaleRoot, predicate: false);
+        var invalidScaleAct = () => CompilerTestEmit.TryEmit(invalidScaleVisitor, invalidScaleRoot, predicate: false);
         invalidScaleAct.Should().Throw<NotSupportedException>()
             .WithMessage("The now64 function is refused for scale 9: the scale must be 0..7, because scale 8/9 carries sub-100 ns digits that System.DateTime cannot represent (100 ns tick resolution).");
 
         var invalidScaleProviderBuild = CreateBuild(invalidScale) with { Dialect = PostgresDialect.Instance };
         invalidScaleProviderBuild.ColumnsProvider.Add(typeof(TypedOpDateTimeEntity), false);
         using var invalidScaleProvider = invalidScaleProviderBuild.CreateColumnVisitor(typeof(TypedOpDateTimeEntity), 0, true);
-        var invalidScaleProviderAct = () => IrSqlCompiler.TryEmit(invalidScaleProvider, invalidScaleRoot, predicate: false);
+        var invalidScaleProviderAct = () => CompilerTestEmit.TryEmit(invalidScaleProvider, invalidScaleRoot, predicate: false);
         invalidScaleProviderAct.Should().Throw<NotSupportedException>()
             .WithMessage("The now64 function is refused for scale 9: the scale must be 0..7, because scale 8/9 carries sub-100 ns digits that System.DateTime cannot represent (100 ns tick resolution).");
 
@@ -18023,7 +18023,7 @@ public sealed class IrTypedOperationTests
         var nonConstantScaleBuild = CreateBuild(nonConstantScale) with { Dialect = ClickHouseDialect.Instance };
         nonConstantScaleBuild.ColumnsProvider.Add(typeof(TypedOpDateTimeEntity), false);
         using var nonConstantScaleVisitor = nonConstantScaleBuild.CreateColumnVisitor(typeof(TypedOpDateTimeEntity), 0, true);
-        var nonConstantScaleAct = () => IrSqlCompiler.TryEmit(nonConstantScaleVisitor, nonConstantScaleRoot, predicate: false);
+        var nonConstantScaleAct = () => CompilerTestEmit.TryEmit(nonConstantScaleVisitor, nonConstantScaleRoot, predicate: false);
         nonConstantScaleAct.Should().Throw<NotSupportedException>()
             .WithMessage("The now64 scale must be a compile-time constant so the result precision is known: a DateTime64(8)/DateTime64(9) result carries sub-100 ns digits System.DateTime cannot represent.");
 
@@ -18032,7 +18032,7 @@ public sealed class IrTypedOperationTests
         var invalidUnitBuild = CreateBuild(invalidUnit) with { Dialect = ClickHouseDialect.Instance };
         invalidUnitBuild.ColumnsProvider.Add(typeof(TypedOpDateTimeEntity), false);
         using var invalidUnitVisitor = invalidUnitBuild.CreateColumnVisitor(typeof(TypedOpDateTimeEntity), 0, true);
-        var invalidUnitAct = () => IrSqlCompiler.TryEmit(invalidUnitVisitor, invalidUnitRoot, predicate: false);
+        var invalidUnitAct = () => CompilerTestEmit.TryEmit(invalidUnitVisitor, invalidUnitRoot, predicate: false);
         invalidUnitAct.Should().Throw<NotSupportedException>()
             .WithMessage("The to_start_of_interval unit must be a compile-time string literal naming second, minute, hour, day, week, month, quarter or year; ClickHouse rejects sub-second units for a DateTime argument.");
 
@@ -18042,7 +18042,7 @@ public sealed class IrTypedOperationTests
         var capturedUnitBuild = CreateBuild(capturedUnit) with { Dialect = ClickHouseDialect.Instance };
         capturedUnitBuild.ColumnsProvider.Add(typeof(TypedOpDateTimeEntity), false);
         using var capturedUnitVisitor = capturedUnitBuild.CreateColumnVisitor(typeof(TypedOpDateTimeEntity), 0, true);
-        var capturedUnitAct = () => IrSqlCompiler.TryEmit(capturedUnitVisitor, capturedUnitRoot, predicate: false);
+        var capturedUnitAct = () => CompilerTestEmit.TryEmit(capturedUnitVisitor, capturedUnitRoot, predicate: false);
         capturedUnitAct.Should().Throw<NotSupportedException>()
             .WithMessage("The to_start_of_interval unit must be a compile-time string literal naming second, minute, hour, day, week, month, quarter or year; ClickHouse rejects sub-second units for a DateTime argument.");
 
@@ -18051,7 +18051,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpDateTimeEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpDateTimeEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The to_week function is not supported by this provider.");
     }
@@ -18112,7 +18112,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpRoundingEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpRoundingEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The round_age function is not supported by this provider.");
     }
@@ -18224,7 +18224,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpNumericEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpNumericEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The gcd function is not supported by this provider.");
     }
@@ -18352,7 +18352,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpHashEntity), false);
             using var direct = directBuild.CreateColumnVisitor(typeof(TypedOpHashEntity), 0, true);
-            var directAct = () => IrSqlCompiler.TryEmit(direct, root, predicate: false);
+            var directAct = () => CompilerTestEmit.TryEmit(direct, root, predicate: false);
             directAct.Should().Throw<NotSupportedException>().Which.Message.Should().Be(legacyMessage).And.Be(message);
         }
 
@@ -18361,7 +18361,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpHashEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpHashEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The md5 function is not supported by this provider.");
     }
@@ -18486,7 +18486,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpUrlIpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpUrlIpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The domain function is not supported by this provider.");
     }
@@ -18619,7 +18619,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpBitEntity), false);
             using var direct = directBuild.CreateColumnVisitor(typeof(TypedOpBitEntity), 0, true);
-            var directAct = () => IrSqlCompiler.TryEmit(direct, root, predicate: false);
+            var directAct = () => CompilerTestEmit.TryEmit(direct, root, predicate: false);
             directAct.Should().Throw<NotSupportedException>().Which.Message.Should().Be(legacyMessage).And.Be(message);
         }
 
@@ -18628,7 +18628,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpBitEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpBitEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The bit_and function is not supported by this provider.");
     }
@@ -18697,7 +18697,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = PostgresDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("The date conversion functions (toDate/toDateTime/toDate32/toStartOf*/toMonday/toYYYYMM/toUnixTimestamp) are not supported by this provider.");
     }
@@ -18755,7 +18755,7 @@ public sealed class IrTypedOperationTests
         var nullKeyBuild = CreateBuild(nullKey) with { Dialect = sqlServer17.Dialect };
         nullKeyBuild.ColumnsProvider.Add(typeof(TypedOpAggregateEntity), false);
         using var nullKeyVisitor = nullKeyBuild.CreateColumnVisitor(typeof(TypedOpAggregateEntity), 0, true);
-        var nullKeyAct = () => IrSqlCompiler.TryEmit(nullKeyVisitor, nullKeyRoot, predicate: false);
+        var nullKeyAct = () => CompilerTestEmit.TryEmit(nullKeyVisitor, nullKeyRoot, predicate: false);
         nullKeyAct.Should().Throw<NotSupportedException>()
             .WithMessage("The order expression for approx_percentile_cont on SQL Server must be a column, a parameter or a computed expression, not NULL or a literal constant.");
 
@@ -18764,7 +18764,7 @@ public sealed class IrTypedOperationTests
         var badFractionBuild = CreateBuild(badFraction) with { Dialect = sqlServer17.Dialect };
         badFractionBuild.ColumnsProvider.Add(typeof(TypedOpAggregateEntity), false);
         using var badFractionVisitor = badFractionBuild.CreateColumnVisitor(typeof(TypedOpAggregateEntity), 0, true);
-        var badFractionAct = () => IrSqlCompiler.TryEmit(badFractionVisitor, badFractionRoot, predicate: false);
+        var badFractionAct = () => CompilerTestEmit.TryEmit(badFractionVisitor, badFractionRoot, predicate: false);
         badFractionAct.Should().Throw<ArgumentOutOfRangeException>()
             .WithMessage("The fraction for approx_percentile_cont on SQL Server must be finite and between 0 and 1 inclusive.*");
 
@@ -18773,7 +18773,7 @@ public sealed class IrTypedOperationTests
         var dependentBuild = CreateBuild(dependentFraction) with { Dialect = sqlServer17.Dialect };
         dependentBuild.ColumnsProvider.Add(typeof(TypedOpAggregateEntity), false);
         using var dependentVisitor = dependentBuild.CreateColumnVisitor(typeof(TypedOpAggregateEntity), 0, true);
-        var dependentAct = () => IrSqlCompiler.TryEmit(dependentVisitor, dependentRoot, predicate: false);
+        var dependentAct = () => CompilerTestEmit.TryEmit(dependentVisitor, dependentRoot, predicate: false);
         dependentAct.Should().Throw<NotSupportedException>()
             .WithMessage("The fraction for approx_percentile_disc on SQL Server must be a constant or a captured scalar.");
 
@@ -18782,7 +18782,7 @@ public sealed class IrTypedOperationTests
         var unversionedBuild = CreateBuild(unversionedProduct) with { Dialect = SqlServerDialect.Instance };
         unversionedBuild.ColumnsProvider.Add(typeof(TypedOpAggregateEntity), false);
         using var unversionedGuard = unversionedBuild.CreateColumnVisitor(typeof(TypedOpAggregateEntity), 0, true);
-        var unversionedAct = () => IrSqlCompiler.TryEmit(unversionedGuard, unversionedRoot, predicate: false);
+        var unversionedAct = () => CompilerTestEmit.TryEmit(unversionedGuard, unversionedRoot, predicate: false);
         unversionedAct.Should().Throw<NotSupportedException>()
             .WithMessage("The PRODUCT function requires SQL Server major version 17 or later; declared major version: unspecified.");
     }
@@ -18851,7 +18851,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpRangeEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpRangeEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("*PostgreSQL range functions and operators*require a provider with a native range type*PostgreSQL*");
     }
@@ -18926,7 +18926,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpRangeEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -18971,7 +18971,7 @@ public sealed class IrTypedOperationTests
                     emitted++;
             });
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpArrayEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
@@ -19007,7 +19007,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
             directBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpArrayEntity), 0, true);
-            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
             probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
@@ -19159,7 +19159,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var direct = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var directAct = () => IrSqlCompiler.TryEmit(direct, root, predicate: false);
+            var directAct = () => CompilerTestEmit.TryEmit(direct, root, predicate: false);
             directAct.Should().Throw<NotSupportedException>().Which.Message.Should().Be(legacyMessage)
                 .And.Match("*" + fragment + "*");
         }
@@ -19278,7 +19278,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var direct = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var directAct = () => IrSqlCompiler.TryEmit(direct, root, predicate: false);
+            var directAct = () => CompilerTestEmit.TryEmit(direct, root, predicate: false);
             directAct.Should().Throw<NotSupportedException>().Which.Message.Should().Be(legacyMessage)
                 .And.Match($"*{fragment}*");
         }
@@ -19362,7 +19362,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardedSum) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardedSumRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardedSumRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>()
             .WithMessage("*array_sum function is refused for element type System.Double*only integral element types are accepted*");
 
@@ -19371,7 +19371,7 @@ public sealed class IrTypedOperationTests
         var providerBuild = CreateBuild(providerGuard) with { Dialect = SqliteDialect.Instance };
         providerBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
         using var providerVisitor = providerBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-        var providerAct = () => IrSqlCompiler.TryEmit(providerVisitor, providerGuardRoot, predicate: false);
+        var providerAct = () => CompilerTestEmit.TryEmit(providerVisitor, providerGuardRoot, predicate: false);
         providerAct.Should().Throw<NotSupportedException>()
             .WithMessage("The array functions require a provider with a native array type that supports them (ClickHouse).");
     }
@@ -19439,7 +19439,7 @@ public sealed class IrTypedOperationTests
         var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
         guardBuild.ColumnsProvider.Add(typeof(TypedOpVectorEntity), false);
         using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpVectorEntity), 0, true);
-        var guardAct = () => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false);
+        var guardAct = () => CompilerTestEmit.TryEmit(guard, guardRoot, predicate: false);
         guardAct.Should().Throw<NotSupportedException>().WithMessage("pgvector functions require PostgreSQL.");
     }
 
@@ -19511,7 +19511,7 @@ public sealed class IrTypedOperationTests
             var directBuild = CreateBuild(command);
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var direct = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
-            var directAct = () => IrSqlCompiler.TryEmit(direct, root, predicate: false);
+            var directAct = () => CompilerTestEmit.TryEmit(direct, root, predicate: false);
             directAct.Should().Throw<NotSupportedException>().Which.Message.Should().Be(legacyMessage)
                 .And.Match($"*{fragment}*");
         }

@@ -51,8 +51,8 @@ public sealed class IrProjectionWhereDifferentialTests
         using (var where = build.CreateWhereVisitor(typeof(EntityParent), 0, true))
         using (var column = build.CreateColumnVisitor(typeof(EntityParent), 0, true))
         {
-            IrSqlCompiler.TryEmit(where, analysis.Roots.Where!, predicate: true).Should().BeTrue();
-            IrSqlCompiler.TryEmit(column, analysis.Roots.Projection![0].Expression!, predicate: false).Should().BeTrue();
+            CompilerTestEmit.TryEmit(where, analysis.Roots.Where!, predicate: true).Should().BeTrue();
+            CompilerTestEmit.TryEmit(column, analysis.Roots.Projection![0].Expression!, predicate: false).Should().BeTrue();
             where.ToString().Should().ContainEquivalentOf(" and ");
             column.ToString().Should().Contain(" + 1");
             build.Params.Should().ContainSingle().Which.Value.Should().Be(23);
@@ -94,8 +94,8 @@ public sealed class IrProjectionWhereDifferentialTests
         var projection = analysis.Roots.Projection![0].Expression!;
         using var where = build.CreateWhereVisitor(typeof(EntityParent), 0, true);
         using var column = build.CreateColumnVisitor(typeof(EntityParent), 0, true);
-        IrSqlCompiler.TryEmit(column, projection, predicate: false).Should().BeTrue();
-        IrSqlCompiler.TryEmit(where, condition, predicate: true).Should().BeTrue();
+        CompilerTestEmit.TryEmit(column, projection, predicate: false).Should().BeTrue();
+        CompilerTestEmit.TryEmit(where, condition, predicate: true).Should().BeTrue();
         build.Params.Select(p => p.Name).Should().Equal(NormParam.GetName(1), NormParam.GetName(2), NormParam.GetName(0));
         column.NeedAliasForColumn.Should().BeTrue();
 

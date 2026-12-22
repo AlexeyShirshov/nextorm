@@ -1283,7 +1283,10 @@ internal static class SqlSourceRenderer
                 else
                 {
                     using var visitor = new BaseExpressionVisitor(new VisitorOptions(entityType ?? typeof(object), ctx.Dialect, ctx.ColumnsProvider, 0, ctx.AliasProvider, ctx.ParameterProvider, ctx.QueryProvider, true, false, ctx.Params, ctx.Logger) { QuoteIdentifiers = ctx.QuoteIdentifiers, NamingConvention = ctx.NamingConvention, KeywordCase = ctx.KeywordCase, ParameterNamePrefix = ctx.ParameterNamePrefix });
-                    if (!IrSqlCompiler.TryEmit(visitor, arguments[i], predicate: false))
+                    if (!(AnalysisOf(in ctx) is { } argAnalysis
+                        && (uint)i < (uint)argAnalysis.TableFunctionArgCursors.Length
+                        && argAnalysis.TableFunctionArgCursors[i] is { } argCursor
+                        && IrSqlCompiler.TryEmitFromCursor(visitor, argAnalysis, argCursor, predicate: false)))
                         visitor.Visit(arguments[i]);
                     renderedArgument = visitor.ToString();
                 }
@@ -1363,7 +1366,9 @@ internal static class SqlSourceRenderer
             ParameterNamePrefix = ctx.ParameterNamePrefix
         });
 
-        if (!IrSqlCompiler.TryEmit(visitor, topK, predicate: false))
+        if (!(AnalysisOf(in ctx) is { } topKAnalysis
+            && topKAnalysis.TopKCursor is { } topKCursor
+            && IrSqlCompiler.TryEmitFromCursor(visitor, topKAnalysis, topKCursor, predicate: false)))
             visitor.Visit(topK);
         return visitor.ToString();
     }
@@ -1430,7 +1435,11 @@ internal static class SqlSourceRenderer
             return string.Empty;
 
         using var visitor = ctx.CreateColumnVisitor(entityType ?? typeof(object), 0, dontNeedAlias: false);
-        if (!IrSqlCompiler.TryEmit(visitor, nodes.Operand, predicate: false))
+        if (!(AnalysisOf(in ctx) is { } xmlAnalysis
+            && ((xmlAnalysis.XmlNodesCursor is { } xmlCursor
+                && IrSqlCompiler.TryEmitFromCursor(visitor, xmlAnalysis, xmlCursor, predicate: false))
+                || (xmlAnalysis.TryGetExpression(nodes.Operand, out var xmlFallback)
+                    && IrSqlCompiler.TryEmitFromCursor(visitor, xmlAnalysis, xmlFallback, predicate: false)))))
             visitor.Visit(nodes.Operand);
         var operand = visitor.ToString();
 
@@ -1531,10 +1540,15 @@ internal static class SqlSourceRenderer
     private static string RenderPivotColumn(in SqlBuildContext ctx, Type innerEntityType, Expression expression)
     {
         using var visitor = ctx.CreateColumnVisitor(innerEntityType, 0, dontNeedAlias: true);
-        if (!IrSqlCompiler.TryEmit(visitor, expression, predicate: false))
+        if (!(AnalysisOf(in ctx) is { } pivotAnalysis
+            && pivotAnalysis.TryGetPivotCursor(expression, out var pivotCursor)
+            && IrSqlCompiler.TryEmitFromCursor(visitor, pivotAnalysis, pivotCursor, predicate: false)))
             visitor.Visit(expression);
         return ctx.ParamMode ? string.Empty : visitor.ToString();
     }
+
+    private static QueryAnalysis? AnalysisOf(in SqlBuildContext ctx)
+        => (ctx.QueryProvider as QueryCommand)?.Prep?.Analysis;
 
     internal static void MakeWhere(in SqlBuildContext ctx, StringBuilder? target, Type entityType, Expression condition, int dim)
         => MakeWhere(in ctx, target, entityType, condition, dim, dontNeedAlias: false);
@@ -1568,7 +1582,10 @@ internal static class SqlSourceRenderer
     {
         using var visitor = ctx.CreateWhereVisitor(entityType, dim, dontNeedAlias);
         visitor.PrimaryJoinParameter = primaryJoinParameter;
-        if (!IrSqlCompiler.TryEmit(visitor, condition, predicate: true))
+        var whereAnalysis = AnalysisOf(in ctx);
+        if (!(whereAnalysis is not null
+            && whereAnalysis.TryGetWhereCursor(condition, out var wc)
+            && IrSqlCompiler.TryEmitFromCursor(visitor, whereAnalysis, wc, predicate: true)))
             visitor.VisitCondition(condition);
 
         // In parameter mode nothing is emitted (the walk still collects parameters); otherwise the
@@ -1654,7 +1671,9 @@ internal static class SqlSourceRenderer
         // An ORDER BY expression can reference joined tables, so columns must keep their table alias
         // (otherwise a column name shared by two joined tables is ambiguous).
         using var visitor = ctx.CreateColumnVisitor(entityType, dim, dontNeedAlias);
-        if (!IrSqlCompiler.TryEmit(visitor, sorting, predicate: false))
+        if (!(AnalysisOf(in ctx) is { } sortAnalysis
+            && sortAnalysis.TryGetSortingCursor(sorting, out var sortCursor)
+            && IrSqlCompiler.TryEmitFromCursor(visitor, sortAnalysis, sortCursor, predicate: false)))
             visitor.Visit(sorting);
 
         if (ctx.ParamMode) return string.Empty;
@@ -1665,7 +1684,9 @@ internal static class SqlSourceRenderer
     internal static string MakeArrayJoin(in SqlBuildContext ctx, Type entityType, Expression expression)
     {
         using var visitor = ctx.CreateColumnVisitor(entityType, 0, dontNeedAlias: false);
-        if (!IrSqlCompiler.TryEmit(visitor, expression, predicate: false))
+        if (!(AnalysisOf(in ctx) is { } arrayJoinAnalysis
+            && arrayJoinAnalysis.TryGetArrayJoinCursor(expression, out var arrayJoinCursor)
+            && IrSqlCompiler.TryEmitFromCursor(visitor, arrayJoinAnalysis, arrayJoinCursor, predicate: false)))
             visitor.Visit(expression);
 
         if (ctx.ParamMode) return string.Empty;
@@ -1705,7 +1726,26 @@ internal static class SqlSourceRenderer
         }
 
         if (!emittedFromResult
-            && (selExp.Expression is not { } expression || !IrSqlCompiler.TryEmit(visitor, expression, predicate: false)))
+            && selExp.Expression is { } columnExpression)
+        {
+            var columnAnalysisNow = AnalysisOf(in ctx);
+            var emitted = false;
+            if (columnAnalysisNow is not null && selectList
+                && columnAnalysisNow.Result is { } resultNow
+                && (uint)selExp.Index < (uint)resultNow.ColumnCursors.Length
+                && resultNow.ColumnCursors[selExp.Index] is { } columnCursorNow)
+            {
+                emitted = IrSqlCompiler.TryEmitFromCursor(visitor, columnAnalysisNow, resultNow.ColumnProgram, columnCursorNow, predicate: false);
+            }
+            if (!emitted && columnAnalysisNow is not null
+                && columnAnalysisNow.TryGetExpression(columnExpression, out var locatorCursor))
+            {
+                emitted = IrSqlCompiler.TryEmitFromCursor(visitor, columnAnalysisNow, locatorCursor, predicate: false);
+            }
+            if (!emitted)
+                visitor.Visit(columnExpression);
+        }
+        else if (!emittedFromResult)
             visitor.Visit(selExp.Expression);
 
         if (ctx.ParamMode) return (false, string.Empty);

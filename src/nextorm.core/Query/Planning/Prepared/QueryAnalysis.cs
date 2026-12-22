@@ -138,6 +138,24 @@ internal sealed class QueryAnalysis
     internal object?[] Handles { get; }
     internal MemberExpression[] SlotSources { get; }
     private readonly ShapeTokenWriter.ExpressionRoot[] _expressions;
+
+    // The command whose preparation built this analysis. Carried as analysis context (issue
+    // #549) so the compiler never needs a QueryProvider-as-QueryCommand cast for emission
+    // inputs; diagnostics and slot-source evaluation read execution context from here.
+    internal QueryCommand CommandRef { get; }
+
+    // Role-resolved root cursors (issue #549): computed once at preparation by matching the
+    // clause expressions of Roots against the registered expression roots, so compilation
+    // positions itself by cursor index/role without authored-expression keys.
+    internal PackedShapeTokens.Cursor? WhereCursor { get; private set; }
+    internal PackedShapeTokens.Cursor? PreWhereCursor { get; private set; }
+    internal PackedShapeTokens.Cursor? TopKCursor { get; private set; }
+    internal PackedShapeTokens.Cursor? XmlNodesCursor { get; private set; }
+    internal PackedShapeTokens.Cursor?[] SortingCursors { get; private set; } = [];
+    internal PackedShapeTokens.Cursor?[] ArrayJoinCursors { get; private set; } = [];
+    internal PackedShapeTokens.Cursor?[] TableFunctionArgCursors { get; private set; } = [];
+    internal PackedShapeTokens.Cursor? PivotAggregateCursor { get; private set; }
+    internal PackedShapeTokens.Cursor? PivotForCursor { get; private set; }
     private readonly Dictionary<int, ParameterSource>? _computedSources;
     internal Dictionary<int, int[]> ComputedBindingSlots { get; } = [];
     private readonly Dictionary<int, ParameterSource>? _convertedBranchSources;
@@ -177,6 +195,111 @@ internal sealed class QueryAnalysis
         }
         cursor = default;
         return false;
+    }
+
+    private PackedShapeTokens.Cursor? CursorOf(Expression? source)
+    {
+        if (source is null)
+            return null;
+        foreach (ref readonly var root in _expressions.AsSpan())
+        {
+            if (ReferenceEquals(root.Source, source))
+                return root.Start;
+        }
+        return null;
+    }
+
+    internal bool TryGetSortingCursor(Expression sorting, out PackedShapeTokens.Cursor cursor)
+    {
+        if (Roots.Sorting is { } items)
+        {
+            for (var i = 0; i < items.Length; i++)
+            {
+                if (ReferenceEquals(items[i].PreparedExpression, sorting) && i < SortingCursors.Length && SortingCursors[i] is { } found)
+                {
+                    cursor = found;
+                    return true;
+                }
+            }
+        }
+        return TryGetExpression(sorting, out cursor);
+    }
+
+    internal bool TryGetArrayJoinCursor(Expression expression, out PackedShapeTokens.Cursor cursor)
+    {
+        if (Roots.ArrayJoinExpressions is { } items)
+        {
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (ReferenceEquals(items[i], expression) && i < ArrayJoinCursors.Length && ArrayJoinCursors[i] is { } found)
+                {
+                    cursor = found;
+                    return true;
+                }
+            }
+        }
+        return TryGetExpression(expression, out cursor);
+    }
+
+    // Hybrid clause-cursor resolution (issue #549): role cursors precomputed at preparation
+    // are authoritative; identity fallback covers clause expressions rewritten during
+    // preparation (navigation expansion) whose registered root instance differs.
+    internal bool TryGetWhereCursor(System.Linq.Expressions.Expression condition, out PackedShapeTokens.Cursor cursor)
+    {
+        if (ReferenceEquals(condition, Roots.Where) && WhereCursor is { } where)
+        {
+            cursor = where;
+            return true;
+        }
+        if (ReferenceEquals(condition, Roots.PreWhere) && PreWhereCursor is { } preWhere)
+        {
+            cursor = preWhere;
+            return true;
+        }
+        return TryGetExpression(condition, out cursor);
+    }
+
+    internal bool TryGetPivotCursor(System.Linq.Expressions.Expression expression, out PackedShapeTokens.Cursor cursor)
+    {
+        if (ReferenceEquals(expression, Roots.From?.Pivot?.AggregateColumn) && PivotAggregateCursor is { } aggregate)
+        {
+            cursor = aggregate;
+            return true;
+        }
+        if (ReferenceEquals(expression, Roots.From?.Pivot?.ForColumn) && PivotForCursor is { } forColumn)
+        {
+            cursor = forColumn;
+            return true;
+        }
+        return TryGetExpression(expression, out cursor);
+    }
+
+    private void ResolveRoleCursors()
+    {
+        WhereCursor = CursorOf(Roots.Where);
+        PreWhereCursor = CursorOf(Roots.PreWhere);
+        TopKCursor = CursorOf(Roots.From?.TableFunction?.ApproximateTopK);
+        PivotAggregateCursor = CursorOf(Roots.From?.Pivot?.AggregateColumn);
+        PivotForCursor = CursorOf(Roots.From?.Pivot?.ForColumn);
+        XmlNodesCursor = CursorOf(Roots.From?.XmlNodes?.Operand);
+        if (Roots.Sorting is { Length: > 0 } sorting)
+        {
+            SortingCursors = new PackedShapeTokens.Cursor?[sorting.Length];
+            for (var i = 0; i < sorting.Length; i++)
+                SortingCursors[i] = CursorOf(sorting[i].PreparedExpression);
+        }
+        if (Roots.ArrayJoinExpressions is { Count: > 0 } arrayJoins)
+        {
+            ArrayJoinCursors = new PackedShapeTokens.Cursor?[arrayJoins.Count];
+            for (var i = 0; i < arrayJoins.Count; i++)
+                ArrayJoinCursors[i] = CursorOf(arrayJoins[i]);
+        }
+        if (Roots.From?.TableFunction?.Arguments is { Count: > 0 } arguments)
+        {
+            TableFunctionArgCursors = new PackedShapeTokens.Cursor?[arguments.Count];
+            for (var i = 0; i < arguments.Count; i++)
+                TableFunctionArgCursors[i] = CursorOf(arguments[i]);
+        }
     }
 
     internal bool TryGetSlot(MemberExpression node, out int slot)
@@ -299,6 +422,7 @@ internal sealed class QueryAnalysis
 
     internal QueryAnalysis(QueryCommand command, ShapeTokenWriter writer, bool complete)
     {
+        CommandRef = command;
         Roots = new QueryIrCommand(command);
         _singleRow = command.SingleRow;
         _resultType = command.ResultType;
@@ -354,6 +478,7 @@ internal sealed class QueryAnalysis
         HasScalarInValuesInKeyedPredicate = writer.HasScalarInValuesInKeyedPredicate;
         Captures = writer.TakeCaptures(0) ?? [];
         _expressions = writer.Roots?.ToArray() ?? [];
+        ResolveRoleCursors();
         BuildComputedBindingSlots();
         SlotSources = writer.SlotSources.ToArray();
         Handles = writer.HandleCount == 0 ? [] : new object?[writer.HandleCount];
