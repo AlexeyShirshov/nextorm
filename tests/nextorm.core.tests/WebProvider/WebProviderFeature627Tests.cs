@@ -1,18 +1,37 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.OData;
 using NextORM.Core.Repositories;
 
 namespace NextORM.Core.Tests.WebProvider;
 
 /// <summary>
-/// #627 OData arm: direct xUnit evidence for the QFN-002, QLN-001,
+/// #627 OData arm: direct xUnit evidence for the QCC-002, QFN-002, QLN-001,
 /// QLN-002, DCX-001 and DCX-002 pairs against the local HTTP OData service.
-/// (QCC-002-ODATA is blocked: the <c>??</c> translation renders an OData
-/// <c>case(...)</c> filter that the local service rejects with HTTP 400.)
 /// </summary>
 public sealed class WebProviderFeature627Tests(ITestOutputHelper output)
 {
+    [Fact]
+    public async Task Qcc002Odata_NullablePropertyCoalesceFilter_IsEvaluatedByTheService()
+    {
+        await using var service = await ODataService.Start(output, ODataVersion.V401);
+        using var context = new DataContextBuilder().UseOData(service.Root, new Version(4, 1)).CreateDataContext();
+        var token = TestContext.Current.CancellationToken;
+
+        var titles = await context.From<ODataOrder>()
+            .Where(order => (order.Title ?? "orange") == "orange")
+            .Select(order => order.Key)
+            .ToListAsync(token);
+        titles.Should().Equal(4);
+
+        var keys = await context.From<ODataOrder>()
+            .Where(order => (order.Total ?? 40m) == 40m)
+            .Select(order => order.Key)
+            .ToListAsync(token);
+        keys.Should().Equal(4);
+    }
+
     [Fact]
     public async Task Qfn002Odata_AvgOnIntegerField_ReturnsAFractionalMean()
     {

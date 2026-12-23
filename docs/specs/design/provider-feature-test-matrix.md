@@ -29,10 +29,10 @@
 | [ClickHouse](#clickhouse-ch) | 74 | 57 | 3 | 14 |
 | [MongoDB](#mongodb-mongo) | 19 | 12 | 0 | 7 |
 | [Valkey Search](#valkey-search-valkey) | 21 | 11 | 1 | 9 |
-| [OData](#odata-odata) | 21 | 14 | 1 | 6 |
+| [OData](#odata-odata) | 21 | 15 | 1 | 5 |
 | [CSV/XLSX](#csvxlsx-file) | 18 | 8 | 6 | 4 |
 | [In-memory](#in-memory-mem) | 36 | 28 | 0 | 8 |
-| **Всего** | **690** | **510** | **35** | **145** |
+| **Всего** | **690** | **511** | **35** | **144** |
 
 ## SQLite (`SQLITE`)
 
@@ -711,7 +711,7 @@
 | Код | Фича | Вид проверки | Тест |
 | --- | --- | --- | --- |
 | <a id="qcc-001-odata"></a>[`QCC-001-ODATA`](../../ru/features/provider-registry.md#qcc-001-odata) | Фильтр `Where` по сравнению свойства со значением | Локальный HTTP-сервис | [`DataContextTranslatesStandardCommandsAndNestedEagerLoads`](../../../tests/nextorm.core.tests/WebProvider/WebContextTests.cs#L371) |
-| <a id="qcc-002-odata"></a>[`QCC-002-ODATA`](../../ru/features/provider-registry.md#qcc-002-odata) | Фильтр с `??` над nullable-свойством | Не сопоставлен | — |
+| <a id="qcc-002-odata"></a>[`QCC-002-ODATA`](../../ru/features/provider-registry.md#qcc-002-odata) | Фильтр с `??` над nullable-свойством | Локальный HTTP-сервис | [`Qcc002Odata_NullablePropertyCoalesceFilter_IsEvaluatedByTheService`](../../../tests/nextorm.core.tests/WebProvider/WebProviderFeature627Tests.cs#L16) |
 | <a id="qcc-003-odata"></a>[`QCC-003-ODATA`](../../ru/features/provider-registry.md#qcc-003-odata) | Проекция `Select` сопоставленных свойств | Локальный HTTP-сервис | [`DataContextTranslatesStandardCommandsAndNestedEagerLoads`](../../../tests/nextorm.core.tests/WebProvider/WebContextTests.cs#L371) |
 | <a id="qcc-004-odata"></a>[`QCC-004-ODATA`](../../ru/features/provider-registry.md#qcc-004-odata) | Сортировка `OrderBy` по сопоставленному полю | Локальный HTTP-сервис | [`DataContextTranslatesStandardCommandsAndNestedEagerLoads`](../../../tests/nextorm.core.tests/WebProvider/WebContextTests.cs#L371) |
 | <a id="qcc-005-odata"></a>[`QCC-005-ODATA`](../../ru/features/provider-registry.md#qcc-005-odata) | Пагинация `Offset` + `Limit` | Локальный HTTP-сервис | [`DataContextTranslatesStandardCommandsAndNestedEagerLoads`](../../../tests/nextorm.core.tests/WebProvider/WebContextTests.cs#L371) |
