@@ -28,11 +28,11 @@
 | [MariaDB](#mariadb-mariadb) | 85 | 54 | 6 | 25 |
 | [ClickHouse](#clickhouse-ch) | 74 | 57 | 3 | 14 |
 | [MongoDB](#mongodb-mongo) | 19 | 19 | 0 | 0 |
-| [Valkey Search](#valkey-search-valkey) | 21 | 19 | 1 | 1 |
+| [Valkey Search](#valkey-search-valkey) | 21 | 20 | 1 | 0 |
 | [OData](#odata-odata) | 21 | 14 | 1 | 6 |
 | [CSV/XLSX](#csvxlsx-file) | 18 | 8 | 6 | 4 |
 | [In-memory](#in-memory-mem) | 36 | 28 | 0 | 8 |
-| **Всего** | **690** | **525** | **35** | **130** |
+| **Всего** | **690** | **526** | **35** | **129** |
 
 ## SQLite (`SQLITE`)
 
@@ -698,7 +698,7 @@
 | <a id="qln-001-valkey"></a>[`QLN-001-VALKEY`](../../ru/features/provider-registry.md#qln-001-valkey) | `AsQueryable().Where().Select()` с простой проекцией | Контракт API | [`Qln001_AsQueryableWhereSelect`](../../../tests/nextorm.valkey.tests/ValkeyFeaturePairTests.cs#L59). Подставной транспорт сверяет запрос LINQ-провайдера. |
 | <a id="qln-002-valkey"></a>[`QLN-002-VALKEY`](../../ru/features/provider-registry.md#qln-002-valkey) | `IRepository<T>` как корень простого LINQ-запроса | Контракт API | [`Qln002_RepositoryRootLinq`](../../../tests/nextorm.valkey.tests/ValkeyFeaturePairTests.cs#L74). Репозиторий как корень LINQ через подставной транспорт. |
 | <a id="dcx-001-valkey"></a>[`DCX-001-VALKEY`](../../ru/features/provider-registry.md#dcx-001-valkey) | Контекст `IDataContext` и освобождение ресурсов | Контракт API | [`Dcx001_DisposeBlocksFurtherQueries`](../../../tests/nextorm.valkey.tests/ValkeyFeaturePairTests.cs#L90). После `Dispose`/`DisposeAsync` запросы отклоняются до транспорта. |
-| <a id="dcx-002-valkey"></a>[`DCX-002-VALKEY`](../../ru/features/provider-registry.md#dcx-002-valkey) | Регистрация `IDataContext` в DI | Не сопоставлен | — |
+| <a id="dcx-002-valkey"></a>[`DCX-002-VALKEY`](../../ru/features/provider-registry.md#dcx-002-valkey) | Регистрация `IDataContext` в DI | Результат на БД | [`Dcx002_DiRegistrationResolvesValkeyContextScoped`](../../../tests/nextorm.valkey.integration.tests/Live/LiveSearchTests.cs#L268). Публичный ctor `ValkeyDataContext(GlideClient, bool)` зарегистрирован scoped-фабрикой `IDataContext`: разрешение, lifetime в scope, live-запрос и disposal по концу scope. |
 | <a id="dmp-001-valkey"></a>[`DMP-001-VALKEY`](../../ru/features/provider-registry.md#dmp-001-valkey) | Привязка сопоставленных свойств CLR к данным | Результат на БД | [`NumericPredicateUsesIndexedDoubleBoundaryAndMapsStoredFields`](../../../tests/nextorm.valkey.integration.tests/Live/LiveSearchTests.cs#L110) |
 | <a id="dmp-002-valkey"></a>[`DMP-002-VALKEY`](../../ru/features/provider-registry.md#dmp-002-valkey) | Переименование поля источника в метаданных | Результат на БД | [`NumericPredicateUsesIndexedDoubleBoundaryAndMapsStoredFields`](../../../tests/nextorm.valkey.integration.tests/Live/LiveSearchTests.cs#L110). Теория проверяет HASH и JSON. |
 | <a id="spe-001-valkey"></a>[`SPE-001-VALKEY`](../../ru/features/provider-registry.md#spe-001-valkey) | Роли планирования и выполнения `IDataContext` | Контракт API | [`Spe001_DataContextRolesPrepareAndExecute`](../../../tests/nextorm.valkey.tests/ValkeyFeaturePairTests.cs#L115). Подготовка через роли `IDataContext` (включая политику `None`) и выполнение подготовленной команды через подставной транспорт. |
