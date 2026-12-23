@@ -29,10 +29,10 @@
 | [ClickHouse](#clickhouse-ch) | 74 | 57 | 3 | 14 |
 | [MongoDB](#mongodb-mongo) | 19 | 12 | 0 | 7 |
 | [Valkey Search](#valkey-search-valkey) | 21 | 11 | 1 | 9 |
-| [OData](#odata-odata) | 21 | 15 | 1 | 5 |
-| [CSV/XLSX](#csvxlsx-file) | 18 | 8 | 6 | 4 |
-| [In-memory](#in-memory-mem) | 36 | 28 | 0 | 8 |
-| **Всего** | **690** | **511** | **35** | **144** |
+| [OData](#odata-odata) | 21 | 20 | 1 | 0 |
+| [CSV/XLSX](#csvxlsx-file) | 18 | 12 | 6 | 0 |
+| [In-memory](#in-memory-mem) | 36 | 36 | 0 | 0 |
+| **Всего** | **690** | **528** | **35** | **127** |
 
 ## SQLite (`SQLITE`)
 
@@ -720,11 +720,11 @@
 | <a id="qex-002-odata"></a>[`QEX-002-ODATA`](../../ru/features/provider-registry.md#qex-002-odata) | Буферизованное чтение `ToListAsync` | Локальный HTTP-сервис | [`DataContextTranslatesStandardCommandsAndNestedEagerLoads`](../../../tests/nextorm.core.tests/WebProvider/WebContextTests.cs#L371) |
 | <a id="qex-003-odata"></a>[`QEX-003-ODATA`](../../ru/features/provider-registry.md#qex-003-odata) | Асинхронное перечисление `ToAsyncEnumerable` | Локальный HTTP-сервис | [`DataContextStreamsPagesAndReusesPreparedCommandsWithCurrentFilters`](../../../tests/nextorm.core.tests/WebProvider/WebContextTests.cs#L440) |
 | <a id="qfn-001-odata"></a>[`QFN-001-ODATA`](../../ru/features/provider-registry.md#qfn-001-odata) | `SqlFunctions.Sql.count()` без `GroupBy` и пагинации | Локальный HTTP-сервис | [`StandardBatchBuilderSendsReadQueriesInOneODataRequest`](../../../tests/nextorm.core.tests/WebProvider/WebContextTests.cs#L80). Проверяет числовой результат `Sql.count()` в фильтрованном запросе внутри `$batch`. |
-| <a id="qfn-002-odata"></a>[`QFN-002-ODATA`](../../ru/features/provider-registry.md#qfn-002-odata) | `SqlFunctions.Sql.avg(x)` по числовому полю | Локальный HTTP-сервис | [`Qfn002Odata_AvgOnIntegerField_ReturnsAFractionalMean`](../../../tests/nextorm.core.tests/WebProvider/WebProviderFeature627Tests.cs#L17) |
-| <a id="qln-001-odata"></a>[`QLN-001-ODATA`](../../ru/features/provider-registry.md#qln-001-odata) | `AsQueryable().Where().Select()` с простой проекцией | Локальный HTTP-сервис | [`Qln001Odata_AsQueryableWhereSelect_ProjectsMappedRows`](../../../tests/nextorm.core.tests/WebProvider/WebProviderFeature627Tests.cs#L32) |
-| <a id="qln-002-odata"></a>[`QLN-002-ODATA`](../../ru/features/provider-registry.md#qln-002-odata) | `IRepository<T>` как корень простого LINQ-запроса | Локальный HTTP-сервис | [`Qln002Odata_RepositoryAsQueryableRoot_ProjectsMappedRows`](../../../tests/nextorm.core.tests/WebProvider/WebProviderFeature627Tests.cs#L54) |
-| <a id="dcx-001-odata"></a>[`DCX-001-ODATA`](../../ru/features/provider-registry.md#dcx-001-odata) | Контекст `IDataContext` и освобождение ресурсов | Локальный HTTP-сервис | [`Dcx001Odata_DisposedContext_RejectsFurtherQueries`](../../../tests/nextorm.core.tests/WebProvider/WebProviderFeature627Tests.cs#L78) |
-| <a id="dcx-002-odata"></a>[`DCX-002-ODATA`](../../ru/features/provider-registry.md#dcx-002-odata) | Регистрация `IDataContext` в DI | Локальный HTTP-сервис | [`Dcx002Odata_DiRegistration_ResolvesAScopedContextThatQueries`](../../../tests/nextorm.core.tests/WebProvider/WebProviderFeature627Tests.cs#L126) |
+| <a id="qfn-002-odata"></a>[`QFN-002-ODATA`](../../ru/features/provider-registry.md#qfn-002-odata) | `SqlFunctions.Sql.avg(x)` по числовому полю | Локальный HTTP-сервис | [`Qfn002Odata_AvgOnIntegerField_ReturnsAFractionalMean`](../../../tests/nextorm.core.tests/WebProvider/WebProviderFeature627Tests.cs#L36) |
+| <a id="qln-001-odata"></a>[`QLN-001-ODATA`](../../ru/features/provider-registry.md#qln-001-odata) | `AsQueryable().Where().Select()` с простой проекцией | Локальный HTTP-сервис | [`Qln001Odata_AsQueryableWhereSelect_ProjectsMappedRows`](../../../tests/nextorm.core.tests/WebProvider/WebProviderFeature627Tests.cs#L51) |
+| <a id="qln-002-odata"></a>[`QLN-002-ODATA`](../../ru/features/provider-registry.md#qln-002-odata) | `IRepository<T>` как корень простого LINQ-запроса | Локальный HTTP-сервис | [`Qln002Odata_RepositoryAsQueryableRoot_ProjectsMappedRows`](../../../tests/nextorm.core.tests/WebProvider/WebProviderFeature627Tests.cs#L73) |
+| <a id="dcx-001-odata"></a>[`DCX-001-ODATA`](../../ru/features/provider-registry.md#dcx-001-odata) | Контекст `IDataContext` и освобождение ресурсов | Локальный HTTP-сервис | [`Dcx001Odata_DisposedContext_RejectsFurtherQueries`](../../../tests/nextorm.core.tests/WebProvider/WebProviderFeature627Tests.cs#L97) |
+| <a id="dcx-002-odata"></a>[`DCX-002-ODATA`](../../ru/features/provider-registry.md#dcx-002-odata) | Регистрация `IDataContext` в DI | Локальный HTTP-сервис | [`Dcx002Odata_DiRegistration_ResolvesAScopedContextThatQueries`](../../../tests/nextorm.core.tests/WebProvider/WebProviderFeature627Tests.cs#L145) |
 | <a id="dcx-003-odata"></a>[`DCX-003-ODATA`](../../ru/features/provider-registry.md#dcx-003-odata) | Настройка источника через `DataContextBuilder` | Локальный HTTP-сервис | [`DataContextTranslatesStandardCommandsAndNestedEagerLoads`](../../../tests/nextorm.core.tests/WebProvider/WebContextTests.cs#L371) |
 | <a id="dmp-001-odata"></a>[`DMP-001-ODATA`](../../ru/features/provider-registry.md#dmp-001-odata) | Привязка сопоставленных свойств CLR к данным | Локальный HTTP-сервис | [`DataContextTranslatesStandardCommandsAndNestedEagerLoads`](../../../tests/nextorm.core.tests/WebProvider/WebContextTests.cs#L371) |
 | <a id="dmp-002-odata"></a>[`DMP-002-ODATA`](../../ru/features/provider-registry.md#dmp-002-odata) | Переименование поля источника в метаданных | Локальный HTTP-сервис | [`DataContextTranslatesStandardCommandsAndNestedEagerLoads`](../../../tests/nextorm.core.tests/WebProvider/WebContextTests.cs#L371) |
