@@ -22,9 +22,9 @@
 | --- | ---: | ---: | ---: | ---: |
 | [SQLite](#sqlite-sqlite) | 86 | 81 | 5 | 0 |
 | [libSQL](#libsql-libsql) | 62 | 14 | 2 | 46 |
-| [PostgreSQL](#postgresql-pg) | 94 | 89 | 4 | 1 |
-| [SQL Server](#sql-server-mssql) | 91 | 87 | 3 | 1 |
-| [MySQL](#mysql-mysql) | 83 | 78 | 4 | 1 |
+| [PostgreSQL](#postgresql-pg) | 94 | 90 | 4 | 0 |
+| [SQL Server](#sql-server-mssql) | 91 | 88 | 3 | 0 |
+| [MySQL](#mysql-mysql) | 83 | 79 | 4 | 0 |
 | [MariaDB](#mariadb-mariadb) | 85 | 54 | 6 | 25 |
 | [ClickHouse](#clickhouse-ch) | 74 | 57 | 3 | 14 |
 | [MongoDB](#mongodb-mongo) | 19 | 12 | 0 | 7 |
@@ -32,7 +32,7 @@
 | [OData](#odata-odata) | 21 | 14 | 1 | 6 |
 | [CSV/XLSX](#csvxlsx-file) | 18 | 8 | 6 | 4 |
 | [In-memory](#in-memory-mem) | 36 | 28 | 0 | 8 |
-| **Всего** | **690** | **533** | **35** | **122** |
+| **Всего** | **690** | **536** | **35** | **119** |
 
 ## SQLite (`SQLITE`)
 
@@ -241,7 +241,7 @@
 | <a id="qfn-006-pg"></a>[`QFN-006-PG`](../../ru/features/provider-registry.md#qfn-006-pg) | `SqlFunctions.Sql.string_agg` | Генерация SQL | [`StringAgg_WithFilter_ShouldEmitFilterClause`](../../../tests/nextorm.postgres.tests/SqlGeneration/SqlGenerationTests.cs#L1717) |
 | <a id="qln-001-pg"></a>[`QLN-001-PG`](../../ru/features/provider-registry.md#qln-001-pg) | `AsQueryable().Where().Select()` с простой проекцией | Результат на БД | [`NativeQueryableGroupsDistinctOnResultsAndExecutesTheExportedPlan`](../../../tests/nextorm.integration.tests/Postgres/BranchCoverage/PostgresPreparationDifferentialBranchCoverage4Tests.cs#L122) |
 | <a id="qln-002-pg"></a>[`QLN-002-PG`](../../ru/features/provider-registry.md#qln-002-pg) | `IRepository<T>` как корень простого LINQ-запроса | Результат на БД | [`Qln002_RepositoryRootFilteredProjectionMatchesControlAndDefers`](../../../tests/nextorm.integration.tests/I625/Issue625LiveBase.cs#L69) |
-| <a id="qln-003-pg"></a>[`QLN-003-PG`](../../ru/features/provider-registry.md#qln-003-pg) | LINQ `Join` по ключам двух сопоставленных источников | Не сопоставлен | — |
+| <a id="qln-003-pg"></a>[`QLN-003-PG`](../../ru/features/provider-registry.md#qln-003-pg) | LINQ `Join` по ключам двух сопоставленных источников | Результат на БД | [`Qln003_JoinBetweenRepositoriesMatchesControl`](../../../tests/nextorm.integration.tests/I625/Issue625LiveBase.cs#L108) |
 | <a id="qsl-001-pg"></a>[`QSL-001-PG`](../../ru/features/provider-registry.md#qsl-001-pg) | Сырой табличный источник `FromSql` | Результат на БД | [`RawSqlSource_JoinedToTypedSource_ShouldStitchMatchingRows`](../../../tests/nextorm.integration.tests/Postgres/BranchCoverage/PostgresDialectBranchCoverage3Tests.cs#L161) |
 | <a id="qsl-002-pg"></a>[`QSL-002-PG`](../../ru/features/provider-registry.md#qsl-002-pg) | Замена SQL типизированного запроса (`WithSql`) | Частичная проверка | [`LobStream_NonSingleColumnProjection_ShouldReleaseReaderAndKeepContextUsable`](../../../tests/nextorm.integration.tests/CommonTestSuite/Lob/CommonTestSuite.Lob.cs#L990). Проверяет, что подменённый SQL даёт форму с двумя колонками и вызывает отказ LOB-терминала. |
 | <a id="qsl-003-pg"></a>[`QSL-003-PG`](../../ru/features/provider-registry.md#qsl-003-pg) | SQL-параметры в `FromSql` | Генерация SQL | [`RawParameterAndFilterParameter_ShouldBothBePreserved`](../../../tests/nextorm.postgres.tests/SqlGeneration/Sources/RawSourceBindingSqlGenerationTests.cs#L188) |
@@ -340,7 +340,7 @@
 | <a id="qfn-006-mssql"></a>[`QFN-006-MSSQL`](../../ru/features/provider-registry.md#qfn-006-mssql) | `SqlFunctions.Sql.string_agg` | Генерация SQL | [`StringAgg_ShouldEmitAggregate`](../../../tests/nextorm.sqlserver.tests/SqlGeneration/SqlGenerationTests.cs#L2415) |
 | <a id="qln-001-mssql"></a>[`QLN-001-MSSQL`](../../ru/features/provider-registry.md#qln-001-mssql) | `AsQueryable().Where().Select()` с простой проекцией | Результат на БД | [`Qln001_AsQueryableWhereSelect_ReturnsFilteredProjection`](../../../tests/nextorm.integration.tests/I625/Issue625LiveBase.cs#L52) |
 | <a id="qln-002-mssql"></a>[`QLN-002-MSSQL`](../../ru/features/provider-registry.md#qln-002-mssql) | `IRepository<T>` как корень простого LINQ-запроса | Результат на БД | [`Qln002_RepositoryRootFilteredProjectionMatchesControlAndDefers`](../../../tests/nextorm.integration.tests/I625/Issue625LiveBase.cs#L69) |
-| <a id="qln-003-mssql"></a>[`QLN-003-MSSQL`](../../ru/features/provider-registry.md#qln-003-mssql) | LINQ `Join` по ключам двух сопоставленных источников | Не сопоставлен | — |
+| <a id="qln-003-mssql"></a>[`QLN-003-MSSQL`](../../ru/features/provider-registry.md#qln-003-mssql) | LINQ `Join` по ключам двух сопоставленных источников | Результат на БД | [`Qln003_JoinBetweenRepositoriesMatchesControl`](../../../tests/nextorm.integration.tests/I625/Issue625LiveBase.cs#L108) |
 | <a id="qsl-001-mssql"></a>[`QSL-001-MSSQL`](../../ru/features/provider-registry.md#qsl-001-mssql) | Сырой табличный источник `FromSql` | Результат на БД | [`RawSourceBinding_Unbound_ShouldReturnEveryRow`](../../../tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.RawSourceBinding.cs#L78) |
 | <a id="qsl-002-mssql"></a>[`QSL-002-MSSQL`](../../ru/features/provider-registry.md#qsl-002-mssql) | Замена SQL типизированного запроса (`WithSql`) | Частичная проверка | [`LobStream_NonSingleColumnProjection_ShouldReleaseReaderAndKeepContextUsable`](../../../tests/nextorm.integration.tests/CommonTestSuite/Lob/CommonTestSuite.Lob.cs#L990). Проверяет, что подменённый SQL даёт форму с двумя колонками и вызывает отказ LOB-терминала. |
 | <a id="qsl-003-mssql"></a>[`QSL-003-MSSQL`](../../ru/features/provider-registry.md#qsl-003-mssql) | SQL-параметры в `FromSql` | Генерация SQL | [`RawParameterAndFilterParameter_ShouldBothBePreserved`](../../../tests/nextorm.sqlserver.tests/SqlGeneration/Sources/RawSourceBindingSqlGenerationTests.cs#L188) |
@@ -434,7 +434,7 @@
 | <a id="qfn-006-mysql"></a>[`QFN-006-MYSQL`](../../ru/features/provider-registry.md#qfn-006-mysql) | `SqlFunctions.Sql.string_agg` | Результат на БД | [`StringAgg_ShouldConcatenateGroupValues`](../../../tests/nextorm.integration.tests/MySql/MySqlSpecificTests.cs#L132) |
 | <a id="qln-001-mysql"></a>[`QLN-001-MYSQL`](../../ru/features/provider-registry.md#qln-001-mysql) | `AsQueryable().Where().Select()` с простой проекцией | Результат на БД | [`Qln001_AsQueryableWhereSelect_ReturnsFilteredProjection`](../../../tests/nextorm.integration.tests/I625/Issue625LiveBase.cs#L52) |
 | <a id="qln-002-mysql"></a>[`QLN-002-MYSQL`](../../ru/features/provider-registry.md#qln-002-mysql) | `IRepository<T>` как корень простого LINQ-запроса | Результат на БД | [`Qln002_RepositoryRootFilteredProjectionMatchesControlAndDefers`](../../../tests/nextorm.integration.tests/I625/Issue625LiveBase.cs#L69) |
-| <a id="qln-003-mysql"></a>[`QLN-003-MYSQL`](../../ru/features/provider-registry.md#qln-003-mysql) | LINQ `Join` по ключам двух сопоставленных источников | Не сопоставлен | — |
+| <a id="qln-003-mysql"></a>[`QLN-003-MYSQL`](../../ru/features/provider-registry.md#qln-003-mysql) | LINQ `Join` по ключам двух сопоставленных источников | Результат на БД | [`Qln003_JoinBetweenRepositoriesMatchesControl`](../../../tests/nextorm.integration.tests/I625/Issue625LiveBase.cs#L108) |
 | <a id="qsl-001-mysql"></a>[`QSL-001-MYSQL`](../../ru/features/provider-registry.md#qsl-001-mysql) | Сырой табличный источник `FromSql` | Результат на БД | [`RawSourceBinding_Unbound_ShouldReturnEveryRow`](../../../tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.RawSourceBinding.cs#L78) |
 | <a id="qsl-002-mysql"></a>[`QSL-002-MYSQL`](../../ru/features/provider-registry.md#qsl-002-mysql) | Замена SQL типизированного запроса (`WithSql`) | Частичная проверка | [`LobStream_NonSingleColumnProjection_ShouldReleaseReaderAndKeepContextUsable`](../../../tests/nextorm.integration.tests/CommonTestSuite/Lob/CommonTestSuite.Lob.cs#L990). Проверяет, что подменённый SQL даёт форму с двумя колонками и вызывает отказ LOB-терминала. |
 | <a id="qsl-003-mysql"></a>[`QSL-003-MYSQL`](../../ru/features/provider-registry.md#qsl-003-mysql) | SQL-параметры в `FromSql` | Генерация SQL | [`RawParameterAndFilterParameter_ShouldBothBePreserved`](../../../tests/nextorm.mysql.tests/SqlGeneration/Sources/RawSourceBindingSqlGenerationTests.cs#L188) |
