@@ -68,3 +68,6 @@
 *REMOVED*static NextORM.Core.ReplaceConstantsExpressionVisitor.GetOuterRefMarkerCI(System.Type! type) -> System.Reflection.ConstructorInfo!
 *REMOVED*virtual NextORM.Core.SqlDialectBase.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
+NextORM.Core.InsertBuilder<TEntity>.InsertAcrossBuckets(int? parallelism = null) -> int
+NextORM.Core.InsertBuilder<TEntity>.InsertAcrossBucketsAsync(int? parallelism = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+NextORM.Core.InsertBuilder<TEntity>.ValuesAcrossBuckets(System.Collections.Generic.IEnumerable<TEntity>! entities) -> NextORM.Core.InsertBuilder<TEntity>!

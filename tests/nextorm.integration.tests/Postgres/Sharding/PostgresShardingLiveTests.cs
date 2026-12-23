@@ -97,6 +97,42 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
         }
     }
 
+    [Fact]
+    public void InsertAcrossBuckets_ShouldLandRowsInOwningShardDatabases()
+    {
+        try
+        {
+            var topology = CreateTopology();
+            using var context = CreateContext(topology);
+            Seed(topology);
+
+            var sameShard = FindTwoBucketsOfShard(topology, "shard-a");
+            var (tenantB, bucketB) = FindTenant(topology, "shard-b");
+            var rows = new[]
+            {
+                new ShardedRow { Id = 1, Tenant = sameShard[0].Tenant, Name = "a-1" },
+                new ShardedRow { Id = 2, Tenant = tenantB, Name = "b-1" },
+                new ShardedRow { Id = 3, Tenant = sameShard[1].Tenant, Name = "a-2" },
+                new ShardedRow { Id = 4, Tenant = sameShard[0].Tenant, Name = "a-1-again" },
+            };
+
+            var inserted = context.CreateInsertBuilder<ShardedRow>()
+                .ValuesAcrossBuckets(rows)
+                .InsertAcrossBuckets(parallelism: 2);
+
+            inserted.Should().Be(rows.Length);
+            CountIn(ShardADatabase, sameShard[0].Bucket).Should().Be(2L);
+            CountIn(ShardADatabase, sameShard[1].Bucket).Should().Be(1L);
+            CountIn(ShardBDatabase, bucketB).Should().Be(1L);
+            CountIn(ShardBDatabase, sameShard[0].Bucket).Should().Be(0L);
+            CountIn(ShardADatabase, bucketB).Should().Be(0L);
+        }
+        finally
+        {
+            DropShardDatabases();
+        }
+    }
+
     private static PostgresDataContext CreateContext(ShardTopology topology)
     {
         var context = new PostgresDataContext(new DataContextBuilder()
@@ -178,6 +214,23 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
         }
 
         throw new InvalidOperationException($"No tenant mapped to shard '{desiredShard}'.");
+    }
+
+    private static (string Tenant, int Bucket)[] FindTwoBucketsOfShard(ShardTopology topology, string desiredShard)
+    {
+        var router = new ShardRouter(topology);
+        var byBucket = new Dictionary<int, string>();
+        for (var index = 0; index < 10_000 && byBucket.Count < 2; index++)
+        {
+            var tenant = $"tenant-{index}";
+            var scope = router.ResolveShard(typeof(ShardedRow), [tenant]);
+            var bucket = int.Parse(scope.Key!, CultureInfo.InvariantCulture);
+            if (router.GetShard(bucket) == desiredShard)
+                byBucket.TryAdd(bucket, tenant);
+        }
+
+        byBucket.Count.Should().Be(2, "the test shard needs two buckets");
+        return [.. byBucket.OrderBy(static pair => pair.Key).Select(pair => (pair.Value, pair.Key))];
     }
 
     /// <summary>Creates every bucket table in both databases, so a missing row is a routing fact.</summary>
