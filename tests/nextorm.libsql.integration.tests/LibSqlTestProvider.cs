@@ -61,6 +61,13 @@ internal sealed class LibSqlTestProvider : ITestProvider
             using var db = (LibSqlDataContext)CreateContext();
             Run(db, "create table simple_entity (id integer primary key)");
             Run(db, "insert into simple_entity (id) values (1),(2),(3),(4),(5),(6),(7),(8),(9),(10)");
+            // Additive fixtures for the #620 QueryCommand pairs, identical rows to the SQLite seed
+            // (SqliteTestProvider): complex_entity drives joins/CTE/set-operations/JSON/CSV and
+            // avg_fixture drives the fractional-average case.
+            Run(db, "create table complex_entity (id integer primary key, nullableint int null, somestring varchar(100), tinyval tinyint not null, small smallint null, r real, d double, m numeric, dt datetime, onlydate date not null, b boolean, requiredstring text not null)");
+            Run(db, "insert into complex_entity (id, nullableint, somestring, tinyval, small, r, d, m, dt, onlydate, b, requiredstring) values (1, null, 'dadfasd', 2, 3, 4, 5, 6, '2023-01-01 10:00:00', '2023-01-01', 1, 'sdf'), (2, 1, 'xxx', 2, 3, 4, 5, 6, '2023-01-01 00:00:00', '2023-01-01', 0, 'asdfgoi'), (3, 1, null, 2, 3, null, 5, 6, '2023-01-01 00:00:00', '2023-01-01', 0, '34mfs')");
+            Run(db, "create table avg_fixture (id integer primary key, b integer not null, s integer not null, i integer not null, l integer not null, nb integer null, ns integer null, ni integer null, nl integer null)");
+            Run(db, "insert into avg_fixture (id, b, s, i, l, nb, ns, ni, nl) values (1, 1, 1, 1, 1, null, null, null, null), (2, 2, 2, 2, 2, 1, 1, 1, 1), (3, 1, 1, 1, 1, 2, 2, 2, 2), (4, 3, 3, 3, 3, 3, 3, 3, 3)");
             Run(db, "create table insert_entity (id integer primary key autoincrement, name text, age integer)");
             Run(db, "create table delete_entity (id integer primary key, name text, age integer)");
             _seeded = true;
