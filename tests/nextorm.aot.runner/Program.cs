@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
@@ -208,6 +209,100 @@ Run("publish-datacte", () =>
     var preCr2 = box.Reads;
     _ = pg.GetPreparedQueryCommand(cr2, false, true, CancellationToken.None);
     return $"dataCteLookup1={dcLookup1};dataCtePublish1={dcPublish1};dataCteLookup2={dcLookup2};dataCtePublish2={dcPublish2};cteReadLookup={crLookup};cteReadPublish={crPublish};cteReadHitLookup={pgCounter.Probes - p3};cteReadHitPublish={pgCounter.Publications - u3};dcReads={dcReads};crReadsMiss={crReads1};crReadsHit={box.Reads - preCr2}";
+});
+Run("publish-atomic-concurrent", () =>
+{
+    // #555 B2 EQUAL-LIVE (AOT arm): eight threads, own contexts on the same file,
+    // distinct marker thresholds, start-gate release. Publications counted by the
+    // PUBLIC preparation interceptor (no store delta); rows execute live per call.
+    var counter = new AtomicPrepCounter555();
+    using (var purgeCtx = new SqliteDataContext($"Data Source='{args[0]}';Default Timeout=30", new DataContextBuilder()))
+        purgeCtx.PurgeQueryCache();
+    var allIds = context.From<SimpleEntity>().OrderBy(x => x.Id).Select(x => x.Id).ToList();
+    const int n = 8;
+    using var gate = new ManualResetEventSlim(false);
+    var results = new string?[n];
+    var planRefs = new object?[n];
+    var tasks = new Task[n];
+    for (var i = 0; i < n; i++)
+    {
+        var idx = i;
+        tasks[idx] = Task.Run(() =>
+        {
+            using var c = new SqliteDataContext($"Data Source='{args[0]}';Default Timeout=30",
+                new DataContextBuilder().AddPreparationInterceptor(counter));
+            var box = new AtomicBox555 { Value = idx };
+            var cmd = (QueryCommand<int>)c.From<SimpleEntity>().Where(x => x.Id > box.Value).Select(x => x.Id);
+            gate.Wait();
+            var prep = c.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
+            var rows = c.ToList(prep, default(ReadOnlySpan<object?>));
+            planRefs[idx] = AtomicPlanRef555.Of(prep);
+            results[idx] = string.Join(",", rows);
+        });
+    }
+    gate.Set();
+    Task.WaitAll(tasks);
+    var capturedPublishTotal = counter.Publications;
+    var samePlanCaptured = planRefs.All(pr => ReferenceEquals(pr, planRefs[0]));
+    var rowsOk = true;
+    for (var i = 0; i < n; i++)
+    {
+        var expected = string.Join(",", allIds.Where(id => id > i));
+        if (results[i] != expected)
+            rowsOk = false;
+    }
+    using (var purgeCtx2 = new SqliteDataContext($"Data Source='{args[0]}';Default Timeout=30", new DataContextBuilder()))
+        purgeCtx2.PurgeQueryCache();
+    var literalRefs = new object?[4];
+    var literalBound = 0;
+    var litPub0 = counter.Publications;
+    var litTasks = new Task[4];
+    for (var i = 0; i < 4; i++)
+    {
+        var idx = i;
+        litTasks[idx] = Task.Run(() =>
+        {
+            using var c = new SqliteDataContext($"Data Source='{args[0]}';Default Timeout=30",
+                new DataContextBuilder().AddPreparationInterceptor(counter));
+            var cmd = (QueryCommand<int>)c.From<SimpleEntity>().Where(x => x.Id > 3).Select(x => x.Id);
+            var prep = c.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
+            if (prep.GetType().Name.StartsWith("BoundQueryInvocation", StringComparison.Ordinal))
+                Interlocked.Increment(ref literalBound);
+            literalRefs[idx] = prep;
+        });
+    }
+    Task.WaitAll(litTasks);
+    var literalSamePlan = literalRefs.All(p => ReferenceEquals(p, literalRefs[0]));
+    var literalPublishTotal = counter.Publications - litPub0;
+    return $"n={n};publishTotal={capturedPublishTotal};rowsOk={rowsOk};samePlanCaptured={samePlanCaptured};literalSamePlan={literalSamePlan};literalPublishTotal={literalPublishTotal};literalBound={literalBound};values={string.Join("|", results)}";
+});
+Run("publish-purge-republish", () =>
+{
+    // #555 B2 PURGE-NEXT + RC-2 (AOT arm): publish -> purge -> republish ->
+    // equal repeat hits without a second publication. Literal forms make the
+    // prepared object the plan itself (public holder identity, no reflection);
+    // per-call deltas via the public preparation interceptor.
+    var counter = new AtomicPrepCounter555();
+    using var pctx = new SqliteDataContext($"Data Source='{args[0]}';Default Timeout=30",
+        new DataContextBuilder().AddPreparationInterceptor(counter));
+    pctx.PurgeQueryCache();
+    var cmdA = (QueryCommand<int>)pctx.From<SimpleEntity>().Where(x => x.Id > 2).Select(x => x.Id);
+    var u0 = counter.Publications;
+    var prepA = pctx.GetPreparedQueryCommand(cmdA, false, true, CancellationToken.None);
+    var publishA = counter.Publications - u0;
+    var rowsA = string.Join(",", pctx.ToList(prepA, default(ReadOnlySpan<object?>)));
+    pctx.PurgeQueryCache();
+    var cmdB = (QueryCommand<int>)pctx.From<SimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id);
+    var u1 = counter.Publications;
+    var prepB = pctx.GetPreparedQueryCommand(cmdB, false, true, CancellationToken.None);
+    var publishB = counter.Publications - u1;
+    var rowsB = string.Join(",", pctx.ToList(prepB, default(ReadOnlySpan<object?>)));
+    var cmdC = (QueryCommand<int>)pctx.From<SimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id);
+    var u2 = counter.Publications;
+    var prepC = pctx.GetPreparedQueryCommand(cmdC, false, true, CancellationToken.None);
+    var publishC = counter.Publications - u2;
+    var rowsC = string.Join(",", pctx.ToList(prepC, default(ReadOnlySpan<object?>)));
+    return $"publishA={publishA};publishB={publishB};publishC={publishC};sameRefBC={ReferenceEquals(prepB, prepC)};rowsA={rowsA};rowsB={rowsB};rowsC={rowsC}";
 });
 Run("anonymous-projection", () =>
 {
@@ -1046,6 +1141,58 @@ public sealed class CountingBox
 {
     public int Reads;
     public int Value { get { Reads++; return 2; } }
+}
+
+/// <summary>Thread-safe public preparation counter for the #555 atomic-publication scenarios.</summary>
+public sealed class AtomicPrepCounter555 : IQueryPreparationInterceptor
+{
+    public int Publications;
+    public QueryPreparationEvents Events => QueryPreparationEvents.CacheProbe | QueryPreparationEvents.Publication | QueryPreparationEvents.Result;
+    public QueryPreparationEvents TimedEvents => QueryPreparationEvents.None;
+    public void OnPreparation(in QueryPreparationObservation observation)
+    {
+        if (observation.Event == QueryPreparationEvents.Publication)
+            Interlocked.Increment(ref Publications);
+    }
+}
+
+/// <summary>Per-call marker threshold for the #555 atomic-publication scenarios.</summary>
+public sealed class AtomicBox555
+{
+    public int Value;
+}
+
+/// <summary>
+/// #555 AOT-HOLDER: extracts the plan reference from a bound invocation so the
+/// concurrent captured group can prove one holder by reference. The dependency
+/// attributes root only this member (light rooting; whole-assembly rooting was
+/// abandoned after the publish died silently under memory pressure).
+/// </summary>
+public static class AtomicPlanRef555
+{
+    [DynamicDependency("get_Plan", "NextORM.Core.BoundQueryInvocation`1", "nextorm.core")]
+    public static object? Of(object prep)
+    {
+        var type = prep.GetType();
+        if (!type.Name.StartsWith("BoundQueryInvocation", StringComparison.Ordinal))
+            return prep;
+        try
+        {
+#pragma warning disable IL2075
+            var prop = type.GetProperty("Plan", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+#pragma warning restore IL2075
+            if (prop?.GetValue(prep) is { } plan)
+                return plan;
+#pragma warning disable IL2075
+            var field = type.GetField("<Plan>k__BackingField", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+#pragma warning restore IL2075
+            return field?.GetValue(prep) ?? prep;
+        }
+        catch
+        {
+            return prep;
+        }
+    }
 }
 
 public sealed class MatCtorDto
