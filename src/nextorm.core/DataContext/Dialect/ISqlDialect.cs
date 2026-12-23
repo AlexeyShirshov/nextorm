@@ -1095,6 +1095,17 @@ public interface ISqlDialect
     /// <summary>SQL type name used when a CLR conversion has to be rendered as a database cast.</summary>
     string MakeTypeName(Type type);
     /// <summary>
+    /// Renders the DDL storage type of a mapped column from its provider (storage) CLR type. This is
+    /// the column-type counterpart of <see cref="MakeTypeName"/> and the single storage-type map
+    /// migration generators use: where the cast map and the column map disagree (for example
+    /// PostgreSQL <c>uint</c> casts to <c>xid</c> but stores as <c>bigint</c>), generators must use
+    /// this member. The default unwraps <c>Nullable&lt;T&gt;</c> and delegates to
+    /// <see cref="MakeTypeName"/>.
+    /// </summary>
+    /// <param name="type">The provider (storage) CLR type of the column.</param>
+    /// <returns>The DDL column type name, without nullability decoration.</returns>
+    string MakeColumnType(Type type) => MakeTypeName(Nullable.GetUnderlyingType(type) ?? type);
+    /// <summary>
     /// Renders a SQL Server <c>TRY_CAST</c> of <paramref name="expression"/> to the SQL type that the
     /// closed target map assigns to <paramref name="targetType"/>: the value is SQL NULL when the
     /// conversion is invalid. Providers without the function keep the rejecting default here rather

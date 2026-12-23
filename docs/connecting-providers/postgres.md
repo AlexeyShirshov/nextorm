@@ -377,8 +377,9 @@ accepts the `FILTER` clause; the other functions are PostgreSQL-only.
 
 ## `*ALL` set operations and null ordering
 
-PostgreSQL is the only supported relational provider that implements `INTERSECT ALL` and `EXCEPT ALL`,
-so [`IntersectAll`](xref:NextORM.Core.QueryCommand`1.IntersectAll``1(NextORM.Core.QueryCommand{``0}))/[`ExceptAll`](xref:NextORM.Core.QueryCommand`1.ExceptAll``1(NextORM.Core.QueryCommand{``0})) render their SQL directly.
+On PostgreSQL, [`IntersectAll`](xref:NextORM.Core.QueryCommand`1.IntersectAll``1(NextORM.Core.QueryCommand{``0}))
+and [`ExceptAll`](xref:NextORM.Core.QueryCommand`1.ExceptAll``1(NextORM.Core.QueryCommand{``0})) render
+their SQL directly. See [support for the `All` variants on other providers](../guide/08-set-operations.md#intersectall-and-exceptall).
 
 ```csharp
 var q = a.Select(x => x.Id).IntersectAll(b.Select(x => x.Id));   // ... intersect all ...
@@ -498,6 +499,186 @@ See [Bulk insert](../guide/22-bulk-insert.md).
 | `DateTime.Now` / `UtcNow` | `now()` / `now() at time zone 'utc'` |
 | `ORDER BY` null placement (default) | nulls sort as the largest value, so `DESC` puts them first and `ASC` last |
 | Explicit NULL placement (`NullsPosition`) | native `NULLS FIRST`/`NULLS LAST` ([`SupportsNullsOrdering`](xref:NextORM.Core.ISqlDialect.SupportsNullsOrdering)) |
+
+## Supported features
+
+In the [provider feature registry](../features/provider-registry.md), `PG` identifies this provider.
+These tables list its supported features from the [feature matrix](../features/feature-matrix.md).
+For version and mode restrictions, see the [support requirements](../features/feature-matrix.md#support-requirements).
+
+### Query composition
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qcc-001-pg"></a>[`QCC-001-PG`](#qcc-001-pg) | [`Where` filter that compares a property to a value](../features/index.md#qcc-001) | [Find orders by status](../guide/03-filtering-where.md#find-orders-by-status) |
+| <a id="qcc-002-pg"></a>[`QCC-002-PG`](#qcc-002-pg) | [Filter using `??` on a nullable property](../features/index.md#qcc-002) | [COALESCE (??) and CAST](../scalar-functions/04-conditionals-and-conversion.md) |
+| <a id="qcc-003-pg"></a>[`QCC-003-PG`](#qcc-003-pg) | [`Select` projection of mapped properties](../features/index.md#qcc-003) | [Select the fields you need](../guide/02-projections.md#select-the-fields-you-need) |
+| <a id="qcc-004-pg"></a>[`QCC-004-PG`](#qcc-004-pg) | [`OrderBy` on a mapped field](../features/index.md#qcc-004) | [Sorting and paging](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-005-pg"></a>[`QCC-005-PG`](#qcc-005-pg) | [Pagination with `Offset` and `Limit`](../features/index.md#qcc-005) | [Sorting and paging](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-006-pg"></a>[`QCC-006-PG`](#qcc-006-pg) | [`INNER JOIN`](../features/index.md#qcc-006) | [Inner join](../guide/04-joins.md#inner-join) |
+| <a id="qcc-007-pg"></a>[`QCC-007-PG`](#qcc-007-pg) | [`LEFT JOIN`](../features/index.md#qcc-007) | [Outer joins](../guide/04-joins.md#outer-joins) |
+| <a id="qcc-008-pg"></a>[`QCC-008-PG`](#qcc-008-pg) | [`RIGHT JOIN`](../features/index.md#qcc-008) | [Outer joins](../guide/04-joins.md#outer-joins) |
+| <a id="qcc-009-pg"></a>[`QCC-009-PG`](#qcc-009-pg) | [`FULL JOIN`](../features/index.md#qcc-009) | [Outer joins](../guide/04-joins.md#outer-joins) |
+| <a id="qcc-010-pg"></a>[`QCC-010-PG`](#qcc-010-pg) | [`CROSS JOIN`](../features/index.md#qcc-010) | [Cross join](../guide/04-joins.md#cross-join) |
+| <a id="qcc-011-pg"></a>[`QCC-011-PG`](#qcc-011-pg) | [Group by a field and count rows in each group](../features/index.md#qcc-011) | [GroupBy](../guide/05-grouping-and-aggregates.md#groupby) |
+| <a id="qcc-012-pg"></a>[`QCC-012-PG`](#qcc-012-pg) | [Non-recursive CTE (`With`)](../features/index.md#qcc-012) | [Non-recursive CTE](../guide/10-cte.md#non-recursive-cte) |
+| <a id="qcc-013-pg"></a>[`QCC-013-PG`](#qcc-013-pg) | [Typed recursive CTE (`AsRecursiveCte`)](../features/index.md#qcc-013) | [Typed recursive CTE](../guide/10-cte.md#typed-recursive-cte) |
+| <a id="qcc-014-pg"></a>[`QCC-014-PG`](#qcc-014-pg) | [`Union` of two compatible queries](../features/index.md#qcc-014) | [Union and UnionAll](../guide/08-set-operations.md#union-and-unionall) |
+| <a id="qcc-015-pg"></a>[`QCC-015-PG`](#qcc-015-pg) | [`INTERSECT ALL` / `EXCEPT ALL`](../features/index.md#qcc-015) | [IntersectAll and ExceptAll](../guide/08-set-operations.md#intersectall-and-exceptall) |
+| <a id="qcc-016-pg"></a>[`QCC-016-PG`](#qcc-016-pg) | [`ROW_NUMBER()` with an `OVER` clause](../features/index.md#qcc-016) | [Row number over a partition](../guide/11-window-functions.md#row-number-over-a-partition) |
+| <a id="qcc-017-pg"></a>[`QCC-017-PG`](#qcc-017-pg) | [Named windows (`WINDOW`)](../features/index.md#qcc-017) | [Named windows](../guide/11-window-functions.md#named-windows) |
+| <a id="qcc-018-pg"></a>[`QCC-018-PG`](#qcc-018-pg) | [Nearest-vector search with `VectorSearch`](../features/index.md#qcc-018) | [Shared vector and search API](../guide/36-ai-and-vector-search.md#shared-vector-and-search-api) |
+| <a id="qcc-019-pg"></a>[`QCC-019-PG`](#qcc-019-pg) | [`UnionAll`](../features/index.md#qcc-019) | [Union and UnionAll](../guide/08-set-operations.md#union-and-unionall) |
+| <a id="qcc-020-pg"></a>[`QCC-020-PG`](#qcc-020-pg) | [`Intersect`](../features/index.md#qcc-020) | [Intersect and Except](../guide/08-set-operations.md#intersect-and-except) |
+| <a id="qcc-021-pg"></a>[`QCC-021-PG`](#qcc-021-pg) | [`Except`](../features/index.md#qcc-021) | [Intersect and Except](../guide/08-set-operations.md#intersect-and-except) |
+| <a id="qcc-022-pg"></a>[`QCC-022-PG`](#qcc-022-pg) | [`UnionBy`](../features/index.md#qcc-022) | [Keyed set operations (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#keyed-set-operations-unionby--intersectby--exceptby) |
+| <a id="qcc-023-pg"></a>[`QCC-023-PG`](#qcc-023-pg) | [`IntersectBy`](../features/index.md#qcc-023) | [Keyed set operations (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#keyed-set-operations-unionby--intersectby--exceptby) |
+| <a id="qcc-024-pg"></a>[`QCC-024-PG`](#qcc-024-pg) | [`ExceptBy`](../features/index.md#qcc-024) | [Keyed set operations (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#keyed-set-operations-unionby--intersectby--exceptby) |
+
+### Query execution
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qex-001-pg"></a>[`QEX-001-PG`](#qex-001-pg) | [Prepared typed query command](../features/index.md#qex-001) | [Explicit preparation](../engine/03-plan-cache-and-reuse.md#explicit-preparation) |
+| <a id="qex-002-pg"></a>[`QEX-002-PG`](#qex-002-pg) | [Buffered reads with `ToListAsync`](../features/index.md#qex-002) | [Terminals and their output shapes](../engine/02-execution-and-rows.md#terminals-and-their-output-shapes) |
+| <a id="qex-003-pg"></a>[`QEX-003-PG`](#qex-003-pg) | [Asynchronous enumeration with `ToAsyncEnumerable`](../features/index.md#qex-003) | [Terminals and their output shapes](../engine/02-execution-and-rows.md#terminals-and-their-output-shapes) |
+| <a id="qex-004-pg"></a>[`QEX-004-PG`](#qex-004-pg) | [Streaming JSON export with `WriteJson` (flat projection)](../features/index.md#qex-004) | [Streaming data to a Stream: overview](../guide/30-streaming-data.md#overview) |
+| <a id="qex-005-pg"></a>[`QEX-005-PG`](#qex-005-pg) | [Streaming CSV export with `WriteCsv` (flat projection)](../features/index.md#qex-005) | [Streaming data to a Stream: overview](../guide/30-streaming-data.md#overview) |
+| <a id="qex-006-pg"></a>[`QEX-006-PG`](#qex-006-pg) | [Binary stream for one column with `ToStream`](../features/index.md#qex-006) | [Terminals](../guide/28-large-objects.md#terminals) |
+| <a id="qex-007-pg"></a>[`QEX-007-PG`](#qex-007-pg) | [`ToDataReader` for multiple columns](../features/index.md#qex-007) | [Terminals](../guide/28-large-objects.md#terminals) |
+
+### Query functions
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qfn-001-pg"></a>[`QFN-001-PG`](#qfn-001-pg) | [`SqlFunctions.Sql.count()` without `GroupBy` or pagination](../features/index.md#qfn-001) | [Counting](../guide/05-grouping-and-aggregates.md#counting) |
+| <a id="qfn-002-pg"></a>[`QFN-002-PG`](#qfn-002-pg) | [`SqlFunctions.Sql.avg(x)` on a numeric field](../features/index.md#qfn-002) | [AVG result types and argument policy](../guide/05-grouping-and-aggregates.md#avg-result-types-and-argument-policy) |
+| <a id="qfn-003-pg"></a>[`QFN-003-PG`](#qfn-003-pg) | [Standard deviation with `SqlFunctions.Sql.stdev(x)`](../features/index.md#qfn-003) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-004-pg"></a>[`QFN-004-PG`](#qfn-004-pg) | [Variance with `SqlFunctions.Sql.var(x)`](../features/index.md#qfn-004) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-005-pg"></a>[`QFN-005-PG`](#qfn-005-pg) | [Date truncation with `SqlFunctions.Sql.date_trunc`](../features/index.md#qfn-005) | [Date truncation (PostgreSQL, SQL Server, ClickHouse)](../scalar-functions/03-date-and-time.md#date-truncation-postgresql-sql-server-clickhouse) |
+| <a id="qfn-006-pg"></a>[`QFN-006-PG`](#qfn-006-pg) | [`SqlFunctions.Sql.string_agg`](../features/index.md#qfn-006) | [String and array aggregates](../scalar-functions/05-aggregates.md) |
+
+### LINQ and repositories
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qln-001-pg"></a>[`QLN-001-PG`](#qln-001-pg) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-002-pg"></a>[`QLN-002-PG`](#qln-002-pg) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-003-pg"></a>[`QLN-003-PG`](#qln-003-pg) | [LINQ `Join` on keys from two mapped sources](../features/index.md#qln-003) | [Compose with standard operators](../guide/41-linq-provider.md#compose-with-standard-operators) |
+
+### SQL in queries
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="qsl-001-pg"></a>[`QSL-001-PG`](#qsl-001-pg) | [Raw SQL table source with `FromSql`](../features/index.md#qsl-001) | [Compositing raw SQL as a FROM source](../guide/14-raw-sql.md#compositing-raw-sql-as-a-from-source) |
+| <a id="qsl-002-pg"></a>[`QSL-002-PG`](#qsl-002-pg) | [Replace the SQL of a typed query with `WithSql`](../features/index.md#qsl-002) | [Raw SQL: overview](../guide/14-raw-sql.md#overview) |
+| <a id="qsl-003-pg"></a>[`QSL-003-PG`](#qsl-003-pg) | [SQL parameters in `FromSql`](../features/index.md#qsl-003) | [Raw SQL: overview](../guide/14-raw-sql.md#overview) |
+
+### Data contexts
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dcx-001-pg"></a>[`DCX-001-PG`](#dcx-001-pg) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-pg"></a>[`DCX-002-PG`](#dcx-002-pg) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-pg"></a>[`DCX-003-PG`](#dcx-003-pg) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-004-pg"></a>[`DCX-004-PG`](#dcx-004-pg) | [Application-supplied `DbConnection`](../features/index.md#dcx-004) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+
+### Data mapping
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dmp-001-pg"></a>[`DMP-001-PG`](#dmp-001-pg) | [Bind mapped CLR properties to data](../features/index.md#dmp-001) | [Entities and metadata: overview](../getting-started/03-entities-and-metadata.md#overview) |
+| <a id="dmp-002-pg"></a>[`DMP-002-PG`](#dmp-002-pg) | [Rename a source field in metadata](../features/index.md#dmp-002) | [Entities and metadata: attributes](../getting-started/03-entities-and-metadata.md#attributes) |
+| <a id="dmp-003-pg"></a>[`DMP-003-PG`](#dmp-003-pg) | [`MappingVariant` for a SQL source](../features/index.md#dmp-003) | [Runtime mapping variant: terms](../guide/33-runtime-mapping-variant.md#terms) |
+
+### Routing and sharding
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="drt-001-pg"></a>[`DRT-001-PG`](#drt-001-pg) | [Route queries by topology with `UseDataRouting`](../features/index.md#drt-001) | [Route by structure](../guide/34-routing-data-to-topologies.md#route-by-structure) |
+| <a id="drt-002-pg"></a>[`DRT-002-PG`](#drt-002-pg) | [Select a bucket by key with `WithShardKey` in a SQL context](../features/index.md#drt-002) | [Route a single row](../guide/35-sharding-and-horizontal-partitioning.md#route-a-single-row) |
+| <a id="drt-003-pg"></a>[`DRT-003-PG`](#drt-003-pg) | [Read across buckets with `AcrossBuckets`](../features/index.md#drt-003) | [Fan out over buckets](../guide/35-sharding-and-horizontal-partitioning.md#fan-out-over-buckets) |
+
+### Diagnostics and access policies
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dob-001-pg"></a>[`DOB-001-PG`](#dob-001-pg) | [Log executed SQL commands](../features/index.md#dob-001) | [Logging](../infrastructure/04-logging.md) |
+| <a id="dob-002-pg"></a>[`DOB-002-PG`](#dob-002-pg) | [Intercept commands with `IQueryInterceptor`](../features/index.md#dob-002) | [A query interceptor](../infrastructure/02-interceptors.md#a-query-interceptor) |
+| <a id="dob-003-pg"></a>[`DOB-003-PG`](#dob-003-pg) | [Intercept connection opening with `IConnectionInterceptor`](../features/index.md#dob-003) | [A connection interceptor](../infrastructure/02-interceptors.md#a-connection-interceptor) |
+| <a id="dob-004-pg"></a>[`DOB-004-PG`](#dob-004-pg) | [Observe query preparation with `IQueryPreparationInterceptor`](../features/index.md#dob-004) | [Query preparation diagnostics](../infrastructure/02-interceptors.md#query-preparation-diagnostics) |
+| <a id="dob-005-pg"></a>[`DOB-005-PG`](#dob-005-pg) | [Entity read policy with `IEntityAccessPolicy`](../features/index.md#dob-005) | [Two kinds of policies: static and dynamic](../advanced/entity-access.md#two-kinds-of-policies-static-and-dynamic) |
+
+### Data writes
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dwr-001-pg"></a>[`DWR-001-PG`](#dwr-001-pg) | [Insert a row with an explicit key](../features/index.md#dwr-001) | [Writing values](../guide/17-insert-statement.md#writing-values) |
+| <a id="dwr-002-pg"></a>[`DWR-002-PG`](#dwr-002-pg) | [Update matching rows with a constant](../features/index.md#dwr-002) | [Assignments](../guide/19-update-statement.md#assignments) |
+| <a id="dwr-003-pg"></a>[`DWR-003-PG`](#dwr-003-pg) | [Delete rows by predicate](../features/index.md#dwr-003) | [Deleting rows by predicate](../guide/18-delete-statement.md#deleting-rows-by-predicate) |
+| <a id="dwr-004-pg"></a>[`DWR-004-PG`](#dwr-004-pg) | [Insert or update by key (`Merge`)](../features/index.md#dwr-004) | [Upsert (key merge)](../guide/21-merge-statement.md#upsert-key-merge) |
+| <a id="dwr-005-pg"></a>[`DWR-005-PG`](#dwr-005-pg) | [Full `Merge` with match branches](../features/index.md#dwr-005) | [Full MERGE](../guide/21-merge-statement.md#full-merge) |
+| <a id="dwr-006-pg"></a>[`DWR-006-PG`](#dwr-006-pg) | [Update from a join (`CreateUpdateJoinBuilder`)](../features/index.md#dwr-006) | [Updating from a join](../guide/19-update-statement.md#updating-from-a-join) |
+| <a id="dwr-007-pg"></a>[`DWR-007-PG`](#dwr-007-pg) | [Delete based on an `INNER JOIN`](../features/index.md#dwr-007) | [Delete based on a join](../guide/18-delete-statement.md#delete-based-on-a-join) |
+| <a id="dwr-008-pg"></a>[`DWR-008-PG`](#dwr-008-pg) | [Return rows after insert (`Returning`)](../features/index.md#dwr-008) | [Returning the inserted rows](../guide/17-insert-statement.md#returning-the-inserted-rows) |
+| <a id="dwr-009-pg"></a>[`DWR-009-PG`](#dwr-009-pg) | [Return rows after update (`Returning`)](../features/index.md#dwr-009) | [Returning the updated rows](../guide/19-update-statement.md#returning-the-updated-rows) |
+| <a id="dwr-010-pg"></a>[`DWR-010-PG`](#dwr-010-pg) | [Return rows after delete (`Returning`)](../features/index.md#dwr-010) | [Returning the removed rows](../guide/18-delete-statement.md#returning-the-removed-rows) |
+| <a id="dwr-012-pg"></a>[`DWR-012-PG`](#dwr-012-pg) | [`Portable` bulk insert](../features/index.md#dwr-012) | [Execution modes](../guide/22-bulk-insert.md#execution-modes) |
+| <a id="dwr-013-pg"></a>[`DWR-013-PG`](#dwr-013-pg) | [`Native` bulk insert](../features/index.md#dwr-013) | [Execution modes](../guide/22-bulk-insert.md#execution-modes) |
+
+### Schema and migrations
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dsc-001-pg"></a>[`DSC-001-PG`](#dsc-001-pg) | [Materialize a query into a table (`ToTable`)](../features/index.md#dsc-001) | [Creating a persistent table](../guide/20-create-table-as.md#creating-a-persistent-table) |
+| <a id="dsc-002-pg"></a>[`DSC-002-PG`](#dsc-002-pg) | [Materialize a query into a temporary table (`ToTempTable`)](../features/index.md#dsc-002) | [Creating a temporary table](../guide/20-create-table-as.md#creating-a-temporary-table) |
+| <a id="dsc-004-pg"></a>[`DSC-004-PG`](#dsc-004-pg) | [Temporary view for a bucket group (`CreateView`)](../features/index.md#dsc-004) | [Temporary views on SQLite and PostgreSQL](../guide/20-create-table-as.md#temporary-views-on-sqlite-and-postgresql) |
+| <a id="dsc-005-pg"></a>[`DSC-005-PG`](#dsc-005-pg) | [Truncate a table (`CreateTruncateBuilder`)](../features/index.md#dsc-005) | [Truncating a table](../guide/18-delete-statement.md#truncating-a-table) |
+| <a id="dsc-006-pg"></a>[`DSC-006-PG`](#dsc-006-pg) | [NextORM model migration history](../features/index.md#dsc-006) | [Providers and sharding](../migrations/providers.md) |
+
+### Commands and batches
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dcm-001-pg"></a>[`DCM-001-PG`](#dcm-001-pg) | [Parameterized `ExecuteRaw` command](../features/index.md#dcm-001) | [Executing raw commands (ExecuteRaw)](../guide/14-raw-sql.md#executing-raw-commands-executeraw) |
+| <a id="dcm-002-pg"></a>[`DCM-002-PG`](#dcm-002-pg) | [Call a stored procedure (`ExecuteProcedure`)](../features/index.md#dcm-002) | [Stored procedures (ExecuteProcedure)](../guide/14-raw-sql.md#stored-procedures-executeprocedure) |
+| <a id="dcm-003-pg"></a>[`DCM-003-PG`](#dcm-003-pg) | [Table-valued parameter (`ProcedureParameter.Table`)](../features/index.md#dcm-003) | [Table-valued parameters](../guide/14-raw-sql.md#table-valued-parameters) |
+| <a id="dcm-004-pg"></a>[`DCM-004-PG`](#dcm-004-pg) | [SQL batch of read queries (`Batch`)](../features/index.md#dcm-004) | [Executing statements in one batch](../guide/25-sql-batch.md) |
+
+### Transactions and savepoints
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dss-001-pg"></a>[`DSS-001-PG`](#dss-001-pg) | [Start, commit, and roll back a transaction](../features/index.md#dss-001) | [Starting a transaction](../guide/23-transactions.md#starting-a-transaction) |
+| <a id="dss-002-pg"></a>[`DSS-002-PG`](#dss-002-pg) | [Enlist a transaction from an application-supplied `DbConnection`](../features/index.md#dss-002) | [Enlisting an existing transaction](../guide/23-transactions.md#enlisting-an-existing-transaction) |
+| <a id="dss-003-pg"></a>[`DSS-003-PG`](#dss-003-pg) | [Create a savepoint and roll back to it](../features/index.md#dss-003) | [Nested transactions and savepoints](../guide/23-transactions.md#nested-transactions-and-savepoints) |
+| <a id="dss-004-pg"></a>[`DSS-004-PG`](#dss-004-pg) | [Release a savepoint on the server](../features/index.md#dss-004) | [Nested transactions and savepoints](../guide/23-transactions.md#nested-transactions-and-savepoints) |
+
+### Engine extension contracts
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="spe-001-pg"></a>[`SPE-001-PG`](#spe-001-pg) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-002-pg"></a>[`SPE-002-PG`](#spe-002-pg) | [SQL provider dialect (`ISqlDialect`)](../features/index.md#spe-002) | [Map of public hooks](../advanced/extensibility.md#map-of-public-hooks) |
+| <a id="spe-003-pg"></a>[`SPE-003-PG`](#spe-003-pg) | [Structural SQL query construction (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Who implements what, and who calls it](../advanced/extensibility.md#who-implements-what-and-who-calls-it) |
+
+### Extension package operators
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="pex-001-pg"></a>[`PEX-001-PG`](#pex-001-pg) | [`SelectGroup` by property with `count()`](../features/index.md#pex-001) | [Grouping inferred from the projection: SelectGroup](../guide/05-grouping-and-aggregates.md#grouping-inferred-from-the-projection-selectgroup) |
+| <a id="pex-002-pg"></a>[`PEX-002-PG`](#pex-002-pg) | [`SelectGroupHaving` with a count comparison](../features/index.md#pex-002) | [SelectGroupHaving](../guide/05-grouping-and-aggregates.md#selectgrouphaving) |
+| <a id="pex-003-pg"></a>[`PEX-003-PG`](#pex-003-pg) | [`SelectWhereMin` / `SelectWhereMax` for a single key](../features/index.md#pex-003) | [Extreme-row selection (SelectWhereMin / SelectWhereMax)](../advanced/extensions-package.md#extreme-row-selection-selectwheremin--selectwheremax) |
+
+### Integrations and tools
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="pin-001-pg"></a>[`PIN-001-PG`](#pin-001-pg) | [EF Core bridge (`CreateNextOrmContext`)](../features/index.md#pin-001) | [Entity Framework Core integration: overview](../advanced/integration-efcore.md#overview) |
+| <a id="pin-002-pg"></a>[`PIN-002-PG`](#pin-002-pg) | [LINQPad driver in dynamic mode](../features/index.md#pin-002) | [Dynamic mode: configure a database](../advanced/linqpad-driver.md#dynamic-mode-configure-a-database) |
+| <a id="pin-003-pg"></a>[`PIN-003-PG`](#pin-003-pg) | [LINQPad driver in static mode](../features/index.md#pin-003) | [Static mode: configure your context](../advanced/linqpad-driver.md#static-mode-configure-your-context) |
+| <a id="pin-004-pg"></a>[`PIN-004-PG`](#pin-004-pg) | [Model migrations CLI (`nextorm-migrate`)](../features/index.md#pin-004) | [Generate the migration](../migrations/quickstart.md#generate-the-migration) |
+| <a id="pin-005-pg"></a>[`PIN-005-PG`](#pin-005-pg) | [Export EDM from a CLR model without a connection](../features/index.md#pin-005) | [Generate an EDM document from entity types](../advanced/edm-metadata-package.md#generate-an-edm-document-from-entity-types) |
 
 ## See also
 

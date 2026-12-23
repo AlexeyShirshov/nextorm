@@ -167,6 +167,93 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 | Коррелированные подзапросы | `NotSupportedException` |
 | [`SelectMany`](xref:NextORM.Core.EntityBuilder`1.SelectMany``1(System.Linq.Expressions.Expression{System.Func{`0,System.Collections.Generic.IEnumerable{``0}}})) / [`GroupJoin`](xref:NextORM.Core.EntityBuilder`1.GroupJoin``3(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``1}},System.Linq.Expressions.Expression{System.Func{``0,``1}},System.Linq.Expressions.Expression{System.Func{`0,System.Collections.Generic.IEnumerable{``0},``2}})) | поддерживаются (эти операторы доступны только в in-memory) |
 
+## Поддерживаемые фичи
+
+В [реестре фич по провайдерам](../features/provider-registry.md) суффикс `MEM`
+обозначает этот провайдер. В таблицах перечислены его фичи из [матрицы](../features/feature-matrix.md).
+Требования к версиям и режимам см. в [условиях поддержки](../features/feature-matrix.md#условия-поддержки).
+
+### Построение и композиция запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qcc-001-mem"></a>[`QCC-001-MEM`](#qcc-001-mem) | [Фильтр `Where` по сравнению свойства со значением](../features/index.md#qcc-001) | [Найдите заказы по статусу](../guide/03-filtering-where.md#найдите-заказы-по-статусу) |
+| <a id="qcc-002-mem"></a>[`QCC-002-MEM`](#qcc-002-mem) | [Фильтр с `??` над nullable-свойством](../features/index.md#qcc-002) | [COALESCE (??) и CAST](../scalar-functions/04-conditionals-and-conversion.md) |
+| <a id="qcc-003-mem"></a>[`QCC-003-MEM`](#qcc-003-mem) | [Проекция `Select` сопоставленных свойств](../features/index.md#qcc-003) | [Выберите нужные поля](../guide/02-projections.md#выберите-нужные-поля) |
+| <a id="qcc-004-mem"></a>[`QCC-004-MEM`](#qcc-004-mem) | [Сортировка `OrderBy` по сопоставленному полю](../features/index.md#qcc-004) | [Сортировка и постраничная выборка](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-005-mem"></a>[`QCC-005-MEM`](#qcc-005-mem) | [Пагинация `Offset` + `Limit`](../features/index.md#qcc-005) | [Сортировка и постраничная выборка](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-006-mem"></a>[`QCC-006-MEM`](#qcc-006-mem) | [Соединение `INNER JOIN`](../features/index.md#qcc-006) | [Внутреннее соединение](../guide/04-joins.md#внутреннее-соединение) |
+| <a id="qcc-007-mem"></a>[`QCC-007-MEM`](#qcc-007-mem) | [Соединение `LEFT JOIN`](../features/index.md#qcc-007) | [Внешние соединения](../guide/04-joins.md#внешние-соединения) |
+| <a id="qcc-008-mem"></a>[`QCC-008-MEM`](#qcc-008-mem) | [Соединение `RIGHT JOIN`](../features/index.md#qcc-008) | [Внешние соединения](../guide/04-joins.md#внешние-соединения) |
+| <a id="qcc-009-mem"></a>[`QCC-009-MEM`](#qcc-009-mem) | [Соединение `FULL JOIN`](../features/index.md#qcc-009) | [Внешние соединения](../guide/04-joins.md#внешние-соединения) |
+| <a id="qcc-010-mem"></a>[`QCC-010-MEM`](#qcc-010-mem) | [Соединение `CROSS JOIN`](../features/index.md#qcc-010) | [Перекрёстное соединение](../guide/04-joins.md#перекрёстное-соединение) |
+| <a id="qcc-011-mem"></a>[`QCC-011-MEM`](#qcc-011-mem) | [Группировка по полю и подсчёт строк в группе](../features/index.md#qcc-011) | [GroupBy](../guide/05-grouping-and-aggregates.md#groupby) |
+| <a id="qcc-014-mem"></a>[`QCC-014-MEM`](#qcc-014-mem) | [`Union` двух совместимых выборок](../features/index.md#qcc-014) | [Union и UnionAll](../guide/08-set-operations.md#union-и-unionall) |
+| <a id="qcc-015-mem"></a>[`QCC-015-MEM`](#qcc-015-mem) | [`INTERSECT ALL` / `EXCEPT ALL`](../features/index.md#qcc-015) | [IntersectAll и ExceptAll](../guide/08-set-operations.md#intersectall-и-exceptall) |
+| <a id="qcc-019-mem"></a>[`QCC-019-MEM`](#qcc-019-mem) | [`UnionAll`](../features/index.md#qcc-019) | [Union и UnionAll](../guide/08-set-operations.md#union-и-unionall) |
+| <a id="qcc-020-mem"></a>[`QCC-020-MEM`](#qcc-020-mem) | [`Intersect`](../features/index.md#qcc-020) | [Intersect и Except](../guide/08-set-operations.md#intersect-и-except) |
+| <a id="qcc-021-mem"></a>[`QCC-021-MEM`](#qcc-021-mem) | [`Except`](../features/index.md#qcc-021) | [Intersect и Except](../guide/08-set-operations.md#intersect-и-except) |
+| <a id="qcc-022-mem"></a>[`QCC-022-MEM`](#qcc-022-mem) | [`UnionBy`](../features/index.md#qcc-022) | [Ключевые операции над множествами (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#ключевые-операции-над-множествами-unionby--intersectby--exceptby) |
+| <a id="qcc-023-mem"></a>[`QCC-023-MEM`](#qcc-023-mem) | [`IntersectBy`](../features/index.md#qcc-023) | [Ключевые операции над множествами (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#ключевые-операции-над-множествами-unionby--intersectby--exceptby) |
+| <a id="qcc-024-mem"></a>[`QCC-024-MEM`](#qcc-024-mem) | [`ExceptBy`](../features/index.md#qcc-024) | [Ключевые операции над множествами (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#ключевые-операции-над-множествами-unionby--intersectby--exceptby) |
+
+### Выполнение запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qex-001-mem"></a>[`QEX-001-MEM`](#qex-001-mem) | [Подготовленная типизированная команда запроса](../features/index.md#qex-001) | [Явная подготовка](../engine/03-plan-cache-and-reuse.md#явная-подготовка) |
+| <a id="qex-002-mem"></a>[`QEX-002-MEM`](#qex-002-mem) | [Буферизованное чтение `ToListAsync`](../features/index.md#qex-002) | [Терминалы и формы результата](../engine/02-execution-and-rows.md#терминалы-и-формы-результата) |
+| <a id="qex-003-mem"></a>[`QEX-003-MEM`](#qex-003-mem) | [Асинхронное перечисление `ToAsyncEnumerable`](../features/index.md#qex-003) | [Терминалы и формы результата](../engine/02-execution-and-rows.md#терминалы-и-формы-результата) |
+| <a id="qex-006-mem"></a>[`QEX-006-MEM`](#qex-006-mem) | [Поток `ToStream` для одной бинарной колонки](../features/index.md#qex-006) | [Терминалы](../guide/28-large-objects.md#терминалы) |
+
+### Функции запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qfn-001-mem"></a>[`QFN-001-MEM`](#qfn-001-mem) | [`SqlFunctions.Sql.count()` без `GroupBy` и пагинации](../features/index.md#qfn-001) | [Подсчёт](../guide/05-grouping-and-aggregates.md#подсчёт) |
+| <a id="qfn-002-mem"></a>[`QFN-002-MEM`](#qfn-002-mem) | [`SqlFunctions.Sql.avg(x)` по числовому полю](../features/index.md#qfn-002) | [Типы результата и аргументы AVG](../guide/05-grouping-and-aggregates.md#типы-результата-и-аргументы-avg) |
+| <a id="qfn-003-mem"></a>[`QFN-003-MEM`](#qfn-003-mem) | [Стандартное отклонение `SqlFunctions.Sql.stdev(x)`](../features/index.md#qfn-003) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-004-mem"></a>[`QFN-004-MEM`](#qfn-004-mem) | [Дисперсия `SqlFunctions.Sql.var(x)`](../features/index.md#qfn-004) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+
+### LINQ и репозитории
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qln-001-mem"></a>[`QLN-001-MEM`](#qln-001-mem) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-002-mem"></a>[`QLN-002-MEM`](#qln-002-mem) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-003-mem"></a>[`QLN-003-MEM`](#qln-003-mem) | [LINQ `Join` по ключам двух сопоставленных источников](../features/index.md#qln-003) | [Составляйте запрос стандартными операторами](../guide/41-linq-provider.md#составляйте-запрос-стандартными-операторами) |
+
+### Контексты данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dcx-001-mem"></a>[`DCX-001-MEM`](#dcx-001-mem) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mem"></a>[`DCX-002-MEM`](#dcx-002-mem) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+
+### Сопоставление данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dmp-001-mem"></a>[`DMP-001-MEM`](#dmp-001-mem) | [Привязка сопоставленных свойств CLR к данным](../features/index.md#dmp-001) | [Сущности и метаданные: обзор](../getting-started/03-entities-and-metadata.md#обзор) |
+
+### Изменение данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dwr-004-mem"></a>[`DWR-004-MEM`](#dwr-004-mem) | [Вставка или обновление по ключу (`Merge`)](../features/index.md#dwr-004) | [Upsert (key merge)](../guide/21-merge-statement.md#upsert-key-merge) |
+
+### Расширение движка
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="spe-001-mem"></a>[`SPE-001-MEM`](#spe-001-mem) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+
+### Интеграции и инструменты
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="pin-005-mem"></a>[`PIN-005-MEM`](#pin-005-mem) | [Экспорт EDM из CLR-модели без подключения к источнику](../features/index.md#pin-005) | [Генерация EDM-документа по типам сущностей](../advanced/edm-metadata-package.md#генерация-edm-документа-по-типам-сущностей) |
+
 ## См. также
 
 - [Обзор провайдеров](overview.md)

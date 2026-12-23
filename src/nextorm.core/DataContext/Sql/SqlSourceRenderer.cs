@@ -860,8 +860,9 @@ internal static class SqlSourceRenderer
                 if (from.DatabaseOverride is not null && !ctx.Dialect.SupportsCrossDatabase)
                     throw new NotSupportedException("A cross-database table qualifier is not supported by this SQL dialect");
 
-                if (from.HasQualificationOverride || from.Schema is not null)
-                    tableName = ctx.Dialect.MakeQualifiedTableName(from.ServerOverride, from.DatabaseOverride, from.SchemaOverride ?? from.Schema, tableName);
+                var schema = from.ResolveSchema(ctx.Dialect);
+                if (from.HasQualificationOverride || schema is not null)
+                    tableName = ctx.Dialect.MakeQualifiedTableName(from.ServerOverride, from.DatabaseOverride, schema, tableName);
 
                 // A raw physical name is emitted verbatim only while it is a plain dotted identifier
                 // and quoting is off; any other runtime name is quoted part by part so it can never
@@ -947,6 +948,13 @@ internal static class SqlSourceRenderer
                 var sql = new SqlBuilder(ctx with
                 {
                     ExactProjectionAliases = false,
+                    // Forced projection aliases are scoped to the enclosing branch's own select list
+                    // (the keyed-envelope branch render sets it, #510): they must not leak into this
+                    // nested derived body for the same reason ExactProjectionAliases does not — a
+                    // case-only forced alias ("Id" for physical `id`) renames the derived column
+                    // while the enclosing body still references the physical name, which
+                    // case-sensitive dialects (PostgreSQL, ClickHouse) reject.
+                    ForceProjectionAliases = false,
                     RequireDerivedScalarOutputName = true,
                     MappingVariant = cmd.MappingVariant,
                     // An APPLY body or a derived table containing a subquery resolves reference

@@ -7,6 +7,8 @@ namespace NextORM.Sqlite;
 /// <summary>Generates a goose Initial migration and its SQLite schema snapshot without opening a database.</summary>
 public static class SqliteInitialMigration
 {
+    private static readonly SqliteDialect Dialect = SqliteDialect.Instance;
+
     /// <summary>Generates Initial artifacts for one explicitly selected ordinary table on an empty migration history.</summary>
     /// <typeparam name="TEntity">The mapped model to include.</typeparam>
     /// <param name="options">The mapping options used by the application.</param>
@@ -47,13 +49,19 @@ public static class SqliteInitialMigration
             var nullable = Nullable.GetUnderlyingType(member.PropertyType) is not null
                 || (!member.PropertyType.IsValueType && nullability.Create(member).ReadState != NullabilityState.NotNull);
             var storageType = StorageType(property.Converter?.ProviderType ?? member.PropertyType);
-            return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey);
+            return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey)
+            {
+                RenameFrom = member.GetCustomAttribute<RenameFromAttribute>(inherit: true)?.OldName,
+            };
         }).ToArray();
 
         if (columns.Length == 0 || columns.Select(column => column.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != columns.Length)
             throw new NotSupportedException("SQLite Initial requires nonempty, distinct mapped columns.");
 
-        return new MigrationTable("main", table, columns);
+        return new MigrationTable("main", table, columns)
+        {
+            RenameFrom = type.GetCustomAttribute<RenameFromAttribute>(inherit: false)?.OldName,
+        };
     }
 
     internal static string CreateTable(MigrationTable table, SqliteMigrationForeignKey? key = null)
@@ -78,29 +86,20 @@ public static class SqliteInitialMigration
     {
         if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsControl))
             throw new NotSupportedException("SQLite Initial requires identifiers without control characters.");
-        return "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+        return Dialect.QuoteIdentifier(name);
     }
 
-    private static string StorageType(Type type)
-    {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type.IsEnum)
-            type = Enum.GetUnderlyingType(type);
-        if (type == typeof(byte[]))
-            return "BLOB";
-        if (type == typeof(bool) || type == typeof(byte) || type == typeof(sbyte) || type == typeof(short)
-            || type == typeof(ushort) || type == typeof(int) || type == typeof(uint) || type == typeof(long))
-            return "INTEGER";
-        if (type == typeof(float) || type == typeof(double))
-            return "REAL";
-        if (type == typeof(string) || type == typeof(char) || type == typeof(decimal) || type == typeof(Guid)
-            || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
-            || type == typeof(DateOnly) || type == typeof(TimeOnly))
-            return "TEXT";
-        throw new NotSupportedException($"SQLite Initial has no storage mapping for provider type '{type}'.");
-    }
+    private static string StorageType(Type type) => Dialect.MakeColumnType(type);
 }
 
-internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns);
+internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RenameFrom { get; init; }
+}
 
-internal sealed record MigrationColumn(string Name, string Type, bool Nullable, bool Key);
+internal sealed record MigrationColumn(string Name, string Type, bool Nullable, bool Key)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RenameFrom { get; init; }
+}

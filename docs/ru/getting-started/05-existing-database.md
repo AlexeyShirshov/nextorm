@@ -17,7 +17,7 @@
    инструмент .NET:
 
    ```bash
-   dotnet tool install --global Nextorm.Scaffold --version 1.0.0
+   dotnet tool install --global Nextorm.Scaffold
    ```
 
    Если после установки Bash не находит `dotnet-nextorm`, добавьте `$HOME/.dotnet/tools` в `PATH`.
@@ -88,6 +88,81 @@
    ```bash
    dotnet run --project ShopDemo -- "$PWD/ShopDemo/shop.db"
    ```
+
+## Добавьте миграции модели в существующую базу данных
+
+Чтобы развивать существующую базу из изменений C# моделей без повторного применения SQL
+создания таблиц, начните историю миграций со снимка baseline вместо начальной SQL-миграции.
+
+1. Установите тул миграций и добавьте пакет design-time API в приложение:
+
+   ```bash
+   dotnet tool install --global nextorm.migrations.tool
+   dotnet add ShopDemo/ShopDemo.csproj package nextorm.migrations.design
+   ```
+
+2. Добавьте design-time фабрику с теми же настройками маппинга и сгенерированной моделью
+   (`ShopDemo/ShopMigrationsDesignTime.cs`):
+
+   ```csharp
+   using NextORM.Core;
+   using ShopDemo.Data;
+
+   public sealed class ShopMigrationsDesignTime : IMigrationDesignTimeFactory
+   {
+       public MigrationDesignTime CreateMigrationDesignTime() => new(
+           new DataContextBuilder().UseSqlite(),
+           [typeof(Products)],
+           new MigrationToolSettings(
+               MigrationProviderKind.Sqlite, "migrations/sqlite", "snapshots/sqlite"));
+   }
+   ```
+
+3. Соберите проект и создайте baseline-снимок при пустых каталогах миграций и снимков:
+
+   ```bash
+   dotnet build ShopDemo
+   mkdir -p migrations/sqlite snapshots/sqlite
+   nextorm-migrate --assembly ShopDemo/bin/Debug/net11.0/ShopDemo.dll --snapshot-only
+   ```
+
+   При единственной подходящей фабрике `--factory` необязателен. Команда записывает только
+   `snapshots/sqlite/00000_baseline.snapshot.json`; SQL не создаётся, подключения к базе нет,
+   версия goose не регистрируется. Версия 0 в имени файла — локальная метка снимка, а не версия
+   goose SQL. До принятия baseline сверьте сгенерированный маппинг с реальной базой данных:
+   снимок фиксирует **намеренную схему** и не доказывает эквивалентность базы. Обычная генерация
+   для неизменённой модели сообщает `No schema changes`:
+
+   ```bash
+   nextorm-migrate --assembly ShopDemo/bin/Debug/net11.0/ShopDemo.dll
+   ```
+
+4. Добавьте nullable-свойство `Description` в маппинг `Products` и сгенерируйте первую реальную
+   миграцию:
+
+   ```bash
+   nextorm-migrate --assembly ShopDemo/bin/Debug/net11.0/ShopDemo.dll
+   ```
+
+   Тул запишет `migrations/sqlite/00001_migration.sql` и
+   `snapshots/sqlite/00001_migration.snapshot.json`: версия 1 — первый реальный дифф, без файла
+   Initial SQL и без заранее зарегистрированной baseline-версии goose. Проверьте SQL и целевой
+   снимок, затем примените миграцию через goose:
+
+   ```bash
+   goose -dir migrations/sqlite sqlite3 ShopDemo/shop.db up
+   ```
+
+   Goose отметит версию 1 в базе данных; существующая таблица `products` и её строка сохранятся,
+   а новая nullable-колонка добавится. Следующие поддерживаемые изменения модели продолжатся с
+   версии 2 и далее от реальной истории SQL.
+
+Если изменение модели требует ручного SQL (например, обязательная колонка или смена типа),
+добавьте следующий ручной SQL-файл goose, обновите маппинг и выполните
+`nextorm-migrate --assembly ShopDemo/bin/Debug/net11.0/ShopDemo.dll --snapshot-only` (или укажите
+`--version <n>`), чтобы записать соответствующий `<sql-stem>.snapshot.json`. Режим не создаёт SQL
+и не меняет базу данных; проверьте и ручной SQL, и целевой снимок перед развёртыванием. Тул
+никогда не запускает goose и не проверяет схему базы данных.
 
 ## Что дальше
 

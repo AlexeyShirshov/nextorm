@@ -62,6 +62,7 @@ override NextORM.Postgres.PostgresDialect.MakeBool(bool v) -> string!
 override NextORM.Postgres.PostgresDialect.MakeCoalesce(string! v1, string! v2) -> string!
 override NextORM.Postgres.PostgresDialect.MakeCollate(string! value, string! collation, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
 override NextORM.Postgres.PostgresDialect.MakeColumnReference(string! name) -> string!
+override NextORM.Postgres.PostgresDialect.MakeColumnType(System.Type! type) -> string!
 override NextORM.Postgres.PostgresDialect.MakeCreateTableAsHead(NextORM.Core.CreateTableAsClause clause, NextORM.Core.KeywordCase keywordCase) -> string!
 override NextORM.Postgres.PostgresDialect.MakeCreateTableAsTail(NextORM.Core.CreateTableAsClause clause, NextORM.Core.KeywordCase keywordCase) -> string!
 override NextORM.Postgres.PostgresDialect.MakeCryptGenRandom(string! length) -> string!

@@ -1,3 +1,7 @@
+using System.Collections;
+using System.Linq.Expressions;
+using System.Reflection;
+
 namespace NextORM.Core;
 
 /// <summary>
@@ -19,7 +23,26 @@ internal static class InMemorySetOperations
     /// </summary>
     public static IAsyncEnumerator<TResult> CreateSetOperationEnumerator<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
     {
+        // A keyed set operation must be the last set operation in its chain (#510): a further
+        // operation chained directly onto the keyed result is stored on the right operand node,
+        // and materialising that operand would regroup the chain as
+        // `left KeyedBy (right Op next)` instead of `(left KeyedBy right) Op next`. Refuse with
+        // the SQL guard's reason; the supported route wraps the keyed result with From(...),
+        // which arrives here as a derived source instead of a chained tail.
+        if (queryCommand.UnionType is UnionType.UnionBy or UnionType.IntersectBy or UnionType.ExceptBy
+            && queryCommand.UnionQuery?.UnionQuery is not null)
+            throw new NotSupportedException(
+                "A keyed set operation must be the last set operation in its chain; wrap the keyed result in a derived source (From(...)) before applying another set operation.");
+
         var left = MaterializeBuffered(context, queryCommand.CloneWithoutUnion(), @params, cancellationToken);
+
+        if (queryCommand.UnionType is UnionType.UnionBy or UnionType.IntersectBy or UnionType.ExceptBy)
+        {
+            var keyed = CombineKeyedSet(context, queryCommand, left, @params, cancellationToken);
+            if (queryCommand.Sorting is not null)
+                keyed = InMemoryOrdering.ApplyProjectedOrdering(keyed, queryCommand);
+            return new InMemoryListEnumerator<TResult>(keyed, false);
+        }
 
         if (queryCommand.UnionQuery is not QueryCommand<TResult> rightQuery)
             throw new NotSupportedException("Set operations between different result types are not supported by the in-memory provider.");
@@ -61,6 +84,77 @@ internal static class InMemorySetOperations
         }
 
         return list;
+    }
+
+    /// <summary>
+    /// Evaluates a keyed set operation (#510) with the pinned rules: duplicate keys collapse to the
+    /// first occurrence (left side first for <c>UnionBy</c>), and <c>null</c> keys form one key that
+    /// matches <c>null</c> on the other side. The right operand of a keyed intersect/except projects
+    /// the keys themselves, so it is materialized through its runtime result type.
+    /// </summary>
+    private static List<TResult> CombineKeyedSet<TResult>(
+        InMemoryDataContext context, QueryCommand<TResult> queryCommand, List<TResult> left, object[]? @params, CancellationToken cancellationToken)
+    {
+        var keySelector = queryCommand.SetKeySelector
+            ?? throw new NotSupportedException($"The {queryCommand.UnionType} set operation requires a key selector.");
+        var keyOf = CompileKeySelector<TResult>(keySelector);
+
+        if (queryCommand.UnionType == UnionType.UnionBy)
+        {
+            if (queryCommand.UnionQuery is not QueryCommand<TResult> rightQuery)
+                throw new NotSupportedException("Set operations between different result types are not supported by the in-memory provider.");
+            var right = MaterializeBuffered(context, rightQuery, @params, cancellationToken);
+            var seen = new HashSet<object?>();
+            var union = new List<TResult>();
+            foreach (var item in left)
+                if (seen.Add(keyOf(item))) union.Add(item);
+            foreach (var item in right)
+                if (seen.Add(keyOf(item))) union.Add(item);
+            return union;
+        }
+
+        var rightKeys = MaterializeRightKeys(context, queryCommand.UnionQuery!, @params, cancellationToken);
+        var rightKeySet = new HashSet<object?>(rightKeys);
+        var seenKeys = new HashSet<object?>();
+        var result = new List<TResult>();
+        foreach (var item in left)
+        {
+            var key = keyOf(item);
+            if (!seenKeys.Add(key)) continue;
+            var present = rightKeySet.Contains(key);
+            if (queryCommand.UnionType == UnionType.IntersectBy ? present : !present)
+                result.Add(item);
+        }
+
+        return result;
+    }
+
+    private static List<object?> MaterializeRightKeys(
+        InMemoryDataContext context, QueryCommand rightQuery, object[]? @params, CancellationToken cancellationToken)
+    {
+        var method = typeof(InMemorySetOperations).GetMethod(
+            nameof(MaterializeBuffered), BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(rightQuery.ResultType!);
+        var materialized = (IEnumerable)method.Invoke(null, [context, rightQuery, @params, cancellationToken])!;
+        var keys = new List<object?>();
+        foreach (var key in materialized)
+            keys.Add(key);
+        return keys;
+    }
+
+    private static Func<TResult, object?> CompileKeySelector<TResult>(LambdaExpression keySelector)
+    {
+        if (keySelector.Parameters.Count != 1)
+            throw new NotSupportedException("A keyed set operation key selector must have exactly one parameter.");
+        var parameter = Expression.Parameter(typeof(TResult), keySelector.Parameters[0].Name);
+        var body = new ParameterReplacementVisitor(keySelector.Parameters[0], parameter).Visit(keySelector.Body)!;
+        return Expression.Lambda<Func<TResult, object?>>(Expression.Convert(body, typeof(object)), parameter).Compile();
+    }
+
+    private sealed class ParameterReplacementVisitor(ParameterExpression source, ParameterExpression replacement) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node)
+            => ReferenceEquals(node, source) ? replacement : base.VisitParameter(node);
     }
 
     private static List<TResult> CombineSet<TResult>(List<TResult> left, List<TResult> right, UnionType type)

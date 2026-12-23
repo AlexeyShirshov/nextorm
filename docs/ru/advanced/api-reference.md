@@ -34,6 +34,7 @@ API запросов находится в [`NextORM.Core`](xref:NextORM.Core). 
 | [`IRowReaderFactory`](xref:NextORM.Core.IRowReaderFactory) | Создаёт читатели строк/перечислители над подготовленной командой. |
 | [`IQueryCache`](xref:NextORM.Core.IQueryCache) | Хранит кэшированные планы и общий план [`Any`](xref:NextORM.Core.EntityBuilderExtensions.Any``1(NextORM.Core.EntityBuilder{``0})). |
 | [`DataContextCache`](xref:NextORM.Core.DataContextCache) | Общие для процесса кэши (метаданные, списки выборки, скомпилированные делегаты, построчные мапперы): [`Clear`](xref:NextORM.Core.DataContextCache.Clear) очищает их и инвалидирует кэш планов, а [`CacheSlidingExpiration`](xref:NextORM.Core.DataContextCache.CacheSlidingExpiration) включает ленивое вытеснение по времени. См. [Повторное использование запросов](../engine/03-plan-cache-and-reuse.md#управление-кэшем). |
+| [`EntityMetadataModels`](xref:NextORM.Core.EntityMetadataModels) | Офлайн-обнаружение области моделей и инициализация метаданных без контекста и базы данных: `Discover` объединяет явные типы с аннотированными закрытыми моделями из переданных сборок, а перегрузки `Initialize` публикуют отображения через обычные пути метаданных (сохраняя fluent-, сгенерированные и startup-настройки) с конфигурацией по умолчанию, `MappingVariant` или `DataContextBuilder`. См. [Сущности и метаданные](../getting-started/03-entities-and-metadata.md#инициализация-метаданных-без-запроса-и-базы-данных). |
 | [`IContextEnvironment`](xref:NextORM.Core.IContextEnvironment) | Окружающее состояние: логгеры, режим отображения, набор свойств. |
 | [`IConnectionManager`](xref:NextORM.Core.IConnectionManager) | Владеет жизненным циклом соединения (не является частью [`IDataContext`](xref:NextORM.Core.IDataContext); провайдер in-memory его не реализует). |
 | [`ITransactionManager`](xref:NextORM.Core.ITransactionManager) | Владеет транзакцией контекста: `BeginTransaction()`/`BeginTransactionAsync()` (и перегрузки с `IsolationLevel`), `TryBeginTransaction(out DbTransaction?)`/`TryBeginTransactionAsync(ct)` (начинает, только если активной нет, и не бросает, если она уже есть), `UseTransaction(DbTransaction?)` для привязки внешней транзакции, `CurrentTransaction` и savepoints на активной или встроенной транзакции — `CreateSavepoint`/`RollbackToSavepoint`/`ReleaseSavepoint` и их `*Async` близнецы (имена — 1–32 ASCII-символа идентификатора; release в SQL Server — no-op). Не входит в `IDataContext` (провайдер in-memory его не реализует); ClickHouse его отклоняет. См. [Транзакции](../guide/23-transactions.md). |
@@ -408,6 +409,14 @@ SQLite, MySQL, MariaDB, ClickHouse и in-memory-провайдер отклон�
 | [`SelectGroupExtensions`](xref:NextORM.Extensions.SelectGroupExtensions) | Операторы группировки того же пакета — `SelectGroup` / `SelectGroupHaving` — в двух перегрузках. Оба принимают `Expression<Func<TEntity, TResult>> projection` и возвращают [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1); `SelectGroupHaving` добавляет `Expression<Func<TResult, bool>> condition`, типизированный по результату проекции (его члены заменяются выражениями проекции) и добавляемый в эффективный `HAVING` через `AND`. Ключи группировки выводятся только из проекции, проекция сохраняет ровно свою форму, а обе формы требуют либо оба generic-аргумента, либо ни одного. См. [Пакет расширений](extensions-package.md). |
 | [`SelectGroupComponent<TEntity>`](xref:NextORM.Extensions.SelectGroupComponent`1) | Публичный [`IQueryComponent`](xref:NextORM.Core.IQueryComponent), который присоединяют операторы группировки: `Slot`, `Contribution` (`ExclusiveGrouping`), состояние формы, несущее условие `HAVING`, `Prepare` и дескриптор, чьи `StructuralHash`/`StructurallyEquals` участвуют в ключе плана. |
 | [`SelectGroupMode`](xref:NextORM.Extensions.SelectGroupMode) | Исход, в который анализ проекции классифицирует запрос (`None`, `Keyed`, `GlobalAggregate`, `ConstantProjection`); его выбирает компонент, поэтому вызывающий код обычно не передаёт его напрямую. |
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`SPE-001`](../features/index.md#spe-001) | Роли планирования и выполнения `IDataContext` |
 
 ## См. также
 

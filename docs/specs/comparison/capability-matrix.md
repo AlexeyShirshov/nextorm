@@ -29,8 +29,7 @@ durations, ordinal/collation semantics, naming conventions, decimal precision), 
 (plan cache and `Prepare()`, SQL batch, raw commands and stored procedures, table-valued parameters,
 result-set streaming and export to a stream) and the surfaces where nextorm has no competitor equivalent —
 captured-collection lookup, named join aliases, native `PIVOT`/`UNPIVOT`, dynamic
-result schemas for table functions, SQL Server `OUTPUT ... INTO` and the in-memory-only
-`SelectMany`/`GroupJoin`.
+result schemas for table functions and SQL Server `OUTPUT ... INTO`.
 
 The list is curated, not exhaustive: a row names a construct at comparison level and may aggregate a
 whole family (one provider-function row stands for dozens of scalars — the per-function inventory is
@@ -144,7 +143,7 @@ clauses and `JSON_TABLE`, which all three reach only through raw SQL).
 | Result-set export to a stream (`WriteJson`/`WriteCsv`) | **yes** — client-side JSON (`Array`/NDJSON) or RFC 4180 CSV written straight to a caller-owned `Stream` with O(buffer) memory and no per-row `TResult` (`JsonStreamOptions`/`CsvStreamOptions`; SQL providers only, in-memory rejects) | partial (client serialization) | partial (client serialization) | `QueryCommand.WriteJson`/`WriteCsv`, `JsonStreamOptions`/`CsvStreamOptions` |
 | `TRUNCATE` (`CreateTruncateBuilder`) | **yes** (SQL Server, PostgreSQL, MySQL, MariaDB, ClickHouse; SQLite/in-memory reject) | yes | no (raw SQL only) | `DataContextExtensions.CreateTruncateBuilder` |
 | Query plan cache and `Prepare()` | **yes** — implicit structural plan cache keyed by `(context, plan)` with `PurgeQueryCache`/`Cache`/`UseCacheSlidingExpiration`, plus explicit `Prepare(...)` → `IPreparedQueryCommand<TResult>` | yes | yes (compiled queries) | `EntityBuilderExtensions.Prepare`, `IPreparedQueryCommand<TResult>`, `DataContextCache`/`QueryCache`, `DataContextBuilder.UseQueryCache` |
-| `SelectMany` / `GroupJoin` (in-memory only) | **partial** — delegate-based on the in-memory provider; SQL providers reject them | yes (SQL translation) | yes (SQL translation) | `EntityBuilder.SelectMany`/`GroupJoin`, `InMemoryLinqSource` |
+| `SelectMany` / `GroupJoin` | **yes** — delegate forms on the in-memory provider plus LINQ-provider SQL forms (captured-query `SelectMany` collection selector; buffered `GroupJoin` on window-capable dialects), with dialect conditions and fail-closed refusals | yes (SQL translation) | yes (SQL translation) | `EntityBuilder.SelectMany`/`GroupJoin`, `InMemoryLinqSource`, `NextormQueryProvider.Collections` |
 | Context configuration, logging and dependency injection | **yes** — `DataContextBuilder` (`UseLoggerFactory`, `LogSensitiveData`, `UseCommandTimeout`, `AddInterceptor`, `UseQueryCache`, ...), `AddNextOrmContext`/`AddKeyedNextOrmContext`, per-query `WithCommandTimeout` | yes | yes | `DataContextBuilder`, `ServiceCollectionExtensions.AddNextOrmContext`, `IContextEnvironment.Logger` |
 | EF Core integration (`nextorm.entityframeworkcore`) | **yes** — `CreateNextOrmContext`/`GetNextOrmContext`/`ToNextOrm`/`AddNextOrmFromDbContext`, shared connection/transaction and EF `IModel` mapping | yes (separate `linq2db.EntityFrameworkCore` package) | n/a (EF Core itself) | `NextORM.EntityFrameworkCore`, `NextOrmModelMapper.Register` |
 | In-memory provider (`InMemoryDataContext`) | **yes** — query-only context over registered CLR datasets with parity for projections/`Where`/subqueries/joins/filters/eager loading; writes reject | no (no in-memory object provider) | yes (EF InMemory) | `InMemoryDataContext`, `WithData`/`WithAsyncData` |

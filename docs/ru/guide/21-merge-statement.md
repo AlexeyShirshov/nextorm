@@ -112,7 +112,7 @@ ctx.CreateMergeBuilder<IDest>()
 | In-memory | — (только key upsert) | — | — | — | — |
 | ClickHouse | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` |
 
-`Using(ctx.From<T>().Where(...))` или `Using(QueryCommand<T>)` задаёт строки серверным запросом (`USING (<select>) AS source`) вместо батча `VALUES`; источник-запрос принимает только форма полного `MERGE`.
+`Using(ctx.From<T>().Where(...))`, `Using(QueryCommand<T>)` или `Using(IQueryable<TEntity>)` — нативный queryable из того же контекста данных, включая сам репозиторий, — задаёт строки серверным запросом (`USING (<select>) AS source`) вместо батча `VALUES`; источник-запрос принимает только форма полного `MERGE`. Статический тип выбирает маршрут: тот же объект, переданный как `IEnumerable<TEntity>`, — это клиентский батч. Ненативные queryable-источники или источники из другого контекста отклоняются до чтения любых строк, а ограничения полного `MERGE` vs key-upsert для источника-запроса сохраняются.
 
 При активном [глобальном фильтре запросов](../advanced/query-filters.md) полный `MERGE` подмешивает предикат цели в условие `MERGE ... ON` и в каждую ветку `WHEN NOT MATCHED BY SOURCE` (SQL Server), поэтому строка цели, скрытая фильтром, никогда не сопоставляется, не обновляется и не удаляется. Форма должна быть настоящим много-веточным `MERGE` (реальные ветки `WhenMatched()`/`WhenNotMatched()`); `.On(...)` не превращает key-upsert-сокращение в эту форму. Key upsert на провайдере, который не может выразить предикат (`ON CONFLICT` / `ON DUPLICATE KEY` / in-memory), **отказывает** с `NotSupportedException` до любой мутации, и предикат никогда не отбрасывается молча; `IgnoreFilters()` восстанавливает нативный upsert. Отказ по возможности/форме происходит до любого чтения, а merge с источником-запросом может сначала выполнить pre-check-чтение источника, прежде чем отказ по трансляции/рендерингу. На поддерживаемой форме полного `MERGE` каждая ветка — включая update-only и delete-only — проверяет входящие строки источника по фильтрам цели и бросает `QueryFilterException` до мутации (см. [Изоляция цели записи](../advanced/query-filters.md#изоляция-цели-записи) и [INSERT и MERGE (проверка)](../advanced/query-filters.md#insert-и-merge-проверка)).
 
@@ -389,6 +389,15 @@ foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
   отключает фильтр от проверки и восстанавливает нативный upsert. См.
   [INSERT и MERGE (проверка)](../advanced/query-filters.md#insert-и-merge-проверка).
 * In-memory-провайдер только для чтения: полный `MERGE` бросает `NotSupportedException`; только key-upsert merge применяется к зарегистрированной последовательности в контексте.
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`DWR-004`](../features/index.md#dwr-004) | Вставка или обновление по ключу (`Merge`) |
+| [`DWR-005`](../features/index.md#dwr-005) | Полный `Merge` с ветками совпадения |
 
 ## См. также
 

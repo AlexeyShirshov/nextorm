@@ -1,5 +1,6 @@
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using MySqlConnector;
 
 namespace NextORM.Integration.Tests;
 
@@ -107,6 +108,7 @@ public static class MariaDbContainer
 
                 _container = container;
                 _connectionString = GetConnectionString(container);
+                GrantAllPrivilegesToContainerUser(_connectionString);
             }
             catch (Exception exception)
             {
@@ -118,6 +120,35 @@ public static class MariaDbContainer
             {
                 _resolved = true;
             }
+        }
+    }
+
+    // The owned container's regular user ('nextorm') holds privileges only on its default
+    // database, so suite scenarios that create/drop whole databases (the sharded-migration
+    // live tests) are denied. Grant it full privileges once as root (root password is the
+    // MARIADB_ROOT_PASSWORD from CreateBuilder). Best effort: the remaining suite does not
+    // need the grant, so a failure here must not mark the container unavailable.
+    private static void GrantAllPrivilegesToContainerUser(string connectionString)
+    {
+        try
+        {
+            var builder = new MySqlConnectionStringBuilder(connectionString)
+            {
+                Database = string.Empty,
+                UserID = "root",
+                Password = "nextorm",
+                Pooling = false,
+            };
+            using var connection = new MySqlConnection(builder.ConnectionString);
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "GRANT ALL PRIVILEGES ON *.* TO 'nextorm'@'%' WITH GRANT OPTION; FLUSH PRIVILEGES;";
+            command.ExecuteNonQuery();
+        }
+        catch
+        {
+            // Best effort only; see the comment above.
         }
     }
 

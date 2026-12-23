@@ -5,6 +5,8 @@ namespace NextORM.ClickHouse;
 
 internal static class ClickHouseMigrationSchema
 {
+    private static readonly ClickHouseDialect Dialect = ClickHouseDialect.Instance;
+
     internal static MigrationTable Project(Type type, DataContextBuilder options, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -32,13 +34,19 @@ internal static class ClickHouseMigrationSchema
             var nullable = Nullable.GetUnderlyingType(member.PropertyType) is not null
                 || (!member.PropertyType.IsValueType && nullability.Create(member).ReadState != NullabilityState.NotNull);
             var storageType = StorageType(property.Converter?.ProviderType ?? member.PropertyType);
-            return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey);
+            return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey)
+            {
+                RenameFrom = member.GetCustomAttribute<RenameFromAttribute>(inherit: true)?.OldName,
+            };
         }).ToArray();
 
         if (columns.Length == 0 || columns.Select(column => column.Name).Distinct(StringComparer.Ordinal).Count() != columns.Length)
             throw new NotSupportedException("ClickHouse Initial requires nonempty, distinct mapped columns.");
 
-        return new MigrationTable(metadata.Schema is { Length: > 0 } schema ? schema : "", table, columns);
+        return new MigrationTable(metadata.Schema is { Length: > 0 } schema ? schema : "", table, columns)
+        {
+            RenameFrom = type.GetCustomAttribute<RenameFromAttribute>(inherit: false)?.OldName,
+        };
     }
 
     internal static string CreateTable(MigrationTable table)
@@ -60,34 +68,20 @@ internal static class ClickHouseMigrationSchema
             throw new NotSupportedException("ClickHouse Initial requires identifiers without control characters.");
         if (name.Length > 128)
             throw new NotSupportedException("ClickHouse migration identifiers cannot exceed 128 UTF-16 units.");
-        return "`" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("`", "\\`", StringComparison.Ordinal) + "`";
+        return Dialect.QuoteIdentifier(name);
     }
 
-    private static string StorageType(Type type)
-    {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type.IsEnum)
-            type = Enum.GetUnderlyingType(type);
-        if (type == typeof(sbyte)) return "Int8";
-        if (type == typeof(byte)) return "UInt8";
-        if (type == typeof(short)) return "Int16";
-        if (type == typeof(ushort)) return "UInt16";
-        if (type == typeof(int)) return "Int32";
-        if (type == typeof(uint)) return "UInt32";
-        if (type == typeof(long)) return "Int64";
-        if (type == typeof(ulong)) return "UInt64";
-        if (type == typeof(bool)) return "Bool";
-        if (type == typeof(float)) return "Float32";
-        if (type == typeof(double)) return "Float64";
-        if (type == typeof(decimal)) return "Decimal(38,10)";
-        if (type == typeof(string)) return "String";
-        if (type == typeof(Guid)) return "UUID";
-        if (type == typeof(DateOnly)) return "Date32";
-        if (type == typeof(DateTime)) return "DateTime64(7)";
-        throw new NotSupportedException($"ClickHouse Initial has no storage mapping for provider type '{type}'.");
-    }
+    private static string StorageType(Type type) => Dialect.MakeColumnType(type);
 }
 
-internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns);
+internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RenameFrom { get; init; }
+}
 
-internal sealed record MigrationColumn(string Name, string Type, bool Nullable, bool Key);
+internal sealed record MigrationColumn(string Name, string Type, bool Nullable, bool Key)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RenameFrom { get; init; }
+}

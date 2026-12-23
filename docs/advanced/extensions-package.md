@@ -16,7 +16,10 @@ It exposes two families of ordinary extension methods on an entity builder, plus
 dotnet add package nextorm.extensions
 ```
 
-The package pulls in `nextorm.core`. Add the provider package for your database as usual (`nextorm.sqlite`, `nextorm.postgres`, …); the extension methods work on any provider the core supports.
+The package pulls in `nextorm.core`. Install your provider package, such as `nextorm.sqlite` or
+`nextorm.postgres`. The extreme-row operators require a SQL provider. `SelectGroup` and
+`SelectGroupHaving` work with SQL providers; for Valkey Search, see the
+[grouping limits](#validation-and-rejection-boundaries).
 
 ## Extreme-row selection (`SelectWhereMin` / `SelectWhereMax`)
 
@@ -198,6 +201,10 @@ These shapes are rejected with `QueryPreparationException`:
 | scalar or correlated subqueries in those expressions | Includes aggregate arguments and `FILTER` predicates; a subquery in `Where` stays supported. |
 | the in-memory provider | `NotSupportedException`; inferred grouping needs a real database. |
 
+For Valkey Search, use a mapped scalar `NUMERIC` or single-valued `TAG` field as the key and
+`SqlFunctions.Sql.count()` as the aggregate. A comparison of the count in `SelectGroupHaving`
+has the same limits as [an explicit `Having` clause](../guide/38-valkey-reader.md#query-and-consistency-limits).
+
 ### Relation to explicit `GroupBy`
 
 `GroupBy(...).Select(...)` with the same keys and aggregates produces the same SQL and the same rows; the difference is only who writes the key list. The operator is an ordinary query component on the public [`IQueryComponent`](xref:NextORM.Core.IQueryComponent) contract, which is exactly what lets a third-party package add its own structural operator without a core change — see [Extensibility](extensibility.md#extending-query-construction-with-query-components).
@@ -266,6 +273,14 @@ var byTeam = db.From<Player>()
     .SelectGroup(p => new { p.TeamId, TotalScore = SqlFunctions.Sql.sum(p.Score) })
     .ToList();
 ```
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`PEX-003`](../features/index.md#pex-003) | `SelectWhereMin` / `SelectWhereMax` for a single key |
 
 ## See also
 

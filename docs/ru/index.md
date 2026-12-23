@@ -121,7 +121,7 @@ Nextorm не создаёт объект результата для каждо�
 - [MongoDB](connecting-providers/mongodb.md) — чтение, вставка, обновление и удаление документов в коллекции, сопоставленной с типом C#.
 - [Valkey](connecting-providers/valkey.md) — чтение через существующий индекс Valkey Search.
 - [Файлы](connecting-providers/file.md) — запросы на чтение к локальным CSV-файлам и листам Excel (`.xlsx`).
-- [OData](connecting-providers/web.md) — запросы на чтение к сервисам OData v4.
+- [OData](connecting-providers/odata.md) — запросы на чтение к сервисам OData v4.
 - [In-memory](connecting-providers/in-memory.md)
 
 ### Сравнения

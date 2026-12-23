@@ -34,7 +34,7 @@ internal static class ExclusiveRowSourceCompatibility
         if (cmd.PreWhere is not null)
             throw NotCompatible("PREWHERE");
 
-        if (!cmd.Paging.IsEmpty)
+        if (!cmd.Paging.IsEmpty && !SupportsPaging(cmd))
             throw NotCompatible("paging");
 
         if (cmd.DistinctOn is not null)
@@ -82,6 +82,25 @@ internal static class ExclusiveRowSourceCompatibility
 
     private static BuildSqlCommandException NotCompatible(string modifier)
         => new($"An exclusive row-source component cannot be combined with {modifier}.");
+
+    /// <summary>
+    /// True when every attached exclusive row-source component that owns the reshape declares it can
+    /// preserve the command's paging (the row-numbering component applies the page inside its derived
+    /// source before numbering). Unknown components keep the conservative rejection.
+    /// </summary>
+    private static bool SupportsPaging(QueryCommand cmd)
+    {
+        if (cmd.Components is not { Count: > 0 } components)
+            return false;
+
+        for (var i = 0; i < components.Count; i++)
+        {
+            if (components[i] is IExclusiveRowSourceSupportsPaging)
+                return true;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// True when any declared join carries a source-level row lock. Mirrors the primary-source

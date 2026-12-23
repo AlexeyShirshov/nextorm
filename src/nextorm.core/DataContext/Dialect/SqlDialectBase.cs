@@ -962,6 +962,10 @@ public abstract class SqlDialectBase : ISqlDialect
     public virtual string MakeResultColumnType(Type clrType, bool nullable)
         => MakeTypeName(Nullable.GetUnderlyingType(clrType) ?? clrType);
 
+    /// <inheritdoc/>
+    public virtual string MakeColumnType(Type type)
+        => MakeTypeName(Nullable.GetUnderlyingType(type) ?? type);
+
     /// <summary>Defaults to the plain table alias; PostgreSQL appends the column-definition list.</summary>
     public virtual string MakeTableFunctionAlias(string tableAlias, string? columnDefinitionList, KeywordCase keywordCase = KeywordCase.Lower)
         => MakeTableAlias(tableAlias, keywordCase);
@@ -1229,6 +1233,7 @@ public abstract class SqlDialectBase : ISqlDialect
     internal bool SupportsTempViews => TemporaryViewSchema is not null;
 
     internal virtual string? TemporaryViewSchema => null;
+    internal virtual bool UsesTableAttributeSchemaInFrom => false;
 
     // A qualified read is independent if the backend keeps batch-created temporary
     // tables and views out of this schema.
@@ -1243,6 +1248,8 @@ public abstract class SqlDialectBase : ISqlDialect
     internal virtual bool SupportsTempTableWithoutRowId => false;
 
     internal virtual bool SupportsBoundedDelete => false;
+
+    internal virtual bool UsesMappedSchemaForDefaultDelete => false;
 
     /// <summary>Defaults to <c>false</c>; SQLite has no <c>TRUNCATE</c>, so it keeps the default and callers use <c>DELETE</c>.</summary>
     public virtual bool SupportsTruncate => false;

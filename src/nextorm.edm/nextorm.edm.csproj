@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>nextorm.edm</PackageId>
+    <Title>Nextorm EDM metadata</Title>
+    <Description>Generates EDMX (OData $metadata/CSDL) documents from a Nextorm entity model: entity types, properties, EDM types, keys and navigations.</Description>
+    <PackageTags>$(PackageTags);odata;edm;edmx;metadata;csdl</PackageTags>
+    <PackageValidationBaselineVersion />
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="readme.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Public API tracking (issue #53, IF6). Every change to the public surface must be declared in
+      PublicAPI.Unshipped.txt: RS0016 (member missing from the file) and RS0017 (stale entry) are
+      build errors here, because the repository treats warnings as errors everywhere.
+    -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+
+</Project>

@@ -150,7 +150,13 @@ internal static class InMemoryQueryBuilder
         if (queryCommand.From?.LinqSource is { } linqSource)
             return InMemoryLinqSource.BuildLinqSourceDelegate<TResult>(linqSource, context, InMemoryDataContext.miApplySelectMany, InMemoryDataContext.miApplyGroupJoin, InMemoryDataContext.miCreateEnumeratorAdapter);
 
-        if (queryCommand.From?.SubQuery is not null)
+        // A set operation over a derived source must take the generic factory below, whose
+        // CreateEnumerator routes on UnionQuery first, only when a keyed set operation (#510) is
+        // involved — in this command's own chain or inside the derived source: the derived-source
+        // delegate would execute only the left operand and silently drop the keyed operation. A
+        // purely unkeyed operation over a derived source keeps the pre-existing derived-source
+        // behaviour unchanged.
+        if (queryCommand.From?.SubQuery is not null && !InvolvesKeyedSetOperation(queryCommand))
         {
             if (!string.IsNullOrEmpty(queryCommand.From.Table))
                 throw new DataContextException("Cannot use table as source for in-memory provider");
@@ -211,6 +217,27 @@ internal static class InMemoryQueryBuilder
 
             return factory;
         }
+    }
+
+    /// <summary>
+    /// Whether routing <paramref name="queryCommand"/> through the generic set-operation factory
+    /// is required by a keyed set operation (#510): the command carries a set operation and a
+    /// keyed node appears in its own union chain or inside its derived source's chain.
+    /// </summary>
+    private static bool InvolvesKeyedSetOperation(QueryCommand queryCommand)
+        => queryCommand.UnionQuery is not null
+            && (ContainsKeyedSetOperation(queryCommand) || ContainsKeyedSetOperation(queryCommand.From?.SubQuery));
+
+    private static bool ContainsKeyedSetOperation(QueryCommand? command)
+    {
+        for (var current = command; current is not null; current = current.UnionQuery)
+        {
+            if (current.UnionQuery is not null
+                && current.UnionType is UnionType.UnionBy or UnionType.IntersectBy or UnionType.ExceptBy)
+                return true;
+        }
+
+        return false;
     }
 
     public static IAsyncEnumerator<TResult> CreateAsyncEnumerator<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)

@@ -23,6 +23,10 @@ internal sealed class QueryCommandPreparedState
     public SelectExpression[]? LimitByColumns;
     /// <summary>The prepared <c>DISTINCT ON</c> columns.</summary>
     public SelectExpression[]? DistinctOnColumns;
+    /// <summary>The prepared left key columns of a keyed set operation (#510).</summary>
+    public SelectExpression[]? SetKeyColumns;
+    /// <summary>The prepared right key columns of a keyed set operation (#510).</summary>
+    public SelectExpression[]? SetRightKeyColumns;
     /// <summary>The prepared per-parent partition columns.</summary>
     public SelectExpression[]? PerParentPartitionColumns;
     /// <summary>The prepared <c>ARRAY JOIN</c> expressions.</summary>

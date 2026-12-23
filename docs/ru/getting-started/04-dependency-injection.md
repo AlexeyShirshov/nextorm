@@ -163,6 +163,14 @@ builder.UsePostgres("Host=localhost;Database=app");
 | ClickHouse | [`UseClickHouse`](xref:NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `string connectionString`, `DbConnection` |
 | In-memory | нет | зарегистрируйте [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) напрямую или назначьте [`Factory`](xref:NextORM.Core.DataContextBuilder.Factory) |
 
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`DCX-002`](../features/index.md#dcx-002) | Регистрация `IDataContext` в DI |
+
 ## См. также
 
 * [Установка](01-installation.md)

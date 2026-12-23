@@ -1242,6 +1242,19 @@ public static partial class SqlFunctions
         /// <param name="cmd">The subquery producing candidate values.</param>
         internal bool inUntyped(object? column, QueryCommand cmd) => default!;
 
+        /// <summary>
+        /// <c>column in (subquery)</c>: true when <paramref name="column"/> equals a value returned by
+        /// the native NextORM queryable <paramref name="source"/> on the same data context. The source is
+        /// fed to the SQL subquery without an extra standalone <c>SELECT</c>; unsupported, non-native or
+        /// different-context queryables are rejected before any rows are read. To consume a sequence
+        /// client-side instead, type it as <see cref="System.Collections.Generic.IEnumerable{T}"/> (for
+        /// example via <c>AsEnumerable()</c>) and use the value-list overload.
+        /// </summary>
+        /// <typeparam name="T">The compared value type.</typeparam>
+        /// <param name="column">The value to test.</param>
+        /// <param name="source">The native queryable subquery producing candidate values.</param>
+        public bool @in<T>(T column, IQueryable<T> source) => default!;
+
         /// <summary><c>column in (values)</c>: true when <paramref name="column"/> equals one of the in-memory values.</summary>
         /// <typeparam name="T">The compared value type.</typeparam>
         /// <param name="column">The value to test.</param>
@@ -1259,6 +1272,18 @@ public static partial class SqlFunctions
         /// <param name="column">The value to test.</param>
         /// <param name="cmd">The subquery producing candidate values.</param>
         public bool not_in<T>(T column, QueryCommand<T> cmd) => default!;
+
+        /// <summary>
+        /// Tests <c>column NOT IN (subquery)</c> for a native NextORM queryable <paramref name="source"/>
+        /// on the same data context, preserving SQL <see langword="NULL"/> semantics and correlation.
+        /// Unsupported, non-native or different-context queryables are rejected before any rows are read.
+        /// To consume a sequence client-side instead, type it as
+        /// <see cref="System.Collections.Generic.IEnumerable{T}"/> and use the value-list overload.
+        /// </summary>
+        /// <typeparam name="T">The compared value type.</typeparam>
+        /// <param name="column">The value to test.</param>
+        /// <param name="source">The native queryable subquery producing candidate values.</param>
+        public bool not_in<T>(T column, IQueryable<T> source) => default!;
 
         /// <summary>Tests <c>column NOT IN (values)</c>, the inverse of value-list <c>IN</c>.</summary>
         /// <typeparam name="T">The compared value type.</typeparam>

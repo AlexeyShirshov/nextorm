@@ -554,7 +554,16 @@ See [Query a local CSV or Excel file](39-file-queries.md).
 
 ## Query an OData service
 
-See [Query an OData service](40-odata-queries.md).
+See the [OData guide](40-odata.md).
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QEX-004`](../features/index.md#qex-004) | Streaming JSON export with `WriteJson` (flat projection) |
+| [`QEX-005`](../features/index.md#qex-005) | Streaming CSV export with `WriteCsv` (flat projection) |
 
 ## See also
 

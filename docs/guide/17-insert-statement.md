@@ -160,7 +160,7 @@ insert into orders (total) values (@p0), (@p1)
 insert into simple_entity (name) values (@p0), (@p1)
 ```
 
-**A batch from a query (server-side).** Pass an `EntityBuilder<TSource>` to `Values(source, mapping)` to
+**A batch from a query (server-side).** Pass an `EntityBuilder<TSource>` — or a native `IQueryable<TSource>` on the same data context, including a repository itself — to `Values(source, mapping)` to
 render `INSERT ... SELECT`. The database reads the source rows instead of the client, which is useful for
 copying or filtering rows on the server. The mapping selects the written columns as in the previous
 example:
@@ -826,6 +826,16 @@ same-batch table variable for a later statement of the same batch; see
   [INSERT and MERGE (validation)](../advanced/query-filters.md#insert-and-merge-validation) and
   [Write-target isolation](../advanced/query-filters.md#write-target-isolation).
 * The in-memory provider is query-only: `INSERT`/`UPDATE`/`DELETE` and the full `MERGE` throw `NotSupportedException`; only the key-upsert merge is applied to the registered sequence in the context.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DWR-001`](../features/index.md#dwr-001) | Insert a row with an explicit key |
+| [`DWR-008`](../features/index.md#dwr-008) | Return rows after insert (`Returning`) |
+| [`DWR-011`](../features/index.md#dwr-011) | Write modified rows into a table (`OutputInto`) |
 
 ## See also
 

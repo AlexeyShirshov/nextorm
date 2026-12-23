@@ -403,6 +403,14 @@ Provider names are matched exactly (ordinal), so a look-alike name is rejected. 
 - **Unsupported model shapes are rejected, not silently mapped.** Schema-qualified tables and inheritance (TPH/TPT/TPC) throw `NotSupportedException`, because nextorm has no schema or discriminator support and would otherwise emit wrong SQL. Global query filters are not rejected: they are imported and applied (see [Global query filters from the EF model](#global-query-filters-from-the-ef-model)). Owned types, table splitting, shadow properties, value converters and temporal tables are not projected either.
 - **Imported filters and the bridge lifecycle.** Import is failure-atomic: a refused registration preserves the previously published metadata (concurrent-reader snapshot atomicity is not guaranteed). A bridge-bound context whose imported filter metadata is later dropped — by `DataContextCache.Clear()` or a sliding-expiration eviction — fails closed with the documented `InvalidOperationException` on the next query or DML build instead of running unfiltered; recovery is a fresh or rebound bridge context. An imported filter is process-wide metadata, so on a context not created through the bridge the owner lookup fails closed with `InvalidOperationException` instead of dropping the filter. Invalid lambda signatures, incompatible context types and a duplicate named key are defensive translator guards, not promised public-EF reproduction cases: EF may overwrite a repeated named-key registration before import, so the duplicate check applies only to duplicates observable in the imported/normalized input.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`PIN-001`](../features/index.md#pin-001) | EF Core bridge (`CreateNextOrmContext`) |
+
 ## See also
 
 - [Transactions](../guide/23-transactions.md)

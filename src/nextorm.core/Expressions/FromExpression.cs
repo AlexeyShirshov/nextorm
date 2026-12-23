@@ -113,6 +113,11 @@ public sealed class FromExpression
       public readonly string? Table;
       /// <summary>The mapped schema qualifier, when present.</summary>
       internal readonly string? Schema;
+      internal string? AttributeSchema { get; init; }
+
+      internal string? ResolveSchema(ISqlDialect dialect) =>
+           SchemaOverride ?? Schema ?? (AttributeSchema is not null
+               && dialect is SqlDialectBase { UsesTableAttributeSchemaInFrom: true } ? AttributeSchema : null);
      /// <summary>
      /// Whether <see cref="Table"/> was derived from the entity type name (and is therefore subject
      /// to the active <see cref="INamingConvention"/>) rather than declared explicitly.
@@ -254,6 +259,7 @@ public sealed class FromExpression
      {
            Table = source.Table;
            Schema = source.Schema;
+           AttributeSchema = source.AttributeSchema;
           IsAutoMapped = source.IsAutoMapped;
           SourceIsInterface = source.SourceIsInterface;
           SubQuery = source.SubQuery;

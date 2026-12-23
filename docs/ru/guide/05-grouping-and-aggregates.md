@@ -186,8 +186,9 @@ var top = dataContext.From<IComplexEntity>()
 ## Типы результата и аргументы AVG
 
 `avg` не возвращает тип своего аргумента: для целочисленного столбца результат дробный, поэтому
-`avg` по `[1, 2]` даёт `1.5`. На всех провайдерах результат допускает `null`,
-поэтому пустой вход или вход, где все значения равны `NULL`, возвращает `null`.
+`avg` по `[1, 2]` даёт `1.5`. Там, где провайдер поддерживает `avg`, результат допускает `null`:
+пустой вход или вход, где все значения равны `NULL`, возвращает `null`. Провайдер MongoDB
+не поддерживает агрегаты.
 
 | Вход | Результат `avg(x)` |
 |---|---|
@@ -202,7 +203,7 @@ var top = dataContext.From<IComplexEntity>()
 
 | Провайдер | Аргумент в SQL |
 |---|---|
-| SQLite, PostgreSQL, MySQL, MariaDB, ClickHouse | `avg(id)` |
+| SQLite, libSQL, PostgreSQL, MySQL, MariaDB, ClickHouse | `avg(id)` |
 | SQL Server | `avg(cast(id as float))` |
 
 `Avg` возвращает nullable-результат `double?` (или `float?`/`decimal?` для соответствующих входов).
@@ -452,6 +453,32 @@ var perGroup = dataContext.From<ExtremaEntity>()
 в выборе. Перегрузки с проекцией применяют её к каждой выбранной строке.
 
 См. [Пакет расширений](../advanced/extensions-package.md).
+
+## Единственная экстремальная строка (`MaxBy` / `MinBy`)
+
+Методы `MaxBy` и `MinBy` у [`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1.MaxBy``1(System.Linq.Expressions.Expression{System.Func{``0,``1}})) и
+[`QueryCommand<T>`](xref:NextORM.Core.QueryCommand`1.MaxBy``1(System.Linq.Expressions.Expression{System.Func{``0,``1}})) оставляют единственную строку с
+наибольшим или наименьшим ключом и возвращают её как обычный запрос из одной
+строки (пустой, если источник пуст). В отличие от `SelectWhereMax` /
+`SelectWhereMin` с `ExtremeRowTies.One`, победитель полностью определён:
+ключи сравниваются по семантике `Comparer<TKey>.Default` (`null` — наименьший
+ключ), а ничьи разрешаются в пользу первой строки в порядке источника —
+сначала существующая сортировка запроса, затем ключевые колонки
+отображённой сущности для неупорядоченного источника. Штатный LINQ-провайдер
+отображает `Queryable.MaxBy`/`MinBy` (и расширения `MaxByOrDefault` /
+`MinByOrDefault`) на эту операцию; перегрузки с компаратором выбрасывают
+`NotSupportedException`.
+
+```csharp
+var top = dataContext.From<Order>()
+    .Where(o => o.Total > 0)
+    .MaxBy(o => o.Total)
+    .First();
+```
+
+Применение `MaxBy`/`MinBy` к уже постранично ограниченным построителю или
+команде отклоняется: ограничьте постранично результат экстремума либо сначала
+оберните страницу как производный источник.
 
 ## Агрегаты без группировки
 
@@ -882,6 +909,20 @@ SQLite различаются в порядке `NULL` (PostgreSQL — перв�
 `GROUP BY GROUPING SETS (...)` доступен в SQL Server, PostgreSQL, SQLite и ClickHouse, но не в
 MySQL/MariaDB и не в провайдере in-memory. `WITH TOTALS` — только ClickHouse; провайдер in-memory
 отклоняет его так же, как `ROLLUP`/`CUBE`.
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`PEX-001`](../features/index.md#pex-001) | `SelectGroup` по свойству с `count()` |
+| [`PEX-002`](../features/index.md#pex-002) | `SelectGroupHaving` со сравнением счётчика |
+| [`QCC-011`](../features/index.md#qcc-011) | Группировка по полю и подсчёт строк в группе |
+| [`QFN-001`](../features/index.md#qfn-001) | `SqlFunctions.Sql.count()` без `GroupBy` и пагинации |
+| [`QFN-002`](../features/index.md#qfn-002) | `SqlFunctions.Sql.avg(x)` по числовому полю |
+| [`QFN-003`](../features/index.md#qfn-003) | Стандартное отклонение `SqlFunctions.Sql.stdev(x)` |
+| [`QFN-004`](../features/index.md#qfn-004) | Дисперсия `SqlFunctions.Sql.var(x)` |
 
 ## См. также
 

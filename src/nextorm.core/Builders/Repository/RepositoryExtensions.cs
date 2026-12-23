@@ -18,15 +18,33 @@ public static partial class RepositoryExtensions
         context.DataContext.From(repository);
 
     /// <summary>Starts a query with the specified predicate.</summary>
-    public static EntityBuilder<TEntity> Where<TEntity>(this IRepository<TEntity> repository, Expression<Func<TEntity, bool>> predicate) =>
+    /// <remarks>
+    /// Retained as an ordinary static forwarder for explicit and previously compiled calls. New source
+    /// calls <c>repository.Where(...)</c> with <c>System.Linq</c> in scope bind to
+    /// <see cref="System.Linq.Queryable.Where{TSource}(System.Linq.IQueryable{TSource}, System.Linq.Expressions.Expression{System.Func{TSource, bool}})"/>
+    /// over the repository's native queryable root; use <c>repository.Query().Where(...)</c> for the fluent chain.
+    /// </remarks>
+    public static EntityBuilder<TEntity> Where<TEntity>(IRepository<TEntity> repository, Expression<Func<TEntity, bool>> predicate) =>
         repository.Query().Where(predicate);
 
     /// <summary>Starts a query in ascending sort order.</summary>
-    public static EntityBuilder<TEntity> OrderBy<TEntity>(this IRepository<TEntity> repository, Expression<Func<TEntity, object?>> key) =>
+    /// <remarks>
+    /// Retained as an ordinary static forwarder for explicit and previously compiled calls. New source
+    /// calls <c>repository.OrderBy(...)</c> with <c>System.Linq</c> in scope bind to
+    /// <see cref="System.Linq.Queryable.OrderBy{TSource, TKey}(System.Linq.IQueryable{TSource}, System.Linq.Expressions.Expression{System.Func{TSource, TKey}})"/>
+    /// over the repository's native queryable root; use <c>repository.Query().OrderBy(...)</c> for the fluent chain.
+    /// </remarks>
+    public static EntityBuilder<TEntity> OrderBy<TEntity>(IRepository<TEntity> repository, Expression<Func<TEntity, object?>> key) =>
         repository.Query().OrderBy(key);
 
     /// <summary>Starts a query in descending sort order.</summary>
-    public static EntityBuilder<TEntity> OrderByDescending<TEntity>(this IRepository<TEntity> repository, Expression<Func<TEntity, object?>> key) =>
+    /// <remarks>
+    /// Retained as an ordinary static forwarder for explicit and previously compiled calls. New source
+    /// calls <c>repository.OrderByDescending(...)</c> with <c>System.Linq</c> in scope bind to
+    /// <see cref="System.Linq.Queryable.OrderByDescending{TSource, TKey}(System.Linq.IQueryable{TSource}, System.Linq.Expressions.Expression{System.Func{TSource, TKey}})"/>
+    /// over the repository's native queryable root; use <c>repository.Query().OrderByDescending(...)</c> for the fluent chain.
+    /// </remarks>
+    public static EntityBuilder<TEntity> OrderByDescending<TEntity>(IRepository<TEntity> repository, Expression<Func<TEntity, object?>> key) =>
         repository.Query().OrderByDescending(key);
 
     /// <summary>Starts a query in ascending sort order with the given string comparison.</summary>
@@ -50,7 +68,8 @@ public static partial class RepositoryExtensions
         repository.Query().ToListAsync(cancellationToken);
 
     /// <summary>Counts the matching rows.</summary>
-    public static int Count<TEntity>(this IRepository<TEntity> repository) =>
+    /// <remarks>Retained as an ordinary static forwarder; new source calls bind to <c>Queryable.Count</c> over the native root.</remarks>
+    public static int Count<TEntity>(IRepository<TEntity> repository) =>
         repository.Query().Count();
 
     /// <summary>Asynchronously counts the matching rows.</summary>

@@ -170,6 +170,9 @@ public sealed class QueryPlanEqualityComparer : IEqualityComparer<QueryCommand?>
 
         if (x.UnionType != y.UnionType) return false;
 
+        if (!_expComparer.Equals(x.SetKeySelector, y.SetKeySelector)) return false;
+        if (!_expComparer.Equals(x.SetRightKeySelector, y.SetRightKeySelector)) return false;
+
         if (!_fromComparer.Equals(x.From, y.From)) return false;
 
         if (!_selectComparer.Equals(x.SelectList, y.SelectList)) return false;
@@ -533,6 +536,12 @@ public sealed class QueryPlanEqualityComparer : IEqualityComparer<QueryCommand?>
             {
                 hash.Add(distinctOn.Expression, _expComparer);
             }
+
+            if (obj.SetKeySelector is { } setKeySelector)
+                hash.Add(setKeySelector, _expComparer);
+
+            if (obj.SetRightKeySelector is { } setRightKeySelector)
+                hash.Add(setRightKeySelector, _expComparer);
 
             if (obj.TableSample is { } tablesample)
             {

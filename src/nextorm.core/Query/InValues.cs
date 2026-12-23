@@ -210,6 +210,38 @@ internal static class InValues
         => valuesExp.Type.IsArray && TypeFacts.IsTupleFamily(valuesExp.Type.GetElementType()!);
 
     /// <summary>
+    /// True when the call selected the server-side <c>IQueryable&lt;T&gt;</c> source overload of
+    /// <c>@in</c>/<c>not_in</c>: the compile-time selected method's second parameter is
+    /// <see cref="IQueryable{T}"/>, so the source is a SQL subquery, never a client-side value list —
+    /// even when the same object could also be consumed as a collection through another overload.
+    /// </summary>
+    internal static bool IsQueryableSource(MethodCallExpression node)
+    {
+        if (node.Method.DeclaringType != typeof(CommonFunctions)
+            || (node.Method.Name != nameof(CommonFunctions.@in) && node.Method.Name != nameof(CommonFunctions.not_in))
+            || node.Arguments is not [_, Expression source])
+            return false;
+
+        // A value-list argument is statically typed as a collection (IEnumerable<T>/List<T>/array/...),
+        // which never implements IQueryable<T>; a server-source argument is statically typed as
+        // IQueryable<T>/IOrderedQueryable<T> or a repository implementing it. This keeps the probe
+        // metadata-only (no GetParameters allocation on the preparation hot path).
+        var sourceType = source.Type;
+        if (sourceType.IsGenericType
+            && (sourceType.GetGenericTypeDefinition() == typeof(IQueryable<>)
+                || sourceType.GetGenericTypeDefinition() == typeof(IOrderedQueryable<>)))
+            return true;
+
+        foreach (var iface in sourceType.GetInterfaces())
+        {
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IQueryable<>))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Metadata-only recognition of a value-list membership node, without the element type: only the
     /// argument shapes are inspected (<c>@in</c>/<c>not_in</c>/<c>global_in</c> value list; instance or static
     /// <c>Contains</c> on a non-string collection). The translator's own <see cref="TryGetArguments"/>
@@ -231,7 +263,8 @@ internal static class InValues
                 && name != nameof(ClickHouseFunctions.global_in))
                 return false;
 
-            if (node.Arguments is not [_, Expression inValues] || inValues.Type.IsAssignableTo(typeof(QueryCommand)))
+            if (node.Arguments is not [_, Expression inValues] || inValues.Type.IsAssignableTo(typeof(QueryCommand))
+                || IsQueryableSource(node))
                 return false;
 
             valuesExp = inValues;
@@ -367,7 +400,8 @@ internal static class InValues
                 || node.Method.Name == nameof(ClickHouseFunctions.global_in)))
         {
             if (node.Arguments is not [Expression inColumn, Expression inValues]
-                || inValues.Type.IsAssignableTo(typeof(QueryCommand)))
+                || inValues.Type.IsAssignableTo(typeof(QueryCommand))
+                || IsQueryableSource(node))
                 return false;
 
             columnExp = inColumn;

@@ -482,3 +482,11 @@ select toInt32(toYear(dt)) as `Year`, toStartOfMonth(dt) as `MonthStart`
 зона» непредставима в `System.DateTime`), `to_time64` (`Time64(scale)` не имеет CLR-носителя) и
 `from_unix_timestamp64_nano` (`DateTime64(9)` превышает разрешение `DateTime` в 100 нс). См.
 [ClickHouse-specific SQL › Неподдерживаемые функции](../guide/provider-specific-sql/clickhouse.md#неподдерживаемые-функции).
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`QFN-005`](../features/index.md#qfn-005) | Календарное усечение `SqlFunctions.Sql.date_trunc` |

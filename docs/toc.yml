@@ -4,6 +4,8 @@
   href: getting-started/
 - name: Query guide
   href: guide/
+- name: Features
+  href: features/
 - name: Provider configuration
   href: connecting-providers/
 - name: Relationships
@@ -16,6 +18,8 @@
   href: string-format-invariant-provider.md
 - name: Comparisons
   href: comparisons/
+- name: Schema and migrations
+  href: migrations/
 - name: Advanced topics
   href: advanced/
 - name: Engine internals

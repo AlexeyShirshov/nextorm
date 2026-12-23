@@ -1,5 +1,176 @@
 # Журнал релизов
 
+## 1.2.2
+
+Nextorm 1.2.2 — поддерживающий релиз. Исправлены вставки выражений
+MERGE при активных фильтрах запросов на цели в PostgreSQL:
+проекцию `WhenNotMatched().ThenInsert(...)`, которую можно
+принудительно обеспечить, теперь разрешено выполнять вместо
+отклонения, а неподдерживаемые проекции по-прежнему отклоняются
+fail-closed. Пакеты предназначены для .NET 10 и .NET 11.
+
+### Исправлено
+
+- **MERGE `ThenInsert` при активных фильтрах на цели.** Когда
+  каждый столбец, читаемый активным предикатным фильтром,
+  назначается каждой веткой INSERT прямым чтением одноимённого
+  исходного значения, записываемое значение равно исходному
+  значению, которое предвыполнительная проверка фильтра уже
+  проверила, поэтому вставка выполняется с сохранившимся на
+  сопоставлении фильтром. Все остальные формы вставки выражений
+  при активном фильтре по-прежнему отклоняются без записи строк;
+  явный отказ от фильтров — через `IgnoreFilters()`. См.
+  [Фильтры запросов](docs/ru/advanced/query-filters.md)
+  ([#589](https://github.com/AlexeyShirshov/nextorm/issues/589)).
+
+## 1.2.1
+
+Nextorm 1.2.1 — поддерживающий релиз. Исправлена обработка схем в
+отображениях таблиц PostgreSQL, добавлены явные подсказки переименования
+для сохраняющих данные миграций схемы и продолжена работа по Native AOT
+над коррелированными запросами и парными командами `JoinInto`. Пакеты
+предназначены для .NET 10 и .NET 11.
+
+### Исправлено
+
+- **PostgreSQL учитывает `TableAttribute.Schema`.** Схема, объявленная
+  через `[Table("documents", Schema = "reporting")]`, теперь выводится в
+  генерируемых запросах PostgreSQL как на reflection-пути, так и на пути
+  метаданных, сгенерированных на этапе компиляции
+  ([#576](https://github.com/AlexeyShirshov/nextorm/issues/576)).
+- **`DELETE` в PostgreSQL сохраняет сопоставленную схему.** Явно
+  настроенная или сопоставленная схема сохраняется в цели удаления, а не
+  отбрасывается, поэтому удаление не может молча адресовать
+  неквалифицированную теневую таблицу
+  ([#578](https://github.com/AlexeyShirshov/nextorm/issues/578)).
+
+### Добавлено
+
+- **Явные переименования в миграциях схемы.** `RenameFromAttribute`
+  отмечает предыдущее физическое имя сопоставленного свойства или
+  сущности, поэтому обычная миграция генерирует нативное переименование
+  столбца или таблицы и сохраняет существующие данные вместо пары
+  drop/add. Поддерживается генераторами миграций PostgreSQL, SQLite,
+  SQL Server, MySQL/MariaDB и ClickHouse; см.
+  [Переименование объектов](docs/ru/migrations/model-migrations.md)
+  ([#531](https://github.com/AlexeyShirshov/nextorm/issues/531)).
+
+### Улучшено
+
+- **Покрытие Native AOT для коррелированных запросов и `JoinInto`.**
+  Сайты предупреждений о динамическом коде на путях коррелированных
+  запросов и навигации сокращены с 20 до 10 на профиль, а на путях
+  парных команд `JoinInto` и «многие ко многим» — с 24 до 4; небольшое
+  число сайтов на этих путях сохраняется
+  ([#560](https://github.com/AlexeyShirshov/nextorm/issues/560),
+  [#561](https://github.com/AlexeyShirshov/nextorm/issues/561)).
+
+## 1.2.0
+
+В Nextorm 1.2.0 добавлены офлайн-миграции схемы из C#-моделей (пакет
+`nextorm.migrations.design` и инструмент `nextorm-migrate`), драйвер
+LINQPad для всех шести реляционных провайдеров, нативные `MaxBy`/`MinBy`,
+ключевые теоретико-множественные операции, позиционная нумерация через
+`ROW_NUMBER`, репозитории как нативные источники `IQueryable<T>` и
+настройка метаданных сущностей при старте приложения. Также пакет
+`nextorm.web` переименован в `nextorm.odata`, а устаревший API экстремальных
+строк удалён. Пакеты предназначены для .NET 10 и .NET 11; драйвер LINQPad
+предназначен для `net10.0-windows` и `net11.0-windows`.
+
+### Изменено
+
+- **Пакет `nextorm.web` переименован в `nextorm.odata` (breaking).**
+  Замените PackageReference `nextorm.web` на `nextorm.odata`; API
+  `UseOData` не изменился. Генератор метаданных OData `$metadata` теперь
+  поставляется отдельным пакетом `nextorm.edm` (`EdmModelBuilder`,
+  `EdmMetadataGenerator`)
+  ([#470](https://github.com/AlexeyShirshov/nextorm/issues/470)).
+- **Репозитории — нативные источники `IQueryable<T>` (breaking).**
+  `IRepository<TEntity>` теперь расширяет `IQueryable<TEntity>`, поэтому
+  LINQ-операторы выполняются напрямую над репозиторием. Синхронные
+  стартовые расширения на репозиториях удалены; выполняйте запросы
+  напрямую над репозиторием через LINQ-операторы, а DML-билдеры
+  создавайте из него через `MakeInsert()` / `MakeUpdate()` /
+  `MakeDelete()`. См. [Репозитории](docs/ru/guide/37-repositories.md)
+  ([#521](https://github.com/AlexeyShirshov/nextorm/issues/521)).
+- **Устаревший API экстремальных строк удалён (breaking).**
+  `SelectWhereMaxOld` и `SelectWhereMinOld`, записи
+  `ExtremeRowDescription`, `ExtremeRowRenderColumn` и
+  `ExtremeRowRenderRequest`, `IExtremeRowRenderer`, а также члены
+  `ISqlDialect.ExtremeRowRenderer` / `SupportsSelectWhereMinMax` (включая
+  переопределения у провайдеров) удалены. Используйте нативные операторы
+  `MaxBy`/`MinBy`, добавленные ниже
+  ([#509](https://github.com/AlexeyShirshov/nextorm/issues/509)).
+- **Удалены стартовые методы подготовки (breaking).**
+  `PrepareOptions.Streaming` и перегрузки `Prepare(PrepareOptions)`
+  удалены; вызывайте `PrepareBuffered()` или `PrepareStreaming()`.
+- **`PostgresFunctions.crc32` и `crc32c` удалены (breaking).** У
+  PostgreSQL нет функций `crc32`/`crc32c`, поэтому эти хелперы были
+  ошибочны и удалены.
+- **`nextorm-migrate --check` переименован в `--dry-run` (breaking).**
+  Инструмент миграций теперь оценивает ожидающие изменения через
+  `--dry-run`
+  ([#527](https://github.com/AlexeyShirshov/nextorm/issues/527)).
+
+### Добавлено
+
+- **Офлайн-миграции схемы из C#-моделей.** Новый пакет
+  `nextorm.migrations.design` обнаруживает аннотированные модели
+  (`MigrationModels.Discover`, `MigrationModels.InitializeFromMetadata`)
+  и design-time фабрики (`IMigrationDesignTimeFactory`), а новый пакет
+  `nextorm.migrations.tool` предоставляет CLI `nextorm-migrate` с
+  `--dry-run`, `--snapshot-only` для ручных миграций и базовых снимков
+  существующей базы, а также с генерацией для шардированных бакетов. См.
+  [Миграции схемы из C#-моделей](docs/ru/migrations/index.md)
+  ([#423](https://github.com/AlexeyShirshov/nextorm/issues/423),
+  [#526](https://github.com/AlexeyShirshov/nextorm/issues/526),
+  [#528](https://github.com/AlexeyShirshov/nextorm/issues/528),
+  [#529](https://github.com/AlexeyShirshov/nextorm/issues/529),
+  [#532](https://github.com/AlexeyShirshov/nextorm/issues/532)).
+- **Драйвер LINQPad для всех реляционных провайдеров.** `Nextorm.LINQPad`
+  предлагает динамический и статический режимы для SQLite, PostgreSQL,
+  SQL Server, MySQL, MariaDB и ClickHouse. См.
+  [Работа с Nextorm в LINQPad](docs/ru/advanced/linqpad-driver.md)
+  ([#463](https://github.com/AlexeyShirshov/nextorm/issues/463),
+  [#570](https://github.com/AlexeyShirshov/nextorm/issues/570)).
+- **Нативные экстремумы по ключу `MaxBy`/`MinBy`.** `MaxBy`/`MinBy` на
+  `EntityBuilder<T>` и `QueryCommand<TResult>`, отображаемые нативным
+  LINQ-провайдером (`MaxByOrDefault`/`MinByOrDefault`)
+  ([#509](https://github.com/AlexeyShirshov/nextorm/issues/509)).
+- **Ключевые теоретико-множественные операции.** `ExceptBy`, `UnionBy` и
+  `IntersectBy` на билдерах и командах запросов с соответствующими
+  операторами LINQ-провайдера
+  ([#510](https://github.com/AlexeyShirshov/nextorm/issues/510)).
+- **Позиционная нумерация в запросах.** `Index()` возвращает строки
+  `IndexedRow<T>`, пронумерованные через `ROW_NUMBER`;
+  `SelectIndexed` и `WhereIndexed` дают ту же нумерацию в проекциях и
+  предикатах
+  ([#511](https://github.com/AlexeyShirshov/nextorm/issues/511)).
+- **Настройка метаданных сущностей при старте.**
+  `EntityMetadataStartup.Register(...)` и
+  `EntityMetadataStartup.Register<TEntity>(...)` настраивают метаданные
+  (через `EntityMetadataCandidateBuilder`) на весь процесс до того, как
+  первый контекст закэширует их; `EntityMetadataModels.Discover`/
+  `Initialize` инициализируют метаданные из сборок или явных типов
+  моделей
+  ([#520](https://github.com/AlexeyShirshov/nextorm/issues/520),
+  [#528](https://github.com/AlexeyShirshov/nextorm/issues/528)).
+- **Insert/merge из источников `IQueryable`.** `InsertBuilder.Values`
+  принимает источник `IQueryable<TSource>`, а `MergeBuilder.Using` —
+  источник `IQueryable<TEntity>`
+  ([#521](https://github.com/AlexeyShirshov/nextorm/issues/521)).
+
+### Исправлено
+
+- **Устранены остаточные предупреждения Native AOT.** Пакеты больше не
+  выдают остаточные предупреждения trim/dynamic-code на покрытых путях:
+  материализация single- и multi-range в PostgreSQL, акцессоры диапазонов,
+  метаданные связей junction, конвертация выбора в маппере и агрегатные
+  терминалы
+  ([#454](https://github.com/AlexeyShirshov/nextorm/issues/454)).
+
+[Изменения с 1.1.6](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.6...v1.2.0)
+
 ## 1.1.6
 
 В Nextorm 1.1.6 добавлены нативный LINQ-провайдер, подготовленный fan-out
@@ -204,7 +375,7 @@ File и Web, поддержка пространственных типов SQL 
 - **Запросы к OData v4.** С помощью `WebContext` читайте сопоставленные
   наборы сущностей, передавая сервису фильтры, проекции, параметры постраничного
   чтения, раскрытие навигаций и поисковое выражение.
-  См. [руководство по OData](docs/ru/guide/40-odata-queries.md)
+  См. [руководство по OData](docs/ru/guide/40-odata.md)
   ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
 - **Пропуск конфликтов при вставке в PostgreSQL.** Вызовите `OnConflictDoNothing()`
   в `InsertBuilder` с источником `VALUES` или `SELECT`. `Returning()` возвращает

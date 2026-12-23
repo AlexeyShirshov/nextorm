@@ -601,6 +601,34 @@ public sealed class SqlServerDialect : SqlDialectBase
         _ => base.MakeApply(applyType, source, keywordCase)
     };
 
+    /// <summary>Renders the SQL Server column store type for a mapped property, unwrapping 
+    /// <c>Nullable&lt;T&gt;</c> and enums. This closed map is the single DDL storage-type definition
+    /// for the provider; migration generators delegate here instead of keeping their own copy.</summary>
+    /// <param name="type">The provider (storage) CLR type of the column.</param>
+    /// <returns>The DDL column type name, without nullability decoration.</returns>
+    public override string MakeColumnType(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type.IsEnum)
+            type = Enum.GetUnderlyingType(type);
+        if (type == typeof(byte[])) return "varbinary(max)";
+        if (type == typeof(bool)) return "bit";
+        if (type == typeof(byte)) return "tinyint";
+        if (type == typeof(short) || type == typeof(sbyte)) return "smallint";
+        if (type == typeof(int) || type == typeof(ushort)) return "int";
+        if (type == typeof(long) || type == typeof(uint)) return "bigint";
+        if (type == typeof(float)) return "real";
+        if (type == typeof(double)) return "float";
+        if (type == typeof(decimal)) return "decimal(38,18)";
+        if (type == typeof(string) || type == typeof(char)) return "nvarchar(max)";
+        if (type == typeof(Guid)) return "uniqueidentifier";
+        if (type == typeof(DateOnly)) return "date";
+        if (type == typeof(TimeOnly) || type == typeof(TimeSpan)) return "time(7)";
+        if (type == typeof(DateTime)) return "datetime2(7)";
+        if (type == typeof(DateTimeOffset)) return "datetimeoffset(7)";
+        throw new NotSupportedException($"SQL Server Initial has no storage mapping for provider type '{type}'.");
+    }
+
     /// <summary>Maps the CLR type to its SQL Server column type (<c>tinyint</c>, <c>smallint</c>, <c>int</c>, <c>bigint</c>, <c>real</c>, <c>float</c>, <c>decimal</c>).</summary>
     public override string MakeTypeName(Type type) => type switch
     {
@@ -614,7 +642,7 @@ public sealed class SqlServerDialect : SqlDialectBase
         _ when type == typeof(long) => "bigint",
         _ when type == typeof(float) => "real",
         _ when type == typeof(double) => "float",
-        _ when type == typeof(decimal) => "decimal(38, 10)",
+        _ when type == typeof(decimal) => "decimal(38,18)",
         _ when type == typeof(DateTimeOffset) => "datetimeoffset",
         _ => base.MakeTypeName(type)
     };
@@ -663,7 +691,7 @@ public sealed class SqlServerDialect : SqlDialectBase
             _ when type == typeof(long) => "bigint",
             _ when type == typeof(float) => "real",
             _ when type == typeof(double) => "float(53)",
-            _ when type == typeof(decimal) => "decimal(38,10)",
+            _ when type == typeof(decimal) => "decimal(38,18)",
             _ when type == typeof(bool) => "bit",
             _ when type == typeof(Guid) => "uniqueidentifier",
             _ when type == typeof(DateTime) => "datetime2(7)",

@@ -120,6 +120,29 @@ public static class NextOrmModelMapper
             }));
         }
 
+        // Configure the actual publication candidates outside the registration gate (startup
+        // delegates are user code and must never run under it): resolve each staged mapping
+        // against the current entry and apply startup configuration to the would-be published
+        // candidate. An identical earlier EF registration is a cache hit and is reused without
+        // rerunning configuration. Conflicts throw here, before anything is published, exactly as
+        // the gated publication below would have thrown with nothing to roll back.
+        var prepared = new List<(StagedEntity Staged, IEntityMetadata? ExistingBefore, IEntityMetadata? Configured)>(staged.Count);
+        foreach (var item in staged)
+        {
+            EntityMetadataStartup.NoteResolution(item.Type);
+            DataContextCache.Metadata.TryGetValue(item.Type, out var existingBefore);
+            if (existingBefore is EfEntityMetadata existingEf && existingEf.EfFingerprint == item.Metadata.EfFingerprint)
+            {
+                prepared.Add((item, existingBefore, null));
+                continue;
+            }
+
+            var resolved = ResolvePublication(item.Type, existingBefore, item.Metadata);
+            var configured = EntityMetadataStartup.ApplyToCandidate(resolved, item.Type);
+            prepared.Add((item, existingBefore,
+                ReferenceEquals(configured, resolved) ? resolved : WrapConfigured(configured, item.Metadata.EfFingerprint)));
+        }
+
         lock (DataContextCache.MetadataRegistrationGate)
         {
             // Publish one entity at a time, re-reading the current entry and recomputing the merge /
@@ -129,10 +152,26 @@ public static class NextOrmModelMapper
             var applied = new List<(Type Type, IEntityMetadata? Prior)>(staged.Count);
             try
             {
-                foreach (var (entityType, metadata) in staged)
+                foreach (var (stagedEntity, existingBefore, configured) in prepared)
                 {
+                    var (entityType, metadata) = stagedEntity;
                     DataContextCache.Metadata.TryGetValue(entityType, out var existing);
-                    var resolved = ResolvePublication(entityType, existing, metadata);
+                    IEntityMetadata resolved;
+                    if (configured is null)
+                    {
+                        // Identical EF registration prepared above: reuse the current entry.
+                        resolved = ResolvePublication(entityType, existing, metadata);
+                    }
+                    else if (ReferenceEquals(existing, existingBefore))
+                    {
+                        resolved = configured;
+                    }
+                    else
+                    {
+                        // A concurrent writer changed the entry between preparation and publication:
+                        // recompute the resolution against the current entry and publish that.
+                        resolved = ResolvePublication(entityType, existing, metadata);
+                    }
 
                     applied.Add((entityType, existing));
                     DataContextCache.Metadata[entityType] = resolved;
@@ -170,6 +209,21 @@ public static class NextOrmModelMapper
 
         return expectations;
     }
+
+    // Rewraps a startup-configured candidate as an EF mapping, keeping the staged fingerprint so an
+    // identical re-import still short-circuits to the published entry instead of reconfiguring it.
+    // (An EF mapping carries no schema member, so a startup schema edit cannot be represented here.)
+    private static EfEntityMetadata WrapConfigured(IEntityMetadata configured, string fingerprint)
+        => new()
+        {
+            TableName = configured.TableName,
+            Properties = configured.Properties,
+            Filters = configured.Filters,
+            EfFingerprint = fingerprint,
+            IsTableNameAuto = configured.IsTableNameAuto,
+            DynamicColumnsStore = configured.DynamicColumnsStore,
+            Relationships = configured.Relationships,
+        };
 
     // Resolves what to publish for one staged entity against the entry currently in the cache:
     // an absent entry publishes the staged mapping, an identical EF registration is reused, a mapping

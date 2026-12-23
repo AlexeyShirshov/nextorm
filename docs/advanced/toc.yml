@@ -10,10 +10,12 @@
   href: extensibility.md
 - name: Extensions package (`nextorm.extensions`)
   href: extensions-package.md
+- name: EDM metadata package (`nextorm.edm`)
+  href: edm-metadata-package.md
+- name: Explore Nextorm in LINQPad
+  href: linqpad-driver.md
 - name: Scaffolding providers and options
   href: schema-scaffolding.md
-- name: Discover models for offline migrations
-  href: model-migrations.md
 - name: Generated code and IDE navigation
   href: generated-code.md
 - name: API quick reference

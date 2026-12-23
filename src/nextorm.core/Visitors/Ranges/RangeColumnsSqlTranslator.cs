@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Reflection;
 
@@ -17,8 +16,6 @@ namespace NextORM.Core;
 /// </summary>
 internal static class RangeColumnsSqlTranslator
 {
-    private static readonly ConcurrentDictionary<Type, RangeAccessors> Accessors = new();
-
     private static readonly HashSet<string> Predicates = new(StringComparer.Ordinal)
     {
         nameof(PostgresFunctions.overlaps),
@@ -295,18 +292,22 @@ internal static class RangeColumnsSqlTranslator
     private static RangeOperand ResolveConstant(BaseExpressionVisitor visitor, Expression expression)
     {
         var value = ValueExpressionAccessor.Evaluate(expression, visitor.QueryProvider, visitor.Logger)!;
-        var accessors = Accessors.GetOrAdd(value.GetType(), static type => new RangeAccessors(type));
+        // The evaluated value is a boxed Range<T> (or null for a null nullable range, which then
+        // faults on IsEmpty exactly as the previous GetType() call did). Reading it through the
+        // internal IRangeAccessor implemented explicitly by Range<T> avoids reflecting over the
+        // runtime bound type and works for every supported T without generic construction.
+        var range = (IRangeAccessor)value;
 
-        if ((bool)accessors.IsEmpty.GetValue(value)!)
+        if (range.IsEmpty)
             throw new NotSupportedException("The empty range cannot be expressed over a pair of columns.");
 
-        var lowerInfinite = (bool)accessors.LowerInfinite.GetValue(value)!;
-        var upperInfinite = (bool)accessors.UpperInfinite.GetValue(value)!;
+        var lowerInfinite = range.LowerInfinite;
+        var upperInfinite = range.UpperInfinite;
 
-        var lower = MakeConstantBound(visitor, accessors.Lower.GetValue(value), lowerInfinite,
-            lowerInfinite ? false : (bool)accessors.LowerInclusive.GetValue(value)!);
-        var upper = MakeConstantBound(visitor, accessors.Upper.GetValue(value), upperInfinite,
-            upperInfinite ? false : (bool)accessors.UpperInclusive.GetValue(value)!);
+        var lower = MakeConstantBound(visitor, range.LowerBound, lowerInfinite,
+            lowerInfinite ? false : range.LowerInclusive);
+        var upper = MakeConstantBound(visitor, range.UpperBound, upperInfinite,
+            upperInfinite ? false : range.UpperInclusive);
 
         return new RangeOperand(lower, upper);
     }
@@ -465,25 +466,4 @@ internal static class RangeColumnsSqlTranslator
         public Bound Upper { get; } = upper;
     }
 
-    private sealed class RangeAccessors
-    {
-        public RangeAccessors(Type rangeType)
-        {
-            Lower = rangeType.GetProperty(nameof(Range<int>.Lower))!;
-            Upper = rangeType.GetProperty(nameof(Range<int>.Upper))!;
-            LowerInclusive = rangeType.GetProperty(nameof(Range<int>.LowerInclusive))!;
-            UpperInclusive = rangeType.GetProperty(nameof(Range<int>.UpperInclusive))!;
-            LowerInfinite = rangeType.GetProperty(nameof(Range<int>.LowerInfinite))!;
-            UpperInfinite = rangeType.GetProperty(nameof(Range<int>.UpperInfinite))!;
-            IsEmpty = rangeType.GetProperty(nameof(Range<int>.IsEmpty))!;
-        }
-
-        public PropertyInfo Lower { get; }
-        public PropertyInfo Upper { get; }
-        public PropertyInfo LowerInclusive { get; }
-        public PropertyInfo UpperInclusive { get; }
-        public PropertyInfo LowerInfinite { get; }
-        public PropertyInfo UpperInfinite { get; }
-        public PropertyInfo IsEmpty { get; }
-    }
 }

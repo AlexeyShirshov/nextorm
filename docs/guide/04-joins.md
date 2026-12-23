@@ -448,8 +448,9 @@ var full = dataContext.From<ISimpleEntity>()
     .ToList();
 ```
 
-[`RightJoin`](xref:NextORM.Core.EntityBuilder`1.RightJoin``1(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``0,System.Boolean}},System.Action{NextORM.Core.JoinOptions})) and [`FullJoin`](xref:NextORM.Core.EntityBuilder`1.FullJoin``1(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``0,System.Boolean}},System.Action{NextORM.Core.JoinOptions})) are rejected with `NotSupportedException` only when a dialect reports
-`SupportsRightFullJoin == false`; all providers nextorm ships declare support.
+MySQL and MariaDB support `RightJoin` but reject `FullJoin` with `NotSupportedException`.
+For `FullJoin`, a SQL dialect must report both `SupportsRightFullJoin` and `SupportsFullJoin`.
+The MongoDB, Valkey Search, OData, and CSV/XLSX providers do not support `Join`.
 
 ## Source-less (type-only) joins
 
@@ -1217,6 +1218,18 @@ it supports [`Inner`](xref:NextORM.Core.JoinType.Inner), [`Left`](xref:NextORM.C
 
 Continue with [grouping and aggregates](05-grouping-and-aggregates.md) or
 [sorting and paging](06-sorting-and-paging.md).
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QCC-006`](../features/index.md#qcc-006) | `INNER JOIN` |
+| [`QCC-007`](../features/index.md#qcc-007) | `LEFT JOIN` |
+| [`QCC-008`](../features/index.md#qcc-008) | `RIGHT JOIN` |
+| [`QCC-009`](../features/index.md#qcc-009) | `FULL JOIN` |
+| [`QCC-010`](../features/index.md#qcc-010) | `CROSS JOIN` |
 
 ## See also
 

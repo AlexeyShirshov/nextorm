@@ -345,6 +345,7 @@ with nums as (select id as [Id]
 | Provider | Typed recursive CTE |
 |---|---|
 | SQLite | Supported; declares `with recursive`; `maxRecursion` ignored. |
+| libSQL | Supported; declares `with recursive`; `maxRecursion` ignored. |
 | PostgreSQL | Supported; declares `with recursive`; `maxRecursion` ignored. |
 | SQL Server | Supported; declares `with` (no `recursive` keyword); two-argument overload emits no hint (server default), three-argument overload emits `option (maxrecursion n)` (`0` = no limit, positive = depth). |
 | MySQL | Supported; declares `with recursive`; `maxRecursion` ignored. |
@@ -352,8 +353,9 @@ with nums as (select id as [Id]
 | ClickHouse | **Excluded**: a typed recursive CTE throws `NotSupportedException` before any SQL is emitted. An ordinary (non-recursive) typed CTE still works on ClickHouse. |
 | In-memory | Not applicable: recursion is rendered by the SQL dialects. |
 
-The string `WithRecursive` is **not** gated by this capability check and works on every provider, with one
-SQL Server restriction described below.
+The string-based `WithRecursive` does not check this dialect flag when generating SQL.
+Execution still requires recursive CTE support from the database and dialect.
+See the following restriction for the string-based form on SQL Server.
 
 ### SQL Server: recursive CTE must use `UNION ALL`
 
@@ -802,6 +804,15 @@ For the general `UPDATE` surface see [Data modification (UPDATE)](19-update-stat
 | MariaDB | `with` / `with recursive`; no depth option. |
 | ClickHouse | Every CTE is declared with plain `with`; recursive CTEs are not supported. |
 | In-memory | Not applicable: CTEs are rendered by the SQL dialects and are not part of the in-memory provider. |
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QCC-012`](../features/index.md#qcc-012) | Non-recursive CTE (`With`) |
+| [`QCC-013`](../features/index.md#qcc-013) | Typed recursive CTE (`AsRecursiveCte`) |
 
 ## See also
 

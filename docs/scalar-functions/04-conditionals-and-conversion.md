@@ -308,3 +308,11 @@ instead of collapsing into the `to*` arm.
 `Decimal256` and the eleven `to_interval_*` units remain refused (no exact CLR carrier — `BigInteger`,
 `System.Decimal`'s 96-bit mantissa, and the ClickHouse-only `Interval*` types respectively). See
 [ClickHouse-specific SQL › Unsupported functions](../guide/provider-specific-sql/clickhouse.md#unsupported-functions).
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QCC-002`](../features/index.md#qcc-002) | Filter using `??` on a nullable property |

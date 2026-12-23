@@ -37,6 +37,7 @@ The PostgreSQL marker methods translate pgvector operations from LINQ: the dista
 | [`IRowReaderFactory`](xref:NextORM.Core.IRowReaderFactory) | Creates row readers/enumerators over a prepared command. |
 | [`IQueryCache`](xref:NextORM.Core.IQueryCache) | Holds cached plans and the shared [`Any`](xref:NextORM.Core.EntityBuilderExtensions.Any``1(NextORM.Core.EntityBuilder{``0})) plan. |
 | [`DataContextCache`](xref:NextORM.Core.DataContextCache) | Process-wide caches (metadata, select lists, compiled delegates, row mappers): [`Clear`](xref:NextORM.Core.DataContextCache.Clear) empties them and invalidates the plan cache, and [`CacheSlidingExpiration`](xref:NextORM.Core.DataContextCache.CacheSlidingExpiration) enables lazy time-based eviction. See [Query reuse](../engine/03-plan-cache-and-reuse.md#cache-controls). |
+| [`EntityMetadataModels`](xref:NextORM.Core.EntityMetadataModels) | Offline model-scope discovery and metadata initialization without a context or database: `Discover` merges explicit types with annotated closed models from the supplied assemblies, and `Initialize` overloads publish mappings through the ordinary metadata paths (preserving fluent, generated and startup settings) with default, `MappingVariant` or `DataContextBuilder` configuration. See [Entities and metadata](../getting-started/03-entities-and-metadata.md#initialize-metadata-without-a-query-or-a-database). |
 | [`IContextEnvironment`](xref:NextORM.Core.IContextEnvironment) | Ambient state: loggers, mapping mode, property bag. |
 | [`IConnectionManager`](xref:NextORM.Core.IConnectionManager) | Owns the connection lifecycle (not part of [`IDataContext`](xref:NextORM.Core.IDataContext); the in-memory provider does not implement it). |
 | [`ITransactionManager`](xref:NextORM.Core.ITransactionManager) | Owns the context's transaction: `BeginTransaction()`/`BeginTransactionAsync()` (plus `IsolationLevel` overloads), `TryBeginTransaction(out DbTransaction?)`/`TryBeginTransactionAsync(ct)` (start only when none is active, without throwing when one already is), `UseTransaction(DbTransaction?)` to enlist an externally owned transaction, `CurrentTransaction`, and savepoints on the active or enlisted transaction — `CreateSavepoint`/`RollbackToSavepoint`/`ReleaseSavepoint` plus their `*Async` twins (1–32 ASCII identifier names; SQL Server's release is a no-op). Not part of `IDataContext` (the in-memory provider does not implement it); ClickHouse rejects it. See [Transactions](../guide/23-transactions.md). |
@@ -408,6 +409,14 @@ ClickHouse-specific function families include:
 | [`SelectGroupExtensions`](xref:NextORM.Extensions.SelectGroupExtensions) | The grouping operators of the same package, `SelectGroup` / `SelectGroupHaving` in two overloads. Both take `Expression<Func<TEntity, TResult>> projection` and return [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1); `SelectGroupHaving` adds `Expression<Func<TResult, bool>> condition`, typed on the projection result (its members are rebound to the projection expressions) and AND-ed into the effective `HAVING`. Grouping keys are inferred from the projection only, the projection keeps its exact shape, and both forms require both generic arguments or none. See [Extensions package](extensions-package.md). |
 | [`SelectGroupComponent<TEntity>`](xref:NextORM.Extensions.SelectGroupComponent`1) | The public [`IQueryComponent`](xref:NextORM.Core.IQueryComponent) the grouping operators attach: `Slot`, `Contribution` (`ExclusiveGrouping`), the shape state that carries the `HAVING` condition, `Prepare` and a descriptor whose `StructuralHash`/`StructurallyEquals` take part in the plan key. |
 | [`SelectGroupMode`](xref:NextORM.Extensions.SelectGroupMode) | The outcome the projection analysis classifies into (`None`, `Keyed`, `GlobalAggregate`, `ConstantProjection`); the component chooses it, so callers never pass it directly. |
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`SPE-001`](../features/index.md#spe-001) | `IDataContext` planning and execution roles |
 
 ## See also
 

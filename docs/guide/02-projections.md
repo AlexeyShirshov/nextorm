@@ -541,8 +541,10 @@ Continue with [joins](04-joins.md) to combine values from related tables.
 ## Project through `IQueryable`
 
 Call `AsQueryable()` on a mapped NextORM builder to use the standard LINQ
-provider without Entity Framework. Use a non-indexed `Queryable.Select`,
-optionally preceded by one or more non-indexed `Queryable.Where` calls:
+provider without Entity Framework. For the provider overview, its roots, and
+its execution rules, see [LINQ provider](41-linq-provider.md). Use a
+non-indexed `Queryable.Select`, optionally preceded by one or more
+non-indexed `Queryable.Where` calls:
 
 ```csharp
 using NextORM.Core;
@@ -614,6 +616,22 @@ Use `Sum`, `Average`, `Min`, and `Max` on supported scalar projections.
 You can also pass a selector to aggregate an unpaged mapped root or a filtered
 mapped root. NextORM executes these terminals as native scalar commands and
 applies LINQ's rule for empty results.
+
+Use `MaxBy(keySelector)` and `MinBy(keySelector)` to return the whole element
+with the greatest or smallest key instead of the scalar extreme. The extremum
+is taken over the filtered source, or over the projected elements when
+`Select` precedes it. The comparer overloads are not supported and throw
+`NotSupportedException`. A `null` key counts as the smallest value
+(`Comparer<TKey>.Default`): `MaxBy` ignores `null` keys unless every key is
+`null`, while `MinBy` returns the first element with a `null` key. Ties are
+deterministic: the first element in source order wins — an explicit `OrderBy`
+defines that order, and an unordered mapped source breaks ties by its key
+columns. `MaxBy` and `MinBy` throw `InvalidOperationException` on an empty
+source; the NextORM `MaxByOrDefault` and `MinByOrDefault` extensions return
+the default element instead. The same operation exists without LINQ as
+`MaxBy`/`MinBy` on `EntityBuilder<T>` and `QueryCommand<T>`, returning a
+single-row query that is empty for an empty source (for example,
+`source.Where(...).MaxBy(row => row.Score).First()`).
 
 For direct calls to `IQueryProvider`, either `CreateQuery` overload can
 recreate the original root from `root.Expression` without executing a query.
@@ -756,3 +774,11 @@ available:
   `First`, `Single`, `Last`, `ElementAt`, and their `OrDefault` variants
   limit the outer rows in SQL before reading matches. Specify an order
   for `Last` and `ElementAt`.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QCC-003`](../features/index.md#qcc-003) | `Select` projection of mapped properties |

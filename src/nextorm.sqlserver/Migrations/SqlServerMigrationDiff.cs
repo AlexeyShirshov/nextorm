@@ -80,9 +80,41 @@ internal static class SqlServerMigrationDiff
         var previous = tables.Deserialize<MigrationTable[]>();
         var oldByName = Index(previous, allowEmpty: removalsOnly);
         var newByName = Index(desired, allowEmpty: removalsOnly);
+        var snapshotTables = desired;
+        var changes = MigrationRenames.Resolve(oldByName.Values.Select(Shape).ToArray(), desired.Select(Shape).ToArray(),
+            !removalsOnly && bucketStatements is null, StringComparer.Ordinal, "SQL Server");
+        if (changes.Count != 0 || oldByName.Values.Any(HasColumnHint) || desired.Any(HasColumnHint))
+        {
+            var prior = oldByName.Values.Select(t => t with
+            {
+                Table = MigrationRenames.Apply(changes, t.Schema, t.Table, "").Table,
+                Columns = t.Columns.Select(c => c with
+                {
+                    Name = MigrationRenames.Apply(changes, t.Schema, t.Table, c.Name).Column,
+                    RenameFrom = null,
+                }).ToArray(),
+            }).ToArray();
+            oldByName = Index(prior, allowEmpty: removalsOnly);
+            desired = desired.Select(t => HasColumnHint(t)
+                ? t with { Columns = t.Columns.Select(c => c with { RenameFrom = null }).ToArray() }
+                : t).ToArray();
+            newByName = Index(desired, allowEmpty: removalsOnly);
+        }
+
         if (bucketStatements is not null && !oldByName.ContainsKey((BucketTemplate, desired[0].Table)))
             throw new NotSupportedException("Mixed SQL Server history requires an existing bucket template in the previous snapshot.");
         var statements = new List<string>();
+        foreach (var change in changes.OrderBy(change => change.OldColumn is not null))
+        {
+            var column = change.OldColumn;
+            var qualified = column is null ? SqlServerMigrationSchema.Qualify(new MigrationTable(change.Source.Schema, change.Source.Name, [])) : SqlServerMigrationSchema.Qualify(new MigrationTable(change.Target.Schema, change.Target.Name, [])) + "." + SqlServerMigrationSchema.Quote(column.Name);
+            var destination = column is null ? change.Target.Name : change.NewColumn!.Name;
+            _ = SqlServerMigrationSchema.Quote(destination);
+            statements.Add($"EXEC sys.sp_rename {Literal(qualified)}, {Literal(destination)}, '{(column is null ? "OBJECT" : "COLUMN")}';");
+        }
+
+        static string Literal(string value) => "N'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
+
 
         var hasReplacement = false;
         foreach (var old in oldByName.Values)
@@ -175,16 +207,35 @@ internal static class SqlServerMigrationDiff
         var previousKeys = root.TryGetProperty("ForeignKeys", out var keys)
             ? keys.Deserialize<SqlServerMigrationForeignKey[]>() ?? throw new JsonException("Expected SQL Server foreign keys.")
             : [];
+        if (changes.Count != 0)
+        {
+            previousKeys = previousKeys.Select(key =>
+            {
+                var dependent = MigrationRenames.Apply(changes, key.DependentSchema, key.DependentTable, key.DependentColumn);
+                var principal = MigrationRenames.Apply(changes, key.PrincipalSchema, key.PrincipalTable, key.PrincipalColumn);
+                return key with
+                {
+                    DependentTable = dependent.Table, DependentColumn = dependent.Column,
+                    PrincipalTable = principal.Table, PrincipalColumn = principal.Column,
+                };
+            }).ToArray();
+        }
         var targetKeys = SqlServerMigrationForeignKeys.Add(desired, previousKeys, foreignKey, statements);
         if (bucketStatements is not null && (statements.Count == 0 || bucketStatements.Count == 0))
             throw new NotSupportedException("Mixed SQL Server history requires changes in both dbo and bucket scope.");
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
-                SqlServerMigrationForeignKeys.Snapshot(desired, targetKeys));
+                SqlServerMigrationForeignKeys.Snapshot(snapshotTables, targetKeys));
 
         List<string> StatementsFor(MigrationTable table)
             => bucketStatements is not null && table.Schema == BucketTemplate ? bucketStatements : statements;
     }
+
+    private static bool HasColumnHint(MigrationTable table) => table.Columns.Any(column => column.RenameFrom is not null);
+
+    private static MigrationRenames.Table Shape(MigrationTable table) => new(table.Schema, table.Table,
+        table.Columns.Select(c => new MigrationRenames.Column(c.Name, c.Type, c.Nullable, c.Key, c.RenameFrom)).ToArray(),
+        table.RenameFrom);
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)
     {

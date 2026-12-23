@@ -507,7 +507,7 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
         dialect.MakeTypeName(typeof(uint)).Should().Be("bigint");
         dialect.MakeTypeName(typeof(float)).Should().Be("float");
         dialect.MakeTypeName(typeof(double)).Should().Be("double");
-        dialect.MakeTypeName(typeof(decimal)).Should().Be("decimal");
+        dialect.MakeTypeName(typeof(decimal)).Should().Be("decimal(65,30)");
         dialect.MakeTypeName(typeof(string)).Should().Be("char");
         dialect.MakeTypeName(typeof(bool)).Should().Be("signed");
         dialect.MakeTypeName(typeof(DateTimeOffset)).Should().Be("datetime");

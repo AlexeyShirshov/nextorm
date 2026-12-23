@@ -35,6 +35,26 @@ NextORM.SqlServer.SqlServerGeometry.SqlServerGeometry(NetTopologySuite.Geometrie
 NextORM.SqlServer.SqlServerGeometry.Srid.get -> int
 NextORM.SqlServer.SqlServerGeometry.ToGeometry() -> NetTopologySuite.Geometries.Geometry!
 NextORM.SqlServer.SqlServerMergeOutputExtensions
+NextORM.SqlServer.SqlServerMigrationForeignKey
+NextORM.SqlServer.SqlServerMigrationForeignKey.<Clone>$() -> NextORM.SqlServer.SqlServerMigrationForeignKey!
+NextORM.SqlServer.SqlServerMigrationForeignKey.Deconstruct(out string! Name, out string! DependentSchema, out string! DependentTable, out string! DependentColumn, out string! PrincipalSchema, out string! PrincipalTable, out string! PrincipalColumn) -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.DependentColumn.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.DependentColumn.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.DependentSchema.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.DependentSchema.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.DependentTable.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.DependentTable.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.Equals(NextORM.SqlServer.SqlServerMigrationForeignKey? other) -> bool
+NextORM.SqlServer.SqlServerMigrationForeignKey.Name.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.Name.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.PrincipalColumn.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.PrincipalColumn.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.PrincipalSchema.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.PrincipalSchema.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.PrincipalTable.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.PrincipalTable.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.SqlServerMigrationForeignKey(string! Name, string! DependentSchema, string! DependentTable, string! DependentColumn, string! PrincipalSchema, string! PrincipalTable, string! PrincipalColumn) -> void
+NextORM.SqlServer.SqlServerMigrationHistory
 NextORM.SqlServer.SqlServerSpatialFunctions
 NextORM.SqlServer.SqlServerVariantVariables
 NextORM.SqlServer.SqlServerVariantVariables.DeclareInt(string! name, int value) -> void
@@ -77,6 +97,7 @@ override NextORM.SqlServer.SqlServerDialect.MakeCase(string! caseExpression, boo
 override NextORM.SqlServer.SqlServerDialect.MakeCoalesce(string! v1, string! v2) -> string!
 override NextORM.SqlServer.SqlServerDialect.MakeCollate(string! value, string! collation, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
 override NextORM.SqlServer.SqlServerDialect.MakeColumnReference(string! name) -> string!
+override NextORM.SqlServer.SqlServerDialect.MakeColumnType(System.Type! type) -> string!
 override NextORM.SqlServer.SqlServerDialect.MakeCount(bool distinct, bool big) -> string!
 override NextORM.SqlServer.SqlServerDialect.MakeCreateTableAsSelectInto(NextORM.Core.CreateTableAsClause clause, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
 override NextORM.SqlServer.SqlServerDialect.MakeCryptGenRandom(string! length) -> string!
@@ -206,6 +227,9 @@ override NextORM.SqlServer.SqlServerDialect.TableSample.get -> NextORM.Core.ITab
 override NextORM.SqlServer.SqlServerDialect.UuidGenerators.get -> NextORM.Core.IUuidGenerators!
 override NextORM.SqlServer.SqlServerDialect.WrapTableFunction(string! name, string! call, System.Collections.Generic.IReadOnlyList<string!>! arguments) -> string!
 override NextORM.SqlServer.SqlServerDialect.XmlFunctions.get -> NextORM.Core.IXmlFunctions!
+override NextORM.SqlServer.SqlServerMigrationForeignKey.Equals(object? obj) -> bool
+override NextORM.SqlServer.SqlServerMigrationForeignKey.GetHashCode() -> int
+override NextORM.SqlServer.SqlServerMigrationForeignKey.ToString() -> string!
 static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServer(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServer(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
 static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServer(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection, System.Version! serverVersion, NextORM.SqlServer.SqlServerVectorSearchSyntax vectorSearchSyntax) -> NextORM.Core.DataContextBuilder!
@@ -217,6 +241,18 @@ static NextORM.SqlServer.SqlServerEntityBuilderExtensions.Unpivot<TEntity, TShap
 static NextORM.SqlServer.SqlServerEntityBuilderExtensions.Unpivot<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, string! valueColumnName, string! nameColumnName, params NextORM.Core.UnpivotColumn![]! columns) -> NextORM.Core.EntityBuilder<NextORM.Core.TableAlias!>!
 static NextORM.SqlServer.SqlServerMergeOutputExtensions.OutputInto<TEntity, TResult>(this NextORM.Core.MergeReturningBuilder<TEntity, TResult>! merge, string! targetTable) -> NextORM.Core.OutputIntoBuilder!
 static NextORM.SqlServer.SqlServerMergeOutputExtensions.OutputIntoThenOutput<TEntity, TResult>(this NextORM.Core.MergeReturningBuilder<TEntity, TResult>! merge, string! targetTable) -> NextORM.Core.MergeReturningBuilder<TEntity, TResult>!
+static NextORM.SqlServer.SqlServerMigrationForeignKey.operator !=(NextORM.SqlServer.SqlServerMigrationForeignKey? left, NextORM.SqlServer.SqlServerMigrationForeignKey? right) -> bool
+static NextORM.SqlServer.SqlServerMigrationForeignKey.operator ==(NextORM.SqlServer.SqlServerMigrationForeignKey? left, NextORM.SqlServer.SqlServerMigrationForeignKey? right) -> bool
+static NextORM.SqlServer.SqlServerMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.SqlServer.SqlServerMigrationHistory.GenerateBucketInitial(NextORM.Core.DataContextBuilder! options, int bucketId, string! migrationDirectory, string! snapshotDirectory, System.Type! model) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.SqlServer.SqlServerMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.SqlServer.SqlServerMigrationHistory.GenerateForVariant(NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.SqlServer.SqlServerMigrationHistory.GenerateMixedBucketUpgrade(NextORM.Core.DataContextBuilder! options, int bucketId, long previousVersion, string! previousSnapshotPath, System.Type! globalModel, System.Type! bucketModel) -> (long Version, string! GlobalSql, string! BucketSql, string! Snapshot)
+static NextORM.SqlServer.SqlServerMigrationHistory.GenerateSnapshotOnly(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, long version, params System.Type![]! models) -> (string! FileName, string! Snapshot)
+static NextORM.SqlServer.SqlServerMigrationHistory.GenerateSnapshotOnly(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
+static NextORM.SqlServer.SqlServerMigrationHistory.GenerateSnapshotOnlyForVariant(NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
+static NextORM.SqlServer.SqlServerMigrationHistory.GenerateSnapshotOnlyWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.SqlServer.SqlServerMigrationForeignKey! foreignKey, params System.Type![]! models) -> (string! FileName, string! Snapshot)
+static NextORM.SqlServer.SqlServerMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.SqlServer.SqlServerMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
 static NextORM.SqlServer.SqlServerSpatialFunctions.Contains(this NextORM.SqlServer.SqlServerGeography? left, NextORM.SqlServer.SqlServerGeography? right) -> bool?
 static NextORM.SqlServer.SqlServerSpatialFunctions.Contains(this NextORM.SqlServer.SqlServerGeometry? left, NextORM.SqlServer.SqlServerGeometry? right) -> bool?
 static NextORM.SqlServer.SqlServerSpatialFunctions.Distance(this NextORM.SqlServer.SqlServerGeography? left, NextORM.SqlServer.SqlServerGeography? right) -> double?

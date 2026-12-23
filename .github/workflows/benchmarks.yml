@@ -62,6 +62,10 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 11.0.x
+      # Same exclusion as the Build & test job: the Windows-only LINQPad projects cannot build
+      # their net10.0-windows apphost on this Linux runner (MSB3030) and never run here anyway.
+      - name: Exclude Windows-only LINQPad projects from Linux solution
+        run: dotnet sln nextorm.slnx remove src/nextorm.linqpad/nextorm.linqpad.csproj tests/nextorm.linqpad.tests/nextorm.linqpad.tests.csproj
       - name: Run unit and integration tests
         run: |
           # Match the Build & test selection. The two integration modules share databases.
@@ -176,6 +180,13 @@ jobs:
 
       - name: Verify the tables match the reports
         run: python3 tools/benchmarks/update_benchmark_tables.py --check
+
+      # The exclusion step rewrites the tracked solution file (removes the LINQPad projects, strips
+      # the BOM). update_test_summary.py must still see the filtered solution so its expected test
+      # assemblies match the Linux run, so restore the tracked file only now, right before
+      # create-pull-request stages the working tree.
+      - name: Restore solution file
+        run: git checkout -- nextorm.slnx
 
       - name: Open pull request
         uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7

@@ -37,7 +37,7 @@ the last row groups several engines. For EF Core, see the provider row in [Capab
 | [MongoDB](../connecting-providers/mongodb.md) | yes (basic document operations) | no |
 | [Valkey Search](../connecting-providers/valkey.md) | yes (read-only, existing index) | no |
 | [Local CSV and XLSX files](../connecting-providers/file.md) | yes (read-only) | no |
-| [OData v4](../connecting-providers/web.md) | yes (read-only) | no |
+| [OData v4](../connecting-providers/odata.md) | yes (read-only) | no |
 | In-memory object context | yes | no |
 | Oracle, Firebird, DB2, SAP HANA, Informix, Sybase, Access, SQL CE, DuckDB, Ydb | no | yes |
 | **Total** | 12 / 0 / 1 | 7 / 0 / 6 |

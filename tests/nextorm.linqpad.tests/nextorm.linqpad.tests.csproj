@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- The product project multi-targets the Windows desktop TFMs (WinForms connection
+         dialog), so the test project targets the same TFMs to reference it and to exercise
+         the driver on both supported LINQPad query runtimes (.NET 10 and .NET 11). -->
+    <!-- Clear the singular host TFM from tests/Directory.Build.props so dispatch uses the plural list. -->
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net10.0-windows;net11.0-windows</TargetFrameworks>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- Allows building (not running) these Windows-targeted tests from a non-Windows host. -->
+    <EnableWindowsTargeting Condition="'$(OS)' != 'Windows_NT'">true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FluentAssertions" />
+    <!-- Reference-only, like the driver project: the LINQPad host supplies the implementation at runtime. -->
+    <PackageReference Include="LINQPad.Reference" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="coverlet.collector">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\nextorm.core\nextorm.core.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.sqlite\nextorm.sqlite.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.postgres\nextorm.postgres.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.sqlserver\nextorm.sqlserver.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.mysql\nextorm.mysql.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.mariadb\nextorm.mariadb.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.clickhouse\nextorm.clickhouse.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.linqpad\nextorm.linqpad.csproj" />
+    <!-- Runtime reference (not analyzer-only): the live dynamic-mode tests load the Nextorm
+         generators by reflection and run them over the runtime-compiled dynamic context,
+         mirroring the LINQPad host compilation pipeline. -->
+    <ProjectReference Include="..\..\src\nextorm.core.sourcegenerator\nextorm.core.sourcegenerator.csproj" />
+  </ItemGroup>
+
+</Project>

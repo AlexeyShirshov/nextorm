@@ -189,6 +189,17 @@ public interface ITransactionManager
 
 `ITransactionManager` is implemented for SQLite, PostgreSQL, SQL Server and MySQL/MariaDB, and the context binds `DbCommand.Transaction` on every execution path (buffered, streaming and mutations). Savepoints are available on all five — SQL Server's release is a data-preserving no-op — while ClickHouse rejects them through the transaction guard. ClickHouse speaks HTTP and has no ADO.NET transaction: its dialect reports [`SupportsTransactions`](xref:NextORM.Core.ISqlDialect.SupportsTransactions) as `false` and `BeginTransaction*`/`UseTransaction` throw `NotSupportedException`. The in-memory provider does not implement the role.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DSS-001`](../features/index.md#dss-001) | Start, commit, and roll back a transaction |
+| [`DSS-002`](../features/index.md#dss-002) | Enlist a transaction from an application-supplied `DbConnection` |
+| [`DSS-003`](../features/index.md#dss-003) | Create a savepoint and roll back to it |
+| [`DSS-004`](../features/index.md#dss-004) | Release a savepoint on the server |
+
 ## See also
 
 - [Connections](../infrastructure/01-connections.md)

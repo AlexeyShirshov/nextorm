@@ -90,7 +90,7 @@ public sealed class FromExpressionPlanEqualityComparer : IEqualityComparer<FromE
         if (string.IsNullOrEmpty(x.Table) != string.IsNullOrEmpty(y.Table)) return false;
 
         if (!string.IsNullOrEmpty(x.Table))
-            return x.Table == y.Table && x.Schema == y.Schema
+            return x.Table == y.Table && x.Schema == y.Schema && x.AttributeSchema == y.AttributeSchema
                 && x.IsAutoMapped == y.IsAutoMapped && x.SourceIsInterface == y.SourceIsInterface
                 && x.HasColumnShape == y.HasColumnShape;
 
@@ -438,6 +438,7 @@ public sealed class FromExpressionPlanEqualityComparer : IEqualityComparer<FromE
     {
         hash.Add(source.Table, StringComparer.Ordinal);
         hash.Add(source.Schema, StringComparer.Ordinal);
+        hash.Add(source.AttributeSchema, StringComparer.Ordinal);
         hash.Add(source.IsAutoMapped);
         hash.Add(source.SourceIsInterface);
         hash.Add(source.HasColumnShape);

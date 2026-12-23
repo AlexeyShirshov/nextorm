@@ -66,7 +66,7 @@ public class T232DerivedSourceReproTests
             " from (select [category], [Q1]\n" +
             " from (select [category], [1] as [Q1]\n" +
             " from sales pivot (sum(margin) for quarter in ([1])) as [t1]) as [t2]) as [t3]\n" +
-            " where (t3.[Q1] > cast(0 as decimal(38, 10)))");
+            " where (t3.[Q1] > cast(0 as decimal(38,18)))");
     }
 
     // ------------------------------------------------------------------ V27 (b): typed QueryCommand source

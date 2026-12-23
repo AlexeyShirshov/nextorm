@@ -621,3 +621,12 @@ are not isolated by variant.
   for that bucket. Bulk insert doesn't split rows across shards.
 - `ExecuteRaw`/`ExecuteProcedure` run on the context connection and carry no variant: address a bucket's
   table on its shard with `FromSql` under a variant, or with a context already pointed at that shard.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DRT-002`](../features/index.md#drt-002) | Select a bucket by key with `WithShardKey` in a SQL context |
+| [`DRT-003`](../features/index.md#drt-003) | Read across buckets with `AcrossBuckets` |
