@@ -58,7 +58,9 @@ internal sealed class AggregateProjection(BoundValkeyMapping mapping)
         {
             foreach (var key in keys)
             {
-                var expression = Body(key.Expression ?? throw Unsupported("empty grouping key"));
+                // SelectGroup effective keys are object-valued selectors (Convert(member, object));
+                // unwrap the boxing convert like OrderKey does for object-valued OrderBy selectors.
+                var expression = OrderKey(key.Expression ?? throw Unsupported("empty grouping key"));
                 if (expression is not MemberExpression { Expression: ParameterExpression } member)
                     throw Unsupported("grouping key must be a mapped property");
                 var field = Field(member);
@@ -322,12 +324,13 @@ internal sealed class AggregateProjection(BoundValkeyMapping mapping)
 
     internal static Expression OrderKey(Expression expression)
     {
-        // Core's object-valued OrderBy selector boxes value-type members.
+        // Core's object-valued OrderBy/grouping selectors box value-type members
+        // (SelectGroup wraps each inferred key in Convert(member, object)).
         var body = Body(expression);
-        return body is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
-            && conversion.Type == typeof(object)
-            ? conversion.Operand
-            : body;
+        while (body is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
+            && conversion.Type == typeof(object))
+            body = conversion.Operand;
+        return body;
     }
 
     private string Alias()
@@ -351,7 +354,10 @@ internal sealed class AggregateProjection(BoundValkeyMapping mapping)
 
     private object? DecodeField(IReadOnlyDictionary<string, object?> row, string alias, ValkeyFieldMapping field)
     {
-        var raw = RawField(row, alias);
+        // FT.AGGREGATE names loaded/grouped plain-field outputs by storage path (Hash field name or
+        // JSON path), not by index alias; provider AS aliases are returned verbatim. Resolve the
+        // plain field by path first, keeping the alias as a fallback for alternate transports.
+        var raw = RawField(row, row.ContainsKey(field.StoragePath) ? field.StoragePath : alias);
         if (mapping.StorageKind == ValkeyStorageKind.Json && raw is { } bytes &&
             field.Kind is ValkeyFieldKind.Tag or ValkeyFieldKind.Text)
             return mapping.DecodeAggregateText(field, bytes);
@@ -365,8 +371,13 @@ internal sealed class AggregateProjection(BoundValkeyMapping mapping)
         return value switch
         {
             byte[] bytes => bytes,
+            string text => Encoding.UTF8.GetBytes(text),
             long number => Encoding.UTF8.GetBytes(Count(number)),
+            int number => Encoding.UTF8.GetBytes(Count(number)),
             double number when double.IsFinite(number) => Encoding.UTF8.GetBytes(ValkeyGrammar.Number(number)),
+            float number when float.IsFinite(number) => Encoding.UTF8.GetBytes(ValkeyGrammar.Number(number)),
+            decimal number => Encoding.UTF8.GetBytes(number.ToString(CultureInfo.InvariantCulture)),
+            bool boolean => Encoding.UTF8.GetBytes(boolean ? "1" : "0"),
             _ => throw new InvalidDataException($"Invalid FT.AGGREGATE field '{alias}'.")
         };
     }

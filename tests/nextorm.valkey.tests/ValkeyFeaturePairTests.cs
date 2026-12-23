@@ -1,20 +1,20 @@
 using FluentAssertions;
 using NextORM.Core;
 using NextORM.Core.Repositories;
+using NextORM.Extensions;
 using Xunit;
 
 namespace NextORM.Valkey.Tests;
 
 // Direct xUnit evidence for the Valkey Search pairs of #626 that were not mapped in the
-// provider feature test matrix: QEX-001, QEX-003, QLN-001, QLN-002, DCX-001, SPE-001.
-// PEX-001/PEX-002-VALKEY have no test here: probe runs (see the #626 DO evidence) show a
-// product defect - AggregateProjection.Build rejects the SelectGroup effective grouping
-// keys (Func<T,object> lambdas wrapping the key in a Convert) with
-// "grouping key must be a mapped property" (AggregateProjection.cs:63), so the pairs stay
-// unmapped until that defect is fixed and verified. DCX-002-VALKEY has no test here: the provider ships no DI registration
-// API (no DataContextBuilder extension in its public surface), and the core type-based
-// AddNextOrmContext<ValkeyDataContext>() needs a live-connected GlideClient plus a bool
-// ownsClient, which the scripted lane cannot construct (see the #626 DO report).
+// provider feature test matrix: QEX-001, QEX-003, QLN-001, QLN-002, DCX-001, SPE-001,
+// PEX-001, PEX-002. The PEX scripted cases here verify the FT.AGGREGATE GROUPBY/REDUCE/FILTER
+// stages; the same pairs run live against a real Valkey Search server in
+// tests/nextorm.valkey.integration.tests (LiveSearchTests.SelectGroup*). DCX-002-VALKEY has
+// no test here: the provider ships no DI registration API (no DataContextBuilder extension
+// in its public surface), and the core type-based AddNextOrmContext<ValkeyDataContext>()
+// needs a live-connected GlideClient plus a bool ownsClient, which the scripted lane
+// cannot construct (see the #626 DO report) - that pair stays a carried gap.
 // The scripted transport mirrors ValkeyQueryTests: one stored row (body = "hello").
 public sealed class ValkeyFeaturePairTests
 {
@@ -131,6 +131,37 @@ public sealed class ValkeyFeaturePairTests
         var rejected = context.From<Document>().Select(row => row.Text);
         FluentActions.Invoking(() => dataContext.GetPreparedQueryCommand(rejected, createEnumerator: false, storeInCache: false, (PreparedCommandCache)42, TestContext.Current.CancellationToken))
             .Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    // PEX-001-VALKEY: SelectGroup infers the Sequence key and reduces server-side (FT.AGGREGATE).
+    [Fact]
+    public void Pex001_SelectGroupCountUsesServerReduction()
+    {
+        var transport = new ScriptedTransport();
+        using var context = CreateContext(transport);
+
+        var rows = context.From<Document>()
+            .SelectGroup(row => new { row.Sequence, Total = SqlFunctions.Sql.count() }).ToList();
+
+        rows.Should().BeEmpty();
+        transport.LastStages.Should().Contain("GROUPBY").And.Contain("REDUCE").And.Contain("COUNT");
+        transport.LastRequest.Should().BeNull();
+    }
+
+    // PEX-002-VALKEY: SelectGroupHaving adds a FILTER stage over the server reduction.
+    [Fact]
+    public void Pex002_SelectGroupHavingCountFilterUsesServerReduction()
+    {
+        var transport = new ScriptedTransport();
+        using var context = CreateContext(transport);
+
+        var rows = context.From<Document>()
+            .SelectGroupHaving(row => new { row.Sequence, Rows = SqlFunctions.Sql.count() }, result => result.Rows > 1)
+            .ToList();
+
+        rows.Should().BeEmpty();
+        transport.LastStages.Should().Contain("GROUPBY").And.Contain("REDUCE").And.Contain("COUNT").And.Contain("FILTER");
+        transport.LastRequest.Should().BeNull();
     }
 
     private static ValkeyDataContext CreateContext(ScriptedTransport transport)

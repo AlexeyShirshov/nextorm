@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using NextORM.Core;
+using NextORM.Extensions;
 using Valkey.Glide;
 using static Valkey.Glide.ConnectionConfiguration;
 using Xunit;
@@ -220,6 +221,41 @@ public sealed class LiveSearchTests
             .Having(doc => SqlFunctions.Sql.sum(doc.Sequence) > 70)
             .Select(doc => SqlFunctions.Sql.max(doc.Sequence)).ToListAsync(token);
         filtered.Should().BeEmpty();
+    }
+
+    // PEX-001-VALKEY (live): SelectGroup infers the Sequence key and FT.AGGREGATE counts each group.
+    [Fact]
+    public async Task SelectGroupCountUsesServerReduction()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await SearchFixture.Create(false, token, sortableSequence: true);
+
+        var rows = await fixture.Context.From<SortedDocument>()
+            .SelectGroup(doc => new { doc.Sequence, Total = SqlFunctions.Sql.count() }).ToListAsync(token);
+
+        rows.OrderBy(row => row.Sequence).Should().Equal(
+            new { Sequence = 10L, Total = 1 },
+            new { Sequence = 20L, Total = 1 },
+            new { Sequence = 30L, Total = 1 });
+    }
+
+    // PEX-002-VALKEY (live): SelectGroupHaving FILTERs the server-side reduction.
+    [Fact]
+    public async Task SelectGroupHavingCountFilterUsesServerReduction()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await SearchFixture.Create(false, token, sortableSequence: true);
+
+        var passing = await fixture.Context.From<SortedDocument>()
+            .SelectGroupHaving(doc => new { doc.Sequence, Rows = SqlFunctions.Sql.count() },
+                result => result.Rows > 0).ToListAsync(token);
+        passing.Should().HaveCount(3);
+        passing.Select(row => row.Sequence).OrderBy(sequence => sequence).Should().Equal(10L, 20L, 30L);
+
+        var failing = await fixture.Context.From<SortedDocument>()
+            .SelectGroupHaving(doc => new { doc.Sequence, Rows = SqlFunctions.Sql.count() },
+                result => result.Rows > 1).ToListAsync(token);
+        failing.Should().BeEmpty("every seeded Sequence group has exactly one row");
     }
 
     public sealed class DocumentWithStoredVector
