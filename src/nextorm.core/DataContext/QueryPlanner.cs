@@ -1417,6 +1417,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
             if (publish)
             {
+                // #554 OQ-554-2 narrow-fix: an invocation cancelled in the lookup-to-Set window
+                // must not publish its plan; the token is checked at the publication gate.
+                cancellationToken.ThrowIfCancellationRequested();
                 var cacheVersion = queryPlan!.GetSqlCacheVersion();
                 var preparedCaptures = analysis.Captures;
                 // A hit must be able to bind every refreshed value without rendering the statement

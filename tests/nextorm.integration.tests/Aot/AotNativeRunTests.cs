@@ -7,6 +7,7 @@ using Microsoft.Data.Sqlite;
 using NextORM.AotScenarios;
 using NextORM.Core;
 using NextORM.Extensions;
+using NextORM.Postgres;
 using NextORM.Sqlite;
 
 namespace NextORM.Integration.Tests;
@@ -26,6 +27,9 @@ public sealed class AotNativeRunTests
         "materializer-fallback-ctor",
         "materializer-dbnull-default",
         "materializer-hit-reuse",
+        "publish-miss-hit",
+        "publish-cachefalse",
+        "publish-datacte",
         "anonymous-projection",
         "nullable-scalar",
         "sqlite-json",
@@ -67,6 +71,27 @@ public sealed class AotNativeRunTests
     private sealed class BindingHolder
     {
         public int Value;
+    }
+
+    private sealed class CountingBox
+    {
+        public int Reads;
+        public int Value { get { Reads++; return 2; } }
+    }
+
+    private sealed class CountingPrepInterceptor : IQueryPreparationInterceptor
+    {
+        public int Probes;
+        public int Publications;
+        public QueryPreparationEvents Events => QueryPreparationEvents.CacheProbe | QueryPreparationEvents.Publication | QueryPreparationEvents.Result;
+        public QueryPreparationEvents TimedEvents => QueryPreparationEvents.None;
+        public void OnPreparation(in QueryPreparationObservation observation)
+        {
+            if (observation.Event == QueryPreparationEvents.CacheProbe)
+                Probes++;
+            else if (observation.Event == QueryPreparationEvents.Publication)
+                Publications++;
+        }
     }
 
     private sealed class MatCtorDto
@@ -654,6 +679,106 @@ public sealed class AotNativeRunTests
                 context.PurgeQueryCache();
                 var rows = RunOnce();
                 return $"rows=[{rows}];builds={Read("Builds") - builds0};firstBuilds={builds1 - builds0};hits={Read("Hits") - hits0}";
+            }),
+            // #554 corrective + round 2 (554-native-hit-set): the JIT control mirrors
+            // the runner's signals exactly — store holder-count deltas for Set, and
+            // for a factual hit the layout-bind counter delta + Bound wrapper type,
+            // with a Cache=false recompilation control in the same batch.
+            ["publish-miss-hit"] = CaptureJit(() =>
+            {
+                static bool IsBound(object prep) => prep.GetType().Name.StartsWith("BoundQueryInvocation", StringComparison.Ordinal);
+                var counter = new CountingPrepInterceptor();
+                using var pctx = new SqliteDataContext(
+                    string.Format(SqliteTestProvider.ConnectionString, databasePath),
+                    new DataContextBuilder().AddPreparationInterceptor(counter));
+                pctx.PurgeQueryCache();
+                var box = new CountingBox();
+                var cmd1 = (QueryCommand<int>)pctx.From<SimpleEntity>().Where(x => x.Id > box.Value).Select(x => x.Id);
+                var (p0, u0) = (counter.Probes, counter.Publications);
+                var baked0 = BindingCounters().Item3;
+                _ = pctx.GetPreparedQueryCommand(cmd1, false, true, CancellationToken.None);
+                var missPublish = counter.Publications - u0;
+                var missBaked = BindingCounters().Item3 - baked0;
+                var cmd2 = (QueryCommand<int>)pctx.From<SimpleEntity>().Where(x => x.Id > box.Value).Select(x => x.Id);
+                var (p1, u1) = (counter.Probes, counter.Publications);
+                var layout0 = BindingCounters().Item1;
+                var prep2 = pctx.GetPreparedQueryCommand(cmd2, false, true, CancellationToken.None);
+                var hitLookup = counter.Probes - p1;
+                var hitPublish = counter.Publications - u1;
+                var hitLayout = BindingCounters().Item1 - layout0;
+                var hitBound = IsBound(prep2) ? 1 : 0;
+                var cmd3 = (QueryCommand<int>)pctx.From<SimpleEntity>().Where(x => x.Id > box.Value).Select(x => x.Id);
+                cmd3.Cache = false;
+                var (p2, u2) = (counter.Probes, counter.Publications);
+                var layoutPre = BindingCounters().Item1;
+                var prep3 = pctx.GetPreparedQueryCommand(cmd3, false, true, CancellationToken.None);
+                var recompLookup = counter.Probes - p2;
+                var recompPublish = counter.Publications - u2;
+                var recompLayout = BindingCounters().Item1 - layoutPre;
+                var recompBound = IsBound(prep3) ? 1 : 0;
+                return $"missPublish={missPublish};missBaked={missBaked};hitLookup={hitLookup};hitPublish={hitPublish};hitLayout={hitLayout};hitBound={hitBound};recompileLookup={recompLookup};recompilePublish={recompPublish};recompileLayout={recompLayout};recompileBound={recompBound}";
+            }),
+            ["publish-cachefalse"] = CaptureJit(() =>
+            {
+                static bool IsBound(object prep) => prep.GetType().Name.StartsWith("BoundQueryInvocation", StringComparison.Ordinal);
+                var counter = new CountingPrepInterceptor();
+                using var pctx = new SqliteDataContext(
+                    string.Format(SqliteTestProvider.ConnectionString, databasePath),
+                    new DataContextBuilder().AddPreparationInterceptor(counter));
+                pctx.PurgeQueryCache();
+                var box = new CountingBox();
+                var cmd = (QueryCommand<int>)pctx.From<SimpleEntity>().Where(x => x.Id > box.Value).Select(x => x.Id);
+                cmd.Cache = false;
+                var (p0, u0) = (counter.Probes, counter.Publications);
+                var r0 = box.Reads;
+                var layout0 = BindingCounters().Item1;
+                var prep = pctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
+                return $"publish={counter.Publications - u0};lookup={counter.Probes - p0};cacheAfter={cmd.Cache};getterReads={box.Reads - r0};layout={BindingCounters().Item1 - layout0};bound={(IsBound(prep) ? 1 : 0)}";
+            }),
+            ["publish-datacte"] = CaptureJit(() =>
+            {
+                var pgCounter = new CountingPrepInterceptor();
+                using var pg = new PostgresDataContext(
+                    "Host=localhost;Port=5432;Database=nextorm;Username=nextorm;Password=nextorm",
+                    new DataContextBuilder().AddPreparationInterceptor(pgCounter));
+                pg.PurgeQueryCache();
+                var box = new CountingBox();
+                QueryCommand<int> DataCte()
+                {
+                    var insert = pg.With("ins", pg.CreateInsertBuilder<SimpleEntity>()
+                        .Value(x => x.Id, 5)
+                        .Returning(x => new { x.Id }));
+                    return (QueryCommand<int>)insert.From("ins").Where(r => r.Id > box.Value).Select(r => r.Id);
+                }
+                QueryCommand<int> CteRead()
+                {
+                    var body = pg.From<SimpleEntity>().Where(x => x.Id > box.Value).Select(x => x.Id);
+                    return (QueryCommand<int>)pg.With("recent", body).From("recent").Select(t => t["id"].AsInt);
+                }
+                var dc1 = DataCte();
+                var (p0, u0) = (pgCounter.Probes, pgCounter.Publications);
+                var preDc1 = box.Reads;
+                _ = pg.GetPreparedQueryCommand(dc1, false, true, CancellationToken.None);
+                var dcLookup1 = pgCounter.Probes - p0;
+                var dcPublish1 = pgCounter.Publications - u0;
+                var dcReads = box.Reads - preDc1;
+                var dc2 = DataCte();
+                var (p1, u1) = (pgCounter.Probes, pgCounter.Publications);
+                _ = pg.GetPreparedQueryCommand(dc2, false, true, CancellationToken.None);
+                var dcLookup2 = pgCounter.Probes - p1;
+                var dcPublish2 = pgCounter.Publications - u1;
+                var cr1 = CteRead();
+                var (p2, u2) = (pgCounter.Probes, pgCounter.Publications);
+                var preCr1 = box.Reads;
+                _ = pg.GetPreparedQueryCommand(cr1, false, true, CancellationToken.None);
+                var crLookup = pgCounter.Probes - p2;
+                var crPublish = pgCounter.Publications - u2;
+                var crReads1 = box.Reads - preCr1;
+                var cr2 = CteRead();
+                var (p3, u3) = (pgCounter.Probes, pgCounter.Publications);
+                var preCr2 = box.Reads;
+                _ = pg.GetPreparedQueryCommand(cr2, false, true, CancellationToken.None);
+                return $"dataCteLookup1={dcLookup1};dataCtePublish1={dcPublish1};dataCteLookup2={dcLookup2};dataCtePublish2={dcPublish2};cteReadLookup={crLookup};cteReadPublish={crPublish};cteReadHitLookup={pgCounter.Probes - p3};cteReadHitPublish={pgCounter.Publications - u3};dcReads={dcReads};crReadsMiss={crReads1};crReadsHit={box.Reads - preCr2}";
             }),
             ["generated-row-materializer"] = CaptureJit(() =>
             {
