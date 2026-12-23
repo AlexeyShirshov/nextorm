@@ -38,6 +38,53 @@ internal readonly struct SqlBuilder
     internal string? MakeKeySelection(QueryCommand cmd, string keyProjection)
         => MakeSelectCore(cmd, null, keyProjection);
 
+    /// <summary>
+    /// The output name a derived-table body declares for a slot-tagged expansion item: the
+    /// property name for a renamed column, otherwise the physical column name — with later
+    /// duplicates of the same implicit name suffixed uniquely (<c>&lt;name&gt;_&lt;slot+1&gt;</c>),
+    /// mirroring the de-duplication the derived-body render applies to its select list.
+    /// </summary>
+    private static string DerivedOutputName(SelectExpression[] items, SelectExpression target)
+    {
+        string Implicit(SelectExpression item)
+            => item.PropertyName is not null
+                && item.PhysicalColumnName is not null
+                && !string.Equals(item.PropertyName, item.PhysicalColumnName, StringComparison.OrdinalIgnoreCase)
+                ? item.PropertyName
+                : (item.PhysicalColumnName ?? item.PropertyName ?? item.OutputName)!;
+
+        if (target.ProjectionItem is null)
+            return Implicit(target);
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items)
+        {
+            if (item.ProjectionItem is null)
+                continue;
+
+            var outputName = Implicit(item);
+            if (ReferenceEquals(item, target))
+            {
+                if (!seen.Contains(outputName))
+                    return outputName;
+
+                var unique = $"{outputName}_{target.ProjectionItem.Slot + 1}";
+                while (seen.Contains(unique))
+                    unique = $"{unique}_{target.ProjectionItem.Slot + 1}";
+                return unique;
+            }
+
+            if (!seen.Add(outputName))
+            {
+                var unique = $"{outputName}_{item.ProjectionItem.Slot + 1}";
+                while (!seen.Add(unique))
+                    unique = $"{unique}_{item.ProjectionItem.Slot + 1}";
+            }
+        }
+
+        return Implicit(target);
+    }
+
     private string? MakeSelectCore(QueryCommand cmd, string? selectInto, string? keyProjection)
     {
         if (cmd.Components is { Count: > 0 } components)
@@ -758,6 +805,16 @@ internal readonly struct SqlBuilder
                 var forceProjectionAliases = _ctx.ForceProjectionAliases
                     || (_ctx.RequireDerivedScalarOutputName && SqlSourceRenderer.HasNamedDerivedProjection(cmd));
                 var derivedOutputName = cmd.DerivedOutputColumn?.Name;
+                // A derived-table body must expose unique output column names: whole-entity join
+                // expansion emits one item per mapped column of every joined entity, so two items
+                // can share an implicit output name (`id` from both sides), which SQL Server,
+                // MySQL and PostgreSQL reject in a derived table. Track the emitted names of
+                // slot-tagged items in this render only and alias later duplicates uniquely
+                // (`<name>_<slot+1>`); DerivedOutputName computes the same name for outer
+                // references to the duplicated column. Top-level statements are unaffected.
+                HashSet<string>? derivedOutputs = _ctx.IsDerivedSubqueryBody
+                    ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                    : null;
                 var selectListCount = selectList.Length;
                 for (var i = 0; i < selectListCount; i++)
                 {
@@ -790,10 +847,34 @@ internal readonly struct SqlBuilder
                     }
 
                     var (needAliasForColumn, column) = SqlSourceRenderer.MakeColumn(
-                        in _ctx, item, entityType, !needAlias, renameAware: true, selectList: true,
+                        in _ctx, item, entityType, dontNeedAlias, renameAware: true, selectList: true,
                         bridgeVectorToText: selectInto is null
                             && !_ctx.RequireDerivedScalarOutputName
                             && !_ctx.SuppressCtes);
+
+                    // A projection item over a derived join source (the wrap a native Join +
+                    // OrderBy creates) resolves through the physical column of its slot entity,
+                    // but the derived table exposes the slot item's declared output name (the
+                    // property name for a renamed column, a unique alias for a duplicated one).
+                    // Rewrite the rendered reference to that exposed name, keeping any qualifier
+                    // the visitor already emitted; the derived body itself is unaffected. The
+                    // slot member may be an engine ItemN or a transparent-identifier field
+                    // (the native Join selector shape); match it by slot entity type + property.
+                    if (cmd.From?.SubQuery?.SelectList is { } subList
+                        && item.Expression is MemberExpression { Expression: MemberExpression itemAccess, Member: var leafMember })
+                    {
+                        var subColumn = subList.FirstOrDefault(
+                            c => c.ProjectionItem is not null
+                                && c.ProjectionItem.EntityType == itemAccess.Type
+                                && c.PropertyName == leafMember.Name);
+                        if (subColumn is not null)
+                        {
+                            var derivedName = DerivedOutputName(subList, subColumn);
+                            var dot = column.LastIndexOf('.');
+                            column = (dot >= 0 ? column[..(dot + 1)] : string.Empty)
+                                + _ctx.Dialect.MakeColumnReference(derivedName);
+                        }
+                    }
 
                     if (!_ctx.ParamMode)
                     {
@@ -807,6 +888,7 @@ internal readonly struct SqlBuilder
 
                         selectBuilder!.Append(column);
 
+                        string? alias = null;
                         if (needAliasForColumn
                             || (derivedOutputName is not null && derivedOutputName == item.PropertyName)
                             || (forceProjectionAliases && item.PropertyName is not null)
@@ -818,10 +900,25 @@ internal readonly struct SqlBuilder
                             // the generated name, so it must be declared exactly once. Anywhere else the
                             // column keeps its implicit name (the alias text was null before, and
                             // MakeColumnAlias emits nothing).
-                            var alias = item.PropertyName
+                            alias = item.PropertyName
                                 ?? ((_ctx.ExactProjectionAliases || _ctx.RequireDerivedScalarOutputName) ? item.OutputName : null);
-                            selectBuilder.Append(_ctx.Dialect.MakeColumnAlias(alias, _ctx.KeywordCase));
                         }
+
+                        if (derivedOutputs is not null && item.ProjectionItem is not null)
+                        {
+                            var outputName = alias
+                                ?? item.PhysicalColumnName
+                                ?? column[(column.LastIndexOf('.') + 1)..].Trim('"', '[', ']', '`');
+                            if (!derivedOutputs.Add(outputName))
+                            {
+                                alias = $"{outputName}_{item.ProjectionItem.Slot + 1}";
+                                while (!derivedOutputs.Add(alias))
+                                    alias = $"{alias}_{item.ProjectionItem.Slot + 1}";
+                            }
+                        }
+
+                        if (alias is not null)
+                            selectBuilder.Append(_ctx.Dialect.MakeColumnAlias(alias, _ctx.KeywordCase));
 
                         selectBuilder.Append(", ");
                     }

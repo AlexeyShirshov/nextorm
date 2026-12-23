@@ -104,7 +104,7 @@ public abstract class Issue625LiveBase : ProviderTestSuite
     // `id`, SQL Server duplicate `id` column for the join alias (evidence run1 logs). Order by
     // the unambiguous Amount and select the join key from the left side only; the join keys
     // (o.CustomerId equals c.Id) under test are unchanged.
-    [Fact(Skip = "QLN-003-NATIVE-REPOSITORY-JOIN-SERVER: native repository-root LINQ Join rendering defect on servers; see items/625/regather2 probe + separate milestone bug pending approval")]
+    [Fact]
     public void Qln003_JoinBetweenRepositoriesMatchesControl()
     {
         var observer = new CommandObserver();
