@@ -332,6 +332,24 @@ foreach (var entitiesPerBucket in context.GroupByBucket(orders))
 }
 ```
 
+When the rows are already collected in one list, the insert builder can take the mixed list itself:
+`ValuesAcrossBuckets` groups the rows by bucket (the same grouping `GroupByBucket` returns), and the
+terminal runs one INSERT per bucket and returns the total number of inserted rows. Buckets that share a
+physical shard run sequentially on that shard; different shards run in parallel, bounded by the
+`parallelism` argument (clamped to `[1, shardCount]`, defaulting to the number of shards the rows touch):
+
+```csharp
+var inserted = await context.CreateInsertBuilder<Order>()
+    .ValuesAcrossBuckets(orders)                    // rows of every bucket, one call
+    .InsertAcrossBucketsAsync(parallelism: 4, cancellationToken);
+```
+
+The synchronous terminal is `InsertAcrossBuckets(parallelism: ...)`. Builder options set before
+`ValuesAcrossBuckets` — `OnConflictDoNothing()`, `IgnoreFilters(...)` — apply to every per-bucket
+insert, and the plain one-bucket `Values(...).Insert()` path is unchanged. There is no cross-shard
+atomicity: every shard group is attempted even when another shard fails, the remaining buckets of the
+failed shard are skipped, the first failure is thrown, and rows already inserted stay inserted.
+
 To run several statements on one bucket, use a batch: one session, one round trip, one variant.
 
 ```csharp
@@ -663,7 +681,11 @@ are not isolated by variant.
 - A `params`-supplied value that only exists at execution time cannot be extracted from the predicate;
   capture the value in a closure, call `WithShardKey(...)`, or fan out.
 - For [bulk inserts](22-bulk-insert.md), pass one bucket's `MappingVariant` and supply only rows
-  for that bucket. Bulk insert doesn't split rows across shards.
+  for that bucket. Bulk insert doesn't split rows across shards; use
+  `ValuesAcrossBuckets(...).InsertAcrossBucketsAsync(...)` for a mixed-bucket typed insert instead.
+- A mixed-bucket insert (`ValuesAcrossBuckets`) has no cross-shard atomicity, ordering guarantee or
+  retry: a failed shard stops its remaining buckets, other shards are still attempted, and the first
+  failure is thrown with already-inserted rows left in place.
 - `ExecuteRaw`/`ExecuteProcedure` run on the context connection and carry no variant: address a bucket's
   table on its shard with `FromSql` under a variant, or with a context already pointed at that shard.
 

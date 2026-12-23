@@ -319,6 +319,21 @@ foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
 ctx.CreateInsertBuilder<Order>().WithShardKey(tenant).Value(x => x.Id, 1).Insert();
 ```
 
+Чтобы вставить смешанный список одним вызовом, `ValuesAcrossBuckets(rows)` сам группирует строки по
+бакетам, а `InsertAcrossBucketsAsync(parallelism, cancellationToken)` выполняет по одному `INSERT` на
+бакет — последовательно внутри шарда, параллельно между шардами в пределах лимита параллелизма — и
+возвращает общее число вставленных строк:
+
+```csharp
+var inserted = await ctx.CreateInsertBuilder<Order>()
+    .ValuesAcrossBuckets(orders)
+    .InsertAcrossBucketsAsync(parallelism: 4, cancellationToken);  // синхронный близнец: InsertAcrossBuckets(...)
+```
+
+Межшардовой атомарности нет: если вставка бакета отказала, оставшиеся бакеты этого шарда пропускаются,
+остальные шарды всё равно выполняются, а бросается первая ошибка. См.
+[«Работа по бакетам и шардам»](35-sharding-and-horizontal-partitioning.md#работа-по-бакетам-и-шардам).
+
 У column-only вставки нет экземпляра для маршрутизации, и она падает, пока не передан ключ; то же с
 `Insert()` для сущности, у которой все колонки генерируемые. Бакеты, их физические имена и правила
 fan-out описаны в разделе

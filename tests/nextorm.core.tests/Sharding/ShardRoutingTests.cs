@@ -239,6 +239,108 @@ public sealed class ShardRoutingTests
             .Should().Throw<InvalidOperationException>().WithMessage("*no shard router*");
     }
 
+    [Fact]
+    public void ValuesAcrossBuckets_MixedBuckets_ShouldNotThrow()
+    {
+        var topology = CreateTopology();
+        var (eastTenant, _) = FindTenant(topology, "east");
+        var (westTenant, _) = FindTenant(topology, "west");
+        using var context = CreateContext(topology);
+        var rows = new[]
+        {
+            new ShardedRow { Id = 1, Tenant = eastTenant, Name = "east" },
+            new ShardedRow { Id = 2, Tenant = westTenant, Name = "west" },
+        };
+
+        var builder = context.CreateInsertBuilder<ShardedRow>().ValuesAcrossBuckets(rows);
+
+        builder.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void ValuesAcrossBuckets_Empty_ShouldThrow()
+    {
+        using var context = CreateContext(CreateTopology());
+
+        FluentActions.Invoking(() => context.CreateInsertBuilder<ShardedRow>().ValuesAcrossBuckets(Array.Empty<ShardedRow>()))
+            .Should().Throw<ArgumentException>().WithMessage("*At least one entity is required*");
+    }
+
+    [Fact]
+    public void ValuesAcrossBuckets_WithANullRow_ShouldNameItsIndex()
+    {
+        using var context = CreateContext(CreateTopology());
+        var rows = new ShardedRow?[] { new() { Id = 1, Tenant = "tenant-1" }, null };
+
+        FluentActions.Invoking(() => context.CreateInsertBuilder<ShardedRow>().ValuesAcrossBuckets(rows!))
+            .Should().Throw<ArgumentException>().WithMessage("*index 1*");
+    }
+
+    [Fact]
+    public void ValuesAcrossBuckets_ForAnUnshardedType_ShouldFailFast()
+    {
+        using var context = CreateContext(CreateTopology());
+
+        FluentActions.Invoking(() => context.CreateInsertBuilder<PlainRow>().ValuesAcrossBuckets(new[] { new PlainRow() }))
+            .Should().Throw<InvalidOperationException>().WithMessage("*shard key*");
+    }
+
+    [Fact]
+    public void ValuesAcrossBuckets_ForAnUnshardedContext_ShouldFailFast()
+    {
+        using var context = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+
+        FluentActions.Invoking(() => context.CreateInsertBuilder<ShardedRow>().ValuesAcrossBuckets(new[] { new ShardedRow() }))
+            .Should().Throw<InvalidOperationException>().WithMessage("*no shard router*");
+    }
+
+    [Fact]
+    public void ValuesAcrossBuckets_AfterWithShardKey_ShouldThrow()
+    {
+        var topology = CreateTopology();
+        var (tenant, _) = FindTenant(topology, "east");
+        using var context = CreateContext(topology);
+        var builder = context.CreateInsertBuilder<ShardedRow>().WithShardKey(tenant);
+
+        FluentActions.Invoking(() => builder.ValuesAcrossBuckets(new[] { new ShardedRow { Id = 1, Tenant = tenant } }))
+            .Should().Throw<InvalidOperationException>().WithMessage("*WithShardKey*");
+    }
+
+    [Fact]
+    public void PlainInsert_AfterValuesAcrossBuckets_ShouldDirectToInsertAcrossBuckets()
+    {
+        var topology = CreateTopology();
+        var (tenant, _) = FindTenant(topology, "east");
+        using var context = CreateContext(topology);
+        var builder = context.CreateInsertBuilder<ShardedRow>()
+            .ValuesAcrossBuckets(new[] { new ShardedRow { Id = 1, Tenant = tenant, Name = "row" } });
+
+        FluentActions.Invoking(() => builder.Insert())
+            .Should().Throw<InvalidOperationException>().WithMessage("*InsertAcrossBuckets*");
+    }
+
+    [Fact]
+    public void InsertAcrossBuckets_WithoutValues_ShouldThrow()
+    {
+        using var context = CreateContext(CreateTopology());
+        var builder = context.CreateInsertBuilder<ShardedRow>();
+
+        FluentActions.Invoking(() => builder.InsertAcrossBuckets())
+            .Should().Throw<InvalidOperationException>().WithMessage("*ValuesAcrossBuckets*");
+    }
+
+    [Fact]
+    public async Task InsertAcrossBucketsAsync_WithoutValues_ShouldThrow()
+    {
+        using var context = CreateContext(CreateTopology());
+        var builder = context.CreateInsertBuilder<ShardedRow>();
+
+        Func<Task> act = () => builder.InsertAcrossBucketsAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        await FluentActions.Awaiting(act).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*ValuesAcrossBuckets*");
+    }
+
     private static ShardTopology CreateTopology()
     {
         var topology = new ShardTopology(4096, BucketPlacementMode.TableSuffix);
