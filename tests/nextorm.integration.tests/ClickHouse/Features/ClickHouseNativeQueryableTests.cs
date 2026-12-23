@@ -31,23 +31,28 @@ public sealed class ClickHouseNativeQueryableTests : IDisposable
 
     public void Dispose() => _ctx.Dispose();
 
-    /// <summary>QLN-001-CH: <c>AsQueryable().Where().Select()</c> with a simple projection.</summary>
+    /// <summary>QLN-001-CH: <c>AsQueryable().Where().Select()</c> with a simple projection.
+    /// The fluent source filter is permissive for the native predicate: <c>Amount &gt;= 50</c> keeps
+    /// all three seeded orders (amounts 150/50/200), and the native
+    /// <c>Queryable.Where(Id &lt;= 2)</c> is the only predicate that excludes id 3. If the native
+    /// Where were ignored, the candidate would return ids {1,2,3} and both the control comparison
+    /// and the exact expectations below would fail.</summary>
     [Fact]
     public void AsQueryableWhereThenSelect_ShouldMatchFluentControl()
     {
-        var source = _ctx.From<Ch624Order>().Where(row => row.Amount > 100);
+        var source = _ctx.From<Ch624Order>().Where(row => row.Amount >= 50);
         var root = source.AsQueryable();
-        var query = Queryable.Select(Queryable.Where(root, row => row.Id <= 3), row => new { row.Id, Doubled = row.Amount * 2 });
+        var query = Queryable.Select(Queryable.Where(root, row => row.Id <= 2), row => new { row.Id, Doubled = row.Amount * 2 });
 
         var actual = query.ToList().OrderBy(row => row.Id).ToList();
-        var expected = source.Where(row => row.Id <= 3)
+        var expected = source.Where(row => row.Id <= 2)
             .OrderBy(row => row.Id)
             .Select(row => new { row.Id, Doubled = row.Amount * 2 })
             .ToList();
 
         actual.Should().BeEquivalentTo(expected);
-        actual.Select(row => row.Id).Should().Equal(1, 3);
-        actual.Select(row => row.Doubled).Should().Equal(300, 400);
+        actual.Select(row => row.Id).Should().Equal(1, 2);
+        actual.Select(row => row.Doubled).Should().Equal(300, 100);
     }
 
     /// <summary>QLN-002-CH: <see cref="IRepository{T}"/> itself as the root of a simple LINQ query.</summary>
