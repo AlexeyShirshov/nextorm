@@ -27,12 +27,12 @@
 | [MySQL](#mysql-mysql) | 83 | 70 | 4 | 9 |
 | [MariaDB](#mariadb-mariadb) | 85 | 54 | 6 | 25 |
 | [ClickHouse](#clickhouse-ch) | 74 | 57 | 3 | 14 |
-| [MongoDB](#mongodb-mongo) | 19 | 12 | 0 | 7 |
-| [Valkey Search](#valkey-search-valkey) | 21 | 11 | 1 | 9 |
+| [MongoDB](#mongodb-mongo) | 19 | 19 | 0 | 0 |
+| [Valkey Search](#valkey-search-valkey) | 21 | 19 | 1 | 1 |
 | [OData](#odata-odata) | 21 | 14 | 1 | 6 |
 | [CSV/XLSX](#csvxlsx-file) | 18 | 8 | 6 | 4 |
 | [In-memory](#in-memory-mem) | 36 | 28 | 0 | 8 |
-| **Всего** | **690** | **510** | **35** | **145** |
+| **Всего** | **690** | **525** | **35** | **130** |
 
 ## SQLite (`SQLITE`)
 
@@ -664,20 +664,20 @@
 | <a id="qcc-003-mongo"></a>[`QCC-003-MONGO`](../../ru/features/provider-registry.md#qcc-003-mongo) | Проекция `Select` сопоставленных свойств | Результат на БД | [`Native_commands_preserve_unmapped_fields_and_crud_counts`](../../../tests/nextorm.mongodb.tests/MongoCrudTests.cs#L43). Требует `NEXTORM_MONGODB_TEST_URI`. |
 | <a id="qcc-004-mongo"></a>[`QCC-004-MONGO`](../../ru/features/provider-registry.md#qcc-004-mongo) | Сортировка `OrderBy` по сопоставленному полю | Результат на БД | [`Native_commands_preserve_unmapped_fields_and_crud_counts`](../../../tests/nextorm.mongodb.tests/MongoCrudTests.cs#L43). Требует `NEXTORM_MONGODB_TEST_URI`. |
 | <a id="qcc-005-mongo"></a>[`QCC-005-MONGO`](../../ru/features/provider-registry.md#qcc-005-mongo) | Пагинация `Offset` + `Limit` | Результат на БД | [`Native_commands_preserve_unmapped_fields_and_crud_counts`](../../../tests/nextorm.mongodb.tests/MongoCrudTests.cs#L43). Требует `NEXTORM_MONGODB_TEST_URI`. |
-| <a id="qex-001-mongo"></a>[`QEX-001-MONGO`](../../ru/features/provider-registry.md#qex-001-mongo) | Подготовленная типизированная команда запроса | Не сопоставлен | — |
+| <a id="qex-001-mongo"></a>[`QEX-001-MONGO`](../../ru/features/provider-registry.md#qex-001-mongo) | Подготовленная типизированная команда запроса | Результат на БД | [`Qex001_PreparedBufferedCommandReexecutesTypedQuery`](../../../tests/nextorm.mongodb.tests/MongoFeaturePairTests.cs#L49). Требует `NEXTORM_MONGODB_TEST_URI`. |
 | <a id="qex-002-mongo"></a>[`QEX-002-MONGO`](../../ru/features/provider-registry.md#qex-002-mongo) | Буферизованное чтение `ToListAsync` | Результат на БД | [`Native_commands_preserve_unmapped_fields_and_crud_counts`](../../../tests/nextorm.mongodb.tests/MongoCrudTests.cs#L43). Требует `NEXTORM_MONGODB_TEST_URI`. |
-| <a id="qex-003-mongo"></a>[`QEX-003-MONGO`](../../ru/features/provider-registry.md#qex-003-mongo) | Асинхронное перечисление `ToAsyncEnumerable` | Не сопоставлен | — |
-| <a id="qln-001-mongo"></a>[`QLN-001-MONGO`](../../ru/features/provider-registry.md#qln-001-mongo) | `AsQueryable().Where().Select()` с простой проекцией | Не сопоставлен | — |
-| <a id="qln-002-mongo"></a>[`QLN-002-MONGO`](../../ru/features/provider-registry.md#qln-002-mongo) | `IRepository<T>` как корень простого LINQ-запроса | Не сопоставлен | — |
-| <a id="dcx-001-mongo"></a>[`DCX-001-MONGO`](../../ru/features/provider-registry.md#dcx-001-mongo) | Контекст `IDataContext` и освобождение ресурсов | Не сопоставлен | — |
-| <a id="dcx-002-mongo"></a>[`DCX-002-MONGO`](../../ru/features/provider-registry.md#dcx-002-mongo) | Регистрация `IDataContext` в DI | Не сопоставлен | — |
+| <a id="qex-003-mongo"></a>[`QEX-003-MONGO`](../../ru/features/provider-registry.md#qex-003-mongo) | Асинхронное перечисление `ToAsyncEnumerable` | Результат на БД | [`Qex003_ToAsyncEnumerableStreamsRows`](../../../tests/nextorm.mongodb.tests/MongoFeaturePairTests.cs#L73). Требует `NEXTORM_MONGODB_TEST_URI`. |
+| <a id="qln-001-mongo"></a>[`QLN-001-MONGO`](../../ru/features/provider-registry.md#qln-001-mongo) | `AsQueryable().Where().Select()` с простой проекцией | Результат на БД | [`Qln001_AsQueryableWhereSelect`](../../../tests/nextorm.mongodb.tests/MongoFeaturePairTests.cs#L98). Требует `NEXTORM_MONGODB_TEST_URI`. |
+| <a id="qln-002-mongo"></a>[`QLN-002-MONGO`](../../ru/features/provider-registry.md#qln-002-mongo) | `IRepository<T>` как корень простого LINQ-запроса | Результат на БД | [`Qln002_RepositoryRootLinq`](../../../tests/nextorm.mongodb.tests/MongoFeaturePairTests.cs#L119). Требует `NEXTORM_MONGODB_TEST_URI`. |
+| <a id="dcx-001-mongo"></a>[`DCX-001-MONGO`](../../ru/features/provider-registry.md#dcx-001-mongo) | Контекст `IDataContext` и освобождение ресурсов | Контракт API | [`Dcx001_DisposeBlocksFurtherQueries`](../../../tests/nextorm.mongodb.tests/MongoFeaturePairTests.cs#L143). После `Dispose`/`DisposeAsync` запросы отклоняются `ObjectDisposedException`; серверный round-trip не требуется. |
+| <a id="dcx-002-mongo"></a>[`DCX-002-MONGO`](../../ru/features/provider-registry.md#dcx-002-mongo) | Регистрация `IDataContext` в DI | Контракт API | [`Dcx002_DiRegistrationResolvesMongoContext`](../../../tests/nextorm.mongodb.tests/MongoFeaturePairTests.cs#L162). `AddNextOrmContext`+`UseMongoDB`: scoped-тождество и dispose контекста по концу scope; без обращения к серверу. |
 | <a id="dcx-003-mongo"></a>[`DCX-003-MONGO`](../../ru/features/provider-registry.md#dcx-003-mongo) | Настройка источника через `DataContextBuilder` | Результат на БД | [`Native_commands_preserve_unmapped_fields_and_crud_counts`](../../../tests/nextorm.mongodb.tests/MongoCrudTests.cs#L43). Требует `NEXTORM_MONGODB_TEST_URI`. |
 | <a id="dmp-001-mongo"></a>[`DMP-001-MONGO`](../../ru/features/provider-registry.md#dmp-001-mongo) | Привязка сопоставленных свойств CLR к данным | Результат на БД | [`Native_commands_preserve_unmapped_fields_and_crud_counts`](../../../tests/nextorm.mongodb.tests/MongoCrudTests.cs#L43). Требует `NEXTORM_MONGODB_TEST_URI`. |
 | <a id="dmp-002-mongo"></a>[`DMP-002-MONGO`](../../ru/features/provider-registry.md#dmp-002-mongo) | Переименование поля источника в метаданных | Результат на БД | [`Native_commands_preserve_unmapped_fields_and_crud_counts`](../../../tests/nextorm.mongodb.tests/MongoCrudTests.cs#L43). Требует `NEXTORM_MONGODB_TEST_URI`. |
 | <a id="dwr-001-mongo"></a>[`DWR-001-MONGO`](../../ru/features/provider-registry.md#dwr-001-mongo) | Вставка записи с явным ключом | Результат на БД | [`Native_commands_preserve_unmapped_fields_and_crud_counts`](../../../tests/nextorm.mongodb.tests/MongoCrudTests.cs#L43). Требует `NEXTORM_MONGODB_TEST_URI`. |
 | <a id="dwr-002-mongo"></a>[`DWR-002-MONGO`](../../ru/features/provider-registry.md#dwr-002-mongo) | Обновление константой по условию | Результат на БД | [`Native_commands_preserve_unmapped_fields_and_crud_counts`](../../../tests/nextorm.mongodb.tests/MongoCrudTests.cs#L43). Требует `NEXTORM_MONGODB_TEST_URI`. |
 | <a id="dwr-003-mongo"></a>[`DWR-003-MONGO`](../../ru/features/provider-registry.md#dwr-003-mongo) | Удаление по фильтру | Результат на БД | [`Native_commands_preserve_unmapped_fields_and_crud_counts`](../../../tests/nextorm.mongodb.tests/MongoCrudTests.cs#L43). Требует `NEXTORM_MONGODB_TEST_URI`. |
-| <a id="spe-001-mongo"></a>[`SPE-001-MONGO`](../../ru/features/provider-registry.md#spe-001-mongo) | Роли планирования и выполнения `IDataContext` | Не сопоставлен | — |
+| <a id="spe-001-mongo"></a>[`SPE-001-MONGO`](../../ru/features/provider-registry.md#spe-001-mongo) | Роли планирования и выполнения `IDataContext` | Результат на БД | [`Spe001_DataContextRolesPrepareViaIDataContext`](../../../tests/nextorm.mongodb.tests/MongoFeaturePairTests.cs#L183). Подготовка через `IDataContext`, позитивное live-выполнение подготовленной команды при заданном `NEXTORM_MONGODB_TEST_URI` и отказ после `Dispose` владельца. |
 | <a id="pin-005-mongo"></a>[`PIN-005-MONGO`](../../ru/features/provider-registry.md#pin-005-mongo) | Экспорт EDM из CLR-модели без подключения к источнику | Общий тест без провайдера | [`Fluent_configuration_DrivesTheGeneratedKeyAndTypes`](../../../tests/nextorm.edm.tests/EdmModelInputTests.cs#L64). Генерация из CLR-метаданных не открывает соединение. |
 
 ## Valkey Search (`VALKEY`)
@@ -702,8 +702,8 @@
 | <a id="dmp-001-valkey"></a>[`DMP-001-VALKEY`](../../ru/features/provider-registry.md#dmp-001-valkey) | Привязка сопоставленных свойств CLR к данным | Результат на БД | [`NumericPredicateUsesIndexedDoubleBoundaryAndMapsStoredFields`](../../../tests/nextorm.valkey.integration.tests/Live/LiveSearchTests.cs#L110) |
 | <a id="dmp-002-valkey"></a>[`DMP-002-VALKEY`](../../ru/features/provider-registry.md#dmp-002-valkey) | Переименование поля источника в метаданных | Результат на БД | [`NumericPredicateUsesIndexedDoubleBoundaryAndMapsStoredFields`](../../../tests/nextorm.valkey.integration.tests/Live/LiveSearchTests.cs#L110). Теория проверяет HASH и JSON. |
 | <a id="spe-001-valkey"></a>[`SPE-001-VALKEY`](../../ru/features/provider-registry.md#spe-001-valkey) | Роли планирования и выполнения `IDataContext` | Контракт API | [`Spe001_DataContextRolesPrepareAndExecute`](../../../tests/nextorm.valkey.tests/ValkeyFeaturePairTests.cs#L115). Подготовка через роли `IDataContext` (включая политику `None`) и выполнение подготовленной команды через подставной транспорт. |
-| <a id="pex-001-valkey"></a>[`PEX-001-VALKEY`](../../ru/features/provider-registry.md#pex-001-valkey) | `SelectGroup` по свойству с `count()` | Не сопоставлен | — |
-| <a id="pex-002-valkey"></a>[`PEX-002-VALKEY`](../../ru/features/provider-registry.md#pex-002-valkey) | `SelectGroupHaving` со сравнением счётчика | Не сопоставлен | — |
+| <a id="pex-001-valkey"></a>[`PEX-001-VALKEY`](../../ru/features/provider-registry.md#pex-001-valkey) | `SelectGroup` по свойству с `count()` | Результат на БД | [`Pex001_SelectGroupCountUsesServerReduction`](../../../tests/nextorm.valkey.tests/ValkeyFeaturePairTests.cs#L138), [`SelectGroupCountUsesServerReduction`](../../../tests/nextorm.valkey.integration.tests/Live/LiveSearchTests.cs#L228). Scripted-транспорт сверяет `GROUPBY`/`REDUCE COUNT`; live-тест проверяет точные строки на `FT.AGGREGATE`. |
+| <a id="pex-002-valkey"></a>[`PEX-002-VALKEY`](../../ru/features/provider-registry.md#pex-002-valkey) | `SelectGroupHaving` со сравнением счётчика | Результат на БД | [`Pex002_SelectGroupHavingCountFilterUsesServerReduction`](../../../tests/nextorm.valkey.tests/ValkeyFeaturePairTests.cs#L153), [`SelectGroupHavingCountFilterUsesServerReduction`](../../../tests/nextorm.valkey.integration.tests/Live/LiveSearchTests.cs#L244). Scripted-транспорт сверяет `GROUPBY`/`REDUCE COUNT`/`FILTER`; live-тест проверяет прохождение и отсечение групп на `FT.AGGREGATE`. |
 | <a id="pin-005-valkey"></a>[`PIN-005-VALKEY`](../../ru/features/provider-registry.md#pin-005-valkey) | Экспорт EDM из CLR-модели без подключения к источнику | Общий тест без провайдера | [`Fluent_configuration_DrivesTheGeneratedKeyAndTypes`](../../../tests/nextorm.edm.tests/EdmModelInputTests.cs#L64). Генерация из CLR-метаданных не открывает соединение. |
 
 ## OData (`ODATA`)

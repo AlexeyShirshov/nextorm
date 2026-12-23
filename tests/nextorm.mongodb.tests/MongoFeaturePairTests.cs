@@ -177,10 +177,10 @@ public sealed class MongoFeaturePairTests
     }
 
     // SPE-001-MONGO: the IDataContext planning role (IQueryMaterializer.GetPreparedQueryCommand)
-    // prepares a typed command, and the execution role stays bound to the owning context:
-    // after disposal the prepared command refuses to run. Preparation needs no server round-trip.
+    // prepares a typed command and the execution role runs it (live, when NEXTORM_MONGODB_TEST_URI
+    // is set); after disposal the prepared command refuses to run. Preparation needs no round-trip.
     [Fact]
-    public void Spe001_DataContextRolesPrepareViaIDataContext()
+    public async Task Spe001_DataContextRolesPrepareViaIDataContext()
     {
         using var client = new MongoClient("mongodb://127.0.0.1:1");
         var context = new DataContextBuilder().UseMongoDB(client.GetDatabase("unused")).CreateDataContext();
@@ -190,6 +190,27 @@ public sealed class MongoFeaturePairTests
         var prepared = dataContext.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: false, TestContext.Current.CancellationToken);
 
         prepared.Should().NotBeNull();
+
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("NEXTORM_MONGODB_TEST_URI")))
+        {
+            var liveContext = LiveContext(out var liveClient, out var liveDatabase);
+            using var _liveClient = liveClient;
+            try
+            {
+                Seed(liveContext);
+                IDataContext liveDataContext = liveContext;
+                var liveCommand = liveContext.From<Item>().Where(x => x.Code == "a").Select(x => x.Name);
+                var livePrepared = liveDataContext.GetPreparedQueryCommand(liveCommand, createEnumerator: false, storeInCache: false, TestContext.Current.CancellationToken);
+
+                livePrepared.ToList(liveDataContext).Should().Equal("A");
+            }
+            finally
+            {
+                liveContext.Dispose();
+                await liveClient.DropDatabaseAsync(liveDatabase.DatabaseNamespace.DatabaseName, CancellationToken.None);
+            }
+        }
+
         context.Dispose();
         FluentActions.Invoking(() => prepared.ToList(dataContext))
             .Should().Throw<ObjectDisposedException>();
