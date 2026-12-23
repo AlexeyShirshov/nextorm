@@ -96,6 +96,33 @@ public sealed class WebProviderFeature627Tests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task Dcx001Odata_DisposeAsyncAsFirstCall_RejectsFurtherQueries()
+    {
+        await using var service = await ODataService.Start(output);
+        var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var token = TestContext.Current.CancellationToken;
+
+        var before = await context.From<ODataOrder>()
+            .Where(order => order.Key == 2)
+            .Select(order => order.Title)
+            .ToListAsync(token);
+        before.Should().Equal("blue");
+
+        await context.DisposeAsync();
+
+        // WebContext's HttpClient is private and has no injection or
+        // observation API (WebContext.cs), so its release on disposal is
+        // observed only indirectly: the disposed context rejects queries
+        // and sends no further HTTP reads.
+        var act = () => context.From<ODataOrder>().Select(order => order.Key).ToListAsync(token);
+
+        await act.Should().ThrowAsync<ObjectDisposedException>();
+        service.Reads.Should().ContainSingle();
+        FluentActions.Invoking(context.Dispose).Should().NotThrow();
+        await context.DisposeAsync();
+    }
+
+    [Fact]
     public async Task Dcx002Odata_DiRegistration_ResolvesAScopedContextThatQueries()
     {
         await using var service = await ODataService.Start(output);

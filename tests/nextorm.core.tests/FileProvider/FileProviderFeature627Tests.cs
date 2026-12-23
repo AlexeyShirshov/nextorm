@@ -52,12 +52,39 @@ public sealed class FileProviderFeature627Tests
     }
 
     [Fact]
-    public void Qln001File_AsQueryableWhereSelect_ProjectsMappedRows()
+    public void Qcc002File_NullableColumnsCoalesceFilter_XlsxUsesTheFallbackForAMissingAmountCell()
     {
         using var root = Directory.CreateTempSubdirectory("nextorm-file627-").AsCleanup();
-        var path = Path.Combine(root.Path, "fixture.csv");
-        FileWorkbookFixture.Write(path, xlsx: false, reorder: false);
-        using var context = new DataContextBuilder().UseCsv(path).CreateDataContext();
+        var path = Path.Combine(root.Path, "nullable.xlsx");
+        FileWorkbookFixture.WriteWithMissingAmountCell(path);
+        using var context = new DataContextBuilder().UseXlsx(path).CreateDataContext();
+
+        var nullAmounts = context.From<NullableEntry627>()
+            .Where(row => (row.Amount ?? 0) == 0)
+            .Select(row => row.Label)
+            .ToList();
+        var fallbackAndExplicitAmounts = context.From<NullableEntry627>()
+            .Where(row => (row.Amount ?? 30) == 30)
+            .Select(row => row.Label)
+            .ToList();
+
+        nullAmounts.Should().Equal("item1");
+        // item1 matches only via the fallback (missing Amount cell); item2
+        // matches via its explicit Amount=30, preserved by the same filter.
+        fallbackAndExplicitAmounts.Should().Equal("item1", "item2");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Qln001File_AsQueryableWhereSelect_ProjectsMappedRows(bool xlsx)
+    {
+        using var root = Directory.CreateTempSubdirectory("nextorm-file627-").AsCleanup();
+        var path = Path.Combine(root.Path, xlsx ? "fixture.xlsx" : "fixture.csv");
+        FileWorkbookFixture.Write(path, xlsx, reorder: false);
+        using var context = (xlsx
+            ? new DataContextBuilder().UseXlsx(path)
+            : new DataContextBuilder().UseCsv(path)).CreateDataContext();
 
         var rows = context.From<Entry627>().AsQueryable()
             .Where(row => row.Amount > 2)

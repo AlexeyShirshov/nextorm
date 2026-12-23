@@ -126,6 +126,29 @@ public class Feature627QueryInMemoryTests
     }
 
     [Fact]
+    public async Task Dcx001Mem_DisposeAsyncAsFirstCall_ReleasesTheContext()
+    {
+        var context = new InMemoryDataContext();
+        context.Data[typeof(Row627)] = new List<Row627>
+        {
+            new() { Id = 1, Score = 10, Name = "alpha" },
+        };
+
+        context.From<Row627>().Select(row => row.Name).ToList().Should().Equal("alpha");
+        context.IsDisposed.Should().BeFalse();
+
+        await context.DisposeAsync();
+
+        context.IsDisposed.Should().BeTrue();
+        // Actual in-memory contract: Dispose(bool) only sets the disposed flag
+        // (no owned disposable resources), so queries still execute afterwards.
+        context.From<Row627>().Select(row => row.Name).ToList().Should().Equal("alpha");
+        FluentActions.Invoking(context.Dispose).Should().NotThrow();
+        await context.DisposeAsync();
+        context.IsDisposed.Should().BeTrue();
+    }
+
+    [Fact]
     public void Dwr004Mem_MergeByKey_UpdatesTheMatchedRowAndInsertsTheNewOne()
     {
         var context = new InMemoryDataContext();
