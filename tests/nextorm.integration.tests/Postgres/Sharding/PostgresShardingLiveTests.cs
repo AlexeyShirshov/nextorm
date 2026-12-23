@@ -56,47 +56,6 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
         }
     }
 
-    [Fact]
-    public void AcrossBuckets_ShouldReturnOneVectorPerBucket()
-    {
-        try
-        {
-            var topology = CreateTopology();
-            using var context = CreateContext(topology);
-            Seed(topology);
-
-            var (tenantA, bucketA) = FindTenant(topology, "shard-a");
-            var (tenantB, bucketB) = FindTenant(topology, "shard-b");
-            context.CreateInsertBuilder<ShardedRow>()
-                .Values(new ShardedRow { Id = 1, Tenant = tenantA, Name = "row-a" }).Insert();
-            context.CreateInsertBuilder<ShardedRow>()
-                .Values(new ShardedRow { Id = 2, Tenant = tenantB, Name = "row-b" }).Insert();
-
-            var vectors = context.From<ShardedRow>().AcrossBuckets().Select(row => row.Name).ToList();
-
-            vectors.Should().HaveCount(BucketCount);
-            vectors[bucketA].Should().Equal("row-a");
-            vectors[bucketB].Should().Equal("row-b");
-            vectors.Where((_, bucket) => bucket != bucketA && bucket != bucketB)
-                .Should().OnlyContain(vector => vector.Count == 0);
-
-            var counts = context.From<ShardedRow>().AcrossBuckets().Count();
-            var any = context.From<ShardedRow>().AcrossBuckets().Any();
-
-            counts.Should().HaveCount(BucketCount);
-            counts.Sum().Should().Be(2);
-            counts[bucketA].Should().Be(1);
-            counts[bucketB].Should().Be(1);
-            any[bucketA].Should().BeTrue();
-            any[bucketB].Should().BeTrue();
-            any.Count(static value => value).Should().Be(2);
-        }
-        finally
-        {
-            DropShardDatabases();
-        }
-    }
-
     /// <summary>
     /// Issue #637: one typed UPDATE defined once and fanned out over every bucket must land in the
     /// database of the shard that owns each bucket (every bucket table exists in both databases,
@@ -144,6 +103,47 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
             selected.Should().Equal([1]);
             CountNameIn(ShardADatabase, bucketA, "again").Should().Be(1L);
             CountNameIn(ShardBDatabase, bucketB, "updated").Should().Be(1L);
+        }
+        finally
+        {
+            DropShardDatabases();
+        }
+    }
+
+    [Fact]
+    public void AcrossBuckets_ShouldReturnOneVectorPerBucket()
+    {
+        try
+        {
+            var topology = CreateTopology();
+            using var context = CreateContext(topology);
+            Seed(topology);
+
+            var (tenantA, bucketA) = FindTenant(topology, "shard-a");
+            var (tenantB, bucketB) = FindTenant(topology, "shard-b");
+            context.CreateInsertBuilder<ShardedRow>()
+                .Values(new ShardedRow { Id = 1, Tenant = tenantA, Name = "row-a" }).Insert();
+            context.CreateInsertBuilder<ShardedRow>()
+                .Values(new ShardedRow { Id = 2, Tenant = tenantB, Name = "row-b" }).Insert();
+
+            var vectors = context.From<ShardedRow>().AcrossBuckets().Select(row => row.Name).ToList();
+
+            vectors.Should().HaveCount(BucketCount);
+            vectors[bucketA].Should().Equal("row-a");
+            vectors[bucketB].Should().Equal("row-b");
+            vectors.Where((_, bucket) => bucket != bucketA && bucket != bucketB)
+                .Should().OnlyContain(vector => vector.Count == 0);
+
+            var counts = context.From<ShardedRow>().AcrossBuckets().Count();
+            var any = context.From<ShardedRow>().AcrossBuckets().Any();
+
+            counts.Should().HaveCount(BucketCount);
+            counts.Sum().Should().Be(2);
+            counts[bucketA].Should().Be(1);
+            counts[bucketB].Should().Be(1);
+            any[bucketA].Should().BeTrue();
+            any[bucketB].Should().BeTrue();
+            any.Count(static value => value).Should().Be(2);
         }
         finally
         {
