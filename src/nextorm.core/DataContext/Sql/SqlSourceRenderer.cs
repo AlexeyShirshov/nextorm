@@ -956,6 +956,7 @@ internal static class SqlSourceRenderer
                     // case-sensitive dialects (PostgreSQL, ClickHouse) reject.
                     ForceProjectionAliases = false,
                     RequireDerivedScalarOutputName = true,
+                    IsDerivedSubqueryBody = true,
                     MappingVariant = cmd.MappingVariant,
                     // An APPLY body or a derived table containing a subquery resolves reference
                     // indices in the registry used to prepare that body, not the wrapping SELECT.

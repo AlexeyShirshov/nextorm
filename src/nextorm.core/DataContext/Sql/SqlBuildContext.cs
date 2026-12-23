@@ -102,6 +102,16 @@ internal readonly record struct SqlBuildContext
     internal bool RequireDerivedScalarOutputName { get; init; }
 
     /// <summary>
+    /// When <see langword="true"/> the select list being rendered is the body of a derived-table
+    /// subquery (<c>from (…) as tN</c>), whose output column names must be unique for the
+    /// enclosing query to address them (SQL Server/MySQL/PostgreSQL reject duplicate derived
+    /// column names). Scoped by a <c>with</c> copy to that one render in
+    /// <see cref="SqlSourceRenderer"/>; top-level statements keep <see langword="false"/> so
+    /// their result column names are unchanged.
+    /// </summary>
+    internal bool IsDerivedSubqueryBody { get; init; }
+
+    /// <summary>
     /// Renders the body of a data-modifying CTE whose command is a single-table <c>UPDATE</c> or
     /// <c>DELETE</c> (an <c>INSERT</c> body is rendered directly by <see cref="SqlSourceRenderer"/>).
     /// Set on the context that renders a statement which may declare such a CTE, so the body is emitted
