@@ -31,4 +31,17 @@ dotnet run --no-build --project tests/nextorm.libsql.integration.tests -- \
   -method '*.LibSqlReplicaTests.*'
 ```
 
+Accepted `nextorm.extensions` live methods for the same endpoint (project `tests/nextorm.extensions.integration.tests`; run with the same `NEXTORM_LIBSQL_DIRECT`):
+
+```bash
+dotnet run --no-build --project tests/nextorm.extensions.integration.tests -- \
+  -method '*.LibSqlSelectGroupLiveTests.KeyedGrouping_ExactRows' \
+  -method '*.LibSqlExtensionsQueryComponentsTests.MinOne_And_MaxAll_Scalar_Global' \
+  -method '*.LibSqlExtensionsQueryComponentsTests.CompositeKey_Grouped_ComparesLexicographicallyPerGroup' \
+  -method '*.LibSqlExtensionsQueryComponentsTests.Projection_All_KeepsTheTiedWinners' \
+  -method '*.LibSqlExtensionsQueryComponentsTests.GroupedAll_KeepsTheNullGroup'
+```
+
+Not accepted (not in the list above): the global `SelectGroupHaving` oracles `GlobalAggregation_ExactTotalAndHavingOutcome` and `SelectGroupHaving_GlobalAggregation_ExactTotalAndHavingOutcome` are runtime-skipped under defect key `621-PEX-GLOBAL-HAVING-LIBSQL` (sqld 0.24.32 rejects bare `HAVING` without `GROUP BY`); pair PEX-002 stays unmapped until a verified fix. The other passed `LibSqlSelectGroupLiveTests` oracles (constant projection, having-combined, nullable key, ordering) are covered by that class run but are not named acceptance methods of #621.
+
 The shared DML and transaction cases cover parameterized LINQ, insert/read/update/delete, commit and rollback. Unsupported cases include client-installed SQLite regex and variance functions, SQLite-specific TVF rendering and emulated table parameters, stored procedures, lateral apply, and `INTERSECT ALL`/`EXCEPT ALL`. Batch, sequential LOB APIs, savepoints and additional dialect-specific query shapes are not exposed by this provider; this run does not claim parity for the rest of the common suite.
