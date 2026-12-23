@@ -70,6 +70,20 @@ internal sealed class LibSqlTestProvider : ITestProvider
             Run(db, "insert into avg_fixture (id, b, s, i, l, nb, ns, ni, nl) values (1, 1, 1, 1, 1, null, null, null, null), (2, 2, 2, 2, 2, 1, 1, 1, 1), (3, 1, 1, 1, 1, 2, 2, 2, 2), (4, 3, 3, 3, 3, 3, 3, 3, 3)");
             Run(db, "create table insert_entity (id integer primary key autoincrement, name text, age integer)");
             Run(db, "create table delete_entity (id integer primary key, name text, age integer)");
+            Run(db, "create table merge_entity (id integer primary key, name text, age integer)");
+            Run(db, "create table extrema_entity (id integer primary key, score integer null, category text null, label text not null)");
+            Run(db, "insert into extrema_entity (id, score, category, label) values " +
+                       "(1, null, 'a', 'one'), (2, 5, 'a', 'two'), (3, 9, 'a', 'three'), (4, 9, 'a', 'four'), " +
+                       "(5, 3, 'b', 'five'), (6, 1, 'b', 'six'), (7, null, null, 'seven'), (8, 7, null, 'eight'), " +
+                       "(9, 4, 'c', 'nine'), (10, 1, 'b', 'ten'), (11, null, 'd', 'eleven')");
+            Run(db, "create table renamed_entity (id integer primary key, physical_name text)");
+            Run(db, "insert into renamed_entity (id, physical_name) values (1, 'alpha'), (2, 'beta')");
+            Run(db, "create table access_entity (id integer primary key, value integer)");
+            Run(db, "insert into access_entity (id, value) values (1, 10)");
+            Run(db, "create table alpha_rows (id integer primary key, name text)");
+            Run(db, "insert into alpha_rows (id, name) values (1, 'alpha-row')");
+            Run(db, "create table beta_rows (id integer primary key, name text)");
+            Run(db, "insert into beta_rows (id, name) values (2, 'beta-row')");
             _seeded = true;
         }
     }

@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using NextORM.ClickHouse;
 using NextORM.Core;
+using NextORM.LibSql;
 using NextORM.MySql;
 using NextORM.Postgres;
 using NextORM.Sqlite;
@@ -148,6 +149,7 @@ internal static class DiProviderConfigurator
         "sqlserver" => builder.UseSqlServer(SqlServerContainer.ConnectionString),
         "mysql" => builder.UseMySql(MySqlContainer.ConnectionString),
         "clickhouse" => builder.UseClickHouse(ClickHouseContainer.ConnectionString),
+        "libsql" => builder.UseLibSql(Environment.GetEnvironmentVariable("NEXTORM_LIBSQL_DIRECT")!),
         _ => throw new InvalidOperationException($"No DI provider configuration is registered for provider '{providerName}'.")
     };
 }
