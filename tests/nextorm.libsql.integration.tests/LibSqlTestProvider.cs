@@ -73,10 +73,10 @@ internal sealed class LibSqlTestProvider : ITestProvider
             Run(db, "insert into renamed_entity (id, physical_name) values (1, 'alpha'), (2, 'beta')");
             Run(db, "create table access_entity (id integer primary key, value integer)");
             Run(db, "insert into access_entity (id, value) values (1, 10)");
-            Run(db, "create table alpha_rows (alpha_id integer primary key, alpha_name text)");
-            Run(db, "insert into alpha_rows (alpha_id, alpha_name) values (1, 'alpha-row')");
-            Run(db, "create table beta_rows (beta_id integer primary key, beta_name text)");
-            Run(db, "insert into beta_rows (beta_id, beta_name) values (2, 'beta-row')");
+            Run(db, "create table alpha_rows (id integer primary key, name text)");
+            Run(db, "insert into alpha_rows (id, name) values (1, 'alpha-row')");
+            Run(db, "create table beta_rows (id integer primary key, name text)");
+            Run(db, "insert into beta_rows (id, name) values (2, 'beta-row')");
             _seeded = true;
         }
     }

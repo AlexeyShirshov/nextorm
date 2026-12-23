@@ -53,6 +53,10 @@ public sealed class LibSqlDirectLiveTests : ProviderTestSuite
     }
 
     // DMP-003-LIBSQL: an explicit MappingVariant selects the alternate physical table on libSQL.
+    // The pair contract is table selection (docs/features/index.md DMP-003: "such as an alternate
+    // physical table"), so both variant tables share the same columns (id, name) and only the
+    // table name varies by variant. The oracle stays distinguishing: the two tables hold different
+    // rows, so reading a fixed table instead of the variant table fails.
     [Fact]
     public void MappingVariant_SelectsTheAlternateTableOnLibSql()
     {
@@ -122,13 +126,11 @@ public sealed class LibSqlDirectLiveTests : ProviderTestSuite
         {
             var metadata = _inner.GetMetadata(entityType, MappingVariant.Default);
             var suffix = variant.Key ?? "alpha";
-            return new ScopedMetadata($"{suffix}_rows",
-                metadata.Properties.Select(p => (IPropertyMetadata)new ScopedProperty(
-                    p.PropertyInfo, $"{suffix}_{p.PropertyInfo.Name.ToLowerInvariant()}")).ToArray());
+            return new ScopedMetadata($"{suffix}_rows", metadata.Properties);
         }
 
         public string GetColumnName(PropertyInfo property, in MappingVariant variant, INamingConvention? convention)
-            => $"{variant.Key ?? "alpha"}_{property.Name.ToLowerInvariant()}";
+            => property.Name;
     }
 
     private sealed class ScopedMetadata(string tableName, IReadOnlyList<IPropertyMetadata> properties) : IEntityMetadata
@@ -136,11 +138,5 @@ public sealed class LibSqlDirectLiveTests : ProviderTestSuite
         public string? TableName { get; } = tableName;
         public string? Schema => null;
         public IReadOnlyList<IPropertyMetadata> Properties { get; } = properties;
-    }
-
-    private sealed class ScopedProperty(PropertyInfo property, string column) : IPropertyMetadata
-    {
-        public PropertyInfo PropertyInfo { get; } = property;
-        public string ColumnName { get; } = column;
     }
 }
