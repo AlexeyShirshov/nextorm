@@ -45,9 +45,9 @@ public sealed class ClickHouseRoutingLiveTests
             using var context = new ClickHouseDataContext(builder);
 
             context.From<Ch624RoutedRow>().Select(x => x.Name).ToList()
-                .Should().Equal("routed", "the [RouteTo] entity must run on the crm topology connection");
+                .Should().Equal(new[] { "routed" }, "the [RouteTo] entity must run on the crm topology connection");
             context.From<Ch624PlainRouteRow>().Select(x => x.Name).ToList()
-                .Should().Equal("default", "an unrouted entity stays on the default topology connection");
+                .Should().Equal(new[] { "default" }, "an unrouted entity stays on the default topology connection");
         }
         finally
         {

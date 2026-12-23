@@ -70,7 +70,7 @@ public sealed class ClickHouseDiagnosticsTests : IDisposable
 
         context.EnsureConnectionOpen();
 
-        interceptor.Events.Should().Equal("opening", "opened",
+        interceptor.Events.Should().Equal(new[] { "opening", "opened" },
             "a second open of the same connection must not raise the callbacks again");
     }
 
@@ -141,6 +141,13 @@ public sealed class ClickHouseDiagnosticsTests : IDisposable
         using var context = new ClickHouseDataContext(
             ClickHouseContainer.ConnectionString,
             new DataContextBuilder().AddInterceptor(interceptor));
+
+        // Earlier facts in this class warmed the shared plan cache for this exact shape under
+        // contexts carrying no audit interceptor; a cached plan without access requirements
+        // executed here would fail provenance before the policy is consulted (the
+        // prepared-without-audit contract). Purge so this fact prepares fresh under the denying
+        // interceptor and the policy itself is the refusal, as in the SQLite analogue.
+        context.PurgeQueryCache();
 
         List<int> Read() => context.From<Ch624DiagRow>().Where(x => x.Id == 1).Select(x => x.Value).ToList();
 

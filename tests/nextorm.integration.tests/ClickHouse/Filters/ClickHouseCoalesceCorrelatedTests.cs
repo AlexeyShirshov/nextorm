@@ -51,7 +51,7 @@ public sealed class ClickHouseCoalesceCorrelatedTests : IDisposable
             .Select(c => c.Id)
             .ToList();
 
-        ids.Should().Equal(new[] { 624103 }, "only the amount=15 child passes; the NULL amount is read as 0");
+        ids.Should().Equal(new[] { 624103, 624104 }, "the amount=15 and amount=25 children pass; the NULL amount is read as 0");
     }
 
     private void Seed()

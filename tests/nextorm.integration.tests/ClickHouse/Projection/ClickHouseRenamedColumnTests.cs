@@ -48,7 +48,7 @@ public sealed class ClickHouseRenamedColumnTests : IDisposable
             .Select(x => x.Label)
             .ToList();
 
-        filtered.Should().Equal("beta", "the filter must resolve the renamed source field too");
+        filtered.Should().Equal(new[] { "beta" }, "the filter must resolve the renamed source field too");
     }
 
     private void Seed()
