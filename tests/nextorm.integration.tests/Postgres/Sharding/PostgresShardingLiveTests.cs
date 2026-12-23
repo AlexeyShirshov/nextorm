@@ -97,6 +97,60 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
         }
     }
 
+    /// <summary>
+    /// Issue #637: one typed UPDATE defined once and fanned out over every bucket must land in the
+    /// database of the shard that owns each bucket (every bucket table exists in both databases,
+    /// so a wrongly routed update is visible as a row in the other database).
+    /// </summary>
+    [Fact]
+    public void UpdateAcrossBuckets_ShouldUpdateEveryBucketOnItsOwningShardDatabase()
+    {
+        try
+        {
+            var topology = CreateTopology();
+            using var context = CreateContext(topology);
+            Seed(topology);
+
+            var (tenantA, bucketA) = FindTenant(topology, "shard-a");
+            var (tenantB, bucketB) = FindTenant(topology, "shard-b");
+            context.CreateInsertBuilder<ShardedRow>()
+                .Values(new ShardedRow { Id = 1, Tenant = tenantA, Name = "old" }).Insert();
+            context.CreateInsertBuilder<ShardedRow>()
+                .Values(new ShardedRow { Id = 2, Tenant = tenantB, Name = "old" }).Insert();
+
+            var counts = context.CreateUpdateBuilder<ShardedRow>()
+                .Set(row => row.Name, "updated")
+                .Where(row => row.Name == "old")
+                .AcrossBuckets()
+                .Update();
+
+            counts.Should().HaveCount(BucketCount);
+            counts.Sum().Should().Be(2);
+            counts[bucketA].Should().Be(1);
+            counts[bucketB].Should().Be(1);
+
+            CountNameIn(ShardADatabase, bucketA, "updated").Should().Be(1L);
+            CountNameIn(ShardBDatabase, bucketA, "updated").Should().Be(0L);
+            CountNameIn(ShardBDatabase, bucketB, "updated").Should().Be(1L);
+            CountNameIn(ShardADatabase, bucketB, "updated").Should().Be(0L);
+
+            // Selected buckets only: the other shard's row keeps its value.
+            var selected = context.CreateUpdateBuilder<ShardedRow>()
+                .Set(row => row.Name, "again")
+                .Where(row => row.Name == "updated")
+                .AcrossBuckets([bucketA], parallelism: 1)
+                .Update();
+
+            selected.Should().Equal([1]);
+            CountNameIn(ShardADatabase, bucketA, "again").Should().Be(1L);
+            CountNameIn(ShardBDatabase, bucketB, "updated").Should().Be(1L);
+        }
+        finally
+        {
+            DropShardDatabases();
+        }
+    }
+
     private static PostgresDataContext CreateContext(ShardTopology topology)
     {
         var context = new PostgresDataContext(new DataContextBuilder()
@@ -199,6 +253,14 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
                 create.ExecuteNonQuery();
             }
         }
+    }
+
+    private static long CountNameIn(string database, int bucket, string name)
+    {
+        using var context = new PostgresDataContext(WithDatabase(database), new DataContextBuilder());
+        context.EnsureConnectionOpen();
+        using var command = context.CreateCommand($"SELECT COUNT(*) FROM ShardedRow_{bucket} WHERE Name = '{name}'");
+        return (long)command.ExecuteScalar()!;
     }
 
     private static object? CountIn(string database, int bucket)

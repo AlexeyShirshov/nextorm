@@ -144,6 +144,30 @@ public sealed class ShardQuery<TEntity>
         static query => query.Single(), static (context, query) => context.PrepareTerminal(query.ToParentCommand(), CancellationToken.None, null),
         static (context, plan, grant) => context.ReadAuthorizedSingle(plan, grant));
 
+    // Starts the typed-update fan-out over this query's buckets. The shard query's predicate (and
+    // its selective filter scope) becomes the update definition's filter; read-only shaping
+    // (ordering, distinct, eager loads) has no update counterpart and is not carried. A derived
+    // source or joined shape selects rows through other tables, which a plain UPDATE cannot
+    // express, so it is refused instead of being silently dropped.
+    internal ShardUpdateBuilder<TEntity> CreateShardUpdateBuilder()
+    {
+        if (_source.Query is not null || _source.JoinIntos is { Count: > 0 } || _source.ArrayJoins is { Count: > 0 })
+            throw new NotSupportedException(
+                "A shard query with a derived source or joins cannot start an update fan-out. " +
+                "Build the update with CreateUpdateBuilder<TEntity>().AcrossBuckets(...) instead.");
+
+        var template = _source.DataProvider.CreateUpdateBuilder<TEntity>();
+        if (_source.Condition is not null || !_source.FilterScope.IsEmpty)
+        {
+            var filter = _source.DataProvider.From<TEntity>();
+            if (_source.Condition is { } condition)
+                filter = filter.Where(condition);
+            template.SeedFilter(filter.WithFilterScope(_source.FilterScope));
+        }
+
+        return new ShardUpdateBuilder<TEntity>(template, _buckets, _bucketOwners, _parallelism);
+    }
+
     /// <summary>Prepares this fan-out for repeated buffered execution through compatible contexts.</summary>
     /// <returns>
     /// A prepared fan-out over the same fixed ordered bucket set. Preparation freezes the query shape

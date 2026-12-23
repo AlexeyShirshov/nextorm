@@ -236,6 +236,26 @@ public sealed class UpdateBuilder<TEntity>
         throw new NotSupportedException($"{_dataContext.GetType().Name} cannot render SQL: it is not a database-backed context.");
     }
 
+    /// <summary>
+    /// Starts a fan-out that executes this update once per bucket of the context's shard topology
+    /// and returns the affected-row count per bucket (see <see cref="ShardUpdateBuilder{TEntity}"/>).
+    /// The definition built so far (<c>Set</c>, <c>Where</c>, <c>IgnoreFilters</c>) is reused for
+    /// every bucket; each bucket executes under its own mapping variant, so its table (or schema),
+    /// shard connection and applicable global query filters are preserved.
+    /// </summary>
+    /// <param name="parallelism">
+    /// The maximum number of shards updated at once; <see langword="null"/> uses the number of shards.
+    /// Buckets that share a shard always run sequentially on that shard's connection.
+    /// </param>
+    /// <returns>A fan-out over every bucket in the topology.</returns>
+    /// <exception cref="InvalidOperationException">The context has no shard router or no shard is configured.</exception>
+    public ShardUpdateBuilder<TEntity> AcrossBuckets(int? parallelism = null)
+    {
+        var router = ShardQueryExecution.RequireShardRouter(_dataContext);
+        var (buckets, owners) = ShardQueryExecution.ResolveAllBuckets(router);
+        return new ShardUpdateBuilder<TEntity>(this, buckets, owners, parallelism);
+    }
+
     /// <summary>Executes the update and returns the number of affected rows.</summary>
     /// <returns>The number of updated rows, as reported by the provider.</returns>
     /// <exception cref="InvalidOperationException">No assignment was specified.</exception>
@@ -250,6 +270,34 @@ public sealed class UpdateBuilder<TEntity>
     /// <exception cref="NotSupportedException">The context does not support data modification, or the provider cannot express <c>UPDATE</c>.</exception>
     public Task<int> UpdateAsync(CancellationToken cancellationToken = default)
         => RequireExecutor().Execute(BuildCommand(), cancellationToken);
+
+    // Seeds the retained filter builder (used by the shard-query entry point, which carries the
+    // shard query's predicate into the update definition).
+    internal void SeedFilter(EntityBuilder<TEntity> filter) => _filter = filter;
+
+    /// <summary>Throws when the builder carries no assignment, with the same refusal the terminal builds raise.</summary>
+    internal void ThrowIfNoAssignments()
+    {
+        if (_assignments.Count == 0 && _dynamicColumns is null)
+            throw new InvalidOperationException("An update needs at least one assignment; call Set(...) or Set(entity).");
+    }
+
+    // Copies this definition for execution under one bucket variant: the assignments and filter
+    // scope are carried over, the target metadata is resolved for the variant (the bucket table or
+    // schema), and the retained filter builder is re-scoped by FilterSource at build time, so the
+    // copies executing in parallel never share mutable builder state.
+    internal UpdateBuilder<TEntity> ForBucket(MappingVariant variant)
+    {
+        var targetMetadata = variant != MappingVariant.Default && _dataContext is DataContext scopedDataContext
+            ? scopedDataContext.EntityMetadataProvider.GetMetadata(typeof(TEntity), variant)
+            : _metadata;
+        var clone = new UpdateBuilder<TEntity>(_dataContext, _metadata, variant, targetMetadata);
+        clone._assignments.AddRange(_assignments);
+        clone._dynamicColumns = _dynamicColumns;
+        clone._filter = _filter;
+        clone._filterScope = _filterScope;
+        return clone;
+    }
 
     internal int UpdateEntity(TEntity entity)
     {
