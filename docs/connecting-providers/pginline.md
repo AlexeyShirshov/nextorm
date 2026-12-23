@@ -82,11 +82,12 @@ refused.
 
 ## Ownership and engine lifetime
 
-Contexts for one data directory in a process share the single embedded engine (PgInline allows
-one engine lifetime per process for a directory): creating a second context reuses the live engine,
-and disposing a context releases its share — the engine is disposed when the last sharing context
-is disposed. All sharing contexts execute on the one engine session, so commands are dispatched
-sequentially by the engine and at most one transaction is active on the shared session at a time.
+Contexts for one data directory in a process share one embedded engine: creating a second
+context reuses the live engine, and disposing a context releases its share — the engine is
+disposed when the last sharing context is disposed, after which a later context can reopen the
+same directory in the same process. All sharing contexts execute on the one engine session, so
+commands are dispatched sequentially by the engine and at most one transaction is active on the
+shared session at a time.
 
 ## Limitations
 

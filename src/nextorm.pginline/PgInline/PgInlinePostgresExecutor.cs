@@ -19,9 +19,10 @@ namespace NextORM.Postgres;
 /// </summary>
 /// <remarks>
 /// Ownership: the executor opens the PgInline engine for the data directory in its constructor and
-/// owns it; disposing the executor disposes the engine. PgInline supports only one engine lifetime
-/// per process (a second open after disposal throws until the host restarts), so a host creates one
-/// executor per process. The caller keeps ownership of the
+/// owns it; disposing the executor disposes the engine. While an engine lifetime is active, a
+/// second open of the same data directory in the process fails; after a clean disposal the same
+/// directory can be reopened in the same process (PgInline 0.1.12), so a host creates one
+/// executor per data directory at a time. The caller keeps ownership of the
 /// <see cref="IDataContext"/> passed to <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult})"/>
 /// (for an insert, the context the builder was created on).
 /// The slice is synchronous and buffered: streaming, batches, COPY, procedures and

@@ -12,12 +12,13 @@ namespace NextORM.Postgres;
 /// <code>
 /// using IDataContext ctx = new DataContextBuilder().UsePgInline(dataDirectory).CreateDataContext();
 /// </code>
-/// Several contexts for one data directory in a process share the single embedded engine PgInline
-/// allows per directory (reference-counted): creating a second context reuses the live engine
-/// instead of opening another one, and disposing a context releases its share — the engine is
-/// disposed when the last sharing context is disposed. All sharing contexts execute on the one
-/// engine session, so commands are dispatched sequentially by the engine and at most one
-/// transaction is active on the shared session at a time.
+/// Several contexts for one data directory in a process share one embedded engine
+/// (reference-counted): creating a second context reuses the live engine instead of opening
+/// another one, and disposing a context releases its share — the engine is disposed when the
+/// last sharing context is disposed, after which a later context can reopen the same directory
+/// in the same process. All sharing contexts execute on the one engine session, so commands are
+/// dispatched sequentially by the engine and at most one transaction is active on the shared
+/// session at a time.
 /// </summary>
 public class PgInlineDataContext : DataContext
 {
