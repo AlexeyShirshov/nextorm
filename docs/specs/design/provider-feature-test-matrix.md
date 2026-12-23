@@ -25,14 +25,14 @@
 | [PostgreSQL](#postgresql-pg) | 94 | 83 | 4 | 7 |
 | [SQL Server](#sql-server-mssql) | 91 | 78 | 3 | 10 |
 | [MySQL](#mysql-mysql) | 83 | 70 | 4 | 9 |
-| [MariaDB](#mariadb-mariadb) | 85 | 54 | 6 | 25 |
+| [MariaDB](#mariadb-mariadb) | 85 | 63 | 6 | 16 |
 | [ClickHouse](#clickhouse-ch) | 74 | 57 | 3 | 14 |
 | [MongoDB](#mongodb-mongo) | 19 | 12 | 0 | 7 |
 | [Valkey Search](#valkey-search-valkey) | 21 | 11 | 1 | 9 |
 | [OData](#odata-odata) | 21 | 14 | 1 | 6 |
 | [CSV/XLSX](#csvxlsx-file) | 18 | 8 | 6 | 4 |
 | [In-memory](#in-memory-mem) | 36 | 28 | 0 | 8 |
-| **Всего** | **690** | **510** | **35** | **145** |
+| **Всего** | **690** | **519** | **35** | **136** |
 
 ## SQLite (`SQLITE`)
 
@@ -490,7 +490,7 @@
 | Код | Фича | Вид проверки | Тест |
 | --- | --- | --- | --- |
 | <a id="qcc-001-mariadb"></a>[`QCC-001-MARIADB`](../../ru/features/provider-registry.md#qcc-001-mariadb) | Фильтр `Where` по сравнению свойства со значением | Результат на БД | [`MariaDb_Split_RootPagingAndChildPagingAreIndependent`](../../../tests/nextorm.integration.tests/MariaDb/MariaDbEagerPagingTests.cs#L122) |
-| <a id="qcc-002-mariadb"></a>[`QCC-002-MARIADB`](../../ru/features/provider-registry.md#qcc-002-mariadb) | Фильтр с `??` над nullable-свойством | Не сопоставлен | — |
+| <a id="qcc-002-mariadb"></a>[`QCC-002-MARIADB`](../../ru/features/provider-registry.md#qcc-002-mariadb) | Фильтр с `??` над nullable-свойством | Результат на БД | [`FilterWithNullableCoalesce_OnJoinedChild_ReturnsOnlyTrueRows`](../../../tests/nextorm.integration.tests/MariaDb/Nulls/MariaDbNullableCoalesceFilterIntegrationTests.cs#L30) |
 | <a id="qcc-003-mariadb"></a>[`QCC-003-MARIADB`](../../ru/features/provider-registry.md#qcc-003-mariadb) | Проекция `Select` сопоставленных свойств | Результат на БД | [`BoundCompatible_ShouldReturnFilteredRows`](../../../tests/nextorm.integration.tests/MariaDb/Sources/MariaDbRawSourceBindingTests.cs#L60) |
 | <a id="qcc-004-mariadb"></a>[`QCC-004-MARIADB`](../../ru/features/provider-registry.md#qcc-004-mariadb) | Сортировка `OrderBy` по сопоставленному полю | Результат на БД | [`MariaDb_Split_RootPagingAndChildPagingAreIndependent`](../../../tests/nextorm.integration.tests/MariaDb/MariaDbEagerPagingTests.cs#L122) |
 | <a id="qcc-005-mariadb"></a>[`QCC-005-MARIADB`](../../ru/features/provider-registry.md#qcc-005-mariadb) | Пагинация `Offset` + `Limit` | Результат на БД | [`MariaDb_Split_RootPagingAndChildPagingAreIndependent`](../../../tests/nextorm.integration.tests/MariaDb/MariaDbEagerPagingTests.cs#L122) |
@@ -511,21 +511,21 @@
 | <a id="qcc-022-mariadb"></a>[`QCC-022-MARIADB`](../../ru/features/provider-registry.md#qcc-022-mariadb) | `UnionBy` | Генерация SQL | [`UnionBy_ShouldEmitRankedEnvelope`](../../../tests/nextorm.mariadb.tests/SqlGeneration/KeyedSetOperationSqlTests.cs#L20) |
 | <a id="qcc-023-mariadb"></a>[`QCC-023-MARIADB`](../../ru/features/provider-registry.md#qcc-023-mariadb) | `IntersectBy` | Генерация SQL | [`IntersectBy_ShouldEmitExistsEnvelope`](../../../tests/nextorm.mariadb.tests/SqlGeneration/KeyedSetOperationSqlTests.cs#L44) |
 | <a id="qcc-024-mariadb"></a>[`QCC-024-MARIADB`](../../ru/features/provider-registry.md#qcc-024-mariadb) | `ExceptBy` | Генерация SQL | [`ExceptBy_ShouldEmitNotExistsEnvelope`](../../../tests/nextorm.mariadb.tests/SqlGeneration/KeyedSetOperationSqlTests.cs#L55) |
-| <a id="qex-001-mariadb"></a>[`QEX-001-MARIADB`](../../ru/features/provider-registry.md#qex-001-mariadb) | Подготовленная типизированная команда запроса | Не сопоставлен | — |
-| <a id="qex-002-mariadb"></a>[`QEX-002-MARIADB`](../../ru/features/provider-registry.md#qex-002-mariadb) | Буферизованное чтение `ToListAsync` | Не сопоставлен | — |
-| <a id="qex-003-mariadb"></a>[`QEX-003-MARIADB`](../../ru/features/provider-registry.md#qex-003-mariadb) | Асинхронное перечисление `ToAsyncEnumerable` | Не сопоставлен | — |
+| <a id="qex-001-mariadb"></a>[`QEX-001-MARIADB`](../../ru/features/provider-registry.md#qex-001-mariadb) | Подготовленная типизированная команда запроса | Результат на БД | [`PreparedTypedCommand_RepeatedExecutionWithExplicitParameters_ReturnsBoundRows`](../../../tests/nextorm.integration.tests/MariaDb/MariaDbQueryExecutionIntegrationTests.cs#L29) |
+| <a id="qex-002-mariadb"></a>[`QEX-002-MARIADB`](../../ru/features/provider-registry.md#qex-002-mariadb) | Буферизованное чтение `ToListAsync` | Результат на БД | [`BufferedRead_ToListAsync_ReturnsFilteredRows`](../../../tests/nextorm.integration.tests/MariaDb/MariaDbQueryExecutionIntegrationTests.cs#L43) |
+| <a id="qex-003-mariadb"></a>[`QEX-003-MARIADB`](../../ru/features/provider-registry.md#qex-003-mariadb) | Асинхронное перечисление `ToAsyncEnumerable` | Результат на БД | [`AsyncEnumeration_ToAsyncEnumerable_YieldsFilteredRows`](../../../tests/nextorm.integration.tests/MariaDb/MariaDbQueryExecutionIntegrationTests.cs#L55) |
 | <a id="qex-004-mariadb"></a>[`QEX-004-MARIADB`](../../ru/features/provider-registry.md#qex-004-mariadb) | Потоковый экспорт `WriteJson` (плоская проекция) | Результат на БД | [`WriteJson_Array_ShouldMatchJsonSerializer_ForFlatDto`](../../../tests/nextorm.integration.tests/MariaDb/Json/MariaDbJsonStreamTests.cs#L35) |
 | <a id="qex-005-mariadb"></a>[`QEX-005-MARIADB`](../../ru/features/provider-registry.md#qex-005-mariadb) | Потоковый экспорт `WriteCsv` (плоская проекция) | Результат на БД | [`Csv_ShouldWriteExactHeaderAndInvariantTypedRows`](../../../tests/nextorm.integration.tests/MariaDb/Json/MariaDbCsvIntegrationTests.cs#L43) |
-| <a id="qfn-001-mariadb"></a>[`QFN-001-MARIADB`](../../ru/features/provider-registry.md#qfn-001-mariadb) | `SqlFunctions.Sql.count()` без `GroupBy` и пагинации | Не сопоставлен | — |
+| <a id="qfn-001-mariadb"></a>[`QFN-001-MARIADB`](../../ru/features/provider-registry.md#qfn-001-mariadb) | `SqlFunctions.Sql.count()` без `GroupBy` и пагинации | Результат на БД | [`SqlCount_WithoutGroupByOrPaging_CountsAllRows`](../../../tests/nextorm.integration.tests/MariaDb/Aggregates/MariaDbSqlCountIntegrationTests.cs#L29) |
 | <a id="qfn-002-mariadb"></a>[`QFN-002-MARIADB`](../../ru/features/provider-registry.md#qfn-002-mariadb) | `SqlFunctions.Sql.avg(x)` по числовому полю | Результат на БД | [`OrdinaryAverage_ShouldKeepFractionAndDeclaredClrType`](../../../tests/nextorm.integration.tests/MariaDb/Aggregates/T291AverageLiveTests.cs#L61) |
 | <a id="qfn-003-mariadb"></a>[`QFN-003-MARIADB`](../../ru/features/provider-registry.md#qfn-003-mariadb) | Стандартное отклонение `SqlFunctions.Sql.stdev(x)` | Генерация SQL | [`T292_VariabilityAggregateNames_ShouldRenderProviderSpelling`](../../../tests/nextorm.mariadb.tests/SqlGeneration/SqlGenerationTests.cs#L983) |
 | <a id="qfn-004-mariadb"></a>[`QFN-004-MARIADB`](../../ru/features/provider-registry.md#qfn-004-mariadb) | Дисперсия `SqlFunctions.Sql.var(x)` | Генерация SQL | [`T292_VariabilityAggregateNames_ShouldRenderProviderSpelling`](../../../tests/nextorm.mariadb.tests/SqlGeneration/SqlGenerationTests.cs#L983) |
 | <a id="qfn-006-mariadb"></a>[`QFN-006-MARIADB`](../../ru/features/provider-registry.md#qfn-006-mariadb) | `SqlFunctions.Sql.string_agg` | Результат на БД | [`MariaDb_StringAggSeparator_ShouldJoinRowsWithTheLiteralCommaToken`](../../../tests/nextorm.integration.tests/MariaDb/Guards/StringLiteralSafetyExecutionTests.cs#L138) |
-| <a id="qln-001-mariadb"></a>[`QLN-001-MARIADB`](../../ru/features/provider-registry.md#qln-001-mariadb) | `AsQueryable().Where().Select()` с простой проекцией | Не сопоставлен | — |
-| <a id="qln-002-mariadb"></a>[`QLN-002-MARIADB`](../../ru/features/provider-registry.md#qln-002-mariadb) | `IRepository<T>` как корень простого LINQ-запроса | Не сопоставлен | — |
-| <a id="qln-003-mariadb"></a>[`QLN-003-MARIADB`](../../ru/features/provider-registry.md#qln-003-mariadb) | LINQ `Join` по ключам двух сопоставленных источников | Не сопоставлен | — |
+| <a id="qln-001-mariadb"></a>[`QLN-001-MARIADB`](../../ru/features/provider-registry.md#qln-001-mariadb) | `AsQueryable().Where().Select()` с простой проекцией | Результат на БД | [`AsQueryableWhereSelect_OnMappedSource_ReturnsFilteredProjection`](../../../tests/nextorm.integration.tests/MariaDb/MariaDbNativeLinqRootsIntegrationTests.cs#L38) |
+| <a id="qln-002-mariadb"></a>[`QLN-002-MARIADB`](../../ru/features/provider-registry.md#qln-002-mariadb) | `IRepository<T>` как корень простого LINQ-запроса | Результат на БД | [`RepositoryRoot_WhereSelect_ReturnsFilteredRows`](../../../tests/nextorm.integration.tests/MariaDb/MariaDbNativeLinqRootsIntegrationTests.cs#L51) |
+| <a id="qln-003-mariadb"></a>[`QLN-003-MARIADB`](../../ru/features/provider-registry.md#qln-003-mariadb) | LINQ `Join` по ключам двух сопоставленных источников | Результат на БД | [`LinqJoinFourArg_OnMappedSources_KeepsBothSourcePredicates`](../../../tests/nextorm.integration.tests/MariaDb/Joins/MariaDbNativeLinqJoinIntegrationTests.cs#L29) |
 | <a id="qsl-001-mariadb"></a>[`QSL-001-MARIADB`](../../ru/features/provider-registry.md#qsl-001-mariadb) | Сырой табличный источник `FromSql` | Результат на БД | [`Unbound_ShouldReturnEveryRow`](../../../tests/nextorm.integration.tests/MariaDb/Sources/MariaDbRawSourceBindingTests.cs#L92) |
-| <a id="qsl-002-mariadb"></a>[`QSL-002-MARIADB`](../../ru/features/provider-registry.md#qsl-002-mariadb) | Замена SQL типизированного запроса (`WithSql`) | Не сопоставлен | — |
+| <a id="qsl-002-mariadb"></a>[`QSL-002-MARIADB`](../../ru/features/provider-registry.md#qsl-002-mariadb) | Замена SQL типизированного запроса (`WithSql`) | Результат на БД | [`WithSql_Substitution_ExecutesSuppliedSqlWithSuppliedParameters`](../../../tests/nextorm.integration.tests/MariaDb/Sources/MariaDbWithSqlSubstitutionIntegrationTests.cs#L29) |
 | <a id="qsl-003-mariadb"></a>[`QSL-003-MARIADB`](../../ru/features/provider-registry.md#qsl-003-mariadb) | SQL-параметры в `FromSql` | Генерация SQL | [`RawParameterAndFilterParameter_ShouldBothBePreserved`](../../../tests/nextorm.mariadb.tests/SqlGeneration/Sources/RawSourceBindingSqlGenerationTests.cs#L188) |
 | <a id="dcx-001-mariadb"></a>[`DCX-001-MARIADB`](../../ru/features/provider-registry.md#dcx-001-mariadb) | Контекст `IDataContext` и освобождение ресурсов | Не сопоставлен | — |
 | <a id="dcx-002-mariadb"></a>[`DCX-002-MARIADB`](../../ru/features/provider-registry.md#dcx-002-mariadb) | Регистрация `IDataContext` в DI | Не сопоставлен | — |
