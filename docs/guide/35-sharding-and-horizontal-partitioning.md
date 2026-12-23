@@ -413,6 +413,51 @@ Order[] first = context.From<Order>().AcrossBuckets().OrderBy(order => order.Id)
 result one vector at a time in bucket order, sequentially, so a large fan-out does not have to
 materialize every bucket at once.
 
+### Update rows across buckets
+
+Define a typed `UPDATE` once and execute it over all or selected buckets — no manual per-bucket
+routing or scheduling:
+
+```csharp
+int[] updated = context.CreateUpdateBuilder<Order>()
+    .Set(order => order.Status, "archived")
+    .Where(order => order.Total > 100m)
+    .AcrossBuckets()
+    .Update();   // one affected-row count per bucket, in bucket order
+
+// selected buckets only; results keep the supplied order
+int[] selected = await context.CreateUpdateBuilder<Order>()
+    .Set(order => order.Status, "archived")
+    .Where(order => order.Total > 100m)
+    .AcrossBuckets([3, 5], parallelism: 1)
+    .UpdateAsync(cancellationToken);
+```
+
+Starting from a shard query works too; a predicate already applied to the query becomes part of the
+update filter:
+
+```csharp
+int[] counts = context.From<Order>().AcrossBuckets()
+    .CreateUpdateBuilder<Order>()
+    .Set(order => order.Status, "archived")
+    .Update();
+```
+
+Each bucket executes its own copy of the statement under its own mapping variant, so the bucket
+table (or schema), its shard connection and the applicable global query filters are preserved per
+bucket; `IgnoreFilters()` on the builder applies in every bucket. Parallelism is bounded across
+**physical shards**, exactly like the read fan-out: buckets that share a shard run sequentially on
+that shard's connection, different shards run in parallel up to the limit (the shard count by
+default; `parallelism: 1` serializes the whole fan-out — see
+[Execution and parallelism](#execution-and-parallelism)). The context must be configured with a
+shard router (`UseSharding`); selected buckets must be distinct and within the topology.
+`ToSql()` renders the per-bucket statements without executing them.
+
+There is no transaction or atomicity across shards: when the fan-out uses several connections, a
+failure in one bucket aborts the call while other buckets may already have been updated. The
+row-returning `Returning()` form is not fanned out — route a single bucket as usual, or read the
+updated rows back with `AcrossBuckets()` after the update.
+
 ### Prepare the fan-out once and reuse it
 
 `PrepareBuffered()` freezes the query shape and the ordered bucket set of a buffered fan-out. The
