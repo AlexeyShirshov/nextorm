@@ -403,12 +403,18 @@ jobs:
           set -euo pipefail
           first_line="$(printf '%s' "$HEAD_MESSAGE" | head -n 1)"
           branch="${first_line##*/}"
-          if ! printf '%s' "$branch" | grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+          # The milestone title is the version prefix of the branch name, so a
+          # recovery branch like "1.2.3-close-milestone-fix" also resolves to it.
+          # $version is digits/dots only (grep -oE below), safe to inline into jq;
+          # gh api has no --arg flag.
+          version="$(printf '%s' "$branch" | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?' || true)"
+          if [ -z "$version" ]; then
             echo "Not a release-branch merge ('$first_line'); nothing to close."
             exit 0
           fi
+          branch="$version"
           milestone_number="$(gh api "repos/$REPOSITORY/milestones?state=open&per_page=100" \
-            --jq --arg title "$branch" '.[] | select(.title == $title) | .number')"
+            --jq ".[] | select(.title == \"$branch\") | .number")"
           if [ -z "$milestone_number" ]; then
             echo "No open milestone titled '$branch'; nothing to close."
             exit 0
