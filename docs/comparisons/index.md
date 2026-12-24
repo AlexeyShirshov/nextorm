@@ -98,7 +98,8 @@ features and provider limits:
   4-table join, CTE, recursive CTE and IN-list (inline as well as captured), and its allocations stay
   above the prepared path; closing that gap is ongoing (see [Benchmarks](benchmarks.md)).
 - **EF Core integration**: `ToNextOrm` doesn't translate `Select`, `Include`/navigations, `Join`,
-  `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, raw-SQL roots, or subqueries. The bridge
+  `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, or raw-SQL roots; nested `DbSet` subqueries
+  are supported only in bounded forms inside `Where`/ordering selectors. The bridge
   doesn't recognize a ClickHouse EF Core provider. See [EF Core integration](../advanced/integration-efcore.md).
 - **Eager loading**: `SingleQuery` can't load a nested graph below a reference or many-to-many
   navigation. See [Eager loading](../relationships/eager-loading.md).

@@ -789,7 +789,7 @@ internal static class SqlSourceRenderer
     /// </summary>
     internal static string MakeFrom(in SqlBuildContext ctx, FromExpression from, FromRenderOptions options, out string? alias)
     {
-        var (needAlias, entityType, hasJoins, tableHints, temporal, indexHints, indexHintKind, tablesInScopeHints, sourceParameter, globalLock) = options;
+        var (needAlias, entityType, hasJoins, tableHints, temporal, indexHints, indexHintKind, tablesInScopeHints, sourceParameter, globalLock, additionalSourceParameters) = options;
         alias = null;
 
         if (from.LinqSource is not null)
@@ -899,6 +899,8 @@ internal static class SqlSourceRenderer
                     else
                         ctx.ColumnsProvider.Add(entityType!, false, sourceParameter);
 
+                    BindAdditionalSourceParameters(in ctx, additionalSourceParameters);
+
                     alias = ctx.AliasProvider!.GetNextAlias(from);
                     sqlBuilder.Append(ctx.Dialect.MakeTableAlias(alias, ctx.KeywordCase));
                 }
@@ -979,6 +981,8 @@ internal static class SqlSourceRenderer
                 else
                     ctx.ColumnsProvider.Add(cmd, false);
 
+                BindAdditionalSourceParameters(in ctx, additionalSourceParameters);
+
                 var sqlBuilder = StringBuilderPool.Shared.Get();
                 try
                 {
@@ -994,6 +998,21 @@ internal static class SqlSourceRenderer
             }
         }
         return string.Empty;
+    }
+
+    /// <summary>
+    /// Binds every additional denoting parameter to the source entry <c>MakeFrom</c> just registered
+    /// for this <c>FROM</c> source, so alias resolution for those parameters binds by occurrence
+    /// identity instead of by CLR type (see <see cref="FromRenderOptions.AdditionalSourceParameters"/>).
+    /// A provider without occurrence bindings keeps its type-based resolution.
+    /// </summary>
+    private static void BindAdditionalSourceParameters(in SqlBuildContext ctx, IReadOnlyList<ParameterExpression>? parameters)
+    {
+        if (parameters is null || ctx.ColumnsProvider is not DefaultColumnsProvider provider)
+            return;
+
+        for (var i = 0; i < parameters.Count; i++)
+            provider.BindSourceParameter(parameters[i]);
     }
 
     /// <summary>
@@ -1682,7 +1701,15 @@ internal static class SqlSourceRenderer
             && command.ProjectionExpression?.Body is NewExpression { Members: not null } or MemberInitExpression)
         || QueryCommand.TryGetNamedRowPresence(command.ProjectionExpression?.Body, out _, out _);
 
-    internal static (bool NeedAliasForColumn, string Column) MakeColumn(in SqlBuildContext ctx, SelectExpression selExp, Type entityType, bool dontNeedAlias, bool renameAware = false, bool selectList = false, bool bridgeVectorToText = true)
+    internal static (bool NeedAliasForColumn, string Column) MakeColumn(
+        in SqlBuildContext ctx,
+        SelectExpression selExp,
+        Type entityType,
+        bool dontNeedAlias,
+        bool renameAware = false,
+        bool selectList = false,
+        bool bridgeVectorToText = true,
+        SqlServerAggregateLift? aggregateLift = null)
     {
         // A consumer-side reference to a projection source's output identifier (an unaliased computed
         // scalar has no member name to re-resolve): render the source's output column directly instead
@@ -1692,6 +1719,7 @@ internal static class SqlSourceRenderer
 
         using var visitor = ctx.CreateColumnVisitor(entityType, 0, dontNeedAlias);
         visitor.RangeColumnRole = selExp.RangeColumnRole;
+        visitor.AggregateLift = aggregateLift;
         // #296: a boolean SELECT projection whose expression needs the approved null-safe translation
         // is assembled in predicate context (no per-node legalisation) and legalised once at this
         // scalar boundary below; every other projection (and every ORDER BY/GROUP BY/window/LIMIT BY

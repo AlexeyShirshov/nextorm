@@ -16,8 +16,8 @@ This lets you keep writes, change tracking and navigation fixup in EF Core while
 
 ## Requirements
 
-- EF Core **Relational** (`Microsoft.EntityFrameworkCore.Relational`) and one supported provider: `Npgsql.EntityFrameworkCore.PostgreSQL`, `Microsoft.EntityFrameworkCore.SqlServer`, `Pomelo.EntityFrameworkCore.MySql` (MySQL and MariaDB), Oracle's `MySql.EntityFrameworkCore` (MySQL), or `Microsoft.EntityFrameworkCore.Sqlite`.
-- Both MySQL providers are recognised. Because Pomelo has no EF Core 10 release, the shared-transaction path is verified with Oracle's `MySql.EntityFrameworkCore` 10.x and its `MySql.Data` ADO.NET driver. See [Shared connection and transaction](#shared-connection-and-transaction).
+- EF Core **Relational** (`Microsoft.EntityFrameworkCore.Relational`) and one supported provider: `Npgsql.EntityFrameworkCore.PostgreSQL`, `Microsoft.EntityFrameworkCore.SqlServer`, `Pomelo.EntityFrameworkCore.MySql` (MySQL), Oracle's `MySql.EntityFrameworkCore` (MySQL and MariaDB), or `Microsoft.EntityFrameworkCore.Sqlite`.
+- Both MySQL providers are recognised. Because Pomelo has no EF Core 10 release, the shared-transaction path is verified with Oracle's `MySql.EntityFrameworkCore` 10.x and its `MySql.Data` ADO.NET driver. The MariaDB bridge path is likewise verified in this repository with Oracle's `MySql.EntityFrameworkCore` 10.0.9 through the NextORM MySQL dialect (`nextorm.mysql`) on a live MariaDB `12.2.2-MariaDB-ubu2404` server (probe evidence, not a container-backed suite claim). See [Shared connection and transaction](#shared-connection-and-transaction).
 - The `nextorm.entityframeworkcore` package; it references `nextorm.core` and the four provider packages, so no separate nextorm provider reference is needed for the mapping.
 - EF's non-relational `InMemory` provider is not supported (see [Limitations](#limitations)).
 
@@ -145,8 +145,38 @@ Only operators nextorm can render without a client-side fallback are translated:
 | `Take(n)` | `Limit(n)` |
 | `Distinct()` | `Distinct()` |
 | `AsNoTracking()` / `AsTracking()` / `TagWith(...)` | ignored |
+| nested `DbSet` query in a `Where` predicate or ordering selector | converted (see [Nested `DbSet` queries](#nested-dbset-queries-in-predicates-and-ordering)) |
 
 **`Select` is terminal in nextorm.** `ToNextOrm` returns an `EntityBuilder<T>`, so project **after** it with nextorm's own `Select`/projection; a `Select` placed before `ToNextOrm(...)` is captured as an unsupported operator.
+
+### Nested `DbSet` queries in predicates and ordering
+
+`ToNextOrm` translates the following nested forms in `Where` predicates and in `OrderBy`, `OrderByDescending`, `ThenBy`, and `ThenByDescending` selectors, subject to the restrictions listed here. A reference to the outer row stays bound to that row: for `Any` and `All`, it can appear in the inner predicate; for `Select(...).Contains(...)`, it can appear in the inner filter or as the value tested against the subquery. If the inner query doesn't reference the outer row, the inner query remains uncorrelated. The table describes translation shapes, not a guarantee that every combination has been tested on every provider.
+
+| Nested form | Rendered as |
+|---|---|
+| `db.Other.Any(predicate)`, `db.Other.Any()` | `exists(select ...)` |
+| `db.Other.All(predicate)` | `not (exists(select ... where (case when predicate then 0 else 1 end) = 1))` |
+| `db.Other.Where(...).Select(y => y.Id).Contains(x.Id)` | `x_id in (select ...)` |
+| `db.Other.Where(...).Select(y => y.Plays).First()` (also `FirstOrDefault`/`Single`/`SingleOrDefault`) | scalar subquery `(select ... limit 1)` |
+| `db.Other.Count(predicate)`, `LongCount(predicate)` | scalar aggregate subquery |
+| `db.Other.Sum(y => y.Plays)`, `Min`/`Max`, and the projected forms `...Select(...).Sum()`/`Min()`/`Max()` | scalar aggregate subquery |
+| `Average(selector)` over an unprojected nested source, only in an ordering key and only with an `int` selector (which can contain a nested `Count`) | scalar `AVG` subquery |
+
+```csharp
+var related = db.Tracks
+    .Where(x => db.Tracks.Any(y => y.Id == x.Id + 1))
+    .OrderBy(x => db.Tracks.Where(y => y.Id == x.Id).Select(y => y.Plays).First())
+    .ToNextOrm(db)
+    .Select(x => x.Id)
+    .ToList();
+```
+
+The inner source may be a `DbSet` member (`db.Tracks`), a `Set<T>()` call, or a captured EF `IQueryable<T>` variable built from the same `DbContext`; the inner chain may use `Where`, `OrderBy`/`ThenBy` (both directions), `Skip`, `Take` and `Distinct` before its projection or terminal. `All(predicate)` is lowered to negated `exists` over the rows where the predicate is not true, using a `case when predicate then 0 else 1 end` counterexample test, so under three-valued logic a row whose predicate evaluates to `UNKNOWN` (for example a comparison against `NULL`) counts as a counterexample, matching EF Core.
+
+For membership in a captured collection of scalar values, use `seq.Contains(x.Plays)` without a comparer. A non-empty captured array, `List<int>`, or array referenced through `IEnumerable<int>` produces a parameterized SQL `IN` list, not a client-side row filter. An empty captured array is the exception: it matches no rows and, in the checked SQL Server form, is expressed as a false SQL predicate (`1 = 0`) with no list parameters rather than an empty `IN` list. In the tested two-argument nullable-array forms, the test is null-safe with respect to the capture's contents: when the capture contains `NULL`, a `NULL` value matches (for example, rendered as `... IN ... OR ... IS NULL`) and negating the test inverts that membership — a `NULL` value then fails the negated test while a non-member passes it; when the capture contains no `NULL`, a `NULL` value does not match the positive test (and so passes the negated one, as in the checked `[7,8]` case). The bridge throws `NotSupportedException` during conversion if you pass a comparer to `Enumerable.Contains` or use `Enumerable.Contains` to enumerate a query source on the client. For membership in a nested `DbSet` query, keep the source queryable and use `Select(...).Contains(...)` instead: a non-nullable projection produces `IN (SELECT ...)` as in the table above, while a nullable projection is rendered as a null-safe `exists(...)` membership test (a `NULL` value matches only a projected `NULL`), preserving EF membership semantics under SQL three-valued logic.
+
+Everything else inside a nested query fails closed at conversion with `NotSupportedException` — navigations, `EF.Property`/`EF.Functions`, entity-valued terminals without a `Select` (for example `First()` returning the entity), operators after an inner projection, anonymous/complex inner projections, unsupported terminals (`Last`, `ElementAt`, `SequenceEqual`, ...), and a nested `DbSet` belonging to a different `DbContext`. The outer exclusions are unchanged: navigations/`Include` and the pre-`ToNextOrm` shape operators (`Select` on the outer query, `GroupBy`, `GroupJoin`, `SelectMany`, `Join`) remain unsupported.
 
 ## Shared connection and transaction
 
@@ -175,7 +205,7 @@ Container-backed integration tests exercise the public `CreateNextOrmContext()` 
 
 SQLite tests verify visibility of EF's uncommitted rows and that an EF rollback removes them. The PostgreSQL, SQL Server, and MySQL tests require provisioned Testcontainers; the SQLite tests do not.
 
-> **MySQL is verified through Oracle's provider.** Because `Pomelo.EntityFrameworkCore.MySql` has no EF Core 10 release (its latest 9.0.0 targets EF Core 9), the container-backed MySQL tests run on EF Core 10 with Oracle's `MySql.EntityFrameworkCore` 10.0.9 and its `MySql.Data` ADO.NET driver. The bridge recognises both provider names — `Pomelo.EntityFrameworkCore.MySql` and `MySql.EntityFrameworkCore`; to serve the second driver, `nextorm.mysql` creates its parameters through the executing command (`command.CreateParameter()`), leaving the normal `MySqlConnector` path unchanged. Sharing EF's transaction with MySQL is therefore verified, not pending. MariaDB is served by Pomelo's provider only.
+> **MySQL is verified through Oracle's provider.** Because `Pomelo.EntityFrameworkCore.MySql` has no EF Core 10 release (its latest 9.0.0 targets EF Core 9), the container-backed MySQL tests run on EF Core 10 with Oracle's `MySql.EntityFrameworkCore` 10.0.9 and its `MySql.Data` ADO.NET driver. The bridge recognises both provider names — `Pomelo.EntityFrameworkCore.MySql` and `MySql.EntityFrameworkCore`; to serve the second driver, `nextorm.mysql` creates its parameters through the executing command (`command.CreateParameter()`), leaving the normal `MySqlConnector` path unchanged. Sharing EF's transaction with MySQL is therefore verified, not pending. The same Oracle provider path is also verified against a live MariaDB `12.2.2-MariaDB-ubu2404` server through `nextorm.mysql`: the bridge routes the `MySql.EntityFrameworkCore` provider name to the NextORM MySQL dialect regardless of the server flavour behind the connection. `Pomelo.EntityFrameworkCore.MySql` on MariaDB is not verified in this repository (no Pomelo package is referenced and no EF Core 10 Pomelo release exists in the verified matrix); this repository makes no claim that Pomelo on MariaDB is broken.
 
 See [Transactions](../guide/23-transactions.md) for the contract for enlisting in an existing ADO.NET transaction.
 
@@ -369,9 +399,9 @@ The filter import runs wherever the bridge maps an EF model, so it is available 
 | `Microsoft.EntityFrameworkCore.Sqlite` | `nextorm.sqlite` |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `nextorm.postgres` |
 | `Microsoft.EntityFrameworkCore.SqlServer` | `nextorm.sqlserver` |
-| `Pomelo.EntityFrameworkCore.MySql` / `MySql.EntityFrameworkCore` (MySQL) | `nextorm.mysql` |
+| `Pomelo.EntityFrameworkCore.MySql` / `MySql.EntityFrameworkCore` (MySQL and MariaDB) | `nextorm.mysql` |
 
-The non-relational `Microsoft.EntityFrameworkCore.InMemory` provider is **not** supported (it has no `DbConnection`), so no filter can be imported through it. ClickHouse has no EF Core provider the bridge recognises, and MariaDB's shared-connection path is served only through Pomelo's MySQL provider.
+The non-relational `Microsoft.EntityFrameworkCore.InMemory` provider is **not** supported (it has no `DbConnection`), so no filter can be imported through it. ClickHouse has no EF Core provider the bridge recognises, and MariaDB's shared-connection path is served through the same `nextorm.mysql` path as MySQL (verified live with Oracle's provider; see above).
 
 Other limitations are inherited from the bridge and the filter subsystem:
 
@@ -392,12 +422,12 @@ Other limitations are inherited from the bridge and the filter subsystem:
 | `MySql.EntityFrameworkCore` | `nextorm.mysql` ([`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext)) |
 | `Microsoft.EntityFrameworkCore.Sqlite` | `nextorm.sqlite` ([`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext)) |
 
-Provider names are matched exactly (ordinal), so a look-alike name is rejected. Anything else — including `Microsoft.EntityFrameworkCore.InMemory`, a missing provider name, or an EF provider for a database nextorm does not bridge (for example ClickHouse or Oracle) — throws `InvalidOperationException` before a context is created. Both MySQL provider names route to the same `nextorm.mysql` context; MariaDB is served by Pomelo's MySQL provider only. The `configure` callback cannot add a provider; build the nextorm context yourself over the EF connection if you need one of the other nextorm providers.
+Provider names are matched exactly (ordinal), so a look-alike name is rejected. Anything else — including `Microsoft.EntityFrameworkCore.InMemory`, a missing provider name, or an EF provider for a database nextorm does not bridge (for example ClickHouse or Oracle) — throws `InvalidOperationException` before a context is created. Both MySQL provider names route to the same `nextorm.mysql` context, which also serves MariaDB connections (verified live with Oracle's `MySql.EntityFrameworkCore` 10.0.9 on MariaDB `12.2.2-MariaDB-ubu2404`). The `configure` callback cannot add a provider; build the nextorm context yourself over the EF connection if you need one of the other nextorm providers.
 
 ## Limitations
 
 - **No change-tracking or `SaveChanges` bridge.** The bridge runs on EF Core's connection and, when EF has one open, inside EF's transaction: nextorm reads and writes executed there participate in that transaction, so a nextorm `CreateInsertBuilder` run inside EF's open transaction is visible to EF and commits or rolls back with it (verified on PostgreSQL, SQL Server and MySQL). It is still not a `SaveChanges` bridge — nextorm DML bypasses EF's change tracker, so rows it wrote are unknown to the tracker. Write through EF Core when you need tracking; use the returned [`IDataContext`](xref:NextORM.Core.IDataContext) for queries and for DML that should enlist in the same transaction.
-- **`ToNextOrm` translates a bounded operator subset.** Every operator outside the [supported set](#supported-operators) — `Select`/`SelectMany`, `Include`/navigations, `Join`/`GroupJoin`, `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, raw-SQL roots, subqueries, a second primary `OrderBy` after sorting has started, `ThenBy` without a primary, and an invalid sort/`Distinct`/paging order — throws `NotSupportedException`. Unsupported `EF.Functions` calls in the guarded lambdas — the `Where` predicate and the ordering selectors (`OrderBy`/`OrderByDescending`/`ThenBy`/`ThenByDescending`) — are rejected deterministically at conversion time by `ToNextOrm` itself, not surfaced later as a provider error. Nothing is silently evaluated in memory; unlike `Select`, which is terminal in nextorm and must be applied after `ToNextOrm(...)`. `IgnoreQueryFilters`/`IgnoreQueryFilters(keys)` **are** accepted and forwarded to the nextorm query-local filter scope (see [Global query filters from the EF model](#global-query-filters-from-the-ef-model)).
+- **`ToNextOrm` translates a bounded operator subset.** Every operator outside the [supported set](#supported-operators) — `Select`/`SelectMany`, `Include`/navigations, `Join`/`GroupJoin`, `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, raw-SQL roots, a second primary `OrderBy` after sorting has started, `ThenBy` without a primary, and an invalid sort/`Distinct`/paging order — throws `NotSupportedException`. Nested `DbSet` subqueries are supported only in the bounded forms listed under [Nested `DbSet` queries](#nested-dbset-queries-in-predicates-and-ordering); every other nested shape fails closed at conversion. Unsupported `EF.Functions` calls in the guarded lambdas — the `Where` predicate and the ordering selectors (`OrderBy`/`OrderByDescending`/`ThenBy`/`ThenByDescending`) — are rejected deterministically at conversion time by `ToNextOrm` itself, not surfaced later as a provider error. Nothing is silently evaluated in memory; unlike `Select`, which is terminal in nextorm and must be applied after `ToNextOrm(...)`. `IgnoreQueryFilters`/`IgnoreQueryFilters(keys)` **are** accepted and forwarded to the nextorm query-local filter scope (see [Global query filters from the EF model](#global-query-filters-from-the-ef-model)).
 - **One CLR mapping per process.** The mapping lives in nextorm's process-wide metadata cache keyed by `Type`; re-registering the identical mapping is fine, but a second `DbContext` that maps an already-mapped CLR type differently throws `InvalidOperationException` (clear `DataContextCache.Metadata` to reset).
 - **EF InMemory is unsupported.** `Microsoft.EntityFrameworkCore.InMemory` has no `DbConnection` and its provider name is rejected as unsupported before the connection is touched. Only relational EF providers are bridged.
 - **Unsupported model shapes are rejected, not silently mapped.** Schema-qualified tables and inheritance (TPH/TPT/TPC) throw `NotSupportedException`, because nextorm has no schema or discriminator support and would otherwise emit wrong SQL. Global query filters are not rejected: they are imported and applied (see [Global query filters from the EF model](#global-query-filters-from-the-ef-model)). Owned types, table splitting, shadow properties, value converters and temporal tables are not projected either.

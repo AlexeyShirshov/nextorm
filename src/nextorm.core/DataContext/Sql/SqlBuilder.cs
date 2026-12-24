@@ -136,6 +136,7 @@ internal readonly struct SqlBuilder
         // visited (they would be evaluated by a later translation step). A subquery is preflighted by
         // its own MakeSelect, so the walk stops at nested lambdas.
         SqlServerFunctionRefusals.ValidateCommand(cmd);
+        var sqlServerAggregateLift = CreateSqlServerAggregateLift(cmd);
 
         // A keyed set operation (#510) refuses per-parent paging on either operand (the guard in
         // MakeKeyedSetSelect). The per-parent lowering below runs before that guard and would
@@ -183,6 +184,7 @@ internal readonly struct SqlBuilder
         // and the two leading inserts below relocate those spans to their final statement offsets.
         var capture = _ctx.Capture;
         var root = capture is null ? null : new SqlParameterTemplateRecorder();
+        var aggregateLiftJoinEnd = -1;
 
         // Select-list expressions are rendered into their own builder (SqlSourceRenderer.MakeColumn) and
         // inserted at the head of the statement afterwards. Their placeholder occurrences therefore live
@@ -317,7 +319,30 @@ internal readonly struct SqlBuilder
                         throw new NotSupportedException($"The FOR SYSTEM_TIME {temporal.Kind} clause is not supported by this SQL dialect");
                 }
 
-                var fromStr = SqlSourceRenderer.MakeFrom(in fromCtx, from, new FromRenderOptions(needAlias, entityType, hasJoins, cmd.TableHints, cmd.Temporal, cmd.IndexHints, cmd.IndexHintKind, scopeHints, GlobalLock: cmd.RowLock), out fromAlias);
+                // Sorting-key and projection parameters denote this FROM source just like the
+                // condition parameter: a nested subquery inside a sorting key or the projection
+                // (for example a correlated Count inside an aggregate selector) references that
+                // parameter as its parent outer row, so it must bind by occurrence identity to
+                // this source instead of resolving by type against the first same-typed (root)
+                // source.
+                List<ParameterExpression>? additionalParameters = null;
+                if (cmd.Sorting is { Length: > 0 } sortingKeys)
+                {
+                    for (var i = 0; i < sortingKeys.Length; i++)
+                    {
+                        if (sortingKeys[i].SortExpression is LambdaExpression sortLambda
+                            && sortLambda.Parameters.Count == 1
+                            && sortLambda.Parameters[0].Type == entityType)
+                            (additionalParameters ??= []).Add(sortLambda.Parameters[0]);
+                    }
+                }
+
+                if (cmd.ProjectionExpression is LambdaExpression projection
+                    && projection.Parameters.Count == 1
+                    && projection.Parameters[0].Type == entityType)
+                    (additionalParameters ??= []).Add(projection.Parameters[0]);
+
+                var fromStr = SqlSourceRenderer.MakeFrom(in fromCtx, from, new FromRenderOptions(needAlias, entityType, hasJoins, cmd.TableHints, cmd.Temporal, cmd.IndexHints, cmd.IndexHintKind, scopeHints, SourceParameter: cmd.PreparedCondition is LambdaExpression condition && condition.Parameters.Count == 1 ? condition.Parameters[0] : null, GlobalLock: cmd.RowLock, AdditionalSourceParameters: additionalParameters), out fromAlias);
                 if (!_ctx.ParamMode)
                 {
                     sqlBuilder!.Append(SqlText.NewLine).Append(Kw(" from ")).Append(fromStr);
@@ -358,6 +383,8 @@ internal readonly struct SqlBuilder
                         if (!_ctx.ParamMode) sqlBuilder!.Append(SqlText.NewLine).Append(joinSql);
                     }
                 }
+                if (!_ctx.ParamMode && sqlServerAggregateLift is not null)
+                    aggregateLiftJoinEnd = sqlBuilder!.Length;
 
                 if (cmd.ArrayJoinExpressions is { Count: > 0 } arrayJoinExpressions)
                 {
@@ -850,7 +877,8 @@ internal readonly struct SqlBuilder
                         in _ctx, item, entityType, !needAlias, renameAware: true, selectList: true,
                         bridgeVectorToText: selectInto is null
                             && !_ctx.RequireDerivedScalarOutputName
-                            && !_ctx.SuppressCtes);
+                            && !_ctx.SuppressCtes,
+                        aggregateLift: sqlServerAggregateLift);
 
                     // A projection item over a derived join source (the wrap a native Join +
                     // OrderBy creates) resolves through the physical column of its slot entity,
@@ -952,6 +980,18 @@ internal readonly struct SqlBuilder
                     throw new BuildSqlCommandException(
                         "The prepared select list is empty: the projection resolved no columns to render. Use a mapped source or specify an explicit Select with named columns.");
 
+                if (sqlServerAggregateLift is { HasArgument: true } && aggregateLiftJoinEnd >= 0)
+                {
+                    var apply = sqlServerAggregateLift.BuildApply(_ctx.Dialect, _ctx.KeywordCase, out var argumentOffset);
+                    var insertion = SqlText.NewLine + apply;
+
+                    root?.AdvanceTo(sqlBuilder!.Length);
+                    sqlBuilder!.Insert(aggregateLiftJoinEnd, insertion);
+                    root?.RelocateInsertion(aggregateLiftJoinEnd, insertion.Length);
+                    if (root is not null && sqlServerAggregateLift.ArgumentRecorder is { OccurrenceCount: > 0 } argumentRecorder)
+                        root.AppendOccurrences(argumentRecorder, aggregateLiftJoinEnd + 1 + argumentOffset);
+                }
+
                 selectBuilder!.Length -= 2;
                 if (selectInto is not null)
                     selectBuilder.Append(selectInto);
@@ -1045,6 +1085,69 @@ internal readonly struct SqlBuilder
 
             if (sqlBuilder is not null)
                 StringBuilderPool.Shared.Return(sqlBuilder);
+        }
+    }
+
+    private SqlServerAggregateLift? CreateSqlServerAggregateLift(QueryCommand command)
+    {
+        if (_ctx.Dialect.SqlServerFunctions is null
+            || command.From is null
+            || command.From.SubQuery is not null
+            || command.SelectList is not { Length: 1 } selectList
+            || command.Joins is { Length: > 0 }
+            || command.Sorting is { Length: > 0 }
+            || command.GroupingList is { Length: > 0 }
+            || command.Having is not null
+            || command.UnionQuery is not null
+            || command.Components is { Count: > 0 }
+            || command.PerParentPaging
+            || command.DistinctOn is not null
+            || command.IsDistinct
+            || command.ArrayJoinExpressions is { Count: > 0 }
+            || command.Windows is { Count: > 0 }
+            || command.PreWhere is not null
+            || command.LimitBy is not null
+            || command.TableSample is not null
+            || command.Paging.Offset > 0
+            || command.Paging.HasWithTies
+            || selectList[0].Expression is not { } selection)
+            return null;
+
+        var body = selection is LambdaExpression lambda ? lambda.Body : selection;
+        if (TypeFacts.UnwrapConvert(body) is not MethodCallExpression aggregate
+            || aggregate.Method.DeclaringType != typeof(CommonFunctions)
+            || aggregate.Method.Name is not (nameof(CommonFunctions.min) or nameof(CommonFunctions.max) or nameof(CommonFunctions.avg))
+            || aggregate.Arguments.Count != 1)
+            return null;
+
+        var finder = new ScalarQueryCommandFinder();
+        finder.Visit(aggregate.Arguments[0]);
+        return finder.Found ? new SqlServerAggregateLift(_ctx.Dialect) : null;
+    }
+
+    private sealed class ScalarQueryCommandFinder : ExpressionVisitor
+    {
+        internal bool Found { get; private set; }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node.Arguments.Any(static argument => typeof(QueryCommand).IsAssignableFrom(argument.Type)))
+                Found = true;
+            return Found ? node : base.VisitMethodCall(node);
+        }
+
+        protected override Expression VisitIndex(IndexExpression node)
+        {
+            if (typeof(QueryCommand).IsAssignableFrom(node.Type))
+                Found = true;
+            return Found ? node : base.VisitIndex(node);
+        }
+
+        protected override Expression VisitConstant(ConstantExpression node)
+        {
+            if (node.Value is QueryCommand)
+                Found = true;
+            return node;
         }
     }
 
