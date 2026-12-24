@@ -23,9 +23,9 @@
 Virtual DBMS — группа источников, к которым NextORM применяет API запросов
 без прямого обращения к СУБД.
 
-![Три слоя поддержки API: 12 провайдеров над тремя ядрами семейств и общий Core внизу.](assets/public-api-classification.svg)
+[![Три слоя поддержки API: 12 провайдеров над тремя ядрами семейств и общий Core внизу.](assets/public-api-classification.svg)](assets/public-api-classification.svg)
 
-![Матрица поддержки публичного API по провайдерам: 97 фич для 12 провайдеров.](assets/public-api-provider-matrix.svg)
+[![Матрица поддержки публичного API по провайдерам: 97 фич для 12 провайдеров.](assets/public-api-provider-matrix.svg)](assets/public-api-provider-matrix.svg)
 
 ## Матрица поддержки
 
