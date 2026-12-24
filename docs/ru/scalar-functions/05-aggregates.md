@@ -2,9 +2,13 @@
 
 `SqlFunctions.Sql.string_agg` доступен в PostgreSQL, SQL Server 2017+, ClickHouse, MySQL/MariaDB и SQLite
 ([`SupportsStringAgg`](xref:NextORM.Core.ISqlDialect.SupportsStringAgg), по умолчанию берёт значение зонтичного
-[`SupportsStringArrayAggregates`](xref:NextORM.Core.ISqlDialect.SupportsStringArrayAggregates)); в ClickHouse он рендерится как
-`arrayStringConcat(groupArray(x), delimiter)`, в MySQL/MariaDB — как
-`group_concat(x separator delimiter)`, в SQLite — как `group_concat(x, delimiter)`.
+[`SupportsStringArrayAggregates`](xref:NextORM.Core.ISqlDialect.SupportsStringArrayAggregates)),
+а также вычисляется in process провайдером in-memory ([`QFN-006-MEM`](../features/provider-registry.md#qfn-006-mem)), которому флаг диалекта не нужен.
+В ClickHouse он рендерится как `arrayStringConcat(groupArray(x), delimiter)`, в MySQL/MariaDB — как
+`group_concat(x separator delimiter)`, в SQLite — как `group_concat(x, delimiter)`. У провайдера in-memory
+значения `null` не дают вклада (и разделителя), пустой или состоящий только из `null` вход даёт `null`,
+а значения конкатенируются в порядке встречи строк запросом или группой: `OrderBy` несгруппированного
+агрегата задаёт порядок конкатенации, а внутри группы дополнительная сортировка не применяется.
 `SqlFunctions.Postgres.array_agg` ([`SupportsArrayAgg`](xref:NextORM.Core.ISqlDialect.SupportsArrayAgg)) требует типа-массива, поэтому доступен только в
 PostgreSQL. Результат `array_agg` — колонка-массив:
 
@@ -31,7 +35,7 @@ select group_concat(somestring, ',')
 
 | C# | SQL | Провайдеры |
 |---|---|---|
-| `SqlFunctions.Sql.string_agg(x, delimiter)` | `string_agg(x, delimiter)` / `arrayStringConcat(groupArray(x), delimiter)` / `group_concat(x separator delimiter)` / `group_concat(x, delimiter)` | PostgreSQL, SQL Server, ClickHouse, MySQL/MariaDB, SQLite |
+| `SqlFunctions.Sql.string_agg(x, delimiter)` | `string_agg(x, delimiter)` / `arrayStringConcat(groupArray(x), delimiter)` / `group_concat(x separator delimiter)` / `group_concat(x, delimiter)` | PostgreSQL, SQL Server, ClickHouse, MySQL/MariaDB, SQLite, in-memory (in process) |
 | `SqlFunctions.Postgres.array_agg(x)` | `array_agg(x)` | PostgreSQL |
 
 Описания пустого входа и группы из одних NULL ниже относятся к разным случаям. Агрегатный запрос без
@@ -224,7 +228,9 @@ CLR-тип, попадание значения в границы входа и 
 а MySQL/MariaDB и SQL Server отклоняют вызов. В PostgreSQL ANSI-предложение требует версии сервера 9.4
 или новее; диалект, настроенный на более старую `Version`, отклоняет вызов через
 `NotSupportedException`, а незаданная версия предполагает 9.4+ (см.
-[провайдер PostgreSQL](../connecting-providers/postgres.md#версия-сервера)):
+[провайдер PostgreSQL](../connecting-providers/postgres.md#версия-сервера)). Провайдер in-memory вычисляет
+фильтрованную форму `string_agg` in process: вклад дают только строки, прошедшие предикат, с теми же
+правилами пропуска `null` и пустого входа, что и у нефильтрованной формы:
 
 ```csharp
 var rows = dataContext.From<IComplexEntity>()
