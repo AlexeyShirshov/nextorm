@@ -2903,6 +2903,8 @@ NextORM.Core.InsertBuilder<TEntity>.IgnoreFilters(System.Collections.Generic.IEn
 NextORM.Core.InsertBuilder<TEntity>.IgnoreFilters(System.Collections.Generic.IEnumerable<string!>! filterKeys, params System.Type![]! entityTypes) -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertBuilder<TEntity>.IgnoreFilters(params System.Type![]! entityTypes) -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertBuilder<TEntity>.Insert() -> int
+NextORM.Core.InsertBuilder<TEntity>.InsertAcrossBuckets(int? parallelism = null) -> int
+NextORM.Core.InsertBuilder<TEntity>.InsertAcrossBucketsAsync(int? parallelism = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 NextORM.Core.InsertBuilder<TEntity>.InsertAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 NextORM.Core.InsertBuilder<TEntity>.OnConflictDoNothing() -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertBuilder<TEntity>.Returning() -> NextORM.Core.InsertReturningBuilder<TEntity, TEntity>!
@@ -2922,6 +2924,7 @@ NextORM.Core.InsertBuilder<TEntity>.Values<TSource, TResult>(NextORM.Core.Entity
 NextORM.Core.InsertBuilder<TEntity>.Values<TSource, TResult>(System.Collections.Generic.IEnumerable<TSource>! source, System.Linq.Expressions.Expression<System.Func<TSource, TResult>!>! mapping) -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertBuilder<TEntity>.Values<TSource, TResult>(System.Linq.IQueryable<TSource>! source, System.Linq.Expressions.Expression<System.Func<TSource, TResult>!>! mapping) -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertBuilder<TEntity>.Values<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, System.Collections.Generic.IEnumerable<TValue>! values) -> NextORM.Core.InsertBuilder<TEntity>!
+NextORM.Core.InsertBuilder<TEntity>.ValuesAcrossBuckets(System.Collections.Generic.IEnumerable<TEntity>! entities) -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertBuilder<TEntity>.WithShardKey(params object?[]! shardKeyValues) -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertReturningBuilder<TEntity, TResult>
 NextORM.Core.InsertReturningBuilder<TEntity, TResult>.OnConflictDoSelect(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! keys) -> NextORM.Core.InsertReturningBuilder<TEntity, TResult>!
@@ -5212,6 +5215,19 @@ NextORM.Core.ShardTopology.ShardIds.get -> System.Collections.Generic.IReadOnlyL
 NextORM.Core.ShardTopology.ShardTopology(int bucketCount, NextORM.Core.BucketPlacementMode placementMode = NextORM.Core.BucketPlacementMode.SchemaPerBucket) -> void
 NextORM.Core.ShardTopology.TryGetHost(in NextORM.Core.TopologyContext context, out NextORM.Core.HostTarget host) -> bool
 NextORM.Core.ShardTopology.Version.get -> int
+NextORM.Core.ShardUpdateBuilder<TEntity>
+NextORM.Core.ShardUpdateBuilder<TEntity>.Buckets.get -> System.Collections.Generic.IReadOnlyList<int>!
+NextORM.Core.ShardUpdateBuilder<TEntity>.IgnoreFilters() -> NextORM.Core.ShardUpdateBuilder<TEntity>!
+NextORM.Core.ShardUpdateBuilder<TEntity>.IgnoreFilters(System.Collections.Generic.IEnumerable<string!>! filterKeys) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
+NextORM.Core.ShardUpdateBuilder<TEntity>.IgnoreFilters(System.Collections.Generic.IEnumerable<string!>! filterKeys, params System.Type![]! entityTypes) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
+NextORM.Core.ShardUpdateBuilder<TEntity>.IgnoreFilters(params System.Type![]! entityTypes) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
+NextORM.Core.ShardUpdateBuilder<TEntity>.Set(TEntity entity) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
+NextORM.Core.ShardUpdateBuilder<TEntity>.Set<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! value) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
+NextORM.Core.ShardUpdateBuilder<TEntity>.Set<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, TValue value) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
+NextORM.Core.ShardUpdateBuilder<TEntity>.ToSql() -> string![]!
+NextORM.Core.ShardUpdateBuilder<TEntity>.Update() -> int[]!
+NextORM.Core.ShardUpdateBuilder<TEntity>.UpdateAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int[]!>!
+NextORM.Core.ShardUpdateBuilder<TEntity>.Where(System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>! predicate) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
 NextORM.Core.SnakeCaseNamingConvention
 NextORM.Core.SnakeCaseNamingConvention.ColumnName(string! propertyName) -> string!
 NextORM.Core.SnakeCaseNamingConvention.SnakeCaseNamingConvention() -> void
@@ -6063,6 +6079,7 @@ NextORM.Core.UnpivotValues.Name<T>(string! nameColumn) -> T
 NextORM.Core.UnpivotValues.UnpivotValues() -> void
 NextORM.Core.UnpivotValues.Value<T>(string! valueColumn) -> T
 NextORM.Core.UpdateBuilder<TEntity>
+NextORM.Core.UpdateBuilder<TEntity>.AcrossBuckets(int? parallelism = null) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
 NextORM.Core.UpdateBuilder<TEntity>.IgnoreFilters() -> NextORM.Core.UpdateBuilder<TEntity>!
 NextORM.Core.UpdateBuilder<TEntity>.IgnoreFilters(System.Collections.Generic.IEnumerable<string!>! filterKeys) -> NextORM.Core.UpdateBuilder<TEntity>!
 NextORM.Core.UpdateBuilder<TEntity>.IgnoreFilters(System.Collections.Generic.IEnumerable<string!>! filterKeys, params System.Type![]! entityTypes) -> NextORM.Core.UpdateBuilder<TEntity>!
@@ -7180,6 +7197,8 @@ static NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext(this Microsoft
 static NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<System.IServiceProvider!, NextORM.Core.DataContextBuilder!>! optionsBuilder) -> void
 static NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext<T>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
 static NextORM.Core.ShardBucketExtensions.AcrossBuckets<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! source, System.Collections.Generic.IReadOnlyList<int>! buckets, int? parallelism) -> NextORM.Core.ShardQuery<TEntity>!
+static NextORM.Core.ShardBucketExtensions.AcrossBuckets<TEntity>(this NextORM.Core.UpdateBuilder<TEntity>! source, System.Collections.Generic.IReadOnlyList<int>! buckets, int? parallelism) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
+static NextORM.Core.ShardBucketExtensions.CreateUpdateBuilder<TEntity>(this NextORM.Core.ShardQuery<TEntity>! source) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
 static NextORM.Core.ShardDataContextBuilderExtensions.UseSharding(this NextORM.Core.DataContextBuilder! builder, NextORM.Core.IShardTopology! topology, NextORM.Core.IShardKeyProvider? keyProvider = null) -> NextORM.Core.DataContextBuilder!
 static NextORM.Core.ShardDataContextExtensions.GetShardRouter(this NextORM.Core.IDataContext! context) -> NextORM.Core.IShardRouter!
 static NextORM.Core.ShardDataContextExtensions.GroupByBucket<TEntity>(this NextORM.Core.IDataContext! context, System.Collections.Generic.IEnumerable<TEntity>! entities) -> System.Collections.Generic.IReadOnlyList<NextORM.Core.BucketGroup<TEntity>!>!

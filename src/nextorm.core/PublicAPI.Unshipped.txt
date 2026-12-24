@@ -59,22 +59,6 @@
 *REMOVED*static NextORM.Core.DataContextExtensions.CreateTruncateBuilder<TEntity>(this NextORM.Core.IDataContext! dataContext, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.TruncateBuilder<TEntity>!
 *REMOVED*static NextORM.Core.DataContextExtensions.CreateUpdateBuilder<TEntity>(this NextORM.Core.IDataContext! dataContext, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.UpdateBuilder<TEntity>!
 *REMOVED*static NextORM.Core.EntityBuilderExtensions.Prepare<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.PrepareOptions options = default(NextORM.Core.PrepareOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> NextORM.Core.IPreparedQueryCommand<TEntity>!
-NextORM.Core.ShardUpdateBuilder<TEntity>
-NextORM.Core.ShardUpdateBuilder<TEntity>.Buckets.get -> System.Collections.Generic.IReadOnlyList<int>!
-NextORM.Core.ShardUpdateBuilder<TEntity>.IgnoreFilters() -> NextORM.Core.ShardUpdateBuilder<TEntity>!
-NextORM.Core.ShardUpdateBuilder<TEntity>.IgnoreFilters(System.Collections.Generic.IEnumerable<string!>! filterKeys) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
-NextORM.Core.ShardUpdateBuilder<TEntity>.IgnoreFilters(System.Collections.Generic.IEnumerable<string!>! filterKeys, params System.Type![]! entityTypes) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
-NextORM.Core.ShardUpdateBuilder<TEntity>.IgnoreFilters(params System.Type![]! entityTypes) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
-NextORM.Core.ShardUpdateBuilder<TEntity>.Set(TEntity entity) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
-NextORM.Core.ShardUpdateBuilder<TEntity>.Set<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, TValue value) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
-NextORM.Core.ShardUpdateBuilder<TEntity>.Set<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! value) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
-NextORM.Core.ShardUpdateBuilder<TEntity>.ToSql() -> string![]!
-NextORM.Core.ShardUpdateBuilder<TEntity>.Update() -> int[]!
-NextORM.Core.ShardUpdateBuilder<TEntity>.UpdateAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int[]!>!
-NextORM.Core.ShardUpdateBuilder<TEntity>.Where(System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>! predicate) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
-NextORM.Core.UpdateBuilder<TEntity>.AcrossBuckets(int? parallelism = null) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
-static NextORM.Core.ShardBucketExtensions.AcrossBuckets<TEntity>(this NextORM.Core.UpdateBuilder<TEntity>! source, System.Collections.Generic.IReadOnlyList<int>! buckets, int? parallelism) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
-static NextORM.Core.ShardBucketExtensions.CreateUpdateBuilder<TEntity>(this NextORM.Core.ShardQuery<TEntity>! source) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
 *REMOVED*static NextORM.Core.ExtremeRowDescription.operator !=(NextORM.Core.ExtremeRowDescription? left, NextORM.Core.ExtremeRowDescription? right) -> bool
 *REMOVED*static NextORM.Core.ExtremeRowDescription.operator ==(NextORM.Core.ExtremeRowDescription? left, NextORM.Core.ExtremeRowDescription? right) -> bool
 *REMOVED*static NextORM.Core.ExtremeRowRenderColumn.operator !=(NextORM.Core.ExtremeRowRenderColumn? left, NextORM.Core.ExtremeRowRenderColumn? right) -> bool
@@ -84,6 +68,3 @@ static NextORM.Core.ShardBucketExtensions.CreateUpdateBuilder<TEntity>(this Next
 *REMOVED*static NextORM.Core.ReplaceConstantsExpressionVisitor.GetOuterRefMarkerCI(System.Type! type) -> System.Reflection.ConstructorInfo!
 *REMOVED*virtual NextORM.Core.SqlDialectBase.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
-NextORM.Core.InsertBuilder<TEntity>.InsertAcrossBuckets(int? parallelism = null) -> int
-NextORM.Core.InsertBuilder<TEntity>.InsertAcrossBucketsAsync(int? parallelism = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
-NextORM.Core.InsertBuilder<TEntity>.ValuesAcrossBuckets(System.Collections.Generic.IEnumerable<TEntity>! entities) -> NextORM.Core.InsertBuilder<TEntity>!
