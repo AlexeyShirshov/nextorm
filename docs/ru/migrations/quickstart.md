@@ -105,6 +105,7 @@ nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrati
 | MariaDB | `goose -dir migrations/mariadb mysql "$GOOSE_DBSTRING" up` |
 | SQL Server | `goose -dir migrations/sqlserver mssql "$GOOSE_DBSTRING" up` |
 | ClickHouse | `goose -dir migrations/clickhouse clickhouse "$GOOSE_DBSTRING" up` |
+| libSQL | Применяйте проверенный SQL внешним процессом к прямому эндпоинту libSQL (например, Goose с драйвером и DSN вашего эндпоинта); сама генерация остаётся офлайновой. См. [Провайдеры и шардинг](providers.md). |
 
 Для SQL Server задайте `GOOSE_DBSTRING` как DSN `sqlserver://…?database=…` с настройками TLS вашего
 сервера; для ClickHouse — как `clickhouse://host:9000/database`, и сначала создайте базу данных.

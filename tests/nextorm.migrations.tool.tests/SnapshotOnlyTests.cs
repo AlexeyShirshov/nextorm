@@ -6,6 +6,7 @@ using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using NextORM.ClickHouse;
 using NextORM.Core;
+using NextORM.LibSql;
 using NextORM.MariaDb;
 using NextORM.MySql;
 using NextORM.Postgres;
@@ -349,6 +350,7 @@ public sealed class SnapshotOnlyTests
     [InlineData(MigrationProviderKind.MySql)]
     [InlineData(MigrationProviderKind.MariaDb)]
     [InlineData(MigrationProviderKind.ClickHouse)]
+    [InlineData(MigrationProviderKind.LibSql)]
     public void All_supported_providers_create_baseline_and_continue_version_one_with_provider_metadata(MigrationProviderKind provider)
     {
         using var history = new HistoryDirectories();
@@ -391,6 +393,7 @@ public sealed class SnapshotOnlyTests
     [InlineData(MigrationProviderKind.MySql)]
     [InlineData(MigrationProviderKind.MariaDb)]
     [InlineData(MigrationProviderKind.ClickHouse)]
+    [InlineData(MigrationProviderKind.LibSql)]
     public void Manual_snapshot_only_roundtrips_for_all_providers(MigrationProviderKind provider)
     {
         using var history = new HistoryDirectories();
@@ -649,6 +652,9 @@ public sealed class SnapshotOnlyTests
             MigrationProviderKind.ClickHouse => variant is null
                 ? ClickHouseMigrationHistory.Generate(options, scratch.MigrationDirectory, scratch.SnapshotDirectory, false, model)!.Value.Snapshot
                 : ClickHouseMigrationHistory.GenerateForVariant(options, variant.Value, scratch.MigrationDirectory, scratch.SnapshotDirectory, false, model)!.Value.Snapshot,
+            MigrationProviderKind.LibSql => variant is null
+                ? LibSqlMigrationHistory.Generate(options, scratch.MigrationDirectory, scratch.SnapshotDirectory, false, model)!.Value.Snapshot
+                : LibSqlMigrationHistory.GenerateForVariant(options, variant.Value, scratch.MigrationDirectory, scratch.SnapshotDirectory, false, model)!.Value.Snapshot,
             _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, null),
         };
     }
@@ -661,12 +667,14 @@ public sealed class SnapshotOnlyTests
         MigrationProviderKind.MySql => "\"Provider\":\"mysql\"",
         MigrationProviderKind.MariaDb => "\"Provider\":\"mariadb\"",
         MigrationProviderKind.ClickHouse => "\"Provider\":\"clickhouse\"",
+        MigrationProviderKind.LibSql => "\"Provider\":\"libsql\"",
         _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, null),
     };
 
     private static string ExpectedSchema(MigrationProviderKind provider) => provider switch
     {
         MigrationProviderKind.Sqlite => "main",
+        MigrationProviderKind.LibSql => "main",
         MigrationProviderKind.Postgres => "public",
         MigrationProviderKind.SqlServer => "dbo",
         MigrationProviderKind.MySql => "",
@@ -683,6 +691,7 @@ public sealed class SnapshotOnlyTests
         MigrationProviderKind.MySql => "decimal(65,30)",
         MigrationProviderKind.MariaDb => "decimal(65,30)",
         MigrationProviderKind.ClickHouse => "Decimal(38,10)",
+        MigrationProviderKind.LibSql => "TEXT",
         _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, null),
     };
 

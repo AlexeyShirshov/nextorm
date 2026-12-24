@@ -1,1 +1,2 @@
 #nullable enable
+NextORM.Core.MigrationProviderKind.LibSql = 6 -> NextORM.Core.MigrationProviderKind
