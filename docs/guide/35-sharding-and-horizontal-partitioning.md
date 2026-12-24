@@ -461,6 +461,10 @@ int[] counts = context.From<Order>().AcrossBuckets()
     .Update();
 ```
 
+Both entry points return a `ShardUpdateBuilder<TEntity>`: its `Set`/`Where`/`IgnoreFilters`
+calls mirror `UpdateBuilder<TEntity>`, `Buckets` lists the buckets the fan-out covers in
+result order, and `Update()`/`UpdateAsync()`/`ToSql()` are the terminals.
+
 Each bucket executes its own copy of the statement under its own mapping variant, so the bucket
 table (or schema), its shard connection and the applicable global query filters are preserved per
 bucket; `IgnoreFilters()` on the builder applies in every bucket. Parallelism is bounded across
