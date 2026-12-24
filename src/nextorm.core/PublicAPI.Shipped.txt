@@ -6280,6 +6280,7 @@ override NextORM.Core.ClickHouseBulkInsertOptions.ToString() -> string!
 override NextORM.Core.CommandEventData.GetHashCode() -> int
 override NextORM.Core.ConnectionEventData.GetHashCode() -> int
 override NextORM.Core.CorrelatedQueryExpressionVisitor.VisitBinary(System.Linq.Expressions.BinaryExpression! node) -> System.Linq.Expressions.Expression!
+override NextORM.Core.CorrelatedQueryExpressionVisitor.VisitConditional(System.Linq.Expressions.ConditionalExpression! node) -> System.Linq.Expressions.Expression!
 override NextORM.Core.CorrelatedQueryExpressionVisitor.VisitLambda<T>(System.Linq.Expressions.Expression<T>! node) -> System.Linq.Expressions.Expression!
 override NextORM.Core.CorrelatedQueryExpressionVisitor.VisitMember(System.Linq.Expressions.MemberExpression! node) -> System.Linq.Expressions.Expression!
 override NextORM.Core.CorrelatedQueryExpressionVisitor.VisitMethodCall(System.Linq.Expressions.MethodCallExpression! node) -> System.Linq.Expressions.Expression!

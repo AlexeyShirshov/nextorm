@@ -68,6 +68,19 @@ NextORM.Postgres.PostgresMigrationForeignKey.PrincipalSchema.init -> void
 NextORM.Postgres.PostgresMigrationForeignKey.PrincipalTable.get -> string!
 NextORM.Postgres.PostgresMigrationForeignKey.PrincipalTable.init -> void
 NextORM.Postgres.PostgresMigrationHistory
+NextORM.Postgres.PostgresMigrationIndex
+NextORM.Postgres.PostgresMigrationIndex.<Clone>$() -> NextORM.Postgres.PostgresMigrationIndex!
+NextORM.Postgres.PostgresMigrationIndex.Column.get -> string!
+NextORM.Postgres.PostgresMigrationIndex.Column.init -> void
+NextORM.Postgres.PostgresMigrationIndex.Deconstruct(out string! Name, out string! Schema, out string! Table, out string! Column) -> void
+NextORM.Postgres.PostgresMigrationIndex.Equals(NextORM.Postgres.PostgresMigrationIndex? other) -> bool
+NextORM.Postgres.PostgresMigrationIndex.Name.get -> string!
+NextORM.Postgres.PostgresMigrationIndex.Name.init -> void
+NextORM.Postgres.PostgresMigrationIndex.PostgresMigrationIndex(string! Name, string! Schema, string! Table, string! Column) -> void
+NextORM.Postgres.PostgresMigrationIndex.Schema.get -> string!
+NextORM.Postgres.PostgresMigrationIndex.Schema.init -> void
+NextORM.Postgres.PostgresMigrationIndex.Table.get -> string!
+NextORM.Postgres.PostgresMigrationIndex.Table.init -> void
 override NextORM.Postgres.PgBit.Equals(object? obj) -> bool
 override NextORM.Postgres.PgBit.GetHashCode() -> int
 override NextORM.Postgres.PgBit.ToString() -> string!
@@ -227,6 +240,9 @@ override NextORM.Postgres.PostgresDialect.WrapTableFunction(string! name, string
 override NextORM.Postgres.PostgresMigrationForeignKey.Equals(object? obj) -> bool
 override NextORM.Postgres.PostgresMigrationForeignKey.GetHashCode() -> int
 override NextORM.Postgres.PostgresMigrationForeignKey.ToString() -> string!
+override NextORM.Postgres.PostgresMigrationIndex.Equals(object? obj) -> bool
+override NextORM.Postgres.PostgresMigrationIndex.GetHashCode() -> int
+override NextORM.Postgres.PostgresMigrationIndex.ToString() -> string!
 static NextORM.Postgres.PgBit.Parse(string! text) -> NextORM.Postgres.PgBit
 static NextORM.Postgres.PgHalfVector.Parse(string! text) -> NextORM.Postgres.PgHalfVector
 static NextORM.Postgres.PgSparseVector.Parse(string! text) -> NextORM.Postgres.PgSparseVector
@@ -252,10 +268,14 @@ static NextORM.Postgres.PostgresMigrationHistory.Generate(NextORM.Core.DataConte
 static NextORM.Postgres.PostgresMigrationHistory.GenerateBucketInitial(NextORM.Core.DataContextBuilder! options, int bucketId, string! migrationDirectory, string! snapshotDirectory, System.Type! model) -> (long Version, string! Sql, string! Snapshot)?
 static NextORM.Postgres.PostgresMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
 static NextORM.Postgres.PostgresMigrationHistory.GenerateForVariant(NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.Postgres.PostgresMigrationHistory.GenerateIdempotent(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.Postgres.PostgresMigrationHistory.GenerateIdempotentWithIndex(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.Postgres.PostgresMigrationIndex! index, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
 static NextORM.Postgres.PostgresMigrationHistory.GenerateMixedBucketUpgrade(NextORM.Core.DataContextBuilder! options, int bucketId, long previousVersion, string! previousSnapshotPath, System.Type! globalModel, System.Type! bucketModel) -> (long Version, string! GlobalSql, string! BucketSql, string! Snapshot)
 static NextORM.Postgres.PostgresMigrationHistory.GenerateSnapshotOnly(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, long version, params System.Type![]! models) -> (string! FileName, string! Snapshot)
 static NextORM.Postgres.PostgresMigrationHistory.GenerateSnapshotOnly(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
 static NextORM.Postgres.PostgresMigrationHistory.GenerateSnapshotOnlyForVariant(NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
 static NextORM.Postgres.PostgresMigrationHistory.GenerateSnapshotOnlyWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.Postgres.PostgresMigrationForeignKey! foreignKey, params System.Type![]! models) -> (string! FileName, string! Snapshot)
 static NextORM.Postgres.PostgresMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.Postgres.PostgresMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.Postgres.PostgresMigrationIndex.operator !=(NextORM.Postgres.PostgresMigrationIndex? left, NextORM.Postgres.PostgresMigrationIndex? right) -> bool
+static NextORM.Postgres.PostgresMigrationIndex.operator ==(NextORM.Postgres.PostgresMigrationIndex? left, NextORM.Postgres.PostgresMigrationIndex? right) -> bool
 static readonly NextORM.Postgres.PostgresDialect.Instance -> NextORM.Postgres.PostgresDialect!
