@@ -41,6 +41,13 @@ internal sealed class CapturedValueCache
     // same analysis; the receivers are the exact closure instances the identity walk recorded.
     private readonly QueryAnalysis? _analysis;
 
+    // #556 (a11): values already captured for this prepared execution, keyed by slot
+    // descriptor. A deferred batch re-renders its steps per execution, but its captured
+    // inputs were frozen at Prepare() time; a slot present here is served from the frozen
+    // value instead of reading the live getter again (the render then overwrites nothing —
+    // the frozen value IS the value this execution must bind).
+    private readonly IReadOnlyDictionary<ParameterSlotKey, object?>? _frozenCaptures;
+
     private List<Entry>? _entries;
 
     // After the entry count passes the threshold, lookups switch from the linear list to a
@@ -63,6 +70,12 @@ internal sealed class CapturedValueCache
     /// </summary>
     /// <param name="analysis">The analysis of the command being rendered, or <see langword="null"/>.</param>
     internal CapturedValueCache(QueryAnalysis? analysis) => _analysis = analysis;
+
+    internal CapturedValueCache(QueryAnalysis? analysis, IReadOnlyDictionary<ParameterSlotKey, object?>? frozenCaptures)
+    {
+        _analysis = analysis;
+        _frozenCaptures = frozenCaptures;
+    }
 
     /// <summary>The cache of the render currently executing on this thread, or <see langword="null"/>.</summary>
     internal static CapturedValueCache? Current => _current;
@@ -101,6 +114,11 @@ internal sealed class CapturedValueCache
             && analysis.TryGetSlot(node, out var slot))
             return ReadSlot(analysis, slot, registry);
 
+        if (_frozenCaptures is not null
+            && ParameterSlotKey.TryCreate(node) is { } frozenKey
+            && _frozenCaptures.TryGetValue(frozenKey, out var frozenValue))
+            return frozenValue;
+
         // A translator can still synthesize members that have no authored capture slot.
         if (!TryGetClosure(node, out var closure) || closure is null)
             return ValueExpressionAccessor.Evaluate(node, registry, logger);
@@ -115,8 +133,12 @@ internal sealed class CapturedValueCache
 
     internal object? ReadSlot(QueryAnalysis analysis, int slot, IQueryRegistry registry)
     {
-        var receiver = analysis.Handles[slot] ?? throw new NullReferenceException();
         var capture = analysis.Captures[slot];
+        if (_frozenCaptures is not null
+            && _frozenCaptures.TryGetValue(new ParameterSlotKey(capture.ClosureType, capture.Path), out var frozenValue))
+            return frozenValue;
+
+        var receiver = analysis.Handles[slot] ?? throw new NullReferenceException();
         // The cache identity is the RES slot descriptor when the preparation result carries one
         // (issue #542), so slot reads do not touch analysis.SlotSources; the value itself always
         // comes from the descriptor path walk over the live receiver.

@@ -37,7 +37,13 @@ internal interface IBatchExecutor
     /// The decision for the complete batch is demanded on this context before the source is materialized,
     /// and the returned plan carries that execution-local grant.
     /// </summary>
-    BatchPlan RenderPreparedBatchExecution(IReadOnlyList<BatchStepSpec> steps);
+    /// <param name="steps">The steps in execution order.</param>
+    /// <param name="frozenCaptures">
+    /// The capture values frozen at preparation time, keyed by slot descriptor, or
+    /// <see langword="null"/> when the execution reads its captures live.
+    /// </param>
+    BatchPlan RenderPreparedBatchExecution(IReadOnlyList<BatchStepSpec> steps,
+        IReadOnlyDictionary<ParameterSlotKey, object?>? frozenCaptures);
 
     /// <summary>
     /// Renders the batch that creates the deferred temporary tables and views read by

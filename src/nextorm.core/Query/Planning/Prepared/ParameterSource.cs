@@ -48,6 +48,45 @@ internal sealed class ParameterSource
     internal ShapeCapture[] Slots { get; }
 
     /// <summary>
+    /// The site component of the #556 round-4 evaluated-partition key: <c>null</c> for sources
+    /// without a closure-free reader (external command readers keep the evaluation path), the
+    /// empty string for a plain captured member chain (one site identity per slot, as before),
+    /// and otherwise the rewritten reader's own text plus the transform name. Two computations
+    /// over the same ordered slots (for example <c>a.List.Concat(b.List)</c> versus
+    /// <c>a.List.Union(b.List)</c>) rewrite to different reader bodies, so their shape-evaluated
+    /// partitions stay distinguishable at bind; identical computations keep one key and remain
+    /// ambiguous by the caller's rule.
+    /// </summary>
+    internal string? ReaderSiteKey
+    {
+        get
+        {
+            if (_reader is null || _commandReader is not null)
+                return null;
+
+            var transform = _transform?.Method.ToString() ?? "";
+            return IsPlainMemberChain(_reader.Body)
+                ? transform.Length == 0 ? "" : "|" + transform
+                : _reader + "|" + transform;
+        }
+    }
+
+    private static bool IsPlainMemberChain(Expression? expression)
+    {
+        while (expression is UnaryExpression { NodeType: ExpressionType.Convert } convert)
+            expression = convert.Operand;
+
+        while (expression is MemberExpression member)
+        {
+            if (member.Expression is null)
+                return true;
+            expression = member.Expression;
+        }
+
+        return expression is BinaryExpression { NodeType: ExpressionType.ArrayIndex, Left: ParameterExpression };
+    }
+
+    /// <summary>
     /// Builds the source of <paramref name="expression"/>, or returns <see langword="null"/> when the
     /// expression cannot be made closure-free (an unsupported node, a query command reference or a
     /// lambda parameter other than the value itself).

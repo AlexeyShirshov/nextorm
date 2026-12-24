@@ -2325,7 +2325,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private (string Sql, List<Parameter> Parameters) BuildInsertSql(InsertCommand command)
         => BuildInsertSql(command, new DefaultParameterProvider(), string.Empty);
 
-    private (string Sql, List<Parameter> Parameters) BuildInsertSql(InsertCommand command, IParameterProvider parameterProvider, string parameterNamePrefix, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null)
+    private (string Sql, List<Parameter> Parameters) BuildInsertSql(InsertCommand command, IParameterProvider parameterProvider, string parameterNamePrefix, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null, IReadOnlyDictionary<ParameterSlotKey, object?>? frozenCaptures = null)
     {
         command.EnsureAnalysis(CancellationToken.None);
         if (command.ConflictSelect is { Predicate: { } condition })
@@ -2339,7 +2339,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 Condition = condition
             });
             predicate.MappingVariant = command.MappingVariant;
-            var (predicateSql, predicateParameters) = _planner.RenderPredicate(predicate, parameterProvider, null, qualifyTarget: true);
+            var (predicateSql, predicateParameters) = _planner.RenderPredicate(predicate, parameterProvider, null, qualifyTarget: true, frozenCaptures: frozenCaptures);
             return SqlMutationBuilder.MakeInsert(Dialect, QuoteIdentifiers, NamingConvention, command, KeywordCase,
                 parameterProvider: parameterProvider, renderKind: renderKind, metadataProvider: EntityMetadataProvider,
                 conflictPredicateSql: predicateSql, conflictParameters: predicateParameters);
@@ -2348,7 +2348,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         if (command.Source is null)
             return SqlMutationBuilder.MakeInsert(Dialect, QuoteIdentifiers, NamingConvention, command, KeywordCase, parameterProvider: parameterProvider, renderKind: renderKind, captureInto: captureInto, metadataProvider: EntityMetadataProvider);
 
-        var (withSql, sourceSql, sourceParameters, maxRecursionStmt) = _planner.RenderSource(command.Source, parameterProvider, null, null, parameterNamePrefix);
+        var (withSql, sourceSql, sourceParameters, maxRecursionStmt) = _planner.RenderSource(command.Source, parameterProvider, null, null, parameterNamePrefix, frozenCaptures: frozenCaptures);
         var (insertSql, parameters) = SqlMutationBuilder.MakeInsert(Dialect, QuoteIdentifiers, NamingConvention, command, KeywordCase, sourceSql, sourceParameters, parameterProvider, renderKind, captureInto, EntityMetadataProvider);
 
         // A data-modifying CTE (or a hoisted read CTE) must precede INSERT, not sit inside the SELECT; the
@@ -2359,7 +2359,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private (string Sql, List<Parameter> Parameters) BuildUpdateSql(UpdateCommand command)
         => BuildUpdateSql(command, new DefaultParameterProvider(), new List<Parameter>(), string.Empty);
 
-    private (string Sql, List<Parameter> Parameters) BuildUpdateSql(UpdateCommand command, IParameterProvider provider, List<Parameter> parameters, string parameterNamePrefix, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null)
+    private (string Sql, List<Parameter> Parameters) BuildUpdateSql(UpdateCommand command, IParameterProvider provider, List<Parameter> parameters, string parameterNamePrefix, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null, IReadOnlyDictionary<ParameterSlotKey, object?>? frozenCaptures = null)
     {
         command.EnsureAnalysis(CancellationToken.None);
         if (!Dialect.SupportsUpdate)
@@ -2371,12 +2371,12 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // the fragments and the statement must accumulate their lowered occurrences on the same instance,
         // so the statement-level projection sees the whole statement (D4g).
         var lowering = MutationParameterLowering.For(Dialect, renderKind);
-        var (setSql, _) = _planner.RenderAssignments(command, provider, parameters, parameterNamePrefix, lowering);
+        var (setSql, _) = _planner.RenderAssignments(command, provider, parameters, parameterNamePrefix, lowering, frozenCaptures: frozenCaptures);
 
         // The source's prepared condition carries the target entity's global filter (injected during
         // preparation) and, for the predicate form, the user's WHERE. It is rendered in both forms: the
         // key form ANDs it to the key equalities so the row must match the key and the filter.
-        var (whereSql, _) = _planner.RenderPredicate(command.Source, provider, parameters, parameterNamePrefix, lowering);
+        var (whereSql, _) = _planner.RenderPredicate(command.Source, provider, parameters, parameterNamePrefix, lowering, frozenCaptures: frozenCaptures);
 
         return SqlMutationBuilder.MakeUpdate(Dialect, QuoteIdentifiers, NamingConvention, command, setSql, parameters, whereSql, provider, KeywordCase, renderKind, lowering, captureInto, EntityMetadataProvider);
     }
@@ -2405,7 +2405,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         };
     }
 
-    private (string Sql, List<Parameter> Parameters) BuildMergeSql(MergeCommand command, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null, IParameterProvider? parameterProvider = null)
+    private (string Sql, List<Parameter> Parameters) BuildMergeSql(MergeCommand command, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null, IParameterProvider? parameterProvider = null, IReadOnlyDictionary<ParameterSlotKey, object?>? frozenCaptures = null)
     {
         command.EnsureAnalysis(CancellationToken.None);
         if (command.Branches is null)
@@ -2473,7 +2473,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             if (command.Source is null)
                 return SqlMutationBuilder.MakeMerge(Dialect, QuoteIdentifiers, NamingConvention, command, KeywordCase, keyProvider, null, null, keyAccumulator, null, null, keyFilterSql, this, renderKind, keyUpdateFragment: keyUpdateFragment, keyInsertFragment: keyInsertFragment, captureInto: captureInto, metadataProvider: EntityMetadataProvider);
 
-            var (withInsert, sourceInsert, sourceInsertParameters, keyMaxRecursionStmt) = _planner.RenderSource(command.Source);
+            var (withInsert, sourceInsert, sourceInsertParameters, keyMaxRecursionStmt) = _planner.RenderSource(command.Source, null, null, frozenCaptures: frozenCaptures);
             var (insertSql, insertParameters) = SqlMutationBuilder.MakeMerge(Dialect, QuoteIdentifiers, NamingConvention, command, KeywordCase, keyProvider, sourceInsert, sourceInsertParameters, keyAccumulator, null, null, keyFilterSql, this, renderKind, keyUpdateFragment: keyUpdateFragment, keyInsertFragment: keyInsertFragment, captureInto: captureInto, metadataProvider: EntityMetadataProvider);
             return (AppendMaxRecursionStmt(withInsert is null ? insertSql : withInsert + insertSql, keyMaxRecursionStmt), insertParameters);
         }
@@ -2704,7 +2704,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         return RenderBatch(steps, null, explicitBatch: true, prepare: true);
     }
 
-    BatchPlan IBatchExecutor.RenderPreparedBatchExecution(IReadOnlyList<BatchStepSpec> steps)
+    BatchPlan IBatchExecutor.RenderPreparedBatchExecution(IReadOnlyList<BatchStepSpec> steps,
+        IReadOnlyDictionary<ParameterSlotKey, object?>? frozenCaptures)
     {
         // Demand the complete batch decision once, on the executing context, before RenderBatch
         // materializes the deferred source. Passing the grant through means the execution primitive
@@ -2712,7 +2713,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         var accessGrant = EntityAccessRequirements.DemandAndGrant(this, _interceptors.EntityAccessPolicies,
             EntityAccessRequirements.ForBatch(steps));
         return RenderBatch(steps, null, explicitBatch: true, prepare: true,
-            accessGrant: accessGrant, keepExecutionGrant: true);
+            accessGrant: accessGrant, keepExecutionGrant: true, frozenCaptures: frozenCaptures);
     }
 
     private static bool StepHasDeferredBulkCte(BatchStepSpec step)
@@ -2991,7 +2992,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         bool orderedEffects = false, bool forceJoinedCommand = false, bool deferredSourcesExpanded = false,
         EntityAccessRequirements.Grant? accessGrant = null, bool skipDeferredAccess = false,
         bool keepExecutionGrant = false, bool deferBulkBodyMaterialization = false,
-        IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null)
+        IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null,
+        IReadOnlyDictionary<ParameterSlotKey, object?>? frozenCaptures = null)
     {
         if (!Dialect.SupportsBatch)
             throw new NotSupportedException(
@@ -3098,7 +3100,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 {
                     if (step.TableVariablePredicate)
                     {
-                        var (where, _) = _planner.RenderPredicate(source, provider, accumulator, BatchParameterPrefix(i));
+                        var (where, _) = _planner.RenderPredicate(source, provider, accumulator, BatchParameterPrefix(i), frozenCaptures: frozenCaptures);
                         if (string.IsNullOrWhiteSpace(where))
                             throw new InvalidOperationException("A batch table variable update/delete requires a rendered predicate.");
                         sql += SqlKeywords.Of(KeywordCase, " where ") + where;
@@ -3107,7 +3109,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                     {
                         var (with, select, _, maxRecursion) = _planner.RenderSource(source, provider, accumulator,
                             parameterNamePrefix: BatchParameterPrefix(i), allowRuntimeParameters: prepare,
-                            deferBulkBodyMaterialization: deferBulkBodyMaterialization, bulkCteSnapshots: bulkCteSnapshots);
+                            deferBulkBodyMaterialization: deferBulkBodyMaterialization, bulkCteSnapshots: bulkCteSnapshots,
+                            frozenCaptures: frozenCaptures);
                         sql = AppendMaxRecursionStmt(with + sql + " " + select, maxRecursion);
                     }
                 }
@@ -3125,7 +3128,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
                 var selectInto = SqlMutationBuilder.ResolveCreateTableAsInto(Dialect, quoteIdentifiers, createTableAs, keywordCase);
                 var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(createTableAs.Source, provider, accumulator, selectInto, BatchParameterPrefix(i),
-                    deferBulkBodyMaterialization: deferBulkBodyMaterialization, bulkCteSnapshots: bulkCteSnapshots);
+                    deferBulkBodyMaterialization: deferBulkBodyMaterialization, bulkCteSnapshots: bulkCteSnapshots,
+                    frozenCaptures: frozenCaptures);
                 var (ctasSql, _) = SqlMutationBuilder.MakeCreateTableAsSelect(Dialect, quoteIdentifiers, withSql, sourceSql, accumulator, createTableAs, keywordCase);
                 // Statement-local: the option must stay inside this step's string, before the batch joins steps.
                 sql = AppendMaxRecursionStmt(ctasSql, maxRecursionStmt);
@@ -3137,7 +3141,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                     capture.VariableName,
                     capture.ColumnDefinitions,
                     capture.Mutation.ReturningColumns ?? Array.Empty<IPropertyMetadata>());
-                (sql, var captureParameters) = BuildBatchMutationSql(capture.Mutation, provider, BatchParameterPrefix(i), captureInto);
+                (sql, var captureParameters) = BuildBatchMutationSql(capture.Mutation, provider, BatchParameterPrefix(i), captureInto, frozenCaptures);
                 accumulator.AddRange(captureParameters);
                 // One statement string: the declaration and the DML (with its OUTPUT ... INTO) run
                 // together, and the follow-up query of the batch reads the variable. No automatic
@@ -3195,7 +3199,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 else
                 {
                     using var render = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
-                    (sql, var mutationParameters) = BuildBatchMutationSql(mutation, provider, BatchParameterPrefix(i));
+                    (sql, var mutationParameters) = BuildBatchMutationSql(mutation, provider, BatchParameterPrefix(i), frozenCaptures: frozenCaptures);
                     accumulator.AddRange(mutationParameters);
                 }
             }
@@ -3251,7 +3255,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
                 var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(query, statementProvider, accumulator,
                     parameterNamePrefix: memberPrefix, allowRuntimeParameters: prepare,
-                    deferBulkBodyMaterialization: deferBulkBodyMaterialization, bulkCteSnapshots: bulkCteSnapshots);
+                    deferBulkBodyMaterialization: deferBulkBodyMaterialization, bulkCteSnapshots: bulkCteSnapshots,
+                    frozenCaptures: frozenCaptures);
                 if (generatedPrefix is not null)
                 {
                     for (var p = start; p < accumulator.Count; p++)
@@ -3742,7 +3747,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private (string Sql, List<Parameter> Parameters) BuildDeleteSql(DeleteCommand command)
         => BuildDeleteSql(command, new DefaultParameterProvider(), string.Empty);
 
-    private (string Sql, List<Parameter> Parameters) BuildDeleteSql(DeleteCommand command, IParameterProvider provider, string parameterNamePrefix, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null)
+    private (string Sql, List<Parameter> Parameters) BuildDeleteSql(DeleteCommand command, IParameterProvider provider, string parameterNamePrefix, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null, IReadOnlyDictionary<ParameterSlotKey, object?>? frozenCaptures = null)
     {
         command.EnsureAnalysis(CancellationToken.None);
         if (!Dialect.SupportsDelete)
@@ -3778,24 +3783,24 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 parameters, KeywordCase, provider, renderKind, lowering, captureInto, EntityMetadataProvider, RenderKeys);
         }
 
-        var (whereSql, _) = _planner.RenderPredicate(command.Condition, provider, parameters, parameterNamePrefix, lowering);
+        var (whereSql, _) = _planner.RenderPredicate(command.Condition, provider, parameters, parameterNamePrefix, lowering, frozenCaptures: frozenCaptures);
         return SqlMutationBuilder.MakeDelete(Dialect, QuoteIdentifiers, NamingConvention, command, whereSql, parameters, KeywordCase, provider, renderKind, lowering, captureInto, EntityMetadataProvider);
     }
 
     // Renders a side-effecting DML step of a batch with the batch's shared parameter provider, so its
     // placeholder names continue the batch-wide sequence and cannot collide with the other steps'. The
     // captured-member prefix keeps two DML steps that capture the same variable from colliding.
-    private (string Sql, List<Parameter> Parameters) BuildBatchMutationSql(MutationCommand command, IParameterProvider provider, string parameterNamePrefix, OutputIntoClause? captureInto = null)
+    private (string Sql, List<Parameter> Parameters) BuildBatchMutationSql(MutationCommand command, IParameterProvider provider, string parameterNamePrefix, OutputIntoClause? captureInto = null, IReadOnlyDictionary<ParameterSlotKey, object?>? frozenCaptures = null)
     {
         command.EnsureAnalysis(CancellationToken.None);
         return command switch
         {
-            InsertCommand insert => BuildInsertSql(insert, provider, parameterNamePrefix, MutationRenderKind.Batch, captureInto),
-            UpdateCommand update => BuildUpdateSql(update, provider, new List<Parameter>(), parameterNamePrefix, MutationRenderKind.Batch, captureInto),
-            MergeCommand merge => BuildMergeSql(merge, MutationRenderKind.Batch, captureInto, provider),
-            DeleteCommand delete => BuildDeleteSql(delete, provider, parameterNamePrefix, MutationRenderKind.Batch, captureInto),
-            UpdateJoinCommand updateJoin when captureInto is not null => _planner.RenderUpdateJoin(updateJoin, provider, captureInto, parameterNamePrefix),
-            DeleteJoinCommand deleteJoin when captureInto is not null => _planner.RenderDeleteJoin(deleteJoin, provider, captureInto, parameterNamePrefix),
+            InsertCommand insert => BuildInsertSql(insert, provider, parameterNamePrefix, MutationRenderKind.Batch, captureInto, frozenCaptures),
+            UpdateCommand update => BuildUpdateSql(update, provider, new List<Parameter>(), parameterNamePrefix, MutationRenderKind.Batch, captureInto, frozenCaptures),
+            MergeCommand merge => BuildMergeSql(merge, MutationRenderKind.Batch, captureInto, provider, frozenCaptures),
+            DeleteCommand delete => BuildDeleteSql(delete, provider, parameterNamePrefix, MutationRenderKind.Batch, captureInto, frozenCaptures),
+            UpdateJoinCommand updateJoin when captureInto is not null => _planner.RenderUpdateJoin(updateJoin, provider, captureInto, parameterNamePrefix, frozenCaptures),
+            DeleteJoinCommand deleteJoin when captureInto is not null => _planner.RenderDeleteJoin(deleteJoin, provider, captureInto, parameterNamePrefix, frozenCaptures),
             TruncateCommand truncate => BuildTruncateSql(truncate),
             _ => throw new NotSupportedException($"The mutation {command.GetType().Name} cannot be added to a batch."),
         };

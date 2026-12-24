@@ -615,8 +615,18 @@ internal sealed class InvocationSlotBinder
     /// The fresh command being executed, or <see langword="null"/> when only capture-backed sources are
     /// present. External sources (a raw-source parameter bag) read their current value from it.
     /// </param>
+    /// <param name="evaluatedPartitions">
+    /// The value-list partitions this call's shape evaluation already produced, keyed by capture
+    /// slot, or <see langword="null"/> when the caller evaluated none.
+    /// </param>
+    /// <param name="evaluatedLookups">
+    /// The lookup entries this call's shape evaluation already produced, keyed by capture slot,
+    /// or <see langword="null"/> when the caller evaluated none.
+    /// </param>
     /// <returns><see langword="true"/> when the slots matched and every value was written.</returns>
-    internal bool TryBind(ReadOnlySpan<object?> handles, object?[] values, QueryCommand? command = null)
+    internal bool TryBind(ReadOnlySpan<object?> handles, object?[] values, QueryCommand? command = null,
+        IReadOnlyDictionary<EvaluatedPartitionKey, InValuesPartition>? evaluatedPartitions = null,
+        IReadOnlyDictionary<EvaluatedPartitionKey, List<LookupEntry>>? evaluatedLookups = null)
     {
         if (handles.Length != _handleCount || values.Length != _parameterCount)
         {
@@ -677,9 +687,12 @@ internal sealed class InvocationSlotBinder
         foreach (var group in _groups)
             values[group.ParameterIndex] = group.Reader!(values[group.ParameterIndex]) ?? DBNull.Value;
 
+        // Round 6: per-key occurrence counters in group order, matching the planner's
+        // per-key occurrence assignment in site-evaluation order.
+        Dictionary<EvaluatedPartitionKey, int>? occurrences = null;
         foreach (var group in _valueListGroups)
         {
-            if (!TryBindValueList(group, handles, command, values))
+            if (!TryBindValueList(group, handles, command, values, evaluatedPartitions, evaluatedLookups, ref occurrences))
             {
                 Interlocked.Increment(ref _bindRejected);
                 return false;
@@ -757,8 +770,84 @@ internal sealed class InvocationSlotBinder
         => handles[index] is { } closure && closureType.IsInstanceOfType(closure);
 
     private bool TryBindValueList(
-        ValueListGroup group, ReadOnlySpan<object?> handles, QueryCommand? command, object?[] values)
+        ValueListGroup group, ReadOnlySpan<object?> handles, QueryCommand? command, object?[] values,
+        IReadOnlyDictionary<EvaluatedPartitionKey, InValuesPartition>? evaluatedPartitions,
+        IReadOnlyDictionary<EvaluatedPartitionKey, List<LookupEntry>>? evaluatedLookups,
+        ref Dictionary<EvaluatedPartitionKey, int>? occurrences)
     {
+        // #556 narrow-fix (a6): the shape evaluation of this very call already evaluated the
+        // captured collection into a partition (that read is what folded its length into the
+        // plan key). When the evaluated partition of this group is unambiguously available,
+        // bind from it instead of evaluating the source expression a second time. Groups
+        // without an evaluated partition (ambiguous slot lists, slot-free sources, callers
+        // that pass none) keep the source-evaluation path unchanged.
+        // Round 2 (556-A7-COMPUTED-COLLECTION-REREAD): a computed collection over exactly
+        // one capture slot (e.g. holder.List.ToArray()) resolves to that slot's evaluated
+        // partition the same way; its shape evaluation already produced the collection.
+        // Round 3 (556-COMPUTED-MULTISLOT-HIT): a computed collection over several capture
+        // slots (e.g. a.List.Concat(b.List)) resolves by its ordered slot list the same way;
+        // its shape evaluation already read every source once to fold the total length into
+        // the plan key, so the bind must not evaluate the expression a second time.
+        // Round 4 (556-COMPUTED-AMBIGUOUS-PARTITION-HIT): the key also carries the computed
+        // source's reader site identity, so two different computations over the same ordered
+        // slots (Concat vs Union in one predicate) resolve to their own partitions instead of
+        // both falling back to per-group evaluation.
+        // Round 6 (556-DUPLICATE-PARTITION-BOUNDARIES): groups sharing one full key resolve
+        // by per-key occurrence below, so identical computations and plain duplicates each
+        // bind their own site's partition (no first-partition substitution, no fallback).
+        EvaluatedPartitionKey? slotKey = null;
+        if (group.Binding.ComputedSource is null
+            && group.Binding.Source is { } sourceCapture)
+        {
+            slotKey = new EvaluatedPartitionKey(
+                new ParameterSlotKey(sourceCapture.ClosureType, sourceCapture.Path));
+        }
+        else if (group.Binding.ComputedSource is { } computedSource
+            && computedSource.Slots is { Length: > 0 } computedSlots
+            && computedSource.ReaderSiteKey is { } site)
+        {
+            var keys = new ParameterSlotKey[computedSlots.Length];
+            for (var i = 0; i < computedSlots.Length; i++)
+                keys[i] = new ParameterSlotKey(computedSlots[i].ClosureType, computedSlots[i].Path);
+            slotKey = new EvaluatedPartitionKey(keys, site);
+        }
+
+        // Round 6 (556-DUPLICATE-PARTITION-BOUNDARIES): groups sharing one full key bind
+        // their own site's partition by per-key occurrence (groups are processed in
+        // parameter order, sites were evaluated in predicate order).
+        if (slotKey is { } baseKey)
+        {
+            occurrences ??= [];
+            var occurrence = occurrences.GetValueOrDefault(baseKey);
+            occurrences[baseKey] = occurrence + 1;
+            var resolvedKey = baseKey.WithOccurrence(occurrence);
+            if (group.Binding.Kind == ValueListBindingKind.Lookup
+                && evaluatedLookups is not null
+                && evaluatedLookups.TryGetValue(resolvedKey, out var entries))
+            {
+                return TryBindLookupEntries(group, entries, values);
+            }
+
+            if (group.Binding.Kind != ValueListBindingKind.Lookup
+                && evaluatedPartitions is not null
+                && evaluatedPartitions.TryGetValue(resolvedKey, out var evaluated))
+            {
+                if (evaluated.Tuple is { } tuplePartition)
+                {
+                    if (group.Binding.Kind == ValueListBindingKind.Tuple)
+                        return TryBindTuplePartition(group, tuplePartition, values);
+                }
+                else if (group.Binding.Kind == ValueListBindingKind.Scalar)
+                {
+                    return TryBindScalar(group, evaluated.NonNull, values);
+                }
+                else if (group.Binding.Kind == ValueListBindingKind.Array)
+                {
+                    return TryBindArray(group, evaluated.NonNull, values);
+                }
+            }
+        }
+
         object? raw = null;
         if (group.Source is { } source)
         {
@@ -819,6 +908,11 @@ internal sealed class InvocationSlotBinder
         if (partition is not { } tuple)
             return false;
 
+        return TryBindTuplePartition(group, tuple, values);
+    }
+
+    private bool TryBindTuplePartition(ValueListGroup group, InValuesTuplePartition tuple, object?[] values)
+    {
         var indices = group.ParameterIndices;
         var position = 0;
         for (var pass = 0; pass < 2; pass++)
@@ -893,8 +987,10 @@ internal sealed class InvocationSlotBinder
     }
 
     private bool TryBindLookup(ValueListGroup group, object? raw, object?[] values)
+        => TryBindLookupEntries(group, DictionaryLookup.ToEntries(raw), values);
+
+    private bool TryBindLookupEntries(ValueListGroup group, List<LookupEntry> entries, object?[] values)
     {
-        var entries = DictionaryLookup.ToEntries(raw);
         var indices = group.ParameterIndices;
         if (entries.Count * 2 != indices.Length)
             return false;

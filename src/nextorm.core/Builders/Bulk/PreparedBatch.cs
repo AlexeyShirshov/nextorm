@@ -199,7 +199,7 @@ internal sealed class PreparedBatchPlan
         if (_deferredExecutor is null)
             return _plan.ToSql();
 
-        var plan = _deferredExecutor.RenderPreparedBatchExecution(_deferredSteps!);
+        var plan = _deferredExecutor.RenderPreparedBatchExecution(_deferredSteps!, _capturedValues);
         ApplyCapturedValues(plan);
         return plan.ToSql();
     }
@@ -247,7 +247,10 @@ internal sealed class PreparedBatchPlan
 
     private BatchPlan BindDeferred(object?[] parameters)
     {
-        var plan = _deferredExecutor!.RenderPreparedBatchExecution(_deferredSteps!);
+        // #556 (a11): pass the preparation-frozen captures into the per-execution render so
+        // a fixed capture is not read again only to be overwritten below; the deferred bulk
+        // source itself still materializes fresh on this execution.
+        var plan = _deferredExecutor!.RenderPreparedBatchExecution(_deferredSteps!, _capturedValues);
         ApplyCapturedValues(plan);
 
         var joinedParameterCount = 0;
