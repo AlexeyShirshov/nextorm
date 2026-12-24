@@ -219,9 +219,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="qln-001-mem"></a>[`QLN-001-MEM`](#qln-001-mem) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
-| <a id="qln-002-mem"></a>[`QLN-002-MEM`](#qln-002-mem) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
-| <a id="qln-003-mem"></a>[`QLN-003-MEM`](#qln-003-mem) | [LINQ `Join` on keys from two mapped sources](../features/index.md#qln-003) | [Compose with standard operators](../guide/41-linq-provider.md#compose-with-standard-operators) |
+| <a id="qln-001-mem"></a>[`QLN-001-MEM`](#qln-001-mem) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/38-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-002-mem"></a>[`QLN-002-MEM`](#qln-002-mem) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/38-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-003-mem"></a>[`QLN-003-MEM`](#qln-003-mem) | [LINQ `Join` on keys from two mapped sources](../features/index.md#qln-003) | [Compose with standard operators](../guide/38-linq-provider.md#compose-with-standard-operators) |
 
 ### Data contexts
 

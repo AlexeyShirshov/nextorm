@@ -558,7 +558,7 @@ var rows = await dataContext.From<Order>(b => b.Table("orders"))
 Вызовите `AsQueryable()` на билдере сопоставленного источника NextORM, чтобы
 использовать стандартный LINQ-провайдер без Entity Framework. Обзор провайдера,
 его корни и правила выполнения см. в разделе
-[LINQ-провайдер](41-linq-provider.md). Вызовите неиндексный
+[LINQ-провайдер](38-linq-provider.md). Вызовите неиндексный
 `Queryable.Select`; перед ним можно вызвать один или несколько неиндексных
 `Queryable.Where`:
 

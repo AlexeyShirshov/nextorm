@@ -20,16 +20,10 @@
       items:
         - name: Источники запроса
           href: guide/01-query-sources.md
-        - name: Запросы к индексу Valkey
-          href: guide/38-valkey-reader.md
-        - name: Запросы к локальным файлам CSV и Excel
-          href: guide/39-file-queries.md
-        - name: OData
-          href: guide/40-odata.md
         - name: Репозитории и контекст приложения
           href: guide/37-repositories.md
         - name: LINQ-провайдер (`IQueryable`-запросы)
-          href: guide/41-linq-provider.md
+          href: guide/38-linq-provider.md
         - name: Проекции
           href: guide/02-projections.md
         - name: Фильтрация (WHERE)

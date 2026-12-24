@@ -203,7 +203,7 @@ These shapes are rejected with `QueryPreparationException`:
 
 For Valkey Search, use a mapped scalar `NUMERIC` or single-valued `TAG` field as the key and
 `SqlFunctions.Sql.count()` as the aggregate. A comparison of the count in `SelectGroupHaving`
-has the same limits as [an explicit `Having` clause](../guide/38-valkey-reader.md#query-and-consistency-limits).
+has the same limits as [an explicit `Having` clause](../connecting-providers/valkey.md#query-and-consistency-limits).
 
 ### Relation to explicit `GroupBy`
 

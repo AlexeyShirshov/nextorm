@@ -122,8 +122,8 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="qln-001-mongo"></a>[`QLN-001-MONGO`](#qln-001-mongo) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
-| <a id="qln-002-mongo"></a>[`QLN-002-MONGO`](#qln-002-mongo) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-001-mongo"></a>[`QLN-001-MONGO`](#qln-001-mongo) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/38-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-002-mongo"></a>[`QLN-002-MONGO`](#qln-002-mongo) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/38-linq-provider.md#start-from-a-mapped-source) |
 
 ### Data contexts
 

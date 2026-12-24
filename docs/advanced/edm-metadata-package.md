@@ -63,7 +63,7 @@ destination, with no intermediate document string, and the destination is left o
 validated before the first byte is written, so a model error leaves the destination untouched.
 The parameterless `Generate()` returning a `string` remains as a convenience for callers that
 already hold the document as text. For the typical protocol use — streaming the document as
-`$metadata` from a web endpoint — see the [OData guide](../guide/40-odata.md).
+`$metadata` from a web endpoint — see the [OData guide](../connecting-providers/odata.md).
 
 ## Supply the model explicitly
 

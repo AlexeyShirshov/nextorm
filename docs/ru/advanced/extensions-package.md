@@ -203,7 +203,7 @@ public static class SelectGroupExtensions
 
 Для Valkey Search используйте сопоставленное скалярное поле `NUMERIC` или `TAG` с одним значением
 как ключ и `SqlFunctions.Sql.count()` как агрегат. Сравнение счётчика в `SelectGroupHaving`
-подчиняется тем же ограничениям, что и [обычный `Having`](../guide/38-valkey-reader.md#ограничения-запросов-и-согласованности).
+подчиняется тем же ограничениям, что и [обычный `Having`](../connecting-providers/valkey.md#ограничения-запросов-и-согласованности).
 
 ### Связь с явным `GroupBy`
 

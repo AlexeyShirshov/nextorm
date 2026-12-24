@@ -41,7 +41,7 @@ This page explains why particular forms are unavailable or restricted.
 ### NextORM limitations
 
 The [Valkey provider](../connecting-providers/valkey.md) is read-only and
-doesn't use SQL. See [Query a Valkey index](../guide/38-valkey-reader.md)
+doesn't use SQL. See [Query a Valkey index](../connecting-providers/valkey.md)
 for its query, numeric precision, and consistency limits.
 
 These restrictions describe the APIs, SQL translation, and provider implementations that NextORM ships:

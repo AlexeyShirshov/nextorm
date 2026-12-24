@@ -149,7 +149,7 @@ ordering or paging rather than replacing it.
 
 Pass a `resultSelector` such as `(document, distance) => new { document.Id, Distance = distance }`
 to select only the fields you need. For indexed document queries, see
-[Valkey vector search](38-valkey-reader.md).
+[Valkey vector search](../connecting-providers/valkey.md).
 
 For a scalar distance in an ordinary projection, use the SQL marker
 `SqlFunctions.VectorDistance(left, right, metric)`. It returns a nullable distance and is translated by
@@ -222,7 +222,7 @@ The table summarizes exact and approximate behavior for each provider:
 |---|---|---|
 | PostgreSQL | Uses pgvector distance functions to order the filtered rows by the selected distance. This is exact nearest-neighbor search; the function ordering is not eligible for HNSW/IVFFlat distance-operator indexes. | Uses the matching pgvector distance operator (`<=>`, `<->`, or `<#>`). This makes the query eligible for a matching HNSW or IVFFlat index, but the PostgreSQL planner decides whether to use it. |
 | SQL Server | Uses `VECTOR_DISTANCE` and orders by the selected distance. The caller must declare SQL Server major version 17 or later; nextorm does not probe the engine. | Uses the explicitly configured `VECTOR_SEARCH` grammar. Requires the database preview feature and a matching DiskANN index; see [SQL Server approximate-search requirements](#sql-server-approximate-search-requirements). |
-| [Valkey Search](38-valkey-reader.md) | Uses KNN on a mapped `FLOAT32` vector field with a `FLAT` index and the requested metric. | Uses KNN on a mapped `FLOAT32` vector field with an `HNSW` index and the requested metric. |
+| [Valkey Search](../connecting-providers/valkey.md) | Uses KNN on a mapped `FLOAT32` vector field with a `FLAT` index and the requested metric. | Uses KNN on a mapped `FLOAT32` vector field with an `HNSW` index and the requested metric. |
 | Other providers | Not supported. | Not supported. |
 
 The SQL Server version declaration is a library capability gate, not proof that the connected engine

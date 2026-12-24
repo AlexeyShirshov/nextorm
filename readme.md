@@ -34,11 +34,11 @@ without requiring an entity class.
   (`--dry-run`, `--snapshot-only`, sharded buckets); no database connection is needed to generate
   them, and you apply the SQL with goose. See
   [Schema migrations from C# models](https://alexeyshirshov.github.io/nextorm/migrations/).
-* **LINQ expressions** — [query through standard `Queryable` operators](https://alexeyshirshov.github.io/nextorm/guide/41-linq-provider.html)
+* **LINQ expressions** — [query through standard `Queryable` operators](https://alexeyshirshov.github.io/nextorm/guide/38-linq-provider.html)
   with `AsQueryable()` (repositories are `IQueryable<T>` sources too): filtering, projections,
   joins, grouping and set operations execute as Nextorm query commands, and unsupported shapes are
   refused instead of falling back to LINQ to Objects.
-* **OData v4** — [query OData services](https://alexeyshirshov.github.io/nextorm/guide/40-odata.html)
+* **OData v4** — [query OData services](https://alexeyshirshov.github.io/nextorm/connecting-providers/odata.html)
   with the same query API via [`nextorm.odata`](https://www.nuget.org/packages/nextorm.odata):
   filters, projections, paging, navigation expansions and search are sent to the service. Generate
   models from `$metadata` with [`nextorm.edm`](https://www.nuget.org/packages/nextorm.edm).
@@ -54,7 +54,7 @@ without requiring an entity class.
   to tables or schemas across database servers.
 * **Vector search** — use the same [`VectorSearch` API](https://alexeyshirshov.github.io/nextorm/guide/36-ai-and-vector-search.html)
   for nearest-neighbor queries on PostgreSQL with pgvector, SQL Server 2025+, and
-  [Valkey Search](https://alexeyshirshov.github.io/nextorm/guide/38-valkey-reader.html#find-the-nearest-vectors).
+  [Valkey Search](https://alexeyshirshov.github.io/nextorm/connecting-providers/valkey.html#find-the-nearest-vectors).
   Valkey reads from an existing vector index. Exact and approximate search depend on the provider
   and index setup.
 * **Security audit and access control** — [entity-level CRUD authorization](https://alexeyshirshov.github.io/nextorm/advanced/entity-access.html)

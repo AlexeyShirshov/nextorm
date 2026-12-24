@@ -427,9 +427,9 @@ FTS5.
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="qln-001-sqlite"></a>[`QLN-001-SQLITE`](#qln-001-sqlite) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
-| <a id="qln-002-sqlite"></a>[`QLN-002-SQLITE`](#qln-002-sqlite) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
-| <a id="qln-003-sqlite"></a>[`QLN-003-SQLITE`](#qln-003-sqlite) | [LINQ `Join` по ключам двух сопоставленных источников](../features/index.md#qln-003) | [Составляйте запрос стандартными операторами](../guide/41-linq-provider.md#составляйте-запрос-стандартными-операторами) |
+| <a id="qln-001-sqlite"></a>[`QLN-001-SQLITE`](#qln-001-sqlite) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/38-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-002-sqlite"></a>[`QLN-002-SQLITE`](#qln-002-sqlite) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/38-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-003-sqlite"></a>[`QLN-003-SQLITE`](#qln-003-sqlite) | [LINQ `Join` по ключам двух сопоставленных источников](../features/index.md#qln-003) | [Составляйте запрос стандартными операторами](../guide/38-linq-provider.md#составляйте-запрос-стандартными-операторами) |
 
 ### SQL в запросах
 
