@@ -85,6 +85,42 @@ In ordinary migrations, use the same property hint for a column or entity hint f
 
 Use the generated SQL with a database version that supports the emitted rename syntax. Before applying it, check external dependencies such as views, triggers, and application SQL; the generator does not rewrite those definitions. Removal and mixed bucket migrations do not apply explicit renames. A saved target snapshot records the hint so it does not produce another rename during generation. A new Initial migration creates the current names directly. These rules do not make the generated SQL safe to apply twice.
 
+## Repeat-safe nullable column additions on PostgreSQL (opt-in)
+
+By default, generation emits unconditional SQL and applying the same migration twice fails on the existing object. For one specific case you can opt in to repeat-safe generation: set `Idempotent = true` on `MigrationToolSettings` in your design-time factory (ordinary mode), or call `PostgresMigrationHistory.GenerateIdempotent` from your own generator program.
+
+The generated statement for adding an ordinary nullable column to an existing PostgreSQL table checks the current definition in the database catalog before acting:
+
+- the column is absent: it is added with the required type and nullability, and existing rows are preserved;
+- the column already exists with a compatible definition (same canonical type including any type modifier, nullable, no default, identity or generated expression): the statement succeeds without recreating the column or changing its values;
+- a column with the same name but an incompatible definition already exists: the statement fails with a conflict diagnostic, and neither the column nor its data is changed.
+
+The option changes nothing else: generation stays offline, the snapshot and SQL/snapshot history contracts are the same as ordinary generation, Goose history is not modified automatically, and `--snapshot-only` is unaffected because it emits no SQL. Without the opt-in, the generated SQL is exactly as before. The generated statement is wrapped in Goose `-- +goose StatementBegin` / `-- +goose StatementEnd` annotations, so Goose applies the whole block as one statement instead of splitting it at the semicolons inside.
+
+The opt-in currently covers only that one operation. Everything else is refused at generation time with an explicit error instead of silently emitting unguarded SQL: other providers, sharded bucket modes, initial or new-table creation, required or key columns, removals (including combining the opt-in with `RemoveObjects`), and foreign keys. Defaults, computed columns, backfills, extra constraints, type changes, a Down section, and index DDL remain outside this opt-in; use a manual migration for them.
+
+### Repeat-safe simple index additions on PostgreSQL (opt-in)
+
+From your own generator program (there is no CLI switch for this, just as for explicit foreign keys), you can also ask for one ordinary, non-unique, single-column index in the Up direction by calling `PostgresMigrationHistory.GenerateIdempotentWithIndex` with a `PostgresMigrationIndex` expressed using physical identifiers (index name, schema, table, column). For example, to add `ix_stock_note` on `public.stock(note)` as migration 002 after the nullable-column migration 001 above:
+
+```csharp
+var index = new PostgresMigrationIndex("ix_stock_note", "public", "stock", "note");
+var next = PostgresMigrationHistory.GenerateIdempotentWithIndex(
+    options, migrations, snapshots, index, typeof(Stock));
+```
+
+The generated statement checks the current catalog definition before acting, exactly like the column guard:
+
+- no object occupies the index name: the index is created with the required definition (single-column `btree` index on the named table and column, non-unique);
+- an object with that name already exists with a compatible definition (same table and single key column, `btree`, non-unique and non-primary, valid, no predicate or expression, default ordering): the statement succeeds without recreating it or changing any data;
+- an object with that name exists with an incompatible definition (for example a unique index, an index on a different column, or an expression/predicate index): the statement fails with a conflict diagnostic, and neither the object nor any data is changed.
+
+The recorded index becomes part of the target snapshot (`Indexes`), so generating again for the same models returns no migration, and later ordinary, idempotent-column or removal migrations preserve it (a removal that drops its table or column drops the record with the object). Everything outside this slice is still refused at generation time instead of silently emitting unguarded SQL: initial or new tables, required or key columns, expression, predicate, unique or multi-column indexes, Down for any other operation, foreign keys, removals combined with the opt-in, other providers, and sharded modes. The default (no opt-in) generation is unchanged and never emits index DDL.
+
+A migration that adds only the index also carries an explicit, guarded Down section for that index only, wrapped in the same Goose `StatementBegin`/`StatementEnd` annotations. Running that Down explicitly (`goose down` for this migration; it is not part of automatic replay) drops only the target index when its current catalog definition is still compatible (including a default operator class and the column's collation), leaving the table, the earlier nullable column, all values and every other object — including a differently named index left over from an earlier version of the migration — unchanged, and Goose records the rollback of exactly this migration. If the target index is already absent, the Down succeeds as a no-op without changing schema or data, and Goose still records that this Down executed. If an incompatible object occupies the target name in the target schema, the Down fails with the conflict diagnostic, neither drops nor replaces that object, changes no data and records no successful rollback. This Down is not automatic cleanup of old effects and promises no broader Down: it never drops the column or table from earlier migrations. A migration combining the column and index remains Up-only. Generation never resets the Goose journal.
+
+Replay after fixing a migration works as follows, and only in a disposable development or test database. Suppose the original 002 created a differently named index, the fixed 002 above creates `ix_stock_note`, and you reset both Goose journal entries explicitly (`DELETE FROM goose_db_version WHERE version_id IN (1, 2) AND is_applied = true`) and run `goose up` again: migration 001 is accepted without recreating the column or changing its values, the fixed 002 creates the target index, and the old index from the original 002 **remains** — it is not removed automatically and is not counted as the target index. Generation never resets the Goose journal for you. If that leftover index is unwanted, drop it yourself with a separate explicit dev-only action (for example `DROP INDEX`) after replay; if the old effect occupies the target index name incompatibly, the fixed migration fails with the conflict diagnostic above and no Goose success is recorded, so resolve that drift manually in dev before replaying. Never reset the Goose journal in production: ship a new forward migration there instead.
+
 ## Write your own generator program instead
 
 Use the CLI for ordinary and sharded migrations. Write a console program if your build or deployment pipeline needs to handle the generated artifacts itself, or if you need explicit foreign-key or empty-table generation that the CLI does not expose.

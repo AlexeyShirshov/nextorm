@@ -86,6 +86,43 @@ public sealed class MigrationToolTests
     }
 
     [Fact]
+    public void Postgres_idempotent_opt_in_generates_guarded_nullable_addition_in_ordinary_mode()
+    {
+        using var history = new TemporaryHistory();
+        history.UseModels([typeof(PostgresInventoryBase)], removeObjects: false, MigrationProviderKind.Postgres);
+        var (initialExit, _, initialStderr) = RunTool();
+        initialExit.Should().Be(0, initialStderr);
+
+        history.UseModels([typeof(PostgresInventoryExpanded)], removeObjects: false, MigrationProviderKind.Postgres, idempotent: true);
+        var (exit, stdout, stderr) = RunTool();
+        exit.Should().Be(0, stderr);
+        stdout.Should().Contain("Generated version 2");
+        var sql = File.ReadAllText(history.Sql("00002_migration.sql"));
+        sql.Should().Contain("DO $nextorm_idempotent$")
+            .And.Contain("format_type(a.atttypid, a.atttypmod) = 'text'")
+            .And.Contain("NextORM idempotent migration conflict")
+            .And.Contain("ALTER TABLE \"public\".\"inventory\" ADD COLUMN \"note\" text;");
+
+        var (againExit, againStdout, againStderr) = RunTool();
+        againExit.Should().Be(0, againStderr);
+        againStdout.Should().Contain("No schema changes");
+        Directory.GetFiles(history.MigrationDirectory, "*.sql").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Idempotent_opt_in_for_sqlite_provider_is_explicit_error_without_sql()
+    {
+        using var history = new TemporaryHistory();
+        history.UseModels([typeof(Inventory)], removeObjects: false, MigrationProviderKind.Sqlite, idempotent: true);
+
+        var (exit, _, stderr) = RunTool();
+        exit.Should().Be(1);
+        stderr.Should().Contain("Idempotent").And.Contain("PostgreSQL").And.Contain("unsupported");
+        Directory.Exists(history.MigrationDirectory).Should().BeFalse();
+        Directory.Exists(history.SnapshotDirectory).Should().BeFalse();
+    }
+
+    [Fact]
     public void Missing_assembly_file_exits_with_error()
     {
         var (exit, _, stderr) = RunTool(assemblyPath: "/nonexistent/YourApp.dll");
@@ -222,13 +259,14 @@ public sealed class MigrationToolTests
 
         public void UseModels(params Type[] models) => UseModels(models, removeObjects: false);
 
-        public void UseModels(Type[] models, bool removeObjects, MigrationProviderKind provider = MigrationProviderKind.Sqlite)
+        public void UseModels(Type[] models, bool removeObjects, MigrationProviderKind provider = MigrationProviderKind.Sqlite, bool idempotent = false)
         {
             TestFactory.MigrationDirectory = MigrationDirectory;
             TestFactory.SnapshotDirectory = SnapshotDirectory;
             TestFactory.Models = models;
             TestFactory.RemoveObjects = removeObjects;
             TestFactory.Provider = provider;
+            TestFactory.Idempotent = idempotent;
         }
 
         public string Sql(string name) => Path.Combine(MigrationDirectory, name);
@@ -251,10 +289,12 @@ public sealed class TestFactory : IMigrationDesignTimeFactory
 
     public static MigrationProviderKind Provider { get; set; } = MigrationProviderKind.Sqlite;
 
+    public static bool Idempotent { get; set; }
+
     public MigrationDesignTime CreateMigrationDesignTime() => new(
         new DataContextBuilder(),
         Models,
-        new MigrationToolSettings(Provider, MigrationDirectory, SnapshotDirectory, RemoveObjects));
+        new MigrationToolSettings(Provider, MigrationDirectory, SnapshotDirectory, RemoveObjects) { Idempotent = Idempotent });
 }
 
 [Table("inventory")]
@@ -262,6 +302,23 @@ public sealed class Inventory
 {
     [Column("quantity")]
     public int Quantity { get; set; }
+}
+
+[Table("inventory")]
+public sealed class PostgresInventoryBase
+{
+    [Column("quantity")]
+    public int Quantity { get; set; }
+}
+
+[Table("inventory")]
+public sealed class PostgresInventoryExpanded
+{
+    [Column("quantity")]
+    public int Quantity { get; set; }
+
+    [Column("note")]
+    public string? Note { get; set; }
 }
 
 [Table("audit_log")]
@@ -300,6 +357,14 @@ public sealed class MigrationDesignTimeValidationTests
     {
         FluentActions.Invoking(() => new MigrationDesignTime(new DataContextBuilder(), [], ValidSettings))
             .Should().Throw<ArgumentException>().WithParameterName("models");
+    }
+
+    [Fact]
+    public void Idempotent_opt_in_defaults_to_off_and_can_be_enabled_explicitly()
+    {
+        ValidSettings.Idempotent.Should().BeFalse();
+        new MigrationToolSettings(MigrationProviderKind.Postgres, "migrations", "snapshots") { Idempotent = true }
+            .Idempotent.Should().BeTrue();
     }
 
     [Theory]
