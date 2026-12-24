@@ -847,7 +847,7 @@ internal readonly struct SqlBuilder
                     }
 
                     var (needAliasForColumn, column) = SqlSourceRenderer.MakeColumn(
-                        in _ctx, item, entityType, dontNeedAlias, renameAware: true, selectList: true,
+                        in _ctx, item, entityType, !needAlias, renameAware: true, selectList: true,
                         bridgeVectorToText: selectInto is null
                             && !_ctx.RequireDerivedScalarOutputName
                             && !_ctx.SuppressCtes);

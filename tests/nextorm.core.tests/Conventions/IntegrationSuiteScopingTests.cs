@@ -50,6 +50,9 @@ public sealed class IntegrationSuiteScopingTests
         // in-process one, so an explicit SQLite context is database evidence by itself.
         "SqliteDataContext",
         "SqliteDataContextOptionsBuilderExtensions",
+        // Likewise an explicit libSQL context: the libSQL classes own a sqld fixture
+        // (NEXTORM_LIBSQL_DIRECT) with no ITestProvider container suite, so the context is evidence.
+        "LibSqlDataContext",
     };
 
     private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Latest);
