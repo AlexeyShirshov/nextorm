@@ -194,7 +194,7 @@ For queries and regular mutations, omit the variant when the resolver already se
 `CreateMergeBuilder` resolves the variant from the entity **type**. For a sharded merge, pass the
 bucket variant explicitly.
 
-## Run a batch for explicit SQLite variants
+## Run a batch for explicit variants
 
 Use a SQLite context for this synchronous example. Pass the variants to the batch rather than
 attaching a variant to each step:
@@ -213,17 +213,17 @@ reads an existing table. On PostgreSQL, if the registered query directly reads a
 `AsTempTable()` source as shown in the linked example, the batch drops and recreates that
 variant's temporary table before reading it. SQL passed to `Raw`
 isn't rewritten or isolated from other statements on that connection. For a complete example with
-temporary state and cleanup, see [Run one declaration for several SQLite variants](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
+temporary state and cleanup, see [Run one declaration for several mapping variants](25-sql-batch.md#run-one-declaration-for-several-mapping-variants).
 
 On MySQL and MariaDB, use the same `ExecuteVariantBatch` entry with `Create` for managed temporary
 tables. Each variant gets a separate internal name and its own bound values in the group's
 shared session. SQL passed to `Raw` doesn't resolve the managed name or isolate its effects.
-See the [managed temporary-table example](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
+See the [managed temporary-table example](25-sql-batch.md#run-one-declaration-for-several-mapping-variants).
 
 For SQLite and PostgreSQL, `CreateView` uses a distinct internal view name per variant in the group's shared
 session. Use `Read` and `Drop` with the same logical name. Bound parameters are allowed in the
 read, not in the view definition. `Raw` does not resolve the managed name or isolate its own
-effects. See the [managed view example and PostgreSQL notes](25-sql-batch.md#read-a-managed-temporary-view-in-a-sqlite-variant-batch).
+effects. See the [managed view example and PostgreSQL notes](25-sql-batch.md#read-a-managed-temporary-view-in-a-variant-batch).
 
 On PostgreSQL, build `AsTempTable()` from a query scoped by `batch.From<T>()`
 inside the declaration, then use `context.From(source)` without specifying the

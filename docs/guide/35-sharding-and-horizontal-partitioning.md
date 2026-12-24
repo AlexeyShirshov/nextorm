@@ -580,14 +580,14 @@ read described here also uses a separate internal name for each variant.
 For MySQL and MariaDB, the same manual and selected-`AcrossBuckets` read calls use the common
 batch planner and executor when buckets 3 and 5 share a shard connection. Each call sends one
 joined SQL command in that session. To manage a temporary table, use the manual
-[`Create` declaration](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
+[`Create` declaration](25-sql-batch.md#run-one-declaration-for-several-mapping-variants).
 The table's internal name is isolated; `Raw` effects remain in the shared session.
 
 For a SQLite or PostgreSQL group's managed temporary view, use `CreateView`, `Read`, and `Drop` in the manual
 `ExecuteVariantBatch` entry. The group's connection stays the same; distinct internal names
 isolate the views. `Raw` runs in that session and its effects are not isolated. The definition
 does not take bound parameters. For PostgreSQL, the compatible group uses one native batch on one
-connection. See the [managed view example](25-sql-batch.md#read-a-managed-temporary-view-in-a-sqlite-variant-batch).
+connection. See the [managed view example](25-sql-batch.md#read-a-managed-temporary-view-in-a-variant-batch).
 
 On PostgreSQL, a direct read of a deferred `AsTempTable()` source declared
 inside the variant batch keeps its drop, creation, and read on the same

@@ -406,7 +406,7 @@ fails without replacing it.
 
 ## Raw steps
 
-In an ordinary batch built with `CreateBatchBuilder()`, put `Raw(sql)` and other side-effecting steps before the first result-bearing `Query` or `AddQuery`. Adding a `Raw` step after either query throws `InvalidOperationException`, and a batch of `Raw` steps alone is rejected. `Raw` runs verbatim in that batch's session: it doesn't rewrite placeholders or bind parameters. Pass only trusted SQL. For the ordering and session scope of `Raw` in the explicit variant mode, see [Run one declaration for several SQLite variants](#run-one-declaration-for-several-sqlite-variants).
+In an ordinary batch built with `CreateBatchBuilder()`, put `Raw(sql)` and other side-effecting steps before the first result-bearing `Query` or `AddQuery`. Adding a `Raw` step after either query throws `InvalidOperationException`, and a batch of `Raw` steps alone is rejected. `Raw` runs verbatim in that batch's session: it doesn't rewrite placeholders or bind parameters. Pass only trusted SQL. For the ordering and session scope of `Raw` in the explicit variant mode, see [Run one declaration for several mapping variants](#run-one-declaration-for-several-mapping-variants).
 
 `Raw` participates in `ToSql()`, and in the multi-result `AddQuery`/`Execute` form it is one of the side-effecting steps that precede the queries. For `INSERT … EXEC` with bound parameters, see [Read procedure results through a typed temporary table](#read-procedure-results-through-a-typed-temporary-table).
 
@@ -521,14 +521,14 @@ shard connection. The mapping variant selects each bucket's table or schema and 
 names; each bucket keeps its own result set. If the group can't be batched, the reads run separately. See
 [Fan-out execution and parallelism](35-sharding-and-horizontal-partitioning.md#execution-and-parallelism).
 
-### Run one declaration for several SQLite variants
+### Run one declaration for several mapping variants
 
-Use `ExecuteVariantBatch` for a synchronous SQLite batch. Declare the chain once. NextORM groups
+Use `ExecuteVariantBatch` to run one declaration for several mapping variants. Declare the chain once. NextORM groups
 variants by connection and executes one physical batch in one session per group. A call can use
 one group or several. Groups on different connections can run
 in parallel; steps within each variant run in declaration order. There is no global execution
 order or transaction across connections. NextORM buffers result sets in the order you
-supply the variants. In this example, `SeedRow` maps to a source with an integer `Value` column,
+supply the variants. In this SQLite example, `SeedRow` maps to a source with an integer `Value` column,
 and `audit` already exists on the execution connection:
 
 ```csharp
@@ -561,7 +561,7 @@ tables use distinct internal names in one session. The group uses one joined SQL
 the variant sources and `audit` visible on that connection. `Raw` runs verbatim; it cannot
 resolve the managed name `work`, and its writes to `audit` are not isolated by variant.
 
-### Read a managed temporary view in a SQLite variant batch
+### Read a managed temporary view in a variant batch
 
 Use `CreateView`, `Read`, and `Drop` to keep a temporary view in the same physical batch as the
 steps that use it. In this example, `Order` is mapped by variant and both variants resolve to the
