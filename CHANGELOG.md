@@ -1,5 +1,45 @@
 # Release notes
 
+## 1.2.3
+
+Nextorm 1.2.3 adds typed write fan-out over shard buckets: a typed
+`UPDATE` and a mixed-bucket insert now run over all or selected
+buckets in one call, returning one result per bucket. It also fixes
+Valkey `SelectGroup` materialization and OData filter generation for
+string/numeric comparisons, and expands live provider test coverage
+(#620–#627). Packages target .NET 10 and .NET 11.
+
+### Added
+
+- **Typed UPDATE fan-out across buckets.** `UpdateBuilder<TEntity>.AcrossBuckets()`
+  and `ShardQuery<TEntity>.CreateUpdateBuilder()` return a
+  `ShardUpdateBuilder<TEntity>` that runs the defined update once per
+  bucket and returns the affected-row counts in bucket order
+  (`Buckets` lists the covered buckets; `ToSql()` renders the
+  per-bucket statements without executing them). Buckets that share a
+  physical shard run sequentially on that shard's connection; different
+  shards run in parallel up to the limit. There is no cross-shard
+  atomicity. See [Update rows across buckets](docs/guide/35-sharding-and-horizontal-partitioning.md#update-rows-across-buckets)
+  ([#637](https://github.com/AlexeyShirshov/nextorm/issues/637)).
+- **Mixed-bucket insert in one call.** `InsertBuilder<TEntity>.ValuesAcrossBuckets(rows)`
+  groups the rows by bucket itself, and `InsertAcrossBuckets(...)` /
+  `InsertAcrossBucketsAsync(...)` execute one `INSERT` per bucket and
+  return the total number of inserted rows. See
+  [Insert statement](docs/guide/17-insert-statement.md#sharded-entities)
+  ([#638](https://github.com/AlexeyShirshov/nextorm/issues/638)).
+
+### Fixed
+
+- **Valkey `SelectGroup` with a Convert grouping key.** Grouping keys
+  wrapped in an object `Convert` are unwrapped before aggregation, and
+  `FT.AGGREGATE` plain-field outputs are resolved by storage path, so
+  group-key materialization no longer fails
+  ([#645](https://github.com/AlexeyShirshov/nextorm/issues/645),
+  [#646](https://github.com/AlexeyShirshov/nextorm/issues/646)).
+- **OData filter generation for string/numeric comparisons.** `$filter`
+  generation now renders the correct comparisons over string and
+  numeric columns ([#627](https://github.com/AlexeyShirshov/nextorm/issues/627)).
+
 ## 1.2.2
 
 Nextorm 1.2.2 is a maintenance release. It fixes MERGE expression
