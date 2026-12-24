@@ -774,3 +774,11 @@ available:
   `First`, `Single`, `Last`, `ElementAt`, and their `OrDefault` variants
   limit the outer rows in SQL before reading matches. Specify an order
   for `Last` and `ElementAt`.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QCC-003`](../features/index.md#qcc-003) | `Select` projection of mapped properties |

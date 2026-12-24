@@ -4,6 +4,8 @@
   href: getting-started/
 - name: Query guide
   href: guide/
+- name: Features
+  href: features/
 - name: Provider configuration
   href: connecting-providers/
 - name: Relationships

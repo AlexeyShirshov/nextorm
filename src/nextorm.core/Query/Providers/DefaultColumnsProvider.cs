@@ -92,6 +92,19 @@ public class DefaultColumnsProvider : IColumnsProvider, IOuterSlotSourceRegistry
     }
 
     /// <summary>
+    /// Binds <paramref name="parameter"/> to the most recently added source by occurrence identity,
+    /// for the denoting lambda parameters of a command whose <c>FROM</c> source was just registered
+    /// (its sorting and projection parameters; the condition parameter binds through the source registration
+    /// itself). Alias resolution for those parameters
+    /// then binds by reference instead of by CLR type, so an outer-reference marker rooted at a
+    /// parent-row parameter of a nested command resolves to that parent source even when an enclosing
+    /// command reads the same entity type. Call only immediately after the command's own source was
+    /// added, while that entry is still the last one.
+    /// </summary>
+    internal void BindSourceParameter(ParameterExpression parameter)
+        => _paramSources[parameter] = _list.Count - 1;
+
+    /// <summary>
     /// Registers a derived-table source bound to <paramref name="sourceParameter"/>, so an enclosing
     /// select list of the same command can resolve that occurrence's alias by identity. Unlike a
     /// physical source the derived table keeps its own result columns; only the occurrence binding is

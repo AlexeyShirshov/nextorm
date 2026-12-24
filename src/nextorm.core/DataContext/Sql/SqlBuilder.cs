@@ -38,6 +38,53 @@ internal readonly struct SqlBuilder
     internal string? MakeKeySelection(QueryCommand cmd, string keyProjection)
         => MakeSelectCore(cmd, null, keyProjection);
 
+    /// <summary>
+    /// The output name a derived-table body declares for a slot-tagged expansion item: the
+    /// property name for a renamed column, otherwise the physical column name — with later
+    /// duplicates of the same implicit name suffixed uniquely (<c>&lt;name&gt;_&lt;slot+1&gt;</c>),
+    /// mirroring the de-duplication the derived-body render applies to its select list.
+    /// </summary>
+    private static string DerivedOutputName(SelectExpression[] items, SelectExpression target)
+    {
+        string Implicit(SelectExpression item)
+            => item.PropertyName is not null
+                && item.PhysicalColumnName is not null
+                && !string.Equals(item.PropertyName, item.PhysicalColumnName, StringComparison.OrdinalIgnoreCase)
+                ? item.PropertyName
+                : (item.PhysicalColumnName ?? item.PropertyName ?? item.OutputName)!;
+
+        if (target.ProjectionItem is null)
+            return Implicit(target);
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items)
+        {
+            if (item.ProjectionItem is null)
+                continue;
+
+            var outputName = Implicit(item);
+            if (ReferenceEquals(item, target))
+            {
+                if (!seen.Contains(outputName))
+                    return outputName;
+
+                var unique = $"{outputName}_{target.ProjectionItem.Slot + 1}";
+                while (seen.Contains(unique))
+                    unique = $"{unique}_{target.ProjectionItem.Slot + 1}";
+                return unique;
+            }
+
+            if (!seen.Add(outputName))
+            {
+                var unique = $"{outputName}_{item.ProjectionItem.Slot + 1}";
+                while (!seen.Add(unique))
+                    unique = $"{unique}_{item.ProjectionItem.Slot + 1}";
+            }
+        }
+
+        return Implicit(target);
+    }
+
     private string? MakeSelectCore(QueryCommand cmd, string? selectInto, string? keyProjection)
     {
         if (cmd.Components is { Count: > 0 } components)
@@ -89,6 +136,7 @@ internal readonly struct SqlBuilder
         // visited (they would be evaluated by a later translation step). A subquery is preflighted by
         // its own MakeSelect, so the walk stops at nested lambdas.
         SqlServerFunctionRefusals.ValidateCommand(cmd);
+        var sqlServerAggregateLift = CreateSqlServerAggregateLift(cmd);
 
         // A keyed set operation (#510) refuses per-parent paging on either operand (the guard in
         // MakeKeyedSetSelect). The per-parent lowering below runs before that guard and would
@@ -136,6 +184,7 @@ internal readonly struct SqlBuilder
         // and the two leading inserts below relocate those spans to their final statement offsets.
         var capture = _ctx.Capture;
         var root = capture is null ? null : new SqlParameterTemplateRecorder();
+        var aggregateLiftJoinEnd = -1;
 
         // Select-list expressions are rendered into their own builder (SqlSourceRenderer.MakeColumn) and
         // inserted at the head of the statement afterwards. Their placeholder occurrences therefore live
@@ -270,7 +319,30 @@ internal readonly struct SqlBuilder
                         throw new NotSupportedException($"The FOR SYSTEM_TIME {temporal.Kind} clause is not supported by this SQL dialect");
                 }
 
-                var fromStr = SqlSourceRenderer.MakeFrom(in fromCtx, from, new FromRenderOptions(needAlias, entityType, hasJoins, cmd.TableHints, cmd.Temporal, cmd.IndexHints, cmd.IndexHintKind, scopeHints, GlobalLock: cmd.RowLock), out fromAlias);
+                // Sorting-key and projection parameters denote this FROM source just like the
+                // condition parameter: a nested subquery inside a sorting key or the projection
+                // (for example a correlated Count inside an aggregate selector) references that
+                // parameter as its parent outer row, so it must bind by occurrence identity to
+                // this source instead of resolving by type against the first same-typed (root)
+                // source.
+                List<ParameterExpression>? additionalParameters = null;
+                if (cmd.Sorting is { Length: > 0 } sortingKeys)
+                {
+                    for (var i = 0; i < sortingKeys.Length; i++)
+                    {
+                        if (sortingKeys[i].SortExpression is LambdaExpression sortLambda
+                            && sortLambda.Parameters.Count == 1
+                            && sortLambda.Parameters[0].Type == entityType)
+                            (additionalParameters ??= []).Add(sortLambda.Parameters[0]);
+                    }
+                }
+
+                if (cmd.ProjectionExpression is LambdaExpression projection
+                    && projection.Parameters.Count == 1
+                    && projection.Parameters[0].Type == entityType)
+                    (additionalParameters ??= []).Add(projection.Parameters[0]);
+
+                var fromStr = SqlSourceRenderer.MakeFrom(in fromCtx, from, new FromRenderOptions(needAlias, entityType, hasJoins, cmd.TableHints, cmd.Temporal, cmd.IndexHints, cmd.IndexHintKind, scopeHints, SourceParameter: cmd.PreparedCondition is LambdaExpression condition && condition.Parameters.Count == 1 ? condition.Parameters[0] : null, GlobalLock: cmd.RowLock, AdditionalSourceParameters: additionalParameters), out fromAlias);
                 if (!_ctx.ParamMode)
                 {
                     sqlBuilder!.Append(SqlText.NewLine).Append(Kw(" from ")).Append(fromStr);
@@ -311,6 +383,8 @@ internal readonly struct SqlBuilder
                         if (!_ctx.ParamMode) sqlBuilder!.Append(SqlText.NewLine).Append(joinSql);
                     }
                 }
+                if (!_ctx.ParamMode && sqlServerAggregateLift is not null)
+                    aggregateLiftJoinEnd = sqlBuilder!.Length;
 
                 if (cmd.ArrayJoinExpressions is { Count: > 0 } arrayJoinExpressions)
                 {
@@ -758,6 +832,16 @@ internal readonly struct SqlBuilder
                 var forceProjectionAliases = _ctx.ForceProjectionAliases
                     || (_ctx.RequireDerivedScalarOutputName && SqlSourceRenderer.HasNamedDerivedProjection(cmd));
                 var derivedOutputName = cmd.DerivedOutputColumn?.Name;
+                // A derived-table body must expose unique output column names: whole-entity join
+                // expansion emits one item per mapped column of every joined entity, so two items
+                // can share an implicit output name (`id` from both sides), which SQL Server,
+                // MySQL and PostgreSQL reject in a derived table. Track the emitted names of
+                // slot-tagged items in this render only and alias later duplicates uniquely
+                // (`<name>_<slot+1>`); DerivedOutputName computes the same name for outer
+                // references to the duplicated column. Top-level statements are unaffected.
+                HashSet<string>? derivedOutputs = _ctx.IsDerivedSubqueryBody
+                    ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                    : null;
                 var selectListCount = selectList.Length;
                 for (var i = 0; i < selectListCount; i++)
                 {
@@ -793,7 +877,32 @@ internal readonly struct SqlBuilder
                         in _ctx, item, entityType, !needAlias, renameAware: true, selectList: true,
                         bridgeVectorToText: selectInto is null
                             && !_ctx.RequireDerivedScalarOutputName
-                            && !_ctx.SuppressCtes);
+                            && !_ctx.SuppressCtes,
+                        aggregateLift: sqlServerAggregateLift);
+
+                    // A projection item over a derived join source (the wrap a native Join +
+                    // OrderBy creates) resolves through the physical column of its slot entity,
+                    // but the derived table exposes the slot item's declared output name (the
+                    // property name for a renamed column, a unique alias for a duplicated one).
+                    // Rewrite the rendered reference to that exposed name, keeping any qualifier
+                    // the visitor already emitted; the derived body itself is unaffected. The
+                    // slot member may be an engine ItemN or a transparent-identifier field
+                    // (the native Join selector shape); match it by slot entity type + property.
+                    if (cmd.From?.SubQuery?.SelectList is { } subList
+                        && item.Expression is MemberExpression { Expression: MemberExpression itemAccess, Member: var leafMember })
+                    {
+                        var subColumn = subList.FirstOrDefault(
+                            c => c.ProjectionItem is not null
+                                && c.ProjectionItem.EntityType == itemAccess.Type
+                                && c.PropertyName == leafMember.Name);
+                        if (subColumn is not null)
+                        {
+                            var derivedName = DerivedOutputName(subList, subColumn);
+                            var dot = column.LastIndexOf('.');
+                            column = (dot >= 0 ? column[..(dot + 1)] : string.Empty)
+                                + _ctx.Dialect.MakeColumnReference(derivedName);
+                        }
+                    }
 
                     if (!_ctx.ParamMode)
                     {
@@ -807,6 +916,7 @@ internal readonly struct SqlBuilder
 
                         selectBuilder!.Append(column);
 
+                        string? alias = null;
                         if (needAliasForColumn
                             || (derivedOutputName is not null && derivedOutputName == item.PropertyName)
                             || (forceProjectionAliases && item.PropertyName is not null)
@@ -818,10 +928,25 @@ internal readonly struct SqlBuilder
                             // the generated name, so it must be declared exactly once. Anywhere else the
                             // column keeps its implicit name (the alias text was null before, and
                             // MakeColumnAlias emits nothing).
-                            var alias = item.PropertyName
+                            alias = item.PropertyName
                                 ?? ((_ctx.ExactProjectionAliases || _ctx.RequireDerivedScalarOutputName) ? item.OutputName : null);
-                            selectBuilder.Append(_ctx.Dialect.MakeColumnAlias(alias, _ctx.KeywordCase));
                         }
+
+                        if (derivedOutputs is not null && item.ProjectionItem is not null)
+                        {
+                            var outputName = alias
+                                ?? item.PhysicalColumnName
+                                ?? column[(column.LastIndexOf('.') + 1)..].Trim('"', '[', ']', '`');
+                            if (!derivedOutputs.Add(outputName))
+                            {
+                                alias = $"{outputName}_{item.ProjectionItem.Slot + 1}";
+                                while (!derivedOutputs.Add(alias))
+                                    alias = $"{alias}_{item.ProjectionItem.Slot + 1}";
+                            }
+                        }
+
+                        if (alias is not null)
+                            selectBuilder.Append(_ctx.Dialect.MakeColumnAlias(alias, _ctx.KeywordCase));
 
                         selectBuilder.Append(", ");
                     }
@@ -854,6 +979,18 @@ internal readonly struct SqlBuilder
                     && IsColumnlessProjection(cmd.ProjectionExpression))
                     throw new BuildSqlCommandException(
                         "The prepared select list is empty: the projection resolved no columns to render. Use a mapped source or specify an explicit Select with named columns.");
+
+                if (sqlServerAggregateLift is { HasArgument: true } && aggregateLiftJoinEnd >= 0)
+                {
+                    var apply = sqlServerAggregateLift.BuildApply(_ctx.Dialect, _ctx.KeywordCase, out var argumentOffset);
+                    var insertion = SqlText.NewLine + apply;
+
+                    root?.AdvanceTo(sqlBuilder!.Length);
+                    sqlBuilder!.Insert(aggregateLiftJoinEnd, insertion);
+                    root?.RelocateInsertion(aggregateLiftJoinEnd, insertion.Length);
+                    if (root is not null && sqlServerAggregateLift.ArgumentRecorder is { OccurrenceCount: > 0 } argumentRecorder)
+                        root.AppendOccurrences(argumentRecorder, aggregateLiftJoinEnd + 1 + argumentOffset);
+                }
 
                 selectBuilder!.Length -= 2;
                 if (selectInto is not null)
@@ -948,6 +1085,69 @@ internal readonly struct SqlBuilder
 
             if (sqlBuilder is not null)
                 StringBuilderPool.Shared.Return(sqlBuilder);
+        }
+    }
+
+    private SqlServerAggregateLift? CreateSqlServerAggregateLift(QueryCommand command)
+    {
+        if (_ctx.Dialect.SqlServerFunctions is null
+            || command.From is null
+            || command.From.SubQuery is not null
+            || command.SelectList is not { Length: 1 } selectList
+            || command.Joins is { Length: > 0 }
+            || command.Sorting is { Length: > 0 }
+            || command.GroupingList is { Length: > 0 }
+            || command.Having is not null
+            || command.UnionQuery is not null
+            || command.Components is { Count: > 0 }
+            || command.PerParentPaging
+            || command.DistinctOn is not null
+            || command.IsDistinct
+            || command.ArrayJoinExpressions is { Count: > 0 }
+            || command.Windows is { Count: > 0 }
+            || command.PreWhere is not null
+            || command.LimitBy is not null
+            || command.TableSample is not null
+            || command.Paging.Offset > 0
+            || command.Paging.HasWithTies
+            || selectList[0].Expression is not { } selection)
+            return null;
+
+        var body = selection is LambdaExpression lambda ? lambda.Body : selection;
+        if (TypeFacts.UnwrapConvert(body) is not MethodCallExpression aggregate
+            || aggregate.Method.DeclaringType != typeof(CommonFunctions)
+            || aggregate.Method.Name is not (nameof(CommonFunctions.min) or nameof(CommonFunctions.max) or nameof(CommonFunctions.avg))
+            || aggregate.Arguments.Count != 1)
+            return null;
+
+        var finder = new ScalarQueryCommandFinder();
+        finder.Visit(aggregate.Arguments[0]);
+        return finder.Found ? new SqlServerAggregateLift(_ctx.Dialect) : null;
+    }
+
+    private sealed class ScalarQueryCommandFinder : ExpressionVisitor
+    {
+        internal bool Found { get; private set; }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node.Arguments.Any(static argument => typeof(QueryCommand).IsAssignableFrom(argument.Type)))
+                Found = true;
+            return Found ? node : base.VisitMethodCall(node);
+        }
+
+        protected override Expression VisitIndex(IndexExpression node)
+        {
+            if (typeof(QueryCommand).IsAssignableFrom(node.Type))
+                Found = true;
+            return Found ? node : base.VisitIndex(node);
+        }
+
+        protected override Expression VisitConstant(ConstantExpression node)
+        {
+            if (node.Value is QueryCommand)
+                Found = true;
+            return node;
         }
     }
 

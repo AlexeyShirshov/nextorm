@@ -112,6 +112,14 @@ first. Keep credentials out of the migration history.
 
 The tool supports ordinary and [sharded migrations](providers.md). Explicit foreign-key and empty-table generation workflows still require a custom C# generator program; see [Advanced scenarios](model-migrations.md#write-your-own-generator-program-instead).
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`PIN-004`](../features/index.md#pin-004) | Model migrations CLI (`nextorm-migrate`) |
+
 ---
 
 [← Previous: Overview](index.md) · [Next: Daily development →](daily.md)

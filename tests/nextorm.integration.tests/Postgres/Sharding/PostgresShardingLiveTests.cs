@@ -56,6 +56,60 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
         }
     }
 
+    /// <summary>
+    /// Issue #637: one typed UPDATE defined once and fanned out over every bucket must land in the
+    /// database of the shard that owns each bucket (every bucket table exists in both databases,
+    /// so a wrongly routed update is visible as a row in the other database).
+    /// </summary>
+    [Fact]
+    public void UpdateAcrossBuckets_ShouldUpdateEveryBucketOnItsOwningShardDatabase()
+    {
+        try
+        {
+            var topology = CreateTopology();
+            using var context = CreateContext(topology);
+            Seed(topology);
+
+            var (tenantA, bucketA) = FindTenant(topology, "shard-a");
+            var (tenantB, bucketB) = FindTenant(topology, "shard-b");
+            context.CreateInsertBuilder<ShardedRow>()
+                .Values(new ShardedRow { Id = 1, Tenant = tenantA, Name = "old" }).Insert();
+            context.CreateInsertBuilder<ShardedRow>()
+                .Values(new ShardedRow { Id = 2, Tenant = tenantB, Name = "old" }).Insert();
+
+            var counts = context.CreateUpdateBuilder<ShardedRow>()
+                .Set(row => row.Name, "updated")
+                .Where(row => row.Name == "old")
+                .AcrossBuckets()
+                .Update();
+
+            counts.Should().HaveCount(BucketCount);
+            counts.Sum().Should().Be(2);
+            counts[bucketA].Should().Be(1);
+            counts[bucketB].Should().Be(1);
+
+            CountNameIn(ShardADatabase, bucketA, "updated").Should().Be(1L);
+            CountNameIn(ShardBDatabase, bucketA, "updated").Should().Be(0L);
+            CountNameIn(ShardBDatabase, bucketB, "updated").Should().Be(1L);
+            CountNameIn(ShardADatabase, bucketB, "updated").Should().Be(0L);
+
+            // Selected buckets only: the other shard's row keeps its value.
+            var selected = context.CreateUpdateBuilder<ShardedRow>()
+                .Set(row => row.Name, "again")
+                .Where(row => row.Name == "updated")
+                .AcrossBuckets([bucketA], parallelism: 1)
+                .Update();
+
+            selected.Should().Equal([1]);
+            CountNameIn(ShardADatabase, bucketA, "again").Should().Be(1L);
+            CountNameIn(ShardBDatabase, bucketB, "updated").Should().Be(1L);
+        }
+        finally
+        {
+            DropShardDatabases();
+        }
+    }
+
     [Fact]
     public void AcrossBuckets_ShouldReturnOneVectorPerBucket()
     {
@@ -90,6 +144,42 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
             any[bucketA].Should().BeTrue();
             any[bucketB].Should().BeTrue();
             any.Count(static value => value).Should().Be(2);
+        }
+        finally
+        {
+            DropShardDatabases();
+        }
+    }
+
+    [Fact]
+    public void InsertAcrossBuckets_ShouldLandRowsInOwningShardDatabases()
+    {
+        try
+        {
+            var topology = CreateTopology();
+            using var context = CreateContext(topology);
+            Seed(topology);
+
+            var sameShard = FindTwoBucketsOfShard(topology, "shard-a");
+            var (tenantB, bucketB) = FindTenant(topology, "shard-b");
+            var rows = new[]
+            {
+                new ShardedRow { Id = 1, Tenant = sameShard[0].Tenant, Name = "a-1" },
+                new ShardedRow { Id = 2, Tenant = tenantB, Name = "b-1" },
+                new ShardedRow { Id = 3, Tenant = sameShard[1].Tenant, Name = "a-2" },
+                new ShardedRow { Id = 4, Tenant = sameShard[0].Tenant, Name = "a-1-again" },
+            };
+
+            var inserted = context.CreateInsertBuilder<ShardedRow>()
+                .ValuesAcrossBuckets(rows)
+                .InsertAcrossBuckets(parallelism: 2);
+
+            inserted.Should().Be(rows.Length);
+            CountIn(ShardADatabase, sameShard[0].Bucket).Should().Be(2L);
+            CountIn(ShardADatabase, sameShard[1].Bucket).Should().Be(1L);
+            CountIn(ShardBDatabase, bucketB).Should().Be(1L);
+            CountIn(ShardBDatabase, sameShard[0].Bucket).Should().Be(0L);
+            CountIn(ShardADatabase, bucketB).Should().Be(0L);
         }
         finally
         {
@@ -180,6 +270,23 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
         throw new InvalidOperationException($"No tenant mapped to shard '{desiredShard}'.");
     }
 
+    private static (string Tenant, int Bucket)[] FindTwoBucketsOfShard(ShardTopology topology, string desiredShard)
+    {
+        var router = new ShardRouter(topology);
+        var byBucket = new Dictionary<int, string>();
+        for (var index = 0; index < 10_000 && byBucket.Count < 2; index++)
+        {
+            var tenant = $"tenant-{index}";
+            var scope = router.ResolveShard(typeof(ShardedRow), [tenant]);
+            var bucket = int.Parse(scope.Key!, CultureInfo.InvariantCulture);
+            if (router.GetShard(bucket) == desiredShard)
+                byBucket.TryAdd(bucket, tenant);
+        }
+
+        byBucket.Count.Should().Be(2, "the test shard needs two buckets");
+        return [.. byBucket.OrderBy(static pair => pair.Key).Select(pair => (pair.Value, pair.Key))];
+    }
+
     /// <summary>Creates every bucket table in both databases, so a missing row is a routing fact.</summary>
     private static void Seed(ShardTopology topology)
     {
@@ -199,6 +306,14 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
                 create.ExecuteNonQuery();
             }
         }
+    }
+
+    private static long CountNameIn(string database, int bucket, string name)
+    {
+        using var context = new PostgresDataContext(WithDatabase(database), new DataContextBuilder());
+        context.EnsureConnectionOpen();
+        using var command = context.CreateCommand($"SELECT COUNT(*) FROM ShardedRow_{bucket} WHERE Name = '{name}'");
+        return (long)command.ExecuteScalar()!;
     }
 
     private static object? CountIn(string database, int bucket)

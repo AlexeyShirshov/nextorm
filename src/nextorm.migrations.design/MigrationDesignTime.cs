@@ -106,4 +106,13 @@ public sealed class MigrationToolSettings
     /// for ordinary unsharded generation.
     /// </summary>
     public MigrationBucketSettings? Bucket { get; init; }
+
+    /// <summary>
+    /// Gets whether ordinary generation opts in to repeat-safe (idempotent) SQL for the operations the
+    /// selected provider currently supports. The default is <see langword="false"/>, which preserves the
+    /// existing unconditional SQL and history contracts. Enabling this option for an unsupported provider,
+    /// mode or operation is an explicit generation error, never silently unguarded SQL. Snapshot-only
+    /// generation emits no SQL and is unaffected.
+    /// </summary>
+    public bool Idempotent { get; init; }
 }

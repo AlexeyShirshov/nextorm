@@ -9,6 +9,35 @@
 На этой странице можно определить, чем вызвано ограничение: [библиотекой NextORM](#ограничения-nextorm),
 [СУБД](#ограничения-субд) или [драйвером ADO.NET](#ограничения-драйверов).
 
+<a id="provider-feature-limitations"></a>
+
+## Поддержка фич по провайдерам
+
+[Матрица фичей](../features/feature-matrix.md#матрица-поддержки) сравнивает
+12 провайдеров. **—** означает, что форма из строки недоступна через NextORM.
+**✓** означает, что она работает при соблюдении
+[условий поддержки](../features/feature-matrix.md#условия-поддержки).
+Все комбинации со знаком **—** перечислены в
+[реестре нереализованных фич](../features/provider-registry.md#нереализованные-фичи).
+На этой странице объясняется, почему отдельные формы недоступны или ограничены.
+
+| Фича | Как ограничение соотносится с матрицей |
+| --- | --- |
+| [`QCC-009`](../features/feature-matrix.md#qcc-009) — `FULL JOIN` | MySQL и MariaDB отклоняют `FullJoin`. NextORM не переписывает его в объединение внешних соединений. См. [внешние соединения](../guide/04-joins.md#внешние-соединения). |
+| [`QCC-013`](../features/feature-matrix.md#qcc-013) — типизированный рекурсивный CTE | Провайдер ClickHouse отклоняет `AsRecursiveCte` и поддерживает нерекурсивные CTE. См. [различия в типизированной рекурсии](../guide/10-cte.md#различия-провайдеров-типизированная-рекурсия). |
+| [`QCC-015`](../features/feature-matrix.md#qcc-015) — `IntersectAll` и `ExceptAll` | NextORM включает SQL-формы для PostgreSQL, MariaDB 10.4+ и ClickHouse. In-memory вычисляет их на буферизованных источниках. SQLite, libSQL, SQL Server и MySQL не предоставляют эти формы через NextORM. См. [операции над множествами по провайдерам](../guide/08-set-operations.md#различия-между-провайдерами). |
+| [`QCC-017`](../features/feature-matrix.md#qcc-017) — именованные окна | Диалекты NextORM для SQL Server и libSQL не включают именованные объявления `WINDOW`. Поддержка встроенных выражений окна учитывается отдельно ([`QCC-016`](../features/feature-matrix.md#qcc-016)). См. [именованные окна](../guide/11-window-functions.md#именованные-окна). |
+| [`QCC-018`](../features/feature-matrix.md#qcc-018) — `VectorSearch` | API доступен для PostgreSQL с pgvector, SQL Server с объявленной в NextORM мажорной версией 17 или новее и Valkey Search с подходящим векторным индексом. Остальные провайдеры не реализуют этот API. См. [точный и приближённый поиск](../guide/36-ai-and-vector-search.md#точный-и-приближённый-поиск-по-провайдерам). |
+| [`DWR-011`](../features/feature-matrix.md#dwr-011) — `OutputInto(target)` | Запись результата DML в существующую таблицу этим API поддерживает SQL Server. Модифицирующий CTE в PostgreSQL и захват в табличную переменную батча SQL Server — отдельные API. См. [запись изменённых строк в таблицу](../guide/17-insert-statement.md#запись-изменённых-строк-в-таблицу-output-into). |
+| [`DSS-001`–`DSS-004`](../features/feature-matrix.md#dss-001) — транзакции и точки сохранения | libSQL поддерживает начало, фиксацию и откат в прямом режиме и в режиме реплики; присоединение внешней транзакции и точки сохранения через NextORM недоступны. SQL Server создаёт точки сохранения и откатывается к ним, но при освобождении точка остаётся на сервере. См. [транзакции](../guide/23-transactions.md). |
+| [`QSL-001`–`QSL-003`](../features/feature-matrix.md#qsl-001) — сырые SQL-источники и переопределения; [`SPE-002`](../features/feature-matrix.md#spe-002), [`SPE-003`](../features/feature-matrix.md#spe-003) — SQL-диалект и построение запроса компонентом | У MongoDB, Valkey Search, OData, CSV/XLSX и in-memory провайдера нет SQL-поверхности, которую можно было бы подменить или отрендерить: нет сырого SQL-источника и переопределения, нет `ISqlDialect` и нет SQL-построителя `IQueryComponent.BuildQuery`. |
+| [`DCX-004`](../features/feature-matrix.md#dcx-004) — переданное приложением соединение `DbConnection` | Переданное приложением соединение есть только у SQL-контекстов (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse). libSQL работает через прямые и репличные соединения Hrana и не принимает переданное вызывающим `DbConnection`; у MongoDB, Valkey Search, OData, CSV/XLSX и in-memory контекстов нет поверхности `DbConnection`. |
+| [`QFN-005`](../features/feature-matrix.md#qfn-005) — `date_trunc` | Поддержку `date_trunc` объявляют только диалекты PostgreSQL, SQL Server и ClickHouse. SQLite, libSQL, MySQL и MariaDB потребовали бы эмуляции на всём наборе полей (включая `week`, `quarter`, `decade`, `century`, `millennium` и `microseconds`) с провайдерно-специфичной семантикой результата, поэтому NextORM отклоняет вызов вместо частичной эмуляции. У MongoDB, Valkey Search, OData, CSV/XLSX и in-memory нет серверного перевода `date_trunc`. |
+| [`QFN-006`](../features/feature-matrix.md#qfn-006) — `string_agg` в OData | Стандартные агрегаты OData `$apply` не включают `string_agg`, а пользовательские агрегаты сервиса не гарантируются протоколом, на который нацелен провайдер, поэтому OData-провайдер отклоняет вызов вместо локального вычисления. |
+| [`DMP-002`](../features/feature-matrix.md#dmp-002) — переименование физической колонки в in-memory | In-memory провайдер привязывает CLR-свойства напрямую, и у него нет физических колонок, поэтому переименованному физическому полю источника не к чему привязываться. |
+| [`DSC-006`](../features/feature-matrix.md#dsc-006), [`PIN-004`](../features/feature-matrix.md#pin-004) — история модельных миграций и CLI для не-SQL провайдеров | Генерация модельных миграций поддерживает шесть SQL-провайдеров (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse). У MongoDB, Valkey Search, OData, CSV/XLSX и in-memory нет поверхности истории миграций; libSQL не входит в шесть миграционных провайдеров. |
+| [`PEX-002`](../features/feature-matrix.md#pex-002) — `SelectGroupHaving` со сравнением счётчика | В libSQL **глобальная** форма — `HAVING` без `GROUP BY` (агрегат по всей таблице, например `select count(id) from t having (count(id) > 10)`) — отклоняется sqld 0.24.32 ошибкой разбора (`SQL_PARSE_ERROR ... near HAVING`), что проверено на дословном SQL, который генерирует NextORM, поэтому это ограничение сервера, а не дефект генерации. Ключевая форма (`GROUP BY` + `HAVING`) на том же сервере работает. См. [SelectGroupHaving](../guide/05-grouping-and-aggregates.md#selectgrouphaving). |
+
 ## Ограничения
 
 ### Ограничения NextORM

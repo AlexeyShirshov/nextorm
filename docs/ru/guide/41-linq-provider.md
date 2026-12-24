@@ -225,3 +225,21 @@ Fluent-поверхность получила те же операции:
   [Ограничения](../advanced/limitations.md).
 - Запросы, начинающиеся в Entity Framework Core:
   [Интеграция с Entity Framework Core](../advanced/integration-efcore.md).
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`QCC-014`](../features/index.md#qcc-014) | `Union` двух совместимых выборок |
+| [`QCC-015`](../features/index.md#qcc-015) | `INTERSECT ALL` / `EXCEPT ALL` |
+| [`QCC-019`](../features/index.md#qcc-019) | `UnionAll` |
+| [`QCC-020`](../features/index.md#qcc-020) | `Intersect` |
+| [`QCC-021`](../features/index.md#qcc-021) | `Except` |
+| [`QCC-022`](../features/index.md#qcc-022) | `UnionBy` |
+| [`QCC-023`](../features/index.md#qcc-023) | `IntersectBy` |
+| [`QCC-024`](../features/index.md#qcc-024) | `ExceptBy` |
+| [`QLN-001`](../features/index.md#qln-001) | `AsQueryable().Where().Select()` с простой проекцией |
+| [`QLN-002`](../features/index.md#qln-002) | `IRepository<T>` как корень простого LINQ-запроса |
+| [`QLN-003`](../features/index.md#qln-003) | LINQ `Join` по ключам двух сопоставленных источников |

@@ -105,7 +105,8 @@
   Аллокаций при этом больше, чем в подготовленном режиме; работа над разрывом идёт (см.
   [бенчмарки](benchmarks.md)).
 - **Интеграция с EF Core**: `ToNextOrm` не транслирует `Select`, `Include` и навигации, `Join`,
-  `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, источники на сыром SQL и подзапросы.
+  `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery` и источники на сыром SQL; вложенные
+  подзапросы `DbSet` поддерживаются только в ограниченных формах внутри `Where`/селекторов сортировки.
   Адаптер не распознаёт провайдер EF Core для ClickHouse. См.
   [Интеграция с EF Core](../advanced/integration-efcore.md).
 - **Жадная загрузка**: режим `SingleQuery` не поддерживает вложенный граф под ссылочной навигацией или

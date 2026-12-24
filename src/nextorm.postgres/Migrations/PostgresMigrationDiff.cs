@@ -17,14 +17,17 @@ internal static class PostgresMigrationDiff
     /// <param name="requireEmptyTables">The caller ensures affected tables remain empty through application.</param>
     /// <param name="foreignKey">An explicitly requested foreign key, if any.</param>
     /// <param name="mappingVariant">An explicit variant, or null to resolve each model as before.</param>
+    /// <param name="idempotent">Whether to emit repeat-safe guarded nullable column additions.</param>
+    /// <param name="index">An explicitly requested ordinary non-unique single-column index; requires <paramref name="idempotent"/>.</param>
     /// <returns>Up SQL and the complete target snapshot, or no value when the schema is unchanged.</returns>
     /// <exception cref="NotSupportedException">The transition is outside the supported additive scope.</exception>
     /// <exception cref="JsonException">The previous snapshot is not valid JSON for this schema.</exception>
     /// <exception cref="ArgumentException">The previous snapshot exceeds the size limit.</exception>
     internal static (string Sql, string Snapshot)? Generate(
         DataContextBuilder options, string previousSnapshot, Type[] models, bool requireEmptyTables = false,
-        PostgresMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null)
-        => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables, foreignKey, mappingVariant);
+        PostgresMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null, bool idempotent = false,
+        PostgresMigrationIndex? index = null)
+        => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables, foreignKey, mappingVariant, idempotent, index);
 
     /// <summary>Generates removals or a reviewable drop/add transition for one compatible nullable column.</summary>
     /// <param name="options">The application's mapping options.</param>
@@ -57,20 +60,29 @@ internal static class PostgresMigrationDiff
 
     private static (string Sql, string Snapshot)? GenerateCore(
         DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
-        PostgresMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null)
+        PostgresMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null, bool idempotent = false,
+        PostgresMigrationIndex? index = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(models);
         var desired = models.Select(model => PostgresMigrationSchema.Project(model, options, mappingVariant))
             .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
-        return GenerateProjected(previousSnapshot, desired, removalsOnly, requireEmptyTables, foreignKey);
+        return GenerateProjected(previousSnapshot, desired, removalsOnly, requireEmptyTables, foreignKey,
+            idempotent: idempotent, index: index);
     }
 
     private static (string Sql, string Snapshot)? GenerateProjected(
         string previousSnapshot, MigrationTable[] desired, bool removalsOnly, bool requireEmptyTables,
-        PostgresMigrationForeignKey? foreignKey, List<string>? bucketStatements = null)
+        PostgresMigrationForeignKey? foreignKey, List<string>? bucketStatements = null, bool idempotent = false,
+        PostgresMigrationIndex? index = null)
     {
         ArgumentNullException.ThrowIfNull(previousSnapshot);
+        if (index is not null && !idempotent)
+            throw new NotSupportedException("PostgreSQL index generation requires the explicit idempotent opt-in; ordinary generation does not emit index DDL.");
+        if (idempotent && removalsOnly)
+            throw new NotSupportedException("PostgreSQL idempotent migration generation does not support removal migrations; removals are unsupported in idempotent mode.");
+        if (idempotent && foreignKey is not null)
+            throw new NotSupportedException("PostgreSQL idempotent migration generation currently supports only adding a nullable column to an existing table; adding foreign key '" + foreignKey.Name + "' is unsupported in idempotent mode.");
         if (previousSnapshot.Length > MaxSnapshotLength)
             throw new ArgumentException("PostgreSQL snapshot exceeds 1,048,576 UTF-16 code units.", nameof(previousSnapshot));
 
@@ -200,15 +212,21 @@ internal static class PostgresMigrationDiff
             foreach (var added in additions)
             {
                 if (added.Key)
-                    throw new NotSupportedException($"PostgreSQL additive migration requires a non-key column: '{old.Table}.{added.Name}'.");
+                    throw new NotSupportedException(idempotent
+                        ? $"PostgreSQL idempotent migration generation currently supports only adding a nullable column to an existing table; adding key column '{old.Table}.{added.Name}' is unsupported in idempotent mode."
+                        : $"PostgreSQL additive migration requires a non-key column: '{old.Table}.{added.Name}'.");
                 var tableName = PostgresMigrationSchema.Qualify(old);
                 if (!added.Nullable)
                 {
+                    if (idempotent)
+                        throw new NotSupportedException($"PostgreSQL idempotent migration generation currently supports only nullable column additions to existing tables; column '{old.Table}.{added.Name}' is required and unsupported in idempotent mode. Write a manual migration that defines how existing rows receive a value.");
                     if (!requireEmptyTables)
                         throw new NotSupportedException($"PostgreSQL cannot add required column {tableName}.{PostgresMigrationSchema.Quote(added.Name)} without a value for existing rows. Write a manual migration: add it as nullable, backfill existing rows, then enforce the required type.");
                     statements.Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
                 }
-                StatementsFor(old).Add($"ALTER TABLE {tableName} ADD COLUMN {PostgresMigrationSchema.Define(added)};");
+                StatementsFor(old).Add(idempotent
+                    ? GuardedAddColumn(old, added)
+                    : $"ALTER TABLE {tableName} ADD COLUMN {PostgresMigrationSchema.Define(added)};");
             }
         }
 
@@ -217,6 +235,8 @@ internal static class PostgresMigrationDiff
         {
             if (removalsOnly)
                 throw new NotSupportedException($"PostgreSQL removal migration cannot add table '{table.Table}'.");
+            if (idempotent)
+                throw new NotSupportedException($"PostgreSQL idempotent migration generation currently supports only adding a nullable column to an existing table; creating table '{table.Table}' is unsupported in idempotent mode. Generate the new-table migration without the idempotent opt-in or write it manually.");
             StatementsFor(table).Add(PostgresMigrationSchema.CreateTable(table));
         }
 
@@ -239,14 +259,56 @@ internal static class PostgresMigrationDiff
             PrincipalColumn = columnRenames.TryGetValue((key.PrincipalSchema, key.PrincipalTable, key.PrincipalColumn), out var principalColumn)
                 ? principalColumn : key.PrincipalColumn,
         }).ToArray();
+        var previousIndexes = root.TryGetProperty("Indexes", out var indexesElement)
+            ? indexesElement.Deserialize<PostgresMigrationIndex[]>() ?? throw new JsonException("Expected PostgreSQL indexes.")
+            : [];
+        var statementsBeforeKeys = statements.Count;
         var targetKeys = PostgresMigrationForeignKeys.Add(desired, remappedKeys, foreignKey, statements);
+        if (idempotent && statements.Count != statementsBeforeKeys)
+            throw new NotSupportedException("PostgreSQL idempotent migration generation currently supports only adding a nullable column to an existing table; adding a foreign key is unsupported in idempotent mode.");
+
+        PostgresMigrationIndex[] targetIndexes;
+        string? indexDown = null;
+        if (removalsOnly)
+        {
+            PostgresMigrationIndexes.Previous(previous!, previousIndexes, "previous snapshot");
+            targetIndexes = PostgresMigrationIndexes.FilterToTables(desired, previousIndexes);
+        }
+        else
+        {
+            targetIndexes = PostgresMigrationIndexes.Previous(desired, previousIndexes, "previous snapshot");
+            if (index is not null)
+            {
+                PostgresMigrationIndexes.Resolve(desired, index);
+                if (index.Name.Contains('$') || index.Schema.Contains('$') || index.Table.Contains('$') || index.Column.Contains('$'))
+                    throw new NotSupportedException("PostgreSQL idempotent migration generation does not support dollar signs in mapped identifiers.");
+                if (targetIndexes.Contains(index))
+                {
+                    // Already recorded in the snapshot: repeat generation of the same migration is no change.
+                }
+                else if (targetIndexes.Any(existing => existing.Schema == index.Schema && existing.Name == index.Name))
+                    throw new NotSupportedException($"PostgreSQL index '{index.Name}' cannot replace an existing managed index with a different definition; write a manual migration for the rename or replacement.");
+                else
+                {
+                    var table = desired.First(candidate => candidate.Schema == index.Schema && candidate.Table == index.Table);
+                    // A mixed migration keeps its prior Up-only behavior: removing just the
+                    // index would mark the whole version rolled back while leaving the column.
+                    if (statements.Count == 0)
+                        indexDown = GuardedDropIndex(table, index);
+                    statements.Add(GuardedCreateIndex(table, index));
+                    targetIndexes = [.. targetIndexes, index];
+                }
+            }
+        }
+
         if (renameCount != 0 && (renameCount != 1 || statements.Count != 1 || bucketStatements is not null))
             throw new NotSupportedException("PostgreSQL column rename must be the only change in an ordinary migration.");
         if (bucketStatements is not null && (statements.Count == 0 || bucketStatements.Count == 0))
             throw new NotSupportedException("Mixed PostgreSQL history requires changes in both public and bucket scope.");
         return statements.Count == 0 ? null
-            : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
-                PostgresMigrationForeignKeys.Snapshot(desired, targetKeys));
+            : ("-- +goose Up\n" + string.Join("\n", statements) + "\n"
+                + (indexDown is null ? "" : "\n-- +goose Down\n" + indexDown + "\n"),
+                PostgresMigrationForeignKeys.Snapshot(desired, targetKeys, targetIndexes));
 
         List<string> StatementsFor(MigrationTable table)
             => bucketStatements is not null && table.Schema == BucketTemplate ? bucketStatements : statements;
@@ -286,6 +348,177 @@ internal static class PostgresMigrationDiff
             rename = (source, target);
         }
         return rename;
+    }
+
+    // Repeat-safe form of one nullable ADD COLUMN, wrapped in goose StatementBegin/StatementEnd
+    // annotations so goose does not split the DO block at its inner semicolons. The DO block checks the full required definition
+    // (canonical type incl. typmod, nullability, no default/identity/generated) in pg_catalog before
+    // deciding between add, already-satisfied skip and explicit conflict; a name-only IF NOT EXISTS
+    // would silently skip an incompatible column. Dollar signs are refused so no mapped identifier can
+    // terminate the dollar-quoted body early.
+    private static string GuardedAddColumn(MigrationTable table, MigrationColumn column)
+    {
+        if (table.Schema.Contains('$') || table.Table.Contains('$') || column.Name.Contains('$'))
+            throw new NotSupportedException("PostgreSQL idempotent migration generation does not support dollar signs in mapped identifiers.");
+
+        var schema = Literal(table.Schema);
+        var tableName = Literal(table.Table);
+        var columnName = Literal(column.Name);
+        var typeName = Literal(column.Type);
+        var qualified = PostgresMigrationSchema.Qualify(table);
+        var definition = PostgresMigrationSchema.Define(column);
+        var conflict = Literal(
+            $"NextORM idempotent migration conflict: column {qualified}.{PostgresMigrationSchema.Quote(column.Name)} already exists with an incompatible definition (required: {definition}, nullable, without default). Resolve the schema drift manually; this migration made no changes to the column.",
+            escapePercent: true);
+
+        return "-- +goose StatementBegin\n"
+            + "DO $nextorm_idempotent$\n"
+            + "BEGIN\n"
+            + "    IF NOT EXISTS (\n"
+            + "        SELECT 1 FROM pg_catalog.pg_attribute a\n"
+            + "        JOIN pg_catalog.pg_class c ON c.oid = a.attrelid\n"
+            + "        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace\n"
+            + $"        WHERE n.nspname = {schema} AND c.relname = {tableName} AND a.attname = {columnName} AND NOT a.attisdropped\n"
+            + "    ) THEN\n"
+            + $"        ALTER TABLE {qualified} ADD COLUMN {definition};\n"
+            + "    ELSIF NOT EXISTS (\n"
+            + "        SELECT 1 FROM pg_catalog.pg_attribute a\n"
+            + "        JOIN pg_catalog.pg_class c ON c.oid = a.attrelid\n"
+            + "        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace\n"
+            + $"        WHERE n.nspname = {schema} AND c.relname = {tableName} AND a.attname = {columnName} AND NOT a.attisdropped\n"
+            + $"          AND format_type(a.atttypid, a.atttypmod) = {typeName} AND a.attnotnull = false AND a.atthasdef = false\n"
+            + "          AND a.attidentity = '' AND a.attgenerated = ''\n"
+            + "    ) THEN\n"
+            + $"        RAISE EXCEPTION {conflict};\n"
+            + "    END IF;\n"
+            + "END\n"
+            + "$nextorm_idempotent$;\n"
+            + "-- +goose StatementEnd";
+    }
+
+    // Repeat-safe form of one ordinary, non-unique, single-column CREATE INDEX, wrapped in goose
+    // StatementBegin/StatementEnd annotations like GuardedAddColumn. The DO block checks the full
+    // required definition in pg_catalog (target relation, single btree key column, non-unique,
+    // non-primary, valid/ready, no predicate/expression, default ordering) before deciding between
+    // create, already-satisfied skip and explicit conflict; a name-only IF NOT EXISTS would silently
+    // skip an incompatible index occupying the target name. A differently named legacy index is not
+    // inspected: it stays in place and is never counted as the target index.
+    private static string GuardedCreateIndex(MigrationTable table, PostgresMigrationIndex index)
+    {
+        if (table.Schema.Contains('$') || table.Table.Contains('$') || index.Name.Contains('$')
+            || index.Schema.Contains('$') || index.Table.Contains('$') || index.Column.Contains('$'))
+            throw new NotSupportedException("PostgreSQL idempotent migration generation does not support dollar signs in mapped identifiers.");
+
+        var schema = Literal(index.Schema);
+        var indexName = Literal(index.Name);
+        var tableName = Literal(index.Table);
+        var columnName = Literal(index.Column);
+        var qualified = PostgresMigrationSchema.Qualify(table);
+        var quotedIndex = $"{PostgresMigrationSchema.Quote(index.Schema)}.{PostgresMigrationSchema.Quote(index.Name)}";
+        var quotedColumn = PostgresMigrationSchema.Quote(index.Column);
+        // PostgreSQL CREATE INDEX takes an unqualified index name (the index lands in the table's schema);
+        // a schema-qualified name there is a syntax error, so only the ON table is schema-qualified.
+        var definition = $"CREATE INDEX {PostgresMigrationSchema.Quote(index.Name)} ON {qualified} ({quotedColumn})";
+        var conflict = Literal(
+            $"NextORM idempotent migration conflict: index {quotedIndex} on {qualified} ({quotedColumn}) already exists with an incompatible definition (required: {definition}). Resolve the schema drift manually; this migration made no changes to the index.",
+            escapePercent: true);
+
+        return "-- +goose StatementBegin\n"
+            + "DO $nextorm_idempotent$\n"
+            + "BEGIN\n"
+            + "    IF NOT EXISTS (\n"
+            + "        SELECT 1 FROM pg_catalog.pg_class i\n"
+            + "        JOIN pg_catalog.pg_namespace n ON n.oid = i.relnamespace\n"
+            + $"        WHERE n.nspname = {schema} AND i.relname = {indexName}\n"
+            + "    ) THEN\n"
+            + $"        {definition};\n"
+            + "    ELSIF NOT EXISTS (\n"
+            + "        SELECT 1 FROM pg_catalog.pg_class i\n"
+            + "        JOIN pg_catalog.pg_namespace n ON n.oid = i.relnamespace\n"
+            + "        JOIN pg_catalog.pg_index ix ON ix.indexrelid = i.oid\n"
+            + "        JOIN pg_catalog.pg_class t ON t.oid = ix.indrelid\n"
+            + "        JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace\n"
+            + "        JOIN pg_catalog.pg_am am ON am.oid = i.relam\n"
+            + "        JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attnum = ix.indkey[0]\n"
+            + $"        WHERE n.nspname = {schema} AND i.relname = {indexName} AND i.relkind = 'i'\n"
+            + $"          AND tn.nspname = {schema} AND t.relname = {tableName} AND a.attname = {columnName}\n"
+            + "          AND am.amname = 'btree' AND ix.indisunique = false AND ix.indisprimary = false\n"
+            + "          AND ix.indisvalid = true AND ix.indisready = true\n"
+            + "          AND ix.indnatts = 1 AND ix.indnkeyatts = 1\n"
+            + "          AND ix.indpred IS NULL AND ix.indexprs IS NULL AND ix.indoption[0] = 0\n"
+            + "    ) THEN\n"
+            + $"        RAISE EXCEPTION {conflict};\n"
+            + "    END IF;\n"
+            + "END\n"
+            + "$nextorm_idempotent$;\n"
+            + "-- +goose StatementEnd";
+    }
+
+    // Repeat-safe Down of GuardedCreateIndex, wrapped in goose StatementBegin/StatementEnd
+    // annotations like the Up block. The DO block drops only the target index when pg_catalog
+    // proves the full required definition (the same checks as the Up guard); an absent target
+    // is a successful no-op; any other object occupying the target name in the target schema
+    // raises the conflict diagnostic and is left untouched. A differently named legacy index
+    // is not inspected or dropped.
+    private static string GuardedDropIndex(MigrationTable table, PostgresMigrationIndex index)
+    {
+        if (table.Schema.Contains('$') || table.Table.Contains('$') || index.Name.Contains('$')
+            || index.Schema.Contains('$') || index.Table.Contains('$') || index.Column.Contains('$'))
+            throw new NotSupportedException("PostgreSQL idempotent migration generation does not support dollar signs in mapped identifiers.");
+
+        var schema = Literal(index.Schema);
+        var indexName = Literal(index.Name);
+        var tableName = Literal(index.Table);
+        var columnName = Literal(index.Column);
+        var qualified = PostgresMigrationSchema.Qualify(table);
+        var quotedIndex = $"{PostgresMigrationSchema.Quote(index.Schema)}.{PostgresMigrationSchema.Quote(index.Name)}";
+        var quotedColumn = PostgresMigrationSchema.Quote(index.Column);
+        var definition = $"CREATE INDEX {PostgresMigrationSchema.Quote(index.Name)} ON {qualified} ({quotedColumn})";
+        var drop = $"DROP INDEX {quotedIndex};";
+        var conflict = Literal(
+            $"NextORM idempotent migration conflict: Down for index {quotedIndex} on {qualified} ({quotedColumn}) already exists with an incompatible definition (required: {definition}). Resolve the schema drift manually; this Down made no changes to the index.",
+            escapePercent: true);
+
+        return "-- +goose StatementBegin\n"
+            + "DO $nextorm_idempotent$\n"
+            + "BEGIN\n"
+            + "    IF NOT EXISTS (\n"
+            + "        SELECT 1 FROM pg_catalog.pg_class i\n"
+            + "        JOIN pg_catalog.pg_namespace n ON n.oid = i.relnamespace\n"
+            + $"        WHERE n.nspname = {schema} AND i.relname = {indexName}\n"
+            + "    ) THEN\n"
+            + "    ELSIF EXISTS (\n"
+            + "        SELECT 1 FROM pg_catalog.pg_class i\n"
+            + "        JOIN pg_catalog.pg_namespace n ON n.oid = i.relnamespace\n"
+            + "        JOIN pg_catalog.pg_index ix ON ix.indexrelid = i.oid\n"
+            + "        JOIN pg_catalog.pg_class t ON t.oid = ix.indrelid\n"
+            + "        JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace\n"
+            + "        JOIN pg_catalog.pg_am am ON am.oid = i.relam\n"
+            + "        JOIN pg_catalog.pg_opclass oc ON oc.oid = ix.indclass[0]\n"
+            + "        JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attnum = ix.indkey[0]\n"
+            + $"        WHERE n.nspname = {schema} AND i.relname = {indexName} AND i.relkind = 'i'\n"
+            + $"          AND tn.nspname = {schema} AND t.relname = {tableName} AND a.attname = {columnName}\n"
+            + "          AND am.amname = 'btree' AND ix.indisunique = false AND ix.indisprimary = false\n"
+            + "          AND ix.indisvalid = true AND ix.indisready = true\n"
+            + "          AND ix.indnatts = 1 AND ix.indnkeyatts = 1\n"
+            + "          AND oc.opcdefault AND ix.indcollation[0] = a.attcollation\n"
+            + "          AND ix.indpred IS NULL AND ix.indexprs IS NULL AND ix.indoption[0] = 0\n"
+            + "    ) THEN\n"
+            + $"        {drop}\n"
+            + "    ELSE\n"
+            + $"        RAISE EXCEPTION {conflict};\n"
+            + "    END IF;\n"
+            + "END\n"
+            + "$nextorm_idempotent$;\n"
+            + "-- +goose StatementEnd";
+    }
+
+    private static string Literal(string value, bool escapePercent = false)
+    {
+        var escaped = value.Replace("'", "''", StringComparison.Ordinal);
+        if (escapePercent)
+            escaped = escaped.Replace("%", "%%", StringComparison.Ordinal);
+        return $"'{escaped}'";
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

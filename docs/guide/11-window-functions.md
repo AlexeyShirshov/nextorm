@@ -342,9 +342,9 @@ select id, row_number() over w as 'rn', sum(id) over w as 'total'
 ```
 
 The name must be a plain SQL identifier. A repeated name on the same query, an invalid name, or
-`Window` before a later `Join` is rejected. Named windows are supported by PostgreSQL, MySQL, MariaDB,
-ClickHouse and SQLite ([`SupportsNamedWindows`](xref:NextORM.Core.ISqlDialect.SupportsNamedWindows));
-SQL Server has no `WINDOW` clause and rejects the query with `NotSupportedException`.
+`Window` before a later `Join` is rejected. NextORM enables named windows on PostgreSQL, MySQL, MariaDB,
+ClickHouse, and SQLite ([`SupportsNamedWindows`](xref:NextORM.Core.ISqlDialect.SupportsNamedWindows)).
+The SQL Server and libSQL providers reject named windows with `NotSupportedException`.
 
 ## PostgreSQL 19 window null treatment
 
@@ -378,7 +378,7 @@ The only non-portable value function is `nth_value`: SQL Server has no `NTH_VALU
 The newer pieces are gated individually:
 
 - **Named windows** ([`SupportsNamedWindows`](xref:NextORM.Core.ISqlDialect.SupportsNamedWindows)) -
-  PostgreSQL, MySQL, MariaDB, ClickHouse and SQLite; SQL Server has no `WINDOW` clause.
+  see [`QCC-017` in the feature matrix](../features/feature-matrix.md#qcc-017).
 - **`GROUPS` frame unit** ([`SupportsWindowFrameGroups`](xref:NextORM.Core.ISqlDialect.SupportsWindowFrameGroups)) -
   PostgreSQL (11+), ClickHouse and SQLite (3.28+); SQL Server, MySQL and MariaDB reject it.
 - **Frame `EXCLUDE`** ([`SupportsWindowFrameExclusion`](xref:NextORM.Core.ISqlDialect.SupportsWindowFrameExclusion)) -
@@ -457,6 +457,15 @@ The native LINQ provider maps indexed `Queryable.Select`, indexed `Queryable.Whe
 `Queryable.Index()` onto the engine step. The CLR operators are 0-based, so the provider reports
 `enginePosition - 1`: `Index()` returns the `(int Index, T Item)` tuple with a 0-based index, and the
 indexed overloads receive a 0-based `i`.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QCC-016`](../features/index.md#qcc-016) | `ROW_NUMBER()` with an `OVER` clause |
+| [`QCC-017`](../features/index.md#qcc-017) | Named windows (`WINDOW`) |
 
 ## See also
 

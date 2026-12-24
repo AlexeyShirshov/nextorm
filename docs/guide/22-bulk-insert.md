@@ -564,6 +564,15 @@ setting, server variable or connection string is changed by nextorm.
 | ClickHouse | a `ClickHouse.Driver` client (`ClickHouseClient`/`ClickHouseDataSource` — the `UseClickHouse` overloads), because `InsertBinaryAsync` needs one; client settings are copied for the insert, and a session request resolves against the actual session id. A parallelism above one cannot be combined with a session (one concurrent query per session) |
 | SQLite | none: there is no native bulk API, so every write uses the portable path on the context's own connection and a `Mode.Native` request is refused. The certified configuration is a file database (the live suite uses one, not a cross-process server) |
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DWR-012`](../features/index.md#dwr-012) | `Portable` bulk insert |
+| [`DWR-013`](../features/index.md#dwr-013) | `Native` bulk insert |
+
 ## See also
 
 - [Data modification (INSERT)](17-insert-statement.md)

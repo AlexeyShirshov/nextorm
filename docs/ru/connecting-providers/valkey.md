@@ -42,3 +42,75 @@ GLIDE до 16 на клиент, включая команды, ожидание
 
 Примеры маппинга и поиска, правила работы с числами и ограничения
 постраничной выборки см. в разделе [Запросы к индексу Valkey](../guide/38-valkey-reader.md).
+
+## Поддерживаемые фичи
+
+В [реестре фич по провайдерам](../features/provider-registry.md) суффикс `VALKEY`
+обозначает этот провайдер. В таблицах перечислены его фичи из [матрицы](../features/feature-matrix.md).
+Требования к версиям и режимам см. в [условиях поддержки](../features/feature-matrix.md#условия-поддержки).
+
+### Построение и композиция запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qcc-001-valkey"></a>[`QCC-001-VALKEY`](#qcc-001-valkey) | [Фильтр `Where` по сравнению свойства со значением](../features/index.md#qcc-001) | [Найдите заказы по статусу](../guide/03-filtering-where.md#найдите-заказы-по-статусу) |
+| <a id="qcc-003-valkey"></a>[`QCC-003-VALKEY`](#qcc-003-valkey) | [Проекция `Select` сопоставленных свойств](../features/index.md#qcc-003) | [Выберите нужные поля](../guide/02-projections.md#выберите-нужные-поля) |
+| <a id="qcc-004-valkey"></a>[`QCC-004-VALKEY`](#qcc-004-valkey) | [Сортировка `OrderBy` по сопоставленному полю](../features/index.md#qcc-004) | [Сортировка и постраничная выборка](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-005-valkey"></a>[`QCC-005-VALKEY`](#qcc-005-valkey) | [Пагинация `Offset` + `Limit`](../features/index.md#qcc-005) | [Сортировка и постраничная выборка](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-011-valkey"></a>[`QCC-011-VALKEY`](#qcc-011-valkey) | [Группировка по полю и подсчёт строк в группе](../features/index.md#qcc-011) | [GroupBy](../guide/05-grouping-and-aggregates.md#groupby) |
+| <a id="qcc-018-valkey"></a>[`QCC-018-VALKEY`](#qcc-018-valkey) | [Поиск ближайших векторов через `VectorSearch`](../features/index.md#qcc-018) | [Общий API векторов и поиска](../guide/36-ai-and-vector-search.md#общий-api-векторов-и-поиска) |
+
+### Выполнение запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qex-001-valkey"></a>[`QEX-001-VALKEY`](#qex-001-valkey) | [Подготовленная типизированная команда запроса](../features/index.md#qex-001) | [Явная подготовка](../engine/03-plan-cache-and-reuse.md#явная-подготовка) |
+| <a id="qex-002-valkey"></a>[`QEX-002-VALKEY`](#qex-002-valkey) | [Буферизованное чтение `ToListAsync`](../features/index.md#qex-002) | [Терминалы и формы результата](../engine/02-execution-and-rows.md#терминалы-и-формы-результата) |
+| <a id="qex-003-valkey"></a>[`QEX-003-VALKEY`](#qex-003-valkey) | [Асинхронное перечисление `ToAsyncEnumerable`](../features/index.md#qex-003) | [Терминалы и формы результата](../engine/02-execution-and-rows.md#терминалы-и-формы-результата) |
+
+### Функции запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qfn-001-valkey"></a>[`QFN-001-VALKEY`](#qfn-001-valkey) | [`SqlFunctions.Sql.count()` без `GroupBy` и пагинации](../features/index.md#qfn-001) | [Подсчёт](../guide/05-grouping-and-aggregates.md#подсчёт) |
+| <a id="qfn-002-valkey"></a>[`QFN-002-VALKEY`](#qfn-002-valkey) | [`SqlFunctions.Sql.avg(x)` по числовому полю](../features/index.md#qfn-002) | [Типы результата и аргументы AVG](../guide/05-grouping-and-aggregates.md#типы-результата-и-аргументы-avg) |
+
+### LINQ и репозитории
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qln-001-valkey"></a>[`QLN-001-VALKEY`](#qln-001-valkey) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-002-valkey"></a>[`QLN-002-VALKEY`](#qln-002-valkey) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+
+### Контексты данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dcx-001-valkey"></a>[`DCX-001-VALKEY`](#dcx-001-valkey) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-valkey"></a>[`DCX-002-VALKEY`](#dcx-002-valkey) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+
+### Сопоставление данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dmp-001-valkey"></a>[`DMP-001-VALKEY`](#dmp-001-valkey) | [Привязка сопоставленных свойств CLR к данным](../features/index.md#dmp-001) | [Сущности и метаданные: обзор](../getting-started/03-entities-and-metadata.md#обзор) |
+| <a id="dmp-002-valkey"></a>[`DMP-002-VALKEY`](#dmp-002-valkey) | [Переименование поля источника в метаданных](../features/index.md#dmp-002) | [Сущности и метаданные: атрибуты](../getting-started/03-entities-and-metadata.md#атрибуты) |
+
+### Расширение движка
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="spe-001-valkey"></a>[`SPE-001-VALKEY`](#spe-001-valkey) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+
+### Операторы пакета расширений
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="pex-001-valkey"></a>[`PEX-001-VALKEY`](#pex-001-valkey) | [`SelectGroup` по свойству с `count()`](../features/index.md#pex-001) | [Группировка, выведенная из проекции: SelectGroup](../guide/05-grouping-and-aggregates.md#группировка-выведенная-из-проекции-selectgroup) |
+| <a id="pex-002-valkey"></a>[`PEX-002-VALKEY`](#pex-002-valkey) | [`SelectGroupHaving` со сравнением счётчика](../features/index.md#pex-002) | [SelectGroupHaving](../guide/05-grouping-and-aggregates.md#selectgrouphaving) |
+
+### Интеграции и инструменты
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="pin-005-valkey"></a>[`PIN-005-VALKEY`](#pin-005-valkey) | [Экспорт EDM из CLR-модели без подключения к источнику](../features/index.md#pin-005) | [Генерация EDM-документа по типам сущностей](../advanced/edm-metadata-package.md#генерация-edm-документа-по-типам-сущностей) |

@@ -303,6 +303,28 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                 && node.Method.Name is nameof(CommonFunctions.asc) or nameof(CommonFunctions.desc))
                 return base.VisitMethodCall(node);
 
+            // Aggregate functions wrap the selector body produced by AggregateTerminalRewriter
+            // (sum/min/max/avg/... over the selector). That body can itself contain a nested
+            // aggregate terminal (for example a correlated Count inside a Sum selector), which
+            // must be rewritten to a scalar subquery while preparing this command; leaving the
+            // call unvisited would hand the raw terminal to the SQL translator, which inlines
+            // its predicate into the aggregate instead of rendering the nested count.
+            if (_forPrepare
+                && node.Method.DeclaringType == typeof(CommonFunctions)
+                && node.Arguments.Count == 1
+                && node.Method.Name is nameof(CommonFunctions.sum)
+                    or nameof(CommonFunctions.min)
+                    or nameof(CommonFunctions.max)
+                    or nameof(CommonFunctions.avg)
+                    or nameof(CommonFunctions.stdev)
+                    or nameof(CommonFunctions.stdevp)
+                    or nameof(CommonFunctions.var)
+                    or nameof(CommonFunctions.varp)
+                    or nameof(CommonFunctions.count)
+                    or nameof(CommonFunctions.count_big)
+                )
+                return base.VisitMethodCall(node);
+
             return node;
         }
         else if (TryLowerCollectionTerminalCall(node, out var collectionResult))
@@ -2033,6 +2055,23 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         }
 
         return base.VisitLambda(node);
+    }
+
+    /// <inheritdoc/>
+    protected override Expression VisitConditional(ConditionalExpression node)
+    {
+        // A CASE whose test is a correlated EXISTS placeholder (`case when exists(...) then ...`,
+        // the counterexample shape an `All` over an `Any` predicate lowers to) reaches this visitor
+        // with the test still a lambda over the registry, which cannot rebuild a conditional:
+        // Expression.Condition requires a bool test. Normalise the test first, the same way
+        // VisitBinary/VisitUnary bind a placeholder operand back to a boolean predicate.
+        var test = NormalizePredicateOperand(Visit(node.Test)!);
+        var ifTrue = Visit(node.IfTrue)!;
+        var ifFalse = Visit(node.IfFalse)!;
+        if (ReferenceEquals(test, node.Test) && ReferenceEquals(ifTrue, node.IfTrue) && ReferenceEquals(ifFalse, node.IfFalse))
+            return node;
+
+        return node.Update(test, ifTrue, ifFalse);
     }
 
     /// <inheritdoc/>

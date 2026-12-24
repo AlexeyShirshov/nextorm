@@ -372,6 +372,17 @@ The `with …` is emitted before the mutation on every provider with a multi-tab
 * `DELETE` is not prepared or plan-cached — optimisation in nextorm targets read-only queries only (`PrepareBuffered`, the implicit plan cache, benchmarks); a mutation always renders and executes one command per call.
 * There is deliberately no built-in soft-delete behaviour; soft delete is expressed with a [global query filter](../advanced/query-filters.md) plus an explicit `UPDATE`. A full `MERGE` with arbitrary branches is not part of this surface, and `UPDATE` lives in its own guide ([Data modification (UPDATE)](19-update-statement.md)).
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DSC-005`](../features/index.md#dsc-005) | Truncate a table (`CreateTruncateBuilder`) |
+| [`DWR-003`](../features/index.md#dwr-003) | Delete rows by predicate |
+| [`DWR-007`](../features/index.md#dwr-007) | Delete based on an `INNER JOIN` |
+| [`DWR-010`](../features/index.md#dwr-010) | Return rows after delete (`Returning`) |
+
 ## See also
 
 - [Data modification (INSERT)](17-insert-statement.md)

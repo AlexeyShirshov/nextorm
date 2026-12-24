@@ -232,6 +232,17 @@ On a provider without the requested form, and on the in-memory context, the term
 * Only a raw `From("t")` read-back is supported; mapping the created table onto an entity is out of scope.
 * Dropping a table that is not being re-created (`DROP TABLE`), and adding indexes to it, are not part of this API; use the connection's `ExecuteNonQuery` for those (see [Raw SQL](14-raw-sql.md)). For the common "materialise again" case, use `CreateTableOptions.DropExisting` above.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DSC-001`](../features/index.md#dsc-001) | Materialize a query into a table (`ToTable`) |
+| [`DSC-002`](../features/index.md#dsc-002) | Materialize a query into a temporary table (`ToTempTable`) |
+| [`DSC-003`](../features/index.md#dsc-003) | SQL Server session-scoped table (`ToTable("#name")`) |
+| [`DSC-004`](../features/index.md#dsc-004) | Temporary view for a bucket group (`CreateView`) |
+
 ## See also
 
 - [Common table expressions](10-cte.md)

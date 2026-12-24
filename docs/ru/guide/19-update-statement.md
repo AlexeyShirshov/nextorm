@@ -134,6 +134,12 @@ ctx.CreateUpdateBuilder<Order>().Set(x => x.Total, 10m).Where(x => x.Tenant == t
 ctx.Update(new Order { Id = 1, Total = 10m });   // по экземпляру
 ```
 
+Чтобы выполнить тот же типизированный update в каждом бакете (или в выбранных бакетах), не разрешая
+область каждого бакета вручную, разошлите его через `AcrossBuckets()` — он возвращает по одному
+числу затронутых строк на бакет и сохраняет отображение, фильтры каждого бакета и предел
+параллелизма между шардами. См.
+[«Обновление строк по всем бакетам»](35-sharding-and-horizontal-partitioning.md#обновление-строк-по-всем-бакетам).
+
 Таблица бакета, её шард и правила размещения описаны в разделе
 [«Шардирование и горизонтальное партиционирование»](35-sharding-and-horizontal-partitioning.md).
 
@@ -320,7 +326,9 @@ with upd as (update orders set total = @p0 where customer_id = 7 returning id, t
 | PostgreSQL | да | `UPDATE ... RETURNING <cols>` | `UPDATE <target> AS t1 SET ... FROM ... WHERE ...` |
 | SQL Server | да | `UPDATE ... OUTPUT inserted.<col> ...` (между `SET` и `WHERE`) | `UPDATE <alias> SET ... FROM <target> JOIN ...` |
 | SQLite | да | `UPDATE ... RETURNING <cols>` | `UPDATE <target> AS t1 SET ... FROM ... WHERE ...` (3.33+) |
-| MySQL / MariaDB | да | `NotSupportedException` | `UPDATE <target> JOIN ... SET <alias>.<col> = ...` |
+| libSQL | да | `UPDATE ... RETURNING <cols>` | `NotSupportedException` |
+| MySQL | да | `NotSupportedException` | `UPDATE <target> JOIN ... SET <alias>.<col> = ...` |
+| MariaDB | да | `UPDATE ... RETURNING <cols>` при явно настроенной версии сервера 13.0 или новее; иначе `NotSupportedException` | `UPDATE <target> JOIN ... SET <alias>.<col> = ...` |
 | ClickHouse | `ALTER TABLE ... UPDATE ... SETTINGS mutations_sync = 1` (число затронутых строк не возвращает) | `NotSupportedException` | `NotSupportedException` |
 | In-memory | `NotSupportedException` (только запросы) | `NotSupportedException` | `NotSupportedException` |
 
@@ -341,6 +349,16 @@ with upd as (update orders set total = @p0 where customer_id = 7 returning id, t
 * `UPDATE` не подготавливается и не кэшируется планом — оптимизация nextorm нацелена только на
   read-only запросы (`PrepareBuffered`, неявный кэш планов, бенчмарки); мутация всегда рендерит и исполняет
   одну команду за вызов.
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`DWR-002`](../features/index.md#dwr-002) | Обновление константой по условию |
+| [`DWR-006`](../features/index.md#dwr-006) | `UPDATE` по соединению (`CreateUpdateJoinBuilder`) |
+| [`DWR-009`](../features/index.md#dwr-009) | Возврат строк после обновления (`Returning`) |
 
 ## См. также
 

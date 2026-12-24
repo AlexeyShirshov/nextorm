@@ -247,6 +247,17 @@ ctx.From<IOrder>().Select(x => new { x.Id, x.Total })
   используйте `ExecuteNonQuery` соединения (см. [Сырой SQL](14-raw-sql.md)). Для частого случая
   «материализовать заново» используйте `CreateTableOptions.DropExisting` выше.
 
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`DSC-001`](../features/index.md#dsc-001) | Материализация запроса в таблицу (`ToTable`) |
+| [`DSC-002`](../features/index.md#dsc-002) | Материализация во временную таблицу (`ToTempTable`) |
+| [`DSC-003`](../features/index.md#dsc-003) | Таблица сеанса SQL Server (`ToTable("#name")`) |
+| [`DSC-004`](../features/index.md#dsc-004) | Временное представление в группе бакетов (`CreateView`) |
+
 ## См. также
 
 - [Обобщённые табличные выражения](10-cte.md)

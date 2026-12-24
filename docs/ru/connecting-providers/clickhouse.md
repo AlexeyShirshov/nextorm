@@ -418,6 +418,161 @@ select `Id` as `Id`
   у `ClickHouse.Driver` нет потоковых геттеров (см.
   [Потоковое чтение больших объектов](../guide/28-large-objects.md)).
 
+## Поддерживаемые фичи
+
+В [реестре фич по провайдерам](../features/provider-registry.md) суффикс `CH`
+обозначает этот провайдер. В таблицах перечислены его фичи из [матрицы](../features/feature-matrix.md).
+Требования к версиям и режимам см. в [условиях поддержки](../features/feature-matrix.md#условия-поддержки).
+
+### Построение и композиция запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qcc-001-ch"></a>[`QCC-001-CH`](#qcc-001-ch) | [Фильтр `Where` по сравнению свойства со значением](../features/index.md#qcc-001) | [Найдите заказы по статусу](../guide/03-filtering-where.md#найдите-заказы-по-статусу) |
+| <a id="qcc-002-ch"></a>[`QCC-002-CH`](#qcc-002-ch) | [Фильтр с `??` над nullable-свойством](../features/index.md#qcc-002) | [COALESCE (??) и CAST](../scalar-functions/04-conditionals-and-conversion.md) |
+| <a id="qcc-003-ch"></a>[`QCC-003-CH`](#qcc-003-ch) | [Проекция `Select` сопоставленных свойств](../features/index.md#qcc-003) | [Выберите нужные поля](../guide/02-projections.md#выберите-нужные-поля) |
+| <a id="qcc-004-ch"></a>[`QCC-004-CH`](#qcc-004-ch) | [Сортировка `OrderBy` по сопоставленному полю](../features/index.md#qcc-004) | [Сортировка и постраничная выборка](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-005-ch"></a>[`QCC-005-CH`](#qcc-005-ch) | [Пагинация `Offset` + `Limit`](../features/index.md#qcc-005) | [Сортировка и постраничная выборка](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-006-ch"></a>[`QCC-006-CH`](#qcc-006-ch) | [Соединение `INNER JOIN`](../features/index.md#qcc-006) | [Внутреннее соединение](../guide/04-joins.md#внутреннее-соединение) |
+| <a id="qcc-007-ch"></a>[`QCC-007-CH`](#qcc-007-ch) | [Соединение `LEFT JOIN`](../features/index.md#qcc-007) | [Внешние соединения](../guide/04-joins.md#внешние-соединения) |
+| <a id="qcc-008-ch"></a>[`QCC-008-CH`](#qcc-008-ch) | [Соединение `RIGHT JOIN`](../features/index.md#qcc-008) | [Внешние соединения](../guide/04-joins.md#внешние-соединения) |
+| <a id="qcc-009-ch"></a>[`QCC-009-CH`](#qcc-009-ch) | [Соединение `FULL JOIN`](../features/index.md#qcc-009) | [Внешние соединения](../guide/04-joins.md#внешние-соединения) |
+| <a id="qcc-010-ch"></a>[`QCC-010-CH`](#qcc-010-ch) | [Соединение `CROSS JOIN`](../features/index.md#qcc-010) | [Перекрёстное соединение](../guide/04-joins.md#перекрёстное-соединение) |
+| <a id="qcc-011-ch"></a>[`QCC-011-CH`](#qcc-011-ch) | [Группировка по полю и подсчёт строк в группе](../features/index.md#qcc-011) | [GroupBy](../guide/05-grouping-and-aggregates.md#groupby) |
+| <a id="qcc-012-ch"></a>[`QCC-012-CH`](#qcc-012-ch) | [Нерекурсивный CTE (`With`)](../features/index.md#qcc-012) | [Нерекурсивный CTE](../guide/10-cte.md#нерекурсивный-cte) |
+| <a id="qcc-014-ch"></a>[`QCC-014-CH`](#qcc-014-ch) | [`Union` двух совместимых выборок](../features/index.md#qcc-014) | [Union и UnionAll](../guide/08-set-operations.md#union-и-unionall) |
+| <a id="qcc-015-ch"></a>[`QCC-015-CH`](#qcc-015-ch) | [`INTERSECT ALL` / `EXCEPT ALL`](../features/index.md#qcc-015) | [IntersectAll и ExceptAll](../guide/08-set-operations.md#intersectall-и-exceptall) |
+| <a id="qcc-016-ch"></a>[`QCC-016-CH`](#qcc-016-ch) | [`ROW_NUMBER()` с условием окна в `OVER`](../features/index.md#qcc-016) | [Номер строки по секции](../guide/11-window-functions.md#номер-строки-по-секции) |
+| <a id="qcc-017-ch"></a>[`QCC-017-CH`](#qcc-017-ch) | [Именованные окна (`WINDOW`)](../features/index.md#qcc-017) | [Именованные окна](../guide/11-window-functions.md#именованные-окна) |
+| <a id="qcc-019-ch"></a>[`QCC-019-CH`](#qcc-019-ch) | [`UnionAll`](../features/index.md#qcc-019) | [Union и UnionAll](../guide/08-set-operations.md#union-и-unionall) |
+| <a id="qcc-020-ch"></a>[`QCC-020-CH`](#qcc-020-ch) | [`Intersect`](../features/index.md#qcc-020) | [Intersect и Except](../guide/08-set-operations.md#intersect-и-except) |
+| <a id="qcc-021-ch"></a>[`QCC-021-CH`](#qcc-021-ch) | [`Except`](../features/index.md#qcc-021) | [Intersect и Except](../guide/08-set-operations.md#intersect-и-except) |
+| <a id="qcc-022-ch"></a>[`QCC-022-CH`](#qcc-022-ch) | [`UnionBy`](../features/index.md#qcc-022) | [Ключевые операции над множествами (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#ключевые-операции-над-множествами-unionby--intersectby--exceptby) |
+| <a id="qcc-023-ch"></a>[`QCC-023-CH`](#qcc-023-ch) | [`IntersectBy`](../features/index.md#qcc-023) | [Ключевые операции над множествами (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#ключевые-операции-над-множествами-unionby--intersectby--exceptby) |
+| <a id="qcc-024-ch"></a>[`QCC-024-CH`](#qcc-024-ch) | [`ExceptBy`](../features/index.md#qcc-024) | [Ключевые операции над множествами (UnionBy / IntersectBy / ExceptBy)](../guide/08-set-operations.md#ключевые-операции-над-множествами-unionby--intersectby--exceptby) |
+
+### Выполнение запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qex-001-ch"></a>[`QEX-001-CH`](#qex-001-ch) | [Подготовленная типизированная команда запроса](../features/index.md#qex-001) | [Явная подготовка](../engine/03-plan-cache-and-reuse.md#явная-подготовка) |
+| <a id="qex-002-ch"></a>[`QEX-002-CH`](#qex-002-ch) | [Буферизованное чтение `ToListAsync`](../features/index.md#qex-002) | [Терминалы и формы результата](../engine/02-execution-and-rows.md#терминалы-и-формы-результата) |
+| <a id="qex-003-ch"></a>[`QEX-003-CH`](#qex-003-ch) | [Асинхронное перечисление `ToAsyncEnumerable`](../features/index.md#qex-003) | [Терминалы и формы результата](../engine/02-execution-and-rows.md#терминалы-и-формы-результата) |
+| <a id="qex-004-ch"></a>[`QEX-004-CH`](#qex-004-ch) | [Потоковый экспорт `WriteJson` (плоская проекция)](../features/index.md#qex-004) | [Потоковое сохранение данных: обзор](../guide/30-streaming-data.md#обзор) |
+| <a id="qex-005-ch"></a>[`QEX-005-CH`](#qex-005-ch) | [Потоковый экспорт `WriteCsv` (плоская проекция)](../features/index.md#qex-005) | [Потоковое сохранение данных: обзор](../guide/30-streaming-data.md#обзор) |
+
+### Функции запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qfn-001-ch"></a>[`QFN-001-CH`](#qfn-001-ch) | [`SqlFunctions.Sql.count()` без `GroupBy` и пагинации](../features/index.md#qfn-001) | [Подсчёт](../guide/05-grouping-and-aggregates.md#подсчёт) |
+| <a id="qfn-002-ch"></a>[`QFN-002-CH`](#qfn-002-ch) | [`SqlFunctions.Sql.avg(x)` по числовому полю](../features/index.md#qfn-002) | [Типы результата и аргументы AVG](../guide/05-grouping-and-aggregates.md#типы-результата-и-аргументы-avg) |
+| <a id="qfn-003-ch"></a>[`QFN-003-CH`](#qfn-003-ch) | [Стандартное отклонение `SqlFunctions.Sql.stdev(x)`](../features/index.md#qfn-003) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-004-ch"></a>[`QFN-004-CH`](#qfn-004-ch) | [Дисперсия `SqlFunctions.Sql.var(x)`](../features/index.md#qfn-004) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-005-ch"></a>[`QFN-005-CH`](#qfn-005-ch) | [Календарное усечение `SqlFunctions.Sql.date_trunc`](../features/index.md#qfn-005) | [Усечение даты (PostgreSQL, SQL Server, ClickHouse)](../scalar-functions/03-date-and-time.md#усечение-даты-postgresql-sql-server-clickhouse) |
+| <a id="qfn-006-ch"></a>[`QFN-006-CH`](#qfn-006-ch) | [`SqlFunctions.Sql.string_agg`](../features/index.md#qfn-006) | [Агрегаты строк и массивов](../scalar-functions/05-aggregates.md) |
+
+### LINQ и репозитории
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qln-001-ch"></a>[`QLN-001-CH`](#qln-001-ch) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-002-ch"></a>[`QLN-002-CH`](#qln-002-ch) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-003-ch"></a>[`QLN-003-CH`](#qln-003-ch) | [LINQ `Join` по ключам двух сопоставленных источников](../features/index.md#qln-003) | [Составляйте запрос стандартными операторами](../guide/41-linq-provider.md#составляйте-запрос-стандартными-операторами) |
+
+### SQL в запросах
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qsl-001-ch"></a>[`QSL-001-CH`](#qsl-001-ch) | [Сырой табличный источник `FromSql`](../features/index.md#qsl-001) | [Композиция сырого SQL как источника FROM](../guide/14-raw-sql.md#композиция-сырого-sql-как-источника-from) |
+| <a id="qsl-002-ch"></a>[`QSL-002-CH`](#qsl-002-ch) | [Замена SQL типизированного запроса (`WithSql`)](../features/index.md#qsl-002) | [Необработанный SQL (Raw SQL): обзор](../guide/14-raw-sql.md#обзор) |
+| <a id="qsl-003-ch"></a>[`QSL-003-CH`](#qsl-003-ch) | [SQL-параметры в `FromSql`](../features/index.md#qsl-003) | [Необработанный SQL (Raw SQL): обзор](../guide/14-raw-sql.md#обзор) |
+
+### Контексты данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dcx-001-ch"></a>[`DCX-001-CH`](#dcx-001-ch) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-ch"></a>[`DCX-002-CH`](#dcx-002-ch) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-ch"></a>[`DCX-003-CH`](#dcx-003-ch) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-004-ch"></a>[`DCX-004-CH`](#dcx-004-ch) | [Переданное приложением соединение `DbConnection`](../features/index.md#dcx-004) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+
+### Сопоставление данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dmp-001-ch"></a>[`DMP-001-CH`](#dmp-001-ch) | [Привязка сопоставленных свойств CLR к данным](../features/index.md#dmp-001) | [Сущности и метаданные: обзор](../getting-started/03-entities-and-metadata.md#обзор) |
+| <a id="dmp-002-ch"></a>[`DMP-002-CH`](#dmp-002-ch) | [Переименование поля источника в метаданных](../features/index.md#dmp-002) | [Сущности и метаданные: атрибуты](../getting-started/03-entities-and-metadata.md#атрибуты) |
+| <a id="dmp-003-ch"></a>[`DMP-003-CH`](#dmp-003-ch) | [Вариант маппинга `MappingVariant` для SQL-источника](../features/index.md#dmp-003) | [Runtime mapping variant (вариант сопоставления): термины](../guide/33-runtime-mapping-variant.md#термины) |
+
+### Маршрутизация и шардирование
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="drt-001-ch"></a>[`DRT-001-CH`](#drt-001-ch) | [Маршрутизация `UseDataRouting` по топологиям](../features/index.md#drt-001) | [Маршрутизация по структуре](../guide/34-routing-data-to-topologies.md#маршрутизация-по-структуре) |
+| <a id="drt-002-ch"></a>[`DRT-002-CH`](#drt-002-ch) | [Выбор бакета по ключу (`WithShardKey`) в SQL-контексте](../features/index.md#drt-002) | [Маршрутизация одной строки](../guide/35-sharding-and-horizontal-partitioning.md#маршрутизация-одной-строки) |
+| <a id="drt-003-ch"></a>[`DRT-003-CH`](#drt-003-ch) | [Чтение по нескольким бакетам (`AcrossBuckets`)](../features/index.md#drt-003) | [Fan-out по бакетам](../guide/35-sharding-and-horizontal-partitioning.md#fan-out-по-бакетам) |
+
+### Наблюдение и политики доступа
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dob-001-ch"></a>[`DOB-001-CH`](#dob-001-ch) | [Журналирование выполненной SQL-команды](../features/index.md#dob-001) | [Логирование](../infrastructure/04-logging.md) |
+| <a id="dob-002-ch"></a>[`DOB-002-CH`](#dob-002-ch) | [Перехват команды (`IQueryInterceptor`)](../features/index.md#dob-002) | [Интерцептор запросов](../infrastructure/02-interceptors.md#интерцептор-запросов) |
+| <a id="dob-003-ch"></a>[`DOB-003-CH`](#dob-003-ch) | [Перехват открытия соединения (`IConnectionInterceptor`)](../features/index.md#dob-003) | [Интерцептор соединения](../infrastructure/02-interceptors.md#интерцептор-соединения) |
+| <a id="dob-004-ch"></a>[`DOB-004-CH`](#dob-004-ch) | [Наблюдение за подготовкой (`IQueryPreparationInterceptor`)](../features/index.md#dob-004) | [Диагностика подготовки запросов](../infrastructure/02-interceptors.md#диагностика-подготовки-запросов) |
+| <a id="dob-005-ch"></a>[`DOB-005-CH`](#dob-005-ch) | [Политика чтения сущности (`IEntityAccessPolicy`)](../features/index.md#dob-005) | [Две разновидности политик: статическая и динамическая](../advanced/entity-access.md#две-разновидности-политик-статическая-и-динамическая) |
+
+### Изменение данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dwr-001-ch"></a>[`DWR-001-CH`](#dwr-001-ch) | [Вставка записи с явным ключом](../features/index.md#dwr-001) | [Запись значений](../guide/17-insert-statement.md#запись-значений) |
+| <a id="dwr-002-ch"></a>[`DWR-002-CH`](#dwr-002-ch) | [Обновление константой по условию](../features/index.md#dwr-002) | [Присваивания](../guide/19-update-statement.md#присваивания) |
+| <a id="dwr-003-ch"></a>[`DWR-003-CH`](#dwr-003-ch) | [Удаление по фильтру](../features/index.md#dwr-003) | [Удаление строк по предикату](../guide/18-delete-statement.md#удаление-строк-по-предикату) |
+| <a id="dwr-012-ch"></a>[`DWR-012-CH`](#dwr-012-ch) | [Массовая вставка `Portable`](../features/index.md#dwr-012) | [Режимы выполнения](../guide/22-bulk-insert.md#режимы-выполнения) |
+| <a id="dwr-013-ch"></a>[`DWR-013-CH`](#dwr-013-ch) | [Массовая вставка `Native`](../features/index.md#dwr-013) | [Режимы выполнения](../guide/22-bulk-insert.md#режимы-выполнения) |
+
+### Схема и миграции
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dsc-001-ch"></a>[`DSC-001-CH`](#dsc-001-ch) | [Материализация запроса в таблицу (`ToTable`)](../features/index.md#dsc-001) | [Создание постоянной таблицы](../guide/20-create-table-as.md#создание-постоянной-таблицы) |
+| <a id="dsc-005-ch"></a>[`DSC-005-CH`](#dsc-005-ch) | [Очистка таблицы (`CreateTruncateBuilder`)](../features/index.md#dsc-005) | [Очистка таблицы (TRUNCATE)](../guide/18-delete-statement.md#очистка-таблицы-truncate) |
+| <a id="dsc-006-ch"></a>[`DSC-006-CH`](#dsc-006-ch) | [История модельных миграций средствами NextORM](../features/index.md#dsc-006) | [Провайдеры и шардинг](../migrations/providers.md) |
+
+### Команды и пакеты
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dcm-001-ch"></a>[`DCM-001-CH`](#dcm-001-ch) | [Параметризованная команда `ExecuteRaw`](../features/index.md#dcm-001) | [Выполнение сырых команд (ExecuteRaw)](../guide/14-raw-sql.md#выполнение-сырых-команд-executeraw) |
+| <a id="dcm-003-ch"></a>[`DCM-003-CH`](#dcm-003-ch) | [Табличный параметр `ProcedureParameter.Table`](../features/index.md#dcm-003) | [Табличные параметры](../guide/14-raw-sql.md#табличные-параметры) |
+
+### Расширение движка
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="spe-001-ch"></a>[`SPE-001-CH`](#spe-001-ch) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-002-ch"></a>[`SPE-002-CH`](#spe-002-ch) | [Провайдерный SQL-диалект `ISqlDialect`](../features/index.md#spe-002) | [Карта публичных хуков](../advanced/extensibility.md#карта-публичных-хуков) |
+| <a id="spe-003-ch"></a>[`SPE-003-CH`](#spe-003-ch) | [Структурное построение SQL-запроса (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Кто что реализует и кто это вызывает](../advanced/extensibility.md#кто-что-реализует-и-кто-это-вызывает) |
+
+### Операторы пакета расширений
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="pex-001-ch"></a>[`PEX-001-CH`](#pex-001-ch) | [`SelectGroup` по свойству с `count()`](../features/index.md#pex-001) | [Группировка, выведенная из проекции: SelectGroup](../guide/05-grouping-and-aggregates.md#группировка-выведенная-из-проекции-selectgroup) |
+| <a id="pex-002-ch"></a>[`PEX-002-CH`](#pex-002-ch) | [`SelectGroupHaving` со сравнением счётчика](../features/index.md#pex-002) | [SelectGroupHaving](../guide/05-grouping-and-aggregates.md#selectgrouphaving) |
+| <a id="pex-003-ch"></a>[`PEX-003-CH`](#pex-003-ch) | [`SelectWhereMin` / `SelectWhereMax` для одиночного ключа](../features/index.md#pex-003) | [Выбор экстремальной строки (SelectWhereMin / SelectWhereMax)](../advanced/extensions-package.md#выбор-экстремальной-строки-selectwheremin--selectwheremax) |
+
+### Интеграции и инструменты
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="pin-002-ch"></a>[`PIN-002-CH`](#pin-002-ch) | [Драйвер LINQPad: динамический режим](../features/index.md#pin-002) | [Динамический режим: настройка базы данных](../advanced/linqpad-driver.md#динамический-режим-настройка-базы-данных) |
+| <a id="pin-003-ch"></a>[`PIN-003-CH`](#pin-003-ch) | [Драйвер LINQPad: статический режим](../features/index.md#pin-003) | [Статический режим: настройка контекста](../advanced/linqpad-driver.md#статический-режим-настройка-контекста) |
+| <a id="pin-004-ch"></a>[`PIN-004-CH`](#pin-004-ch) | [CLI модельных миграций `nextorm-migrate`](../features/index.md#pin-004) | [Сгенерируйте миграцию](../migrations/quickstart.md#сгенерируйте-миграцию) |
+| <a id="pin-005-ch"></a>[`PIN-005-CH`](#pin-005-ch) | [Экспорт EDM из CLR-модели без подключения к источнику](../features/index.md#pin-005) | [Генерация EDM-документа по типам сущностей](../advanced/edm-metadata-package.md#генерация-edm-документа-по-типам-сущностей) |
+
 ## См. также
 
 - [Обзор провайдеров](overview.md)

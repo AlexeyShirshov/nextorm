@@ -9,6 +9,33 @@
 Use this page to tell whether a restriction comes from [NextORM](#nextorm-limitations),
 the [database engine](#database-engine-limitations), or the [ADO.NET driver](#driver-limitations).
 
+<a id="provider-feature-limitations"></a>
+
+## Provider feature support
+
+The [feature matrix](../features/feature-matrix.md#support-matrix) lists each
+compared feature for all 12 providers. **—** means the form described in the row
+is unavailable through NextORM. **✓** means that form works under the
+[support requirements](../features/feature-matrix.md#support-requirements).
+This page explains why particular forms are unavailable or restricted.
+
+| Feature | How the restriction relates to the matrix |
+| --- | --- |
+| [`QCC-009`](../features/feature-matrix.md#qcc-009) — `FULL JOIN` | MySQL and MariaDB reject `FullJoin`. NextORM doesn't rewrite it as a union of outer joins. See [outer joins](../guide/04-joins.md#outer-joins). |
+| [`QCC-013`](../features/feature-matrix.md#qcc-013) — typed recursive CTE | ClickHouse rejects `AsRecursiveCte` in NextORM and still supports non-recursive CTEs. See [typed recursion by provider](../guide/10-cte.md#provider-differences-typed-recursion). |
+| [`QCC-015`](../features/feature-matrix.md#qcc-015) — `IntersectAll` and `ExceptAll` | NextORM enables the SQL forms on PostgreSQL, MariaDB 10.4+, and ClickHouse. In-memory evaluates them over buffered sources. SQLite, libSQL, SQL Server, and MySQL don't expose these forms through NextORM. See [set operations by provider](../guide/08-set-operations.md#provider-differences). |
+| [`QCC-017`](../features/feature-matrix.md#qcc-017) — named windows | The NextORM dialects for SQL Server and libSQL don't enable named `WINDOW` declarations. Inline window expressions have separate support ([`QCC-016`](../features/feature-matrix.md#qcc-016)). See [named windows](../guide/11-window-functions.md#named-windows). |
+| [`QCC-018`](../features/feature-matrix.md#qcc-018) — `VectorSearch` | The API supports PostgreSQL with pgvector, SQL Server with server major version 17 or later configured in NextORM, and Valkey Search with a matching vector index. Other providers don't implement this API. See [exact and approximate search by provider](../guide/36-ai-and-vector-search.md#exact-and-approximate-search-by-provider). |
+| [`DWR-011`](../features/feature-matrix.md#dwr-011) — `OutputInto(target)` | SQL Server supports writing DML results into an existing table through this API. PostgreSQL's data-modifying CTE is a separate API, as is SQL Server's batch capture into a table variable. See [writing the modified rows into a table](../guide/17-insert-statement.md#writing-the-modified-rows-into-a-table-output-into). |
+| [`DSS-001`–`DSS-004`](../features/feature-matrix.md#dss-001) — transactions and savepoints | libSQL supports begin, commit, and rollback in direct and replica modes. It doesn't enlist an external transaction or support savepoints through NextORM. SQL Server can create and roll back to a savepoint, but releasing it leaves it on the server. See [transactions](../guide/23-transactions.md). |
+| [`QSL-001`–`QSL-003`](../features/feature-matrix.md#qsl-001) — raw SQL sources and overrides; [`SPE-002`](../features/feature-matrix.md#spe-002), [`SPE-003`](../features/feature-matrix.md#spe-003) — SQL dialect and query-component builder | MongoDB, Valkey Search, OData, CSV/XLSX, and the in-memory provider have no SQL surface to substitute or render: no raw SQL source or override, no `ISqlDialect`, and no SQL `IQueryComponent.BuildQuery`. |
+| [`DCX-004`](../features/feature-matrix.md#dcx-004) — caller-supplied `DbConnection` | Caller-supplied connections exist only on the SQL contexts (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse). libSQL runs over Hrana direct/replica connections and accepts no caller-supplied `DbConnection`; MongoDB, Valkey Search, OData, CSV/XLSX, and in-memory contexts have no `DbConnection` surface. |
+| [`QFN-005`](../features/feature-matrix.md#qfn-005) — `date_trunc` | Only the PostgreSQL, SQL Server, and ClickHouse dialects declare `date_trunc` support. SQLite, libSQL, MySQL, and MariaDB would need emulation across the full field set (including `week`, `quarter`, `decade`, `century`, `millennium`, and `microseconds`) with provider-specific return semantics, so NextORM rejects the call instead of emulating part of it. MongoDB, Valkey Search, OData, CSV/XLSX, and in-memory have no server `date_trunc` translation. |
+| [`QFN-006`](../features/feature-matrix.md#qfn-006) — `string_agg` on OData | Standard OData `$apply` aggregates don't include `string_agg`, and service-defined custom aggregates aren't guaranteed by the protocol surface NextORM targets, so the OData provider rejects it instead of evaluating locally. |
+| [`DMP-002`](../features/feature-matrix.md#dmp-002) — physical column renaming in-memory | The in-memory provider binds CLR properties directly and has no physical columns, so renaming a physical source column has no source field to bind to. |
+| [`DSC-006`](../features/feature-matrix.md#dsc-006), [`PIN-004`](../features/feature-matrix.md#pin-004) — model-migration history and CLI for non-SQL providers | Model-migration generation supports the six SQL providers (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse). MongoDB, Valkey Search, OData, CSV/XLSX, and in-memory have no migration-history surface; libSQL is not among the six migration providers. |
+| [`PEX-002`](../features/feature-matrix.md#pex-002) — `SelectGroupHaving` with a count comparison | On libSQL the **global** form — `HAVING` without `GROUP BY` (a whole-table aggregate such as `select count(id) from t having (count(id) > 10)`) — is rejected by sqld 0.24.32 with a parse error (`SQL_PARSE_ERROR ... near HAVING`), verified against the verbatim SQL NextORM generates, so it is a server limitation, not a generation defect. The keyed form (`GROUP BY` + `HAVING`) works on the same server. See [SelectGroupHaving](../guide/05-grouping-and-aggregates.md#selectgrouphaving). |
+
 ## Limitations
 
 ### NextORM limitations

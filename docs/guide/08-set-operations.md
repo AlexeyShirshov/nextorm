@@ -42,9 +42,7 @@ The same six operations are also available directly on an
 `ctx.From("t").Union(ctx.From("t"))` composes two named-table sources, rendered as
 `select * union select *`.
 
-The biggest portability caveat is `*ALL`. PostgreSQL implements `intersect all` and `except all`;
-SQLite and SQL Server do not, and nextorm throws `NotSupportedException` when such a query is
-prepared. `union`, `union all`, `intersect` and `except` are supported everywhere.
+Support depends on the operation and server version. See [Provider differences](#provider-differences).
 
 ## Union and UnionAll
 
@@ -131,8 +129,9 @@ var count = dataContext.From(cmd).Count(); // 7
 
 ## IntersectAll and ExceptAll
 
-The `All` variants preserve duplicate counts. They are available only on providers whose SQL dialect
-supports the corresponding `INTERSECT ALL` or `EXCEPT ALL` operation.
+The `All` variants preserve duplicate counts. PostgreSQL, MariaDB (10.4+), and ClickHouse
+execute `INTERSECT ALL` and `EXCEPT ALL` in SQL. The in-memory provider evaluates
+both operations over buffered sources.
 
 ```csharp
 var cmd = dataContext.From<ISimpleEntity>().Select(it => it.Id)
@@ -142,7 +141,7 @@ dataContext.From(cmd).Count();
 ```
 
 ```sql
--- PostgreSQL only
+-- PostgreSQL
 select id
  from simple_entity
  intersect all 
@@ -229,19 +228,30 @@ needs an explicit outer `Select` (see [Subqueries](07-subqueries.md#subquery-as-
 
 ## Provider differences
 
-| Provider | `union` / `union all` | `intersect` / `except` | `intersect all` / `except all` |
-|---|---|---|---|
-| SQLite | supported | supported | **`NotSupportedException`** when prepared |
-| SQL Server | supported | supported | **`NotSupportedException`** when prepared |
-| PostgreSQL | supported | supported | supported |
-| MySQL | supported | supported (MySQL 8.0.31+) | **`NotSupportedException`** when prepared (no `ALL` variants) |
-| MariaDB | supported | supported (MariaDB 10.4+) | supported |
-| ClickHouse | supported | supported | supported |
-| In-memory | not covered by the in-memory test suite | not covered | not covered |
+This table covers the features described in this guide. Follow a code to its catalog entry. **✓** means the provider supports the listed form; **—** means it isn't available.
 
-This matches the [`SupportsIntersectExceptAll`](xref:NextORM.Core.ISqlDialect.SupportsIntersectExceptAll) capability: PostgreSQL, MariaDB and ClickHouse are the
-shipped providers that return `true`; SQLite and SQL Server return `false` and the SQL builder refuses
-to render an `*ALL` set operation for them.
+| Provider | `Union` ([`QCC-014`](../features/index.md#qcc-014))<br>`UnionAll` ([`QCC-019`](../features/index.md#qcc-019)) | `Intersect` ([`QCC-020`](../features/index.md#qcc-020))<br>`Except` ([`QCC-021`](../features/index.md#qcc-021)) | `IntersectAll` / `ExceptAll` ([`QCC-015`](../features/index.md#qcc-015)) | `UnionBy` ([`QCC-022`](../features/index.md#qcc-022))<br>`IntersectBy` ([`QCC-023`](../features/index.md#qcc-023))<br>`ExceptBy` ([`QCC-024`](../features/index.md#qcc-024)) |
+| --- | :---: | :---: | :---: | :---: |
+| [SQLite](../connecting-providers/sqlite.md#supported-features) | ✓ | ✓ | — | ✓ |
+| [libSQL](../connecting-providers/libsql.md#supported-features) | ✓ | ✓ | — | ✓ |
+| [PostgreSQL](../connecting-providers/postgres.md#supported-features) | ✓ | ✓ | ✓ | ✓ |
+| [SQL Server](../connecting-providers/sqlserver.md#supported-features) | ✓ | ✓ | — | ✓ |
+| [MySQL](../connecting-providers/mysql.md#supported-features) | ✓ | ✓ | — | ✓ |
+| [MariaDB](../connecting-providers/mariadb.md#supported-features) | ✓ | ✓ | ✓ | ✓ |
+| [ClickHouse](../connecting-providers/clickhouse.md#supported-features) | ✓ | ✓ | ✓ | ✓ |
+| [MongoDB](../connecting-providers/mongodb.md#supported-features) | — | — | — | — |
+| [Valkey Search](../connecting-providers/valkey.md#supported-features) | — | — | — | — |
+| [OData](../connecting-providers/odata.md#supported-features) | — | — | — | — |
+| [CSV/XLSX](../connecting-providers/file.md#supported-features) | — | — | — | — |
+| [In-memory](../connecting-providers/in-memory.md#supported-features) | ✓ | ✓ | ✓ | ✓ |
+
+Support depends on the server version and query shape:
+
+- `Intersect` and `Except` on MySQL require version 8.0.31 or later. NextORM rejects `IntersectAll` and `ExceptAll` on this provider.
+- `Intersect`, `Except`, and their `All` forms on MariaDB require version 10.4 or later.
+- In-memory evaluates set operations over buffered sources. Whole-row operations require both sides to have the same result type.
+
+See the [feature matrix](../features/feature-matrix.md#qcc-014) to compare other query operations.
 
 ## See also
 

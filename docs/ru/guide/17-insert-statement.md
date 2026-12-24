@@ -319,6 +319,21 @@ foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
 ctx.CreateInsertBuilder<Order>().WithShardKey(tenant).Value(x => x.Id, 1).Insert();
 ```
 
+Чтобы вставить смешанный список одним вызовом, `ValuesAcrossBuckets(rows)` сам группирует строки по
+бакетам, а `InsertAcrossBucketsAsync(parallelism, cancellationToken)` выполняет по одному `INSERT` на
+бакет — последовательно внутри шарда, параллельно между шардами в пределах лимита параллелизма — и
+возвращает общее число вставленных строк:
+
+```csharp
+var inserted = await ctx.CreateInsertBuilder<Order>()
+    .ValuesAcrossBuckets(orders)
+    .InsertAcrossBucketsAsync(parallelism: 4, cancellationToken);  // синхронный близнец: InsertAcrossBuckets(...)
+```
+
+Межшардовой атомарности нет: если вставка бакета отказала, оставшиеся бакеты этого шарда пропускаются,
+остальные шарды всё равно выполняются, а бросается первая ошибка. См.
+[«Работа по бакетам и шардам»](35-sharding-and-horizontal-partitioning.md#работа-по-бакетам-и-шардам).
+
 У column-only вставки нет экземпляра для маршрутизации, и она падает, пока не передан ключ; то же с
 `Insert()` для сущности, у которой все колонки генерируемые. Бакеты, их физические имена и правила
 fan-out описаны в разделе
@@ -835,6 +850,16 @@ SQL Server дополнительно записывает изменённые 
   [INSERT и MERGE (проверка)](../advanced/query-filters.md#insert-и-merge-проверка) и
   [Изоляция цели записи](../advanced/query-filters.md#изоляция-цели-записи).
 * In-memory-провайдер только для чтения: `INSERT`/`UPDATE`/`DELETE` и полный `MERGE` бросают `NotSupportedException`; только key-upsert merge применяется к зарегистрированной последовательности в контексте.
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`DWR-001`](../features/index.md#dwr-001) | Вставка записи с явным ключом |
+| [`DWR-008`](../features/index.md#dwr-008) | Возврат строк после вставки (`Returning`) |
+| [`DWR-011`](../features/index.md#dwr-011) | Запись результата DML в таблицу (`OutputInto`) |
 
 ## См. также
 

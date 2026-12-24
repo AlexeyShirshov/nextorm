@@ -743,7 +743,8 @@ public sealed partial class InsertBuilder<TEntity>
             {
                 throw new InvalidOperationException(
                     $"Insert rows target different buckets ('{resolved.Value.Key}' and '{scope.Key}'). " +
-                    "One INSERT writes one bucket's table; group the rows by bucket and insert each group separately.");
+                    "One INSERT writes one bucket's table; group the rows by bucket and insert each group separately, " +
+                    "or use ValuesAcrossBuckets(...).InsertAcrossBuckets(...) to insert the mixed rows in one call.");
             }
         }
 
@@ -770,6 +771,11 @@ public sealed partial class InsertBuilder<TEntity>
 
     private InsertCommand BuildCommand(IPropertyMetadata? identityColumn, IReadOnlyList<IPropertyMetadata>? returningColumns = null, OutputIntoClause? outputInto = null, InsertConflictSelect? conflict = null)
     {
+        if (_acrossBucketGroups is not null)
+            throw new InvalidOperationException(
+                "This builder holds rows for several buckets (ValuesAcrossBuckets): one INSERT writes one bucket. " +
+                "Use InsertAcrossBuckets or InsertAcrossBucketsAsync to execute it.");
+
         ReadPendingEntityValues();
         EnsureShardScopeResolved();
 

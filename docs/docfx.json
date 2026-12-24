@@ -44,6 +44,7 @@
           "_site/**",
           "_template.md",
           "README.md",
+          "**/readme.md",
           "specs/**",
           "superpowers/**",
           "docfx.json"

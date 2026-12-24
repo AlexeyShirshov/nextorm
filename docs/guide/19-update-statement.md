@@ -129,6 +129,11 @@ ctx.CreateUpdateBuilder<Order>().Set(x => x.Total, 10m).Where(x => x.Tenant == t
 ctx.Update(new Order { Id = 1, Total = 10m });   // routed by the instance
 ```
 
+To run the same typed update in every bucket (or in selected buckets) without resolving each bucket
+scope by hand, fan it out with `AcrossBuckets()` — it returns one affected-row count per bucket and
+keeps each bucket's mapping, filters and the cross-shard parallelism limit. See
+[Update rows across buckets](35-sharding-and-horizontal-partitioning.md#update-rows-across-buckets).
+
 The bucket table, its shard and the placement rules are described in
 [Sharding and horizontal partitioning](35-sharding-and-horizontal-partitioning.md).
 
@@ -316,7 +321,9 @@ scope), and such a statement is never plan-cached. See [Common table expressions
 | PostgreSQL | yes | `UPDATE ... RETURNING <cols>` | `UPDATE <target> AS t1 SET ... FROM ... WHERE ...` |
 | SQL Server | yes | `UPDATE ... OUTPUT inserted.<col> ...` (between `SET` and `WHERE`) | `UPDATE <alias> SET ... FROM <target> JOIN ...` |
 | SQLite | yes | `UPDATE ... RETURNING <cols>` | `UPDATE <target> AS t1 SET ... FROM ... WHERE ...` (3.33+) |
-| MySQL / MariaDB | yes | `NotSupportedException` | `UPDATE <target> JOIN ... SET <alias>.<col> = ...` |
+| libSQL | yes | `UPDATE ... RETURNING <cols>` | `NotSupportedException` |
+| MySQL | yes | `NotSupportedException` | `UPDATE <target> JOIN ... SET <alias>.<col> = ...` |
+| MariaDB | yes | `UPDATE ... RETURNING <cols>` with an explicitly configured server version of 13.0 or later; otherwise `NotSupportedException` | `UPDATE <target> JOIN ... SET <alias>.<col> = ...` |
 | ClickHouse | `ALTER TABLE ... UPDATE ... SETTINGS mutations_sync = 1` (reports no affected-row count) | `NotSupportedException` | `NotSupportedException` |
 | In-memory | `NotSupportedException` (query-only) | `NotSupportedException` | `NotSupportedException` |
 
@@ -336,6 +343,16 @@ scope), and such a statement is never plan-cached. See [Common table expressions
 * `UPDATE` is not prepared or plan-cached — optimisation in nextorm targets read-only queries only
   (`PrepareBuffered`, the implicit plan cache, benchmarks); a mutation always renders and executes one command
   per call.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DWR-002`](../features/index.md#dwr-002) | Update matching rows with a constant |
+| [`DWR-006`](../features/index.md#dwr-006) | Update from a join (`CreateUpdateJoinBuilder`) |
+| [`DWR-009`](../features/index.md#dwr-009) | Return rows after update (`Returning`) |
 
 ## See also
 

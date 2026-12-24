@@ -171,6 +171,8 @@ internal static class MigrationToolRunner
                 settings, cliBucketId, cliBucketMode, cliGlobalMigrationDirectory);
             if (bucket is not null)
             {
+                if (settings.Idempotent)
+                    throw new NotSupportedException("Idempotent migration generation is unsupported in sharded bucket modes; only ordinary PostgreSQL nullable column additions support the idempotent opt-in in this release. Disable Idempotent for sharded generation.");
                 if (snapshotVersion is not null)
                     throw new InvalidOperationException(
                         "--version is supported only with ordinary --snapshot-only mode, not with sharded bucket modes.");
@@ -226,6 +228,11 @@ internal static class MigrationToolRunner
                 return 0;
             }
 
+            if (settings.Idempotent && settings.Provider is not (MigrationProviderKind.Postgres or MigrationProviderKind.MariaDb))
+                throw new NotSupportedException($"Idempotent migration generation is currently supported only for PostgreSQL and a restricted MariaDB Initial; provider '{settings.Provider}' is unsupported. Disable Idempotent or generate the migration without the idempotent opt-in.");
+            if (settings.Idempotent && settings.RemoveObjects)
+                throw new NotSupportedException("Idempotent migration generation cannot be combined with RemoveObjects; removal migrations are unsupported in idempotent mode. Disable Idempotent or RemoveObjects.");
+
             Directory.CreateDirectory(settings.MigrationDirectory);
             Directory.CreateDirectory(settings.SnapshotDirectory);
 
@@ -233,14 +240,19 @@ internal static class MigrationToolRunner
             {
                 MigrationProviderKind.Sqlite => SqliteMigrationHistory.Generate(
                     designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
-                MigrationProviderKind.Postgres => PostgresMigrationHistory.Generate(
-                    designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
+                MigrationProviderKind.Postgres => settings.Idempotent
+                    ? PostgresMigrationHistory.GenerateIdempotent(
+                        designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, models)
+                    : PostgresMigrationHistory.Generate(
+                        designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
                 MigrationProviderKind.SqlServer => SqlServerMigrationHistory.Generate(
                     designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
                 MigrationProviderKind.MySql => MySqlMigrationHistory.Generate(
                     designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
-                MigrationProviderKind.MariaDb => MariaDbMigrationHistory.Generate(
-                    designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
+                MigrationProviderKind.MariaDb => settings.Idempotent
+                    ? MariaDbIdempotentInitial.Generate(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, models)
+                    : MariaDbMigrationHistory.Generate(
+                        designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
                 MigrationProviderKind.ClickHouse => ClickHouseMigrationHistory.Generate(
                     designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
                 _ => throw new InvalidOperationException($"Unsupported migration provider '{settings.Provider}'."),

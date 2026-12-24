@@ -26,6 +26,8 @@ NextORM.Core.MigrationProviderKind.Sqlite = 0 -> NextORM.Core.MigrationProviderK
 NextORM.Core.MigrationToolSettings
 NextORM.Core.MigrationToolSettings.Bucket.get -> NextORM.Core.MigrationBucketSettings?
 NextORM.Core.MigrationToolSettings.Bucket.init -> void
+NextORM.Core.MigrationToolSettings.Idempotent.get -> bool
+NextORM.Core.MigrationToolSettings.Idempotent.init -> void
 NextORM.Core.MigrationToolSettings.MigrationDirectory.get -> string!
 NextORM.Core.MigrationToolSettings.MigrationToolSettings(NextORM.Core.MigrationProviderKind provider, string! migrationDirectory, string! snapshotDirectory, bool removeObjects = false) -> void
 NextORM.Core.MigrationToolSettings.Provider.get -> NextORM.Core.MigrationProviderKind

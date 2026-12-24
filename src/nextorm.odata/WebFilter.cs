@@ -15,6 +15,7 @@ internal sealed class WebFilter(WebContext context, WebMapping map, ParameterExp
             $"concat({Render(b.Left)},{Render(b.Right)})",
         BinaryExpression { NodeType: ExpressionType.Equal or ExpressionType.NotEqual } comparison
             when EnumComparison(comparison) is { } enumComparison => enumComparison,
+        BinaryExpression comparison when CoalesceComparison(comparison) is { } coalesced => coalesced,
         BinaryExpression b when Operator(b.NodeType) is { } op && SupportedOperator(b) =>
             $"({Render(b.Left)} {op} {Render(b.Right)})",
         UnaryExpression { NodeType: ExpressionType.Not, Type: var type } n when type == typeof(bool) => $"not ({Render(n.Operand)})",
@@ -81,6 +82,62 @@ internal sealed class WebFilter(WebContext context, WebMapping map, ParameterExp
         _ when TryValue(expression, out var value) => Literal(value),
         _ => throw new NotSupportedException($"Unsupported OData filter expression ({expression.NodeType}).")
     };
+
+    // A coalesce inside a comparison needs no value-level conditional in the
+    // $filter syntax: (left ?? right) op value is (left op value) when left is
+    // not null, (right op value) otherwise. The case(...) form emitted for a
+    // bare coalesce is rejected by OData services, so expand the comparison
+    // into the two branches joined over the null test instead.
+    private string? CoalesceComparison(BinaryExpression comparison)
+    {
+        if (comparison.NodeType is not (ExpressionType.Equal or ExpressionType.NotEqual or
+                ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual or
+                ExpressionType.LessThan or ExpressionType.LessThanOrEqual) ||
+            !SupportedOperator(comparison))
+            return null;
+        BinaryExpression? coalesce = null;
+        Expression? other = null;
+        var flipped = false;
+        if (comparison.Left is BinaryExpression { NodeType: ExpressionType.Coalesce } left)
+        {
+            coalesce = left;
+            other = comparison.Right;
+        }
+        else if (comparison.Right is BinaryExpression { NodeType: ExpressionType.Coalesce } right)
+        {
+            coalesce = right;
+            other = comparison.Left;
+            flipped = true;
+        }
+        if (coalesce is null || other is null)
+            return null;
+        var fallback = coalesce.Conversion ?? coalesce.Right;
+        var operand = Render(coalesce.Left);
+        var whenNotNull = flipped
+            ? RenderComparison(comparison.NodeType, other, coalesce.Left)
+            : RenderComparison(comparison.NodeType, coalesce.Left, other);
+        var whenNull = flipped
+            ? RenderComparison(comparison.NodeType, other, fallback)
+            : RenderComparison(comparison.NodeType, fallback, other);
+        return $"((({operand} ne null) and {whenNotNull}) or (({operand} eq null) and {whenNull}))";
+    }
+
+    private string RenderComparison(ExpressionType node, Expression left, Expression right)
+    {
+        (left, right) = AlignOperandTypes(left, right);
+        return Render(Expression.MakeBinary(node, left, right));
+    }
+
+    private static (Expression Left, Expression Right) AlignOperandTypes(Expression left, Expression right)
+    {
+        if (left.Type == right.Type)
+            return (left, right);
+        if (Nullable.GetUnderlyingType(left.Type) == right.Type)
+            return (left, Expression.Convert(right, left.Type));
+        if (Nullable.GetUnderlyingType(right.Type) == left.Type)
+            return (Expression.Convert(left, right.Type), right);
+        return (left, right);
+    }
 
     private string CollectionPredicate(MethodCallExpression call)
     {

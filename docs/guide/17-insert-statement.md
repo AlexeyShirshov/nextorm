@@ -314,6 +314,20 @@ foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
 ctx.CreateInsertBuilder<Order>().WithShardKey(tenant).Value(x => x.Id, 1).Insert();
 ```
 
+To insert a mixed list in one call, `ValuesAcrossBuckets(rows)` groups the rows by bucket itself, and
+`InsertAcrossBucketsAsync(parallelism, cancellationToken)` runs one INSERT per bucket — sequentially
+within a shard, in parallel across shards up to the parallelism limit — and returns the total inserted:
+
+```csharp
+var inserted = await ctx.CreateInsertBuilder<Order>()
+    .ValuesAcrossBuckets(orders)
+    .InsertAcrossBucketsAsync(parallelism: 4, cancellationToken);  // sync twin: InsertAcrossBuckets(...)
+```
+
+There is no cross-shard atomicity: if a bucket insert fails, that shard's remaining buckets are skipped,
+other shards are still attempted, and the first failure is thrown. See
+[Per-bucket and per-shard work](35-sharding-and-horizontal-partitioning.md#per-bucket-and-per-shard-work).
+
 A column-only insert has no instance to route from and throws until the key is supplied, and so does
 `Insert()` on an entity whose columns are all generated. Buckets, their physical names and the fan-out
 rules are described in [Sharding and horizontal partitioning](35-sharding-and-horizontal-partitioning.md).
@@ -826,6 +840,16 @@ same-batch table variable for a later statement of the same batch; see
   [INSERT and MERGE (validation)](../advanced/query-filters.md#insert-and-merge-validation) and
   [Write-target isolation](../advanced/query-filters.md#write-target-isolation).
 * The in-memory provider is query-only: `INSERT`/`UPDATE`/`DELETE` and the full `MERGE` throw `NotSupportedException`; only the key-upsert merge is applied to the registered sequence in the context.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DWR-001`](../features/index.md#dwr-001) | Insert a row with an explicit key |
+| [`DWR-008`](../features/index.md#dwr-008) | Return rows after insert (`Returning`) |
+| [`DWR-011`](../features/index.md#dwr-011) | Write modified rows into a table (`OutputInto`) |
 
 ## See also
 

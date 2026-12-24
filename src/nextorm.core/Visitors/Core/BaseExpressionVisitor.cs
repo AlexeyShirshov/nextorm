@@ -331,6 +331,11 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
     // Deliberately internal (and not protected) so the public/protected API of this type is
     // unchanged; it is not part of any provider-facing contract.
     internal ISqlDialect Dialect => _dialect;
+    /// <summary>
+    /// The statement-local SQL Server aggregate argument lift assigned only to a select-column visitor.
+    /// It is deliberately not stored in <see cref="VisitorOptions"/> or propagated to nested visitors.
+    /// </summary>
+    internal SqlServerAggregateLift? AggregateLift { get; set; }
     internal IColumnsProvider ColumnsProvider => _columnsProvider;
     internal IAliasProvider? AliasProvider => _aliasProvider;
     internal IParameterProvider ParameterProvider => _parameterProvider;

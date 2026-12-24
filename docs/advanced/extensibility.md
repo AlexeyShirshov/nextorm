@@ -388,6 +388,15 @@ The plan cache is keyed by context type, so derive a distinct `DataContext` subc
 - Interceptors are not raised by the in-memory provider.
 - The plan cache is keyed by context type; one dialect per context subclass.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`SPE-002`](../features/index.md#spe-002) | SQL provider dialect (`ISqlDialect`) |
+| [`SPE-003`](../features/index.md#spe-003) | Structural SQL query construction (`IQueryComponent.BuildQuery`) |
+
 ## See also
 
 - [Extensions package](extensions-package.md)

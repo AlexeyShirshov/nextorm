@@ -126,9 +126,11 @@ internal static class ValkeyValueDecoder
         if (type == typeof(string))
             return text;
         if (type == typeof(int))
-            return int.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
+            return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer)
+                ? integer : (int)ParseIntegral(text);
         if (type == typeof(long))
-            return long.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
+            return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var longInteger)
+                ? longInteger : (long)ParseIntegral(text);
         if (type == typeof(decimal))
             return decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
         if (type == typeof(double))
@@ -146,6 +148,17 @@ internal static class ValkeyValueDecoder
             };
         }
         throw new FormatException();
+    }
+
+    // Server NUMERIC values are doubles: integral text may arrive as "10.0" or "1e2" (JSON numbers
+    // also use exponent form). Accept only integral values within decimal precision; the checked
+    // cast by the caller then enforces the int/long range (OverflowException is a decode failure).
+    private static decimal ParseIntegral(string text)
+    {
+        if (!decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+            || decimal.Truncate(number) != number)
+            throw new FormatException();
+        return number;
     }
 
     private static float[] DecodeBlob(ReadOnlySpan<byte> data, int dimension)
