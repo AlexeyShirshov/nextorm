@@ -317,6 +317,52 @@ internal static class ShardQueryExecution
             results[position] = (List<TResult>)sets.Read<TResult>();
     }
 
+    // Resolves the shard router of a context for the update fan-out entry points, with the same
+    // refusal the read fan-out raises from EntityBuilder.AcrossBuckets.
+    internal static IShardRouter RequireShardRouter(IDataContext dataContext)
+        => dataContext is DataContext context && context.EntityVariantResolver is IShardRouter router
+            ? router
+            : throw new InvalidOperationException("AcrossBuckets requires a context configured with a shard router.");
+
+    internal static (int[] Buckets, Dictionary<int, string> Owners) ResolveAllBuckets(IShardRouter router)
+    {
+        if (router.ShardIds.Count == 0)
+            throw new InvalidOperationException("The shard topology has no configured shards.");
+
+        var buckets = new int[router.BucketCount];
+        var owners = new Dictionary<int, string>(router.BucketCount);
+        for (var bucket = 0; bucket < router.BucketCount; bucket++)
+        {
+            buckets[bucket] = bucket;
+            owners.Add(bucket, router.GetShard(bucket));
+        }
+
+        return (buckets, owners);
+    }
+
+    internal static (int[] Buckets, Dictionary<int, string> Owners) ResolveSelectedBuckets(
+        IShardRouter router, IReadOnlyList<int> buckets)
+    {
+        ArgumentNullException.ThrowIfNull(buckets);
+        if (router.ShardIds.Count == 0)
+            throw new InvalidOperationException("The shard topology has no configured shards.");
+        if (buckets.Count == 0)
+            throw new ArgumentException("Select at least one bucket.", nameof(buckets));
+
+        var selected = new int[buckets.Count];
+        var owners = new Dictionary<int, string>(buckets.Count);
+        for (var i = 0; i < selected.Length; i++)
+        {
+            var bucket = buckets[i];
+            if ((uint)bucket >= (uint)router.BucketCount || owners.ContainsKey(bucket))
+                throw new ArgumentException("Select distinct buckets within the configured topology.", nameof(buckets));
+            selected[i] = bucket;
+            owners.Add(bucket, router.GetShard(bucket));
+        }
+
+        return (selected, owners);
+    }
+
     internal static int DegreeOfParallelism(int? parallelism, int shardCount)
         => Math.Clamp(parallelism ?? shardCount, 1, Math.Max(1, shardCount));
 

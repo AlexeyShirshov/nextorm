@@ -129,6 +129,11 @@ ctx.CreateUpdateBuilder<Order>().Set(x => x.Total, 10m).Where(x => x.Tenant == t
 ctx.Update(new Order { Id = 1, Total = 10m });   // routed by the instance
 ```
 
+To run the same typed update in every bucket (or in selected buckets) without resolving each bucket
+scope by hand, fan it out with `AcrossBuckets()` — it returns one affected-row count per bucket and
+keeps each bucket's mapping, filters and the cross-shard parallelism limit. See
+[Update rows across buckets](35-sharding-and-horizontal-partitioning.md#update-rows-across-buckets).
+
 The bucket table, its shard and the placement rules are described in
 [Sharding and horizontal partitioning](35-sharding-and-horizontal-partitioning.md).
 
