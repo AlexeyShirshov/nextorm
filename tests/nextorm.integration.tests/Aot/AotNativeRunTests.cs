@@ -23,6 +23,10 @@ public sealed class AotNativeRunTests
         "binding-repeat-hit",
         "binding-innull",
         "binding-prepared-batch",
+        "pg-streaming-cancel",
+        "pg-async-list-cancel",
+        "pg-async-scalar-cancel",
+        "pg-batch-lifecycle",
         "materializer-pinned-ctor",
         "materializer-fallback-ctor",
         "materializer-dbnull-default",
@@ -141,6 +145,75 @@ public sealed class AotNativeRunTests
         public long Id { get; set; }
         public string Name { get; set; } = "";
         public string Origin { get; set; } = "";
+    }
+
+    [Table("b557_aot_row")]
+    private sealed class AotPgRow
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("value")]
+        public int Value { get; set; }
+
+        [Column("name")]
+        public string? Name { get; set; }
+    }
+
+    // #557 round-3 RC-5 JIT mirror of the runner pg-batch-lifecycle scenario (same values contract).
+    private static string RunPgBatchLifecycleMirror()
+    {
+        var route = Environment.GetEnvironmentVariable("NEXTORM_POSTGRES_CONNECTION");
+        if (string.IsNullOrWhiteSpace(route))
+            return "skipped-no-route";
+        using var pg = new PostgresDataContext(route, new DataContextBuilder());
+        using (var setup = pg.ExecuteRaw("drop table if exists b557_aot_row; drop table if exists b557_aot_big; create table b557_aot_row (id integer primary key, value integer, name text); insert into b557_aot_row (id, value, name) values (1, 10, 'a'), (2, 20, 'b'), (3, 30, 'c'); create table b557_aot_big (id integer primary key, value integer); insert into b557_aot_big select g, g from generate_series(1, 100000) g"))
+        {
+        }
+
+        var preparedBatch = pg.CreateBatchBuilder()
+            .Update(pg.CreateUpdateBuilder<AotPgRow>()
+                .Set(r => r.Value, 555)
+                .Where(r => r.Id == SqlFunctions.Parameter<int>(0)))
+            .AddQuery(pg.From<AotPgRow>()
+                .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
+                .Select(x => x.Value))
+            .Prepare();
+        var completion = preparedBatch.ExecuteAsync(new object?[] { 2 }, CancellationToken.None).GetAwaiter().GetResult();
+
+        var preparedQuery = pg.CreateBatchBuilder()
+            .Query(db => db.From<AotPgBigRow>()
+                .Where(x => x.Id >= SqlFunctions.Parameter<int>(0))
+                .OrderBy(x => x.Id)
+                .Select(x => x.Id))
+            .Prepare();
+        var sawStarted = false;
+        var cancelOutcome = "not-started";
+        for (var attempt = 0; attempt < 10 && !sawStarted; attempt++)
+        {
+            using var cts = new CancellationTokenSource();
+            var task = preparedQuery.ToListAsync(new object[] { 1 }, cts.Token);
+            sawStarted = !task.IsCompleted;
+            if (!sawStarted)
+                continue;
+            cts.Cancel();
+            try
+            {
+                task.GetAwaiter().GetResult();
+                cancelOutcome = "no-exception";
+            }
+            catch (OperationCanceledException)
+            {
+                cancelOutcome = "OperationCanceledException";
+            }
+        }
+
+        using (var cleanup = pg.ExecuteRaw("drop table if exists b557_aot_row; drop table if exists b557_aot_big"))
+        {
+        }
+
+        return $"completionRecordsAffected={completion.RecordsAffected};cancelStarted={(sawStarted ? "true" : "false")};cancelOutcome={cancelOutcome}";
     }
 
     [SqlTable("complex_entity")]
@@ -455,6 +528,87 @@ public sealed class AotNativeRunTests
         return memCtx;
     }
 
+    [Table("b557_aot_big")]
+    private sealed class AotPgBigRow
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("value")]
+        public int Value { get; set; }
+    }
+
+    private sealed class PgBarrierInterceptor(
+        ManualResetEventSlim entered, ManualResetEventSlim release) : IQueryInterceptor
+    {
+        private int _fired;
+
+        public void CommandExecuted(CommandEventData eventData, System.Data.Common.DbCommand command, TimeSpan elapsed)
+        {
+            if (Interlocked.Exchange(ref _fired, 1) == 0)
+            {
+                entered.Set();
+                release.Wait(TimeSpan.FromSeconds(60));
+            }
+        }
+    }
+
+    // #557 round-2 RC-5 JIT mirror of the runner pg-async-*-cancel scenarios (same values contract).
+    private static string RunPgStartedCancelMirror(bool list)
+    {
+        var route = Environment.GetEnvironmentVariable("NEXTORM_POSTGRES_CONNECTION");
+        if (string.IsNullOrWhiteSpace(route))
+            return "skipped-no-route";
+        using var pg = new PostgresDataContext(route, new DataContextBuilder());
+        using (var setup = pg.ExecuteRaw("drop table if exists b557_aot_big; create table b557_aot_big (id integer primary key, value integer); insert into b557_aot_big select g, g from generate_series(1, 100000) g"))
+        {
+        }
+
+        var prepared = pg.GetPreparedQueryCommand(
+            pg.From<AotPgBigRow>().Where(x => x.Id >= SqlFunctions.Parameter<int>(0)).OrderBy(x => x.Id).Select(x => x.Id),
+            false, true, CancellationToken.None);
+        using var entered = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        pg.AddInterceptor(new PgBarrierInterceptor(entered, release));
+        using var cts = new CancellationTokenSource();
+        Task task;
+        if (list)
+            task = Task.Run(() => prepared.ToListAsync(pg, cts.Token, new object[] { 1 }));
+        else
+            task = Task.Run(() => prepared.ExecuteScalarAsync(pg, throwIfNull: true, cts.Token, new object[] { 1 }));
+        string outcome;
+        var started = false;
+        try
+        {
+            if (!entered.Wait(TimeSpan.FromSeconds(30)))
+                return "barrier-timeout";
+            started = !task.IsCompleted;
+            cts.Cancel();
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        try
+        {
+            task.GetAwaiter().GetResult();
+            outcome = "no-exception";
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = "OperationCanceledException";
+        }
+
+        var intact = pg.From<AotPgBigRow>().Where(x => x.Id == 3).Select(x => x.Id).First() == 3;
+        using (var cleanup = pg.ExecuteRaw("drop table if exists b557_aot_big"))
+        {
+        }
+
+        return $"started={(started ? "true" : "false")};outcome={outcome};completedResultIntact={(intact ? "true" : "false")}";
+    }
+
     private static Dictionary<string, JitScenarioResult> RunJitScenarios(string databasePath)
     {
         using var context = new SqliteDataContext(
@@ -684,6 +838,57 @@ public sealed class AotNativeRunTests
                     .Prepare();
                 return $"first={string.Join(",", prepared.ToList(1))};second={string.Join(",", prepared.ToList(3))}";
             }),
+            ["pg-streaming-cancel"] = CaptureJit(() =>
+            {
+                // #557 B2 RC-5 JIT mirror of the runner scenario (same values contract).
+                var route = Environment.GetEnvironmentVariable("NEXTORM_POSTGRES_CONNECTION");
+                if (string.IsNullOrWhiteSpace(route))
+                    return "skipped-no-route";
+                using var pg = new PostgresDataContext(route, new DataContextBuilder());
+                using (var setup = pg.ExecuteRaw("drop table if exists b557_aot_row; create table b557_aot_row (id integer primary key); insert into b557_aot_row (id) values (1), (2), (3), (4), (5)"))
+                {
+                }
+
+                var prepared = pg.From<AotPgRow>()
+                    .Where(x => x.Id >= SqlFunctions.Parameter<int>(0))
+                    .OrderBy(x => x.Id)
+                    .Select(x => x.Id)
+                    .PrepareStreaming();
+                using var cts = new CancellationTokenSource();
+                var enumerator = prepared.ToAsyncEnumerable(pg, cts.Token, new object[] { 1 }).GetAsyncEnumerator();
+                try
+                {
+                    var received = new List<int>();
+                    while (received.Count < 2)
+                    {
+                        if (!enumerator.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+                            break;
+                        received.Add(enumerator.Current);
+                    }
+
+                    cts.Cancel();
+                    string outcome;
+                    try
+                    {
+                        enumerator.MoveNextAsync().AsTask().GetAwaiter().GetResult();
+                        outcome = "no-exception";
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        outcome = "OperationCanceledException";
+                    }
+
+                    return $"received={received.Count};rowsRemaining=3;outcome={outcome}";
+                }
+                finally
+                {
+                    enumerator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                    using var cleanup = pg.ExecuteRaw("drop table if exists b557_aot_row");
+                }
+            }),
+            ["pg-async-list-cancel"] = CaptureJit(() => RunPgStartedCancelMirror(list: true)),
+            ["pg-async-scalar-cancel"] = CaptureJit(() => RunPgStartedCancelMirror(list: false)),
+            ["pg-batch-lifecycle"] = CaptureJit(() => RunPgBatchLifecycleMirror()),
             ["materializer-pinned-ctor"] = CaptureJit(() =>
             {
                 var rows = context.From<IComplexEntity>().OrderBy(x => x.Id)

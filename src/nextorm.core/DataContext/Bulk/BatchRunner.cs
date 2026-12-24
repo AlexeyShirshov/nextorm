@@ -127,8 +127,10 @@ internal sealed class BatchRunner
         }
         finally
         {
-            if (!TryRecycle(bucket, executable, plan, completed))
+            var recycled = TryRecycle(bucket, executable, plan, completed);
+            if (!recycled)
                 executable.Dispose();
+            BatchExecutionDiagnostics.OnReleased(executable, recycled);
         }
     }
 
@@ -152,8 +154,10 @@ internal sealed class BatchRunner
         }
         finally
         {
-            if (!TryRecycle(bucket, executable, plan, completed))
+            var recycled = TryRecycle(bucket, executable, plan, completed);
+            if (!recycled)
                 await executable.DisposeAsync().ConfigureAwait(false);
+            BatchExecutionDiagnostics.OnReleased(executable, recycled);
         }
     }
 
@@ -185,8 +189,10 @@ internal sealed class BatchRunner
         }
         finally
         {
-            if (!TryRecycle(bucket, executable, plan, completed))
+            var recycled = TryRecycle(bucket, executable, plan, completed);
+            if (!recycled)
                 await executable.DisposeAsync().ConfigureAwait(false);
+            BatchExecutionDiagnostics.OnReleased(executable, recycled);
         }
     }
 
@@ -223,6 +229,7 @@ internal sealed class BatchRunner
             var timeout = _commandTimeout ?? (cached is not null ? _timeoutSource?.GetDefaultTimeout(connection) : null);
             Bind(executable, plan, _currentTransaction(manager), timeout);
             if (_logParams) LogBatch(plan);
+            BatchExecutionDiagnostics.OnAcquired(executable);
             return executable;
         }
         catch

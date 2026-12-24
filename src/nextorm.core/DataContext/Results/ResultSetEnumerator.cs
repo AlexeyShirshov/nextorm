@@ -219,6 +219,10 @@ public sealed class ResultSetEnumerator<TResult> : IAsyncEnumerator<TResult>, IA
     {
         if (hasRow)
         {
+            // Buffered providers (Npgsql non-sequential) complete ReadAsync synchronously
+            // from already-buffered rows without observing the token, so a cancellation
+            // requested between rows would otherwise be lost and the remainder delivered.
+            _cancellationToken.ThrowIfCancellationRequested();
             _current = _map!(reader);
             return true;
         }
@@ -229,6 +233,7 @@ public sealed class ResultSetEnumerator<TResult> : IAsyncEnumerator<TResult>, IA
     {
         if (await task.ConfigureAwait(false))
         {
+            _cancellationToken.ThrowIfCancellationRequested();
             _current = _map!(reader);
             return true;
         }

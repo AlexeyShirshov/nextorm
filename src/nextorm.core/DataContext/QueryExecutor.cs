@@ -1020,8 +1020,17 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
                 // Same consecutive-row-count capacity hint as the synchronous twin.
                 var l = new List<TResult>(lease.RowCapacityHint);
                 var mapper = GetInvocationMapper(preparedQueryCommand, compiledQuery)!;
+                // The drain below is synchronous (reader.Read): a token cancelled after the
+                // reader was created (e.g. from already-buffered provider rows) must still
+                // surface as cancellation instead of returning the accumulated list.
+                cancellationToken.ThrowIfCancellationRequested();
                 while (reader.Read())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
                     l.Add(mapper(reader));
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
 
                 if (l.Count > 0)
                     lease.SetRowCapacityHint(l.Count);
@@ -1268,6 +1277,10 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             try
             {
                 r = await RunScalarAsync(lease.Command, cancellationToken).ConfigureAwait(false);
+                // A scalar value read from an already-buffered provider response can complete
+                // synchronously without observing a cancellation requested while the call was
+                // in flight; surface it instead of returning the value.
+                cancellationToken.ThrowIfCancellationRequested();
             }
             catch
             {
