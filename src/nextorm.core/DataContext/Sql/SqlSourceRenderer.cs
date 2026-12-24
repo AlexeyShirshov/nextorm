@@ -429,6 +429,22 @@ internal static class SqlSourceRenderer
     }
 
     /// <summary>
+    /// True when <paramref name="dialect"/> is the shipped MariaDB dialect (or a custom dialect
+    /// derived from it), identified by runtime type name for the same reason as
+    /// <see cref="IsClickHouseDialect"/>: core cannot reference the provider assembly.
+    /// </summary>
+    internal static bool IsMariaDbDialect(ISqlDialect dialect)
+    {
+        for (var type = dialect.GetType(); type is not null; type = type.BaseType)
+        {
+            if (type.Name == "MariaDbDialect")
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Depth-first scan of a join <c>ON</c> body for the atoms that would render as a bare
     /// <c>IS NULL</c> on ClickHouse. It mirrors the translator's own classification
     /// (<see cref="TypeFacts.IsNullLiteral"/> for the literal side and

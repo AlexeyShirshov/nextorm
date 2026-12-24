@@ -1,2 +1,7 @@
 #nullable enable
 *REMOVED*override NextORM.MariaDb.MariaDbDialect.SupportsSelectWhereMinMax.get -> bool
+override NextORM.MariaDb.MariaDbDialect.SupportsVectorSearch.get -> bool
+override NextORM.MariaDb.MariaDbDialect.VectorSearchUnsupportedReason.get -> string?
+override NextORM.MariaDb.MariaDbDataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
+override NextORM.MariaDb.MariaDbDataContext.CreateParam(System.Data.Common.DbCommand! command, string! name, object? value) -> System.Data.Common.DbParameter!
+override NextORM.MariaDb.MariaDbDataContext.MapColumnExpression(NextORM.Core.SelectExpression! column, System.Linq.Expressions.Expression! param) -> System.Linq.Expressions.Expression!
