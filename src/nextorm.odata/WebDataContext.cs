@@ -26,6 +26,9 @@ internal sealed class WebDataContext(DataContextBuilder options, WebContext web)
         for (var i = 0; i < steps.Count; i++)
         {
             var command = steps[i].Query ?? throw new NotSupportedException("An OData batch accepts only read queries.");
+            // Same lowering as the single-read path: an inferred grouping becomes effective state
+            // before validation, so a batch step carries the keys the $apply translator consumes.
+            command.TryLowerGroupingComponentsForSource();
             var entityType = ValidateSource(command);
             var resultType = command.ResultType ?? command.ProjectionExpression?.ReturnType ?? entityType;
             reads[i] = (WebBatchRead)BindBatchQueryMethod.MakeGenericMethod(entityType, resultType)
@@ -42,7 +45,7 @@ internal sealed class WebDataContext(DataContextBuilder options, WebContext web)
         var projection = command.ProjectionExpression;
         var aggregate = projection?.Body as MethodCallExpression;
         var count = IsCount(aggregate);
-        if (command.GroupBy is not null || !count && WebAggregation<TResult>.HasAggregate(projection))
+        if (command.GroupBy is not null || command.EffectiveGroupingKeys is not null || !count && WebAggregation<TResult>.HasAggregate(projection))
         {
             if (projection is null || options?.Expansions.Length > 0 ||
                 options?.Search is not null || options?.Fields is not null)
@@ -69,7 +72,7 @@ internal sealed class WebDataContext(DataContextBuilder options, WebContext web)
         var projection = command.ProjectionExpression;
         var aggregate = projection?.Body as MethodCallExpression;
         var count = IsCount(aggregate);
-        if (command.GroupBy is not null || !count && WebAggregation<TResult>.HasAggregate(projection))
+        if (command.GroupBy is not null || command.EffectiveGroupingKeys is not null || !count && WebAggregation<TResult>.HasAggregate(projection))
         {
             if (exists || projection is null || webOptions?.Expansions.Length > 0 ||
                 webOptions?.Search is not null || webOptions?.Fields is not null)

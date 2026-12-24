@@ -191,6 +191,14 @@ GET /odata/Orders?$select=OrderID,NextormComputed0&$compute=(Amount mul 1.05) as
 GET /odata/Orders?$apply=groupby((CustomerId),aggregate(Amount with sum as NextormAggregate0))
 ```
 
+Операторы пакета `NextORM.Extensions` — `SelectGroup` и `SelectGroupHaving` — понижаются в тот же
+конвейер `$apply`: ключи группировки выводятся из проекции вместо явного `GroupBy`, а условие
+`SelectGroupHaving` добавляется как `filter(...)` после `groupby`, то есть фильтрует уже
+сгруппированные строки на сервисе. Отправляются только отображаемые скалярные ключи и
+поддерживаемые агрегаты (`count`, `sum`, `avg`, `min`, `max`, `count_distinct`); всё остальное
+отклоняется до запроса и никогда не группируется локально. См.
+[SelectGroup](05-grouping-and-aggregates.md#группировка-выведенная-из-проекции-selectgroup).
+
 Чтобы передать готовую цепочку преобразований OData, вызовите
 `web.From<Order>().Apply<TResult>(pipeline)`
 через `WebContext`. Сопоставьте JSON-имена полей результата с именами,

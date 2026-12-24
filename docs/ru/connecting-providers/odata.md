@@ -84,6 +84,13 @@ dotnet add package nextorm.odata
 | --- | --- | --- |
 | <a id="spe-001-odata"></a>[`SPE-001-ODATA`](#spe-001-odata) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 
+### Операторы пакета расширений
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="pex-001-odata"></a>[`PEX-001-ODATA`](#pex-001-odata) | [`SelectGroup` по свойству с `count()`](../features/index.md#pex-001) | [Группировка, выведенная из проекции: SelectGroup](../guide/05-grouping-and-aggregates.md#группировка-выведенная-из-проекции-selectgroup) |
+| <a id="pex-002-odata"></a>[`PEX-002-ODATA`](#pex-002-odata) | [`SelectGroupHaving` со сравнением счётчика](../features/index.md#pex-002) | [SelectGroupHaving](../guide/05-grouping-and-aggregates.md#selectgrouphaving) |
+
 ### Интеграции и инструменты
 
 | Код фичи провайдера | Фича | Гайд |

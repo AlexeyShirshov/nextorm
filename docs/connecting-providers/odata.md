@@ -83,6 +83,13 @@ For version and mode restrictions, see the [support requirements](../features/fe
 | --- | --- | --- |
 | <a id="spe-001-odata"></a>[`SPE-001-ODATA`](#spe-001-odata) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 
+### Extension package operators
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="pex-001-odata"></a>[`PEX-001-ODATA`](#pex-001-odata) | [`SelectGroup` by property with `count()`](../features/index.md#pex-001) | [Grouping inferred from the projection: SelectGroup](../guide/05-grouping-and-aggregates.md#grouping-inferred-from-the-projection-selectgroup) |
+| <a id="pex-002-odata"></a>[`PEX-002-ODATA`](#pex-002-odata) | [`SelectGroupHaving` with a count comparison](../features/index.md#pex-002) | [SelectGroupHaving](../guide/05-grouping-and-aggregates.md#selectgrouphaving) |
+
 ### Integrations and tools
 
 | Provider feature code | Feature | Guide |

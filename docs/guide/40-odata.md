@@ -189,6 +189,14 @@ a mapped `CustomerId` property and summing `Total` produces this request:
 GET /odata/Orders?$apply=groupby((CustomerId),aggregate(Amount with sum as NextormAggregate0))
 ```
 
+The `NextORM.Extensions` operators `SelectGroup` and `SelectGroupHaving` lower to the same
+`$apply` pipeline: the grouping keys are inferred from the projection instead of an explicit
+`GroupBy`, and a `SelectGroupHaving` condition is appended as a `filter(...)` after the groupby,
+so it filters the grouped rows on the service. Only mapped scalar keys and supported aggregates
+(`count`, `sum`, `avg`, `min`, `max`, `count_distinct`) are sent; anything else is rejected before
+the request, never grouped locally. See
+[SelectGroup](05-grouping-and-aggregates.md#grouping-inferred-from-the-projection-selectgroup).
+
 For an explicit OData transformation pipeline, use
 `web.From<Order>().Apply<TResult>(pipeline)`
 with a `WebContext`. Map the result type's JSON names to the aliases returned

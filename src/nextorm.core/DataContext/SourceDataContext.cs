@@ -18,6 +18,12 @@ internal abstract class SourceDataContext(DataContextBuilder options) : DataCont
     {
         ObjectDisposedException.ThrowIf(IsDisposed, this);
         token.ThrowIfCancellationRequested();
+        // A grouping-capable source provider lowers an inferred-grouping component into the effective
+        // grouping state before validation, so the translator consumes the same state an explicit
+        // GroupBy carries. Lowering runs component preparation (and its rejections) before validation
+        // and long before any dispatch; providers without grouping support keep rejecting components.
+        if (SupportsGrouping)
+            command.TryLowerGroupingComponentsForSource();
         var type = ValidateSource(command);
         if (DisallowRawSql && command.ContainsRawSql())
             CheckRawSqlAllowed();
@@ -46,7 +52,9 @@ internal abstract class SourceDataContext(DataContextBuilder options) : DataCont
             || command.ArrayJoinExpressions is { Count: > 0 } || command.Windows is { Count: > 0 }
             || command.ForJsonClause is not null || command.ForXmlClause is not null || command.DocumentMode
             || !command.EagerLoadShape.IsEmpty || command.EagerLoadMode is not null
-            || command.Ctes is { Count: > 0 } || command.Components is { Count: > 0 }
+            // Components are rejected unless a grouping-capable provider lowered them into the
+            // effective grouping state above (an empty key list is a global aggregation, still lowered).
+            || command.Ctes is { Count: > 0 } || (command.Components is { Count: > 0 } && command.EffectiveGroupingKeys is null)
             || command.OuterReferences is { Count: > 0 } || command.NavigationChain is not null
             || command.NavigationPaths is { Count: > 0 } || command.Temporal is not null || command.TableSample is not null
             || command.RowLock is not null || command.SourceLockClause is not null || command.PreWhere is not null

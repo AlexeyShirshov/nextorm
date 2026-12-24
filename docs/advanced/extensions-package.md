@@ -18,7 +18,8 @@ dotnet add package nextorm.extensions
 
 The package pulls in `nextorm.core`. Install your provider package, such as `nextorm.sqlite` or
 `nextorm.postgres`. The extreme-row operators require a SQL provider. `SelectGroup` and
-`SelectGroupHaving` work with SQL providers; for Valkey Search, see the
+`SelectGroupHaving` work with SQL providers and over OData, where the inferred keys lower to the
+same `$apply` groupby/aggregate pipeline as explicit `GroupBy`; for Valkey Search, see the
 [grouping limits](#validation-and-rejection-boundaries).
 
 ## Extreme-row selection (`SelectWhereMin` / `SelectWhereMax`)
@@ -204,6 +205,13 @@ These shapes are rejected with `QueryPreparationException`:
 For Valkey Search, use a mapped scalar `NUMERIC` or single-valued `TAG` field as the key and
 `SqlFunctions.Sql.count()` as the aggregate. A comparison of the count in `SelectGroupHaving`
 has the same limits as [an explicit `Having` clause](../guide/38-valkey-reader.md#query-and-consistency-limits).
+
+Over OData, the inferred keys are sent to the service as `$apply` `groupby((...),aggregate(...))`
+(the same pipeline as explicit `GroupBy`), and a `SelectGroupHaving` condition becomes a `filter(...)`
+after the groupby. Only mapped scalar keys and the aggregates the OData translator supports
+(`count`, `sum`, `avg`, `min`, `max`, `count_distinct`) can be sent; a non-mapped key, an unsupported
+aggregate, an invalid condition, or the constant (DISTINCT-like) projection is rejected before any
+request is sent, and grouping is never evaluated on the client.
 
 ### Relation to explicit `GroupBy`
 
