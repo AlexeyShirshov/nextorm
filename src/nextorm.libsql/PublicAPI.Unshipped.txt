@@ -1,1 +1,2 @@
 #nullable enable
+static NextORM.LibSql.LibSqlDataContextOptionsBuilderExtensions.UseLibSql(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
