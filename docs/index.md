@@ -77,6 +77,7 @@ or [export JSON with native COPY](connecting-providers/postgres.md#native-json-c
 - [Query pipeline: fluent to SQL](engine/01-query-pipeline.md)
 - [Execution and rows](engine/02-execution-and-rows.md)
 - [Plan cache and reuse](engine/03-plan-cache-and-reuse.md)
+- [Query command lifecycle](engine/04-query-command-lifecycle.md)
 
 ### Relationships
 

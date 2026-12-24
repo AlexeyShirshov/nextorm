@@ -77,6 +77,7 @@ Nextorm не создаёт объект результата для каждо�
 - [Построение запроса: fluent к SQL](engine/01-query-pipeline.md)
 - [Исполнение и строки](engine/02-execution-and-rows.md)
 - [Кэш планов и переиспользование](engine/03-plan-cache-and-reuse.md)
+- [Жизненный цикл команды запроса](engine/04-query-command-lifecycle.md)
 
 ### Связи
 

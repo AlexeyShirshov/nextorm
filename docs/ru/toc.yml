@@ -260,3 +260,5 @@
       href: engine/02-execution-and-rows.md
     - name: Кэш планов и переиспользование
       href: engine/03-plan-cache-and-reuse.md
+    - name: Жизненный цикл команды запроса
+      href: engine/04-query-command-lifecycle.md

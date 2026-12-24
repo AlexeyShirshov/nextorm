@@ -6,3 +6,5 @@
   href: 02-execution-and-rows.md
 - name: Plan cache and reuse
   href: 03-plan-cache-and-reuse.md
+- name: Query command lifecycle
+  href: 04-query-command-lifecycle.md

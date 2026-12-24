@@ -65,6 +65,7 @@ The second diagram shows explicit reuse: the query is compiled once into an [`IP
 * [Query pipeline: fluent to SQL](01-query-pipeline.md) — trace query intent through preparation, the plan key, and SQL generation.
 * [Execution and rows](02-execution-and-rows.md) — follow command execution and choose how to consume its result.
 * [Plan cache and reuse: `PrepareBuffered`](03-plan-cache-and-reuse.md) — compare automatic plan reuse with explicit prepared commands.
+* [Query command lifecycle](04-query-command-lifecycle.md) — how terminals mutate a command and when to build a separate one.
 
 ## See also
 
