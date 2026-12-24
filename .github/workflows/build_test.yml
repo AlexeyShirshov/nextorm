@@ -381,6 +381,58 @@ jobs:
             ${{ runner.temp }}/nextorm-aot.*/evidence/
           if-no-files-found: ignore
 
+  close-milestone:
+    # Merging a release branch into main closes the corresponding milestone: every open
+    # issue gets the Done planning status and is closed as completed, then the milestone
+    # itself is closed. The release branch is read from the merge commit message
+    # ("Merge pull request #NNN from owner/<branch>"); any other push is a no-op.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Close the merged release branch's milestone
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          first_line="$(printf '%s' "$HEAD_MESSAGE" | head -n 1)"
+          branch="${first_line##*/}"
+          if ! printf '%s' "$branch" | grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+            echo "Not a release-branch merge ('$first_line'); nothing to close."
+            exit 0
+          fi
+          milestone_number="$(gh api "repos/$REPOSITORY/milestones?state=open&per_page=100" \
+            --jq --arg title "$branch" '.[] | select(.title == $title) | .number')"
+          if [ -z "$milestone_number" ]; then
+            echo "No open milestone titled '$branch'; nothing to close."
+            exit 0
+          fi
+          owner="${REPOSITORY%%/*}"
+          name="${REPOSITORY##*/}"
+          done_status_id="$(gh api graphql \
+            -f query="query { repository(owner:\"$owner\", name:\"$name\") { planningStatuses(first:50) { nodes { id name } } } }" \
+            --jq '.data.repository.planningStatuses.nodes[] | select(.name == "Done") | .id')"
+          if [ -z "$done_status_id" ]; then
+            echo "::error::Planning status 'Done' not found for $REPOSITORY."
+            exit 1
+          fi
+          gh api "repos/$REPOSITORY/issues?milestone=$milestone_number&state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null) | [.number, .node_id] | @tsv' \
+          | while IFS=$'\t' read -r number node_id; do
+              gh api graphql \
+                -f query="mutation { setIssueStatus(input:{issueId:\"$node_id\", statusId:\"$done_status_id\"}) { issue { number } } }" \
+                --jq '"status Done set for #\(.data.setIssueStatus.issue.number)"'
+              gh issue close "$number" --repo "$REPOSITORY" --reason completed
+            done
+          gh api -X PATCH "repos/$REPOSITORY/milestones/$milestone_number" -f state=closed \
+            --jq '"milestone \(.number) (\(.title)) closed"'
+
   publish:
     # A tag push publishes to nuget.org; a manual run re-publishes an existing tag. Ordinary
     # branch pushes only build and test.
