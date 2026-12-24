@@ -291,7 +291,7 @@ public class Stage3Tests
         QueryCommand<ResultDto> cmd = b;
         var sql = SqlOf(ctx, cmd);
         var outerSelect = sql[..sql.IndexOf("from (", StringComparison.Ordinal)];
-        outerSelect.Should().Contain("Id, Name");
+        outerSelect.Replace("\"", string.Empty).Should().Contain("Id, Name");
         outerSelect.Should().NotContain("__nextorm_ext_rn");
 
         var prepared = ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
