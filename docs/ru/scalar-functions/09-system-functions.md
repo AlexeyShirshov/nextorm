@@ -39,6 +39,7 @@ id соединения (`connection_id`) и сообщённую клиенто
 | `SqlServer.app_name()` | `string?` | — | `APP_NAME()` | — | — | — |
 | `SqlServer.suser_name()` | `string?` | — | `SUSER_NAME()` | — | — | — |
 | `SqlServer.original_login()` | `string?` | — | `ORIGINAL_LOGIN()` | — | — | — |
+| `SqlServer.spid()` | `short` | — | `@@SPID` | — | — | — |
 | `Sql.pg_backend_pid()` | `int` | `pg_backend_pid()` | — | — | — | — |
 | `Sql.inet_server_addr()` | `string?` | `CAST(inet_server_addr() AS text)` | — | — | — | — |
 | `Sql.inet_server_port()` | `int?` | `inet_server_port()` | — | — | — | — |
@@ -49,7 +50,7 @@ id соединения (`connection_id`) и сообщённую клиенто
 | `ClickHouse.host_name()` | `string` | — | — | — | `hostName()` | — |
 | `ClickHouse.tcp_port()` | `int` | — | — | — | `CAST(tcpPort() AS Int32)` | — |
 
-Все пятнадцать — без аргументов. `—` означает `NotSupportedException` при трансляции: SQL-фолбэка нет,
+Все шестнадцать — без аргументов. `—` означает `NotSupportedException` при трансляции: SQL-фолбэка нет,
 и провайдер, не включивший функцию, падает безопасно (SQLite не поддерживает ни одну из них).
 
 **Определяйте источник каждого значения.** SQL Server `server_name()` сообщает экземпляр сервера, к
@@ -62,14 +63,18 @@ id соединения (`connection_id`) и сообщённую клиенто
 подключающегося клиента, а не эффективную аутентифицированную учётную запись `current_user()`. На стороне
 сервера `current_user()`/`session_user()` обозначают субъект безопасности, а
 `suser_name()`/`original_login()` SQL Server вычисляются из токена безопасности
-(`original_login()` сохраняется при переключении контекста `EXECUTE AS`).
+(`original_login()` сохраняется при переключении контекста `EXECUTE AS`). `spid()` SQL Server — это
+идентификатор текущей сессии (`@@SPID`); это написание идентичности сессии в SQL Server, а
+отклонённый `session_id()` (функция Azure Synapse) никогда не подменяется им.
 
 **Семантика NULL.** `server_name()`, `host_id()`, `host_name()`, `app_name()`, `suser_name()` и
 `original_login()` — `string?`, потому что SQL Server может вернуть SQL NULL (экземпляр без
 настроенного имени или клиент, ничего не сообщивший). Значения PostgreSQL `inet` возвращаются текстом
 (новый CLR-тип сети не вводится) и равны SQL NULL при unix-socket соединении, поэтому
 `inet_server_addr()` и `inet_client_addr()` — `string?`, а `inet_server_port()` и `inet_client_port()`
-— `int?`; `pg_backend_pid()` — ненулевой `int`. `connection_id()` — ненулевой `ulong`: id соединения
+— `int?`; `pg_backend_pid()` — ненулевой `int`. `spid()` — ненулевой `short`: `@@SPID` — это
+`smallint` в T-SQL, всегда присутствующий для активной сессии, поэтому он никогда не материализуется
+как NULL. `connection_id()` — ненулевой `ulong`: id соединения
 на серверной стороне (не id пользователя), расширенный до 64 бит в MySQL/MariaDB и ClickHouse.
 
 **Оговорка по безопасности.** Не используйте SQL Server `host_id()`, `host_name()` или `app_name()`
@@ -85,7 +90,7 @@ id соединения (`connection_id`) и сообщённую клиенто
 Провайдеры также отдают сведения о сессии, сервере и каталоге, у которых нет переносимого аналога.
 Они живут на провайдерной поверхности и гейтятся по имени; на любом другом провайдере выбрасывают
 `NotSupportedException`. Подмножество идентичности сервера/сессии (`server_name`, `host_id`, `host_name`,
-`app_name`, `suser_name`, `original_login` и общие сетевые/соединительные факты `Sql`) описано выше в
+`app_name`, `suser_name`, `original_login`, `spid` и общие сетевые/соединительные факты `Sql`) описано выше в
 разделе [Идентичность сессии и сервера](#идентичность-сессии-и-сервера).
 
 ### PostgreSQL
@@ -370,7 +375,7 @@ SQL-билдера до вычисления любого аргумента, п
 | C# | Токен SQL | Плейсхолдер CLR | Причина |
 |---|---|---|---|
 | `session_context(key)` | `SESSION_CONTEXT` | `object?` | Возвращает `sql_variant`, для которого у nextorm нет достоверного контракта результата CLR; замена с потерями (lossy cast) не выполняется. **Ограничение области/CLR**, а не версионный пробел. |
-| `session_id()` | `SESSION_ID` | `string?` | **Не является функцией движка SQL Server**: документированная функция принадлежит Azure Synapse (SQL Server отвечает Msg 195). Идентичность сессии SQL Server выражается через `@@SPID` или `sys.dm_exec_sessions.session_id`; подстановка не выполняется. |
+| `session_id()` | `SESSION_ID` | `string?` | **Не является функцией движка SQL Server**: документированная функция принадлежит Azure Synapse (SQL Server отвечает Msg 195). Написание идентичности сессии в SQL Server — `spid()` (`@@SPID`) или `sys.dm_exec_sessions.session_id`; `session_id()` остаётся отклонённым, подстановка не выполняется. |
 | `rowcount()` | `@@ROWCOUNT` | `int` | Описывает предыдущую инструкцию и **привязан к инструкции**; построчная проекция запроса не может достоверно отдать это значение. |
 | `error()` | `@@ERROR` | `int` | Та же область предыдущей инструкции, что у `@@ROWCOUNT`. |
 | `error_number()` | `ERROR_NUMBER` | `int?` | Требует области блока `CATCH` SQL Server; вне `CATCH` возвращает NULL, а nextorm не создаёт эту область. |

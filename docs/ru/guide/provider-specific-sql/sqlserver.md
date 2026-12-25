@@ -659,7 +659,7 @@ identity: отдельный вызов `SCOPE_IDENTITY`/`IDENT_CURRENT` не я
 для ключа используйте `ReturningIdentity<TKey>()`. Стабильные
 конфигурационные константы и константы идентичности той же области (`CURRENT_TIMEZONE`/
 `CURRENT_TIMEZONE_ID`, `SERVER_NAME`, `HOST_ID`, `HOST_NAME`, `APP_NAME`, `SUSER_NAME`,
-`ORIGINAL_LOGIN`) также входят в этот набор методов.
+`ORIGINAL_LOGIN`, а также `spid()` как `@@SPID`) также входят в этот набор методов.
 
 ## Null-safe-сравнение
 
@@ -682,7 +682,7 @@ SQL и создания команды. Формат сообщения: `SqlFun
 | Член | Токен SQL | Вид и причина |
 |---|---|---|
 | `session_context(key)` | `SESSION_CONTEXT` | Область/CLR: возвращает `sql_variant`, для которого у nextorm нет достоверного контракта результата CLR; замена с потерями (lossy cast) не выполняется. |
-| `session_id()` | `SESSION_ID` | Отклонение движком: не является функцией движка SQL Server (Msg 195); документированная функция принадлежит Azure Synapse. Идентичность сессии — `@@SPID` или `sys.dm_exec_sessions.session_id`; подстановка не выполняется. |
+| `session_id()` | `SESSION_ID` | Отклонение движком: не является функцией движка SQL Server (Msg 195); документированная функция принадлежит Azure Synapse. Идентичность сессии — `spid()` (`@@SPID`) или `sys.dm_exec_sessions.session_id`; `session_id()` остаётся отклонённым, подстановка не выполняется. |
 | `rowcount()` | `@@ROWCOUNT` | Область: описывает предыдущую инструкцию и привязан к инструкции; построчная проекция запроса не может достоверно отдать это значение. |
 | `error()` | `@@ERROR` | Область: та же область предыдущей инструкции, что у `@@ROWCOUNT`. |
 | `error_number()` | `ERROR_NUMBER` | Область: требует области блока `CATCH`; вне `CATCH` возвращает NULL, а nextorm не создаёт эту область. |

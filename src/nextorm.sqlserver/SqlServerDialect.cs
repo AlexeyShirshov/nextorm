@@ -1168,7 +1168,7 @@ internal sealed class SqlServerSessionInfoFunctions : ISessionInfoFunctions
     public bool Supports(string name) =>
         name is "current_user" or "session_user" or "current_schema" or "current_database" or "version"
             or "sqlserver.server_name" or "sqlserver.host_id" or "sqlserver.host_name"
-            or "sqlserver.app_name" or "sqlserver.suser_name" or "sqlserver.original_login";
+            or "sqlserver.app_name" or "sqlserver.suser_name" or "sqlserver.original_login" or "sqlserver.spid";
 
     public string Render(string name) => name switch
     {
@@ -1183,6 +1183,7 @@ internal sealed class SqlServerSessionInfoFunctions : ISessionInfoFunctions
         "sqlserver.app_name" => "APP_NAME()",
         "sqlserver.suser_name" => "SUSER_NAME()",
         "sqlserver.original_login" => "ORIGINAL_LOGIN()",
+        "sqlserver.spid" => "@@SPID",
         _ => throw new NotSupportedException($"The {name} session information function is not supported by SQL Server.")
     };
 }

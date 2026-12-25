@@ -4020,6 +4020,35 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
         row.OriginalLogin.Should().Be(projected.OriginalLogin);
     }
 
+    /// <summary>
+    /// #654: <c>spid()</c> renders <c>@@SPID</c> and returns the identifier of the current session:
+    /// the projected value equals the raw <c>@@SPID</c> read on the same held connection.
+    /// </summary>
+    [Fact]
+    [Trait("PDCA", "654")]
+    public void SessionIdentity_Spid_ShouldMatchRawSpidInSameSession()
+    {
+        var ctx = _sut.DataProvider;
+
+        var projected = _sut.SimpleEntity.Where(x => x.Id == 1)
+            .Select(_ => SqlFunctions.SqlServer.spid())
+            .First();
+
+        projected.Should().BeGreaterThan((short)0, "@@SPID is the positive identifier of an active session");
+
+        using var native = ctx.ExecuteRaw("select @@SPID as spid");
+
+        var row = native.Read<SqlServerSpidProbe>().Single();
+
+        row.Spid.Should().Be(projected);
+    }
+
+    private sealed class SqlServerSpidProbe
+    {
+        [Column("spid")]
+        public short Spid { get; set; }
+    }
+
     private sealed class SqlServerIdentityProbe
     {
         [Column("server_name")]

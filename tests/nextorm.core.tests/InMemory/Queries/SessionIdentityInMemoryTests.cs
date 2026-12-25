@@ -43,6 +43,7 @@ public class SessionIdentityInMemoryTests
     [InlineData("sqlserver.app_name")]
     [InlineData("sqlserver.suser_name")]
     [InlineData("sqlserver.original_login")]
+    [InlineData("sqlserver.spid")]
     [InlineData("pg_backend_pid")]
     [InlineData("inet_server_addr")]
     [InlineData("inet_server_port")]
@@ -62,6 +63,7 @@ public class SessionIdentityInMemoryTests
             "sqlserver.app_name" => () => _sut.SimpleEntity.Select(_ => SqlFunctions.SqlServer.app_name()).ToList(),
             "sqlserver.suser_name" => () => _sut.SimpleEntity.Select(_ => SqlFunctions.SqlServer.suser_name()).ToList(),
             "sqlserver.original_login" => () => _sut.SimpleEntity.Select(_ => SqlFunctions.SqlServer.original_login()).ToList(),
+            "sqlserver.spid" => () => _sut.SimpleEntity.Select(_ => SqlFunctions.SqlServer.spid()).ToList(),
             "pg_backend_pid" => () => _sut.SimpleEntity.Select(_ => SqlFunctions.Sql.pg_backend_pid()).ToList(),
             "inet_server_addr" => () => _sut.SimpleEntity.Select(_ => SqlFunctions.Sql.inet_server_addr()).ToList(),
             "inet_server_port" => () => _sut.SimpleEntity.Select(_ => SqlFunctions.Sql.inet_server_port()).ToList(),
@@ -139,6 +141,22 @@ public class SessionIdentityInMemoryTests
         var act = () => SqlOf(ctx, cmd);
 
         act.Should().Throw<NotSupportedException>().WithMessage("*server_name*");
+    }
+
+    /// <summary>
+    /// #654: <c>spid()</c> is gated by the same surface flag as the other SQL Server identity
+    /// members — without <see cref="ISqlServerFunctions.SupportsSessionIdentity"/> it fails closed
+    /// before any SQL is emitted, even when a renderer claims the vendor key.
+    /// </summary>
+    [Fact]
+    public void SqlServerSpid_WithoutTheSurfaceFlag_ShouldFailClosed()
+    {
+        using var ctx = new FlaglessIdentityContext();
+        var cmd = ctx.From<ISimpleEntity>().Select(_ => SqlFunctions.SqlServer.spid());
+
+        var act = () => SqlOf(ctx, cmd);
+
+        act.Should().Throw<NotSupportedException>().WithMessage("*spid*");
     }
 
     /// <summary>R219-02 regression: the pre-existing session family keeps its rendering.</summary>

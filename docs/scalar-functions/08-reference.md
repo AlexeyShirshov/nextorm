@@ -164,7 +164,7 @@ materialization contract.
 | Member | SQL token | CLR placeholder | Kind and reason |
 |---|---|---|---|
 | `session_context(key)` | `SESSION_CONTEXT` | `object?` | **Scope/CLR:** returns `sql_variant`, for which nextorm has no faithful CLR result contract; no lossy cast substitution is performed. |
-| `session_id()` | `SESSION_ID` | `string?` | **Engine rejection:** not a SQL Server engine function (Msg 195); the documented function belongs to Azure Synapse. Session identity is `@@SPID` or `sys.dm_exec_sessions.session_id`; no substitution is performed. |
+| `session_id()` | `SESSION_ID` | `string?` | **Engine rejection:** not a SQL Server engine function (Msg 195); the documented function belongs to Azure Synapse. Session identity is `spid()` (`@@SPID`) or `sys.dm_exec_sessions.session_id`; `session_id()` stays refused and no substitution is performed. |
 | `rowcount()` | `@@ROWCOUNT` | `int` | **Scope:** describes the previous statement and is statement-scoped; a per-row query projection cannot expose that value faithfully. |
 | `error()` | `@@ERROR` | `int` | **Scope:** the same previous-statement scope as `@@ROWCOUNT`. |
 | `error_number()` | `ERROR_NUMBER` | `int?` | **Scope:** requires a `CATCH`-block scope; outside `CATCH` it returns NULL, and nextorm does not establish that scope. |

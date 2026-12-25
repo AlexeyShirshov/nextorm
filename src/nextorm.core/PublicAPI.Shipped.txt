@@ -5804,6 +5804,7 @@ NextORM.Core.SqlServerFunctions.set_bit(short? value, int? offset) -> short?
 NextORM.Core.SqlServerFunctions.set_bit(short? value, int? offset, bool? bitValue) -> short?
 NextORM.Core.SqlServerFunctions.smalldatetimefromparts(int? year, int? month, int? day, int? hour, int? minute) -> System.DateTime?
 NextORM.Core.SqlServerFunctions.soundex(string? value) -> string?
+NextORM.Core.SqlServerFunctions.spid() -> short
 NextORM.Core.SqlServerFunctions.square(double? value) -> double?
 NextORM.Core.SqlServerFunctions.stats_date(int? tableId, int? statsId) -> System.DateTime?
 NextORM.Core.SqlServerFunctions.str(double? value) -> string?
