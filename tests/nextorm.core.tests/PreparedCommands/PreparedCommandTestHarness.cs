@@ -90,6 +90,7 @@ internal static class PreparedCommandHarness
             CreateParam,
             CreateParamSimple,
             static (_, _) => throw new NotSupportedException("No procedure parameter is used by these tests."),
+            static _ => throw new NotSupportedException("No procedure parameter is used by these tests."),
             new LoggingOptions(null),
             static () => false,
             currentTransaction is null ? static _ => null : _ => currentTransaction(),

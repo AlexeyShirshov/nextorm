@@ -1,3 +1,4 @@
+using System.Data;
 using FluentAssertions;
 using NextORM.Core;
 
@@ -267,5 +268,237 @@ public class BatchSqlGenerationTests
             .ToSql();
 
         sql.Should().Be("select @p as v, {0}, $1; select id\n from simple_entity");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_ShouldRenderVerbatimWithOriginalPlaceholderNames()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        // The parameterized form binds by name but never rewrites the text: `@p` stays `@p`
+        // instead of being renumbered into the batch's generated `b{i}_…`/`p{i}` scheme.
+        var sql = ctx.CreateBatchBuilder()
+            .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("p", 42)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        sql.Should().Be("insert into archive (id) values (@p); select id\n from simple_entity");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_PrefixedName_ShouldKeepSqlVerbatim()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        var sql = ctx.CreateBatchBuilder()
+            .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("@p", 42)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        sql.Should().Be("insert into archive (id) values (@p); select id\n from simple_entity");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_SamePlaceholderWithOneBinding_ShouldNotCollide()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        // Reusing one placeholder with the single binding that serves it is not a collision.
+        var sql = ctx.CreateBatchBuilder()
+            .Raw("insert into archive (id) values (@p + @p)", [new ProcedureParameter("p", 42)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        sql.Should().Be("insert into archive (id) values (@p + @p); select id\n from simple_entity");
+
+        // The same effective name in a different physical batch is likewise allowed.
+        var second = ctx.CreateBatchBuilder()
+            .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("p", 7)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        second.Should().Be("insert into archive (id) values (@p); select id\n from simple_entity");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_DuplicateNameInOneList_ShouldThrow()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        FluentActions.Invoking(() => ctx.CreateBatchBuilder()
+                .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("p", 1), new ProcedureParameter("p", 2)]))
+            .Should().Throw<ArgumentException>().WithMessage("*'p'*duplicated*");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_SameNameInTwoSteps_ShouldThrowBeforeExecution()
+    {
+        using var ctx = SqliteTestContext.Create();
+        var batch = ctx.CreateBatchBuilder()
+            .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("p", 1)])
+            .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("p", 2)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }));
+
+        var act = () => batch.ToSql();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'p'*conflicts*");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_NameCollidingWithTypedParameter_ShouldThrow()
+    {
+        using var ctx = SqliteTestContext.Create();
+        var min = 5;
+        // The update step (index 0) binds its captured member as `b0_min`; a raw binding of the
+        // same effective name in the same physical batch must be rejected with the name in the
+        // diagnostic, before any SQL is sent.
+        var batch = ctx.CreateBatchBuilder()
+            .Update(ctx.CreateUpdateBuilder<ISimpleEntity>().Set(x => x.Id, 42).Where(x => x.Id > min))
+            .Raw("insert into archive (id) values (@b0_min)", [new ProcedureParameter("b0_min", 1)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }));
+
+        var act = () => batch.ToSql();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*b0_min*conflicts*");
+    }
+
+    // Issue #649 cycle 2 (649-A3/649-NAMES): typed generated names render with the $ prefix on
+    // SQLite, so a raw @b0_min binding is distinct from the typed $b0_min binding and renders,
+    // while a raw $b0_min binding is the same full name and is refused in either step order.
+    [Fact]
+    public void Batch_RawWithParameters_DistinctAtPrefixAgainstTypedParameter_ShouldRender()
+    {
+        using var ctx = SqliteTestContext.Create();
+        var min = 5;
+
+        var sql = ctx.CreateBatchBuilder()
+            .Update(ctx.CreateUpdateBuilder<ISimpleEntity>().Set(x => x.Id, 42).Where(x => x.Id > min))
+            .Raw("insert into archive (id) values (@b0_min)", [new ProcedureParameter("@b0_min", 100)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        sql.Should().Contain("$b0_min").And.Contain("@b0_min");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_SameDollarNameAsTypedParameter_ShouldThrow()
+    {
+        using var ctx = SqliteTestContext.Create();
+        var min = 5;
+        var batch = ctx.CreateBatchBuilder()
+            .Update(ctx.CreateUpdateBuilder<ISimpleEntity>().Set(x => x.Id, 42).Where(x => x.Id > min))
+            .Raw("insert into archive (id) values ($b0_min)", [new ProcedureParameter("$b0_min", 100)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }));
+
+        var act = () => batch.ToSql();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*$b0_min*conflicts*");
+    }
+
+    [Theory]
+    [InlineData(ParameterDirection.Output)]
+    [InlineData(ParameterDirection.InputOutput)]
+    [InlineData(ParameterDirection.ReturnValue)]
+    public void Batch_RawWithParameters_NonInputDirection_ShouldThrow(ParameterDirection direction)
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        FluentActions.Invoking(() => ctx.CreateBatchBuilder()
+                .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("p", 1, direction)]))
+            .Should().Throw<ArgumentException>().WithMessage($"*{direction}*Input*");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_NullParameters_ShouldThrow()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        FluentActions.Invoking(() => ctx.CreateBatchBuilder()
+                .Raw("insert into archive (id) values (@p)", (IReadOnlyList<ProcedureParameter>)null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("parameters");
+    }
+
+    // Defect 649-SQLITE-RAW-ALIAS-FALSE-COLLISION: Microsoft.Data.Sqlite binds case-distinct
+    // names separately (probed @P=1 + @p=2 sums to 3), so the guard must not reject them.
+    [Fact]
+    public void Batch_RawWithParameters_CaseDistinctNamesInOneList_ShouldRenderVerbatim()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        var sql = ctx.CreateBatchBuilder()
+            .Raw("insert into archive (id) values (@P + @p)", [new ProcedureParameter("P", 1), new ProcedureParameter("p", 2)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        sql.Should().Be("insert into archive (id) values (@P + @p); select id\n from simple_entity");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_CaseDistinctNamesAcrossSteps_ShouldRenderVerbatim()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        var sql = ctx.CreateBatchBuilder()
+            .Raw("insert into archive (id) values (@P)", [new ProcedureParameter("P", 1)])
+            .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("p", 2)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        sql.Should().Be("insert into archive (id) values (@P); insert into archive (id) values (@p); select id\n from simple_entity");
+    }
+
+    // Defect 649-SQLITE-RAW-PREFIX-COLLAPSE: Microsoft.Data.Sqlite binds explicit @p/$p
+    // descriptors independently, so the guard must not collapse their prefixes.
+    [Fact]
+    public void Batch_RawWithParameters_PrefixedDistinctNamesInOneList_ShouldRenderVerbatim()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        var sql = ctx.CreateBatchBuilder()
+            .Raw("insert into archive (id) values (@p + $p)", [new ProcedureParameter("@p", 1), new ProcedureParameter("$p", 2)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        sql.Should().Be("insert into archive (id) values (@p + $p); select id\n from simple_entity");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_PrefixedDistinctNamesAcrossSteps_ShouldRenderVerbatim()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        var sql = ctx.CreateBatchBuilder()
+            .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("@p", 1)])
+            .Raw("insert into archive (id) values ($p)", [new ProcedureParameter("$p", 2)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        sql.Should().Be("insert into archive (id) values (@p); insert into archive (id) values ($p); select id\n from simple_entity");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_PrefixedTrueDuplicateAcrossSteps_ShouldThrow()
+    {
+        using var ctx = SqliteTestContext.Create();
+        var batch = ctx.CreateBatchBuilder()
+            .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("@p", 1)])
+            .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("@p", 2)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }));
+
+        var act = () => batch.ToSql();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'@p'*conflicts*");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_UnprefixedPlusPrefixedSameName_ShouldThrow()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        // An unprefixed descriptor matches any prefixed form of its name at the driver, so
+        // pairing it with @p in one list is one effective binding, not two.
+        FluentActions.Invoking(() => ctx.CreateBatchBuilder()
+                .Raw("insert into archive (id) values (@p + $p)", [new ProcedureParameter("p", 1), new ProcedureParameter("@p", 2)]))
+            .Should().Throw<ArgumentException>().WithMessage("*duplicated*");
     }
 }

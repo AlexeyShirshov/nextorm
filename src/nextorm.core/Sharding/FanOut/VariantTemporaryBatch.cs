@@ -1,3 +1,4 @@
+using System.Data;
 using System.Linq.Expressions;
 
 namespace NextORM.Core;
@@ -76,6 +77,29 @@ public sealed class VariantTemporaryBatch
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         Steps.Add(BatchStepSpec.ForRaw(sql));
+    }
+
+    /// <summary>
+    /// Adds verbatim SQL that does not return a result set and binds <paramref name="parameters"/>
+    /// by name, exactly as <c>ExecuteRaw</c> does for the provider: the caller writes the named
+    /// placeholders in <paramref name="sql"/> and passes each value separately. The SQL text is not
+    /// rewritten, parsed or substituted. Only <see cref="ParameterDirection.Input"/> parameters are
+    /// accepted. Names must be unique within the one physical batch a connection group executes
+    /// under the provider's binding rules (SQL Server and PostgreSQL compare case-insensitively
+    /// after stripping one prefix character; SQLite keeps a written prefix and compares
+    /// case-sensitively): variants sharing a connection must use disjoint parameter names, while
+    /// the same name in a different physical batch is fine. Each <c>configure</c> call captures its
+    /// own variant's values.
+    /// </summary>
+    /// <param name="sql">The SQL to execute verbatim, with the caller's named placeholders.</param>
+    /// <param name="parameters">The input parameters referenced by name in <paramref name="sql"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="parameters"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="sql"/> is <see langword="null"/>, empty or whitespace; a parameter name is empty, reserved or duplicated in the list; or a non-input direction is supplied.</exception>
+    public void Raw(string sql, params IReadOnlyList<ProcedureParameter> parameters)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        ArgumentNullException.ThrowIfNull(parameters);
+        Steps.Add(BatchStepSpec.ForRaw(sql, parameters, _context.Dialect));
     }
 
     /// <summary>Updates a column in this variant's managed temporary table.</summary>

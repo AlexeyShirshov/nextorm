@@ -83,4 +83,35 @@ public class BatchSqlGenerationTests
         statements[1].Should().Contain("select id\n from simple_entity").And.Contain("@b1_min");
         statements[2].Should().Contain("select id\n from simple_entity").And.Contain("@b2_max");
     }
+
+    [Fact]
+    public void Batch_RawWithParameters_ShouldRenderVerbatimWithOriginalPlaceholderNames()
+    {
+        using var ctx = SqlServerTestContext.Create();
+
+        // The parameterized form binds by name but never rewrites the text: `@p` stays `@p`
+        // instead of being renumbered into the batch's generated `b{i}_…`/`p{i}` scheme.
+        var sql = ctx.CreateBatchBuilder()
+            .Raw("insert into #r (id) exec dbo.nextorm649_proc @p", [new ProcedureParameter("p", 2)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        sql.Should().Be("insert into #r (id) exec dbo.nextorm649_proc @p; select id\n from simple_entity");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_CaseVariantNames_ShouldThrowAsOneEffectiveName()
+    {
+        using var ctx = SqlServerTestContext.Create();
+
+        // SQL Server binds @P and @p to one variable (case-insensitive), so they collide.
+        var batch = ctx.CreateBatchBuilder()
+            .Raw("insert into #r (id) values (@P)", [new ProcedureParameter("P", 1)])
+            .Raw("insert into #r (id) values (@p)", [new ProcedureParameter("p", 2)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }));
+
+        var act = () => batch.ToSql();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*conflicts*");
+    }
 }

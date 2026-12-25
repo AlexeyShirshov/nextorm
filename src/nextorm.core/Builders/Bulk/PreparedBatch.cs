@@ -231,7 +231,7 @@ internal sealed class PreparedBatchPlan
                 currentStatement = binding.StatementIndex;
                 var statement = statements[currentStatement];
                 boundParameters = statement.Parameters.ToArray();
-                statements[currentStatement] = new BatchStatement(statement.Sql, boundParameters);
+                statements[currentStatement] = new BatchStatement(statement.Sql, boundParameters, statement.RawParameters);
             }
 
             var template = boundParameters[binding.ParameterIndex];
