@@ -7,7 +7,7 @@
 - cycle: `N=1` · revision: `r=1` · attempt: `n=0`
 - scope: `issue #647 item of collection milestone-1.2.4 (MSSQL FTS live integration tests)` · status path: `/home/alex/sources/nextorm/.pdca/status/issue-647-1.md`
 - goal: complete issue #647 under the collection original task — the §PLAN record and §Original task are authoritative
-- phase: `ACT` · record: `completed` · outcome: `incomplete` (PLAN-terminal resolution determined: `infeasible` — `original task is infeasible under the stated constraints`, authorization blocker for the current autonomous run; ACT closed 2026-12-24T09:32:19Z with retrospective recorded in §Lessons learned, originating outcome unchanged)
+- phase: `ACT` · record: `completed` · outcome: `incomplete` (PLAN-terminal resolution determined: `infeasible` — `original task is infeasible under the stated constraints`, authorization blocker for the current autonomous run; ACT closed 2026-12-24T09:32:19Z with retrospective recorded in §Lessons learned, originating outcome unchanged; SUPERSEDED for re-entry planning by superseding user authorization recorded 2026-12-25T04:58:39Z — see §Approval record and §ACT record supersession note; counters/history preserved pending planner re-entry decision on revision/cycle coordinates, no provisioning yet)
 - source: `collection milestone-1.2.4 driver dispatch` · context refs: `.pdca/issue-647/rv1/item-plan.md`, `.pdca/milestone-1.2.4/rv1/probe-647-sqlserver/probe-report.md`, `.pdca/status/collection-milestone-1.2.4.md`
 - criteria: `647-ENV, 647-TVF, 647-PRED, 647-CLEAN, 647-TVF-SEM, 647-ISOLATION` — exact text in §PLAN record `r1` (source: `.pdca/issue-647/rv1/item-plan.md`), not retyped here; all listed unmet-by-terminal in §ACT record
 
@@ -26,6 +26,8 @@ Immutable reference to the complete original PLAN-terminal disposition: `.pdca/i
 ## Approval record
 
 `not applicable: autonomous mode` — PLAN-terminal outcome has no pending approval ref; autonomous mode skips routine approval but cannot waive the external runtime authorization at issue.
+
+Superseding user authorization recorded 2026-12-25T04:58:39Z (verbatim user instruction): “в чем проблема это поднять на wslc??????????????” Context recorded: repeated exchanges (“поднимай новый”, wslc-is-container-manager clarification for #628, Podman/Testcontainers explicit-request gate exchanges); primary interpretation forwarded: explicit request/authorization to raise FTS-capable SQL Server container in wslc for #647, superseding earlier “leave infeasible” selection. Binding: this new explicit user instruction supersedes the terminal outcome for re-entry planning; counters/history preserved pending planner re-entry decision on revision/cycle coordinates. Recorded before any provisioning — no provisioning/containers this turn.
 
 ## DO result
 
@@ -48,6 +50,8 @@ Criteria outcome: 647-ENV unmet-by-terminal; 647-TVF unmet-by-terminal; 647-PRED
 State: incomplete, disposition=finalized, attempts=0, N=1 r=1 n=0. No DO, CHECK, attempt or counter change. No acceptance, no commit, no remote action. GitHub `Notice: not attempted` (closure not attempted — publication approval absent AND item incomplete).
 
 Handoff: ACT retrospective dispatched via `.pdca/issue-647/rv1/retrospective-handoff.md` to `pdca-check` in retrospective mode (analysis only, no candidate verdict); raw report persisted verbatim in §Lessons learned (source: `.pdca/issue-647/rv1/retrospective-report.md`) and ACT closed 2026-12-24T09:32:19Z in the same status update. Originating outcome unchanged: incomplete, disposition=finalized, attempts=0, N=1 r=1 n=0, GitHub `Notice: not attempted`, no commit.
+
+Supersession note (2026-12-25T04:58:39Z): the previous terminal disposition above (`infeasible` / authorization conflict, ACT closed retrospectived, incomplete/finalized attempts=0) is SUPERSEDED by the new explicit user instruction recorded verbatim in §Approval record (“в чем проблема это поднять на wslc??????????????”), with the primary interpretation forwarded there: explicit request/authorization to raise an FTS-capable SQL Server container in wslc for #647, superseding the earlier “leave infeasible” selection. This note appends only: the ACT record and §Lessons learned above are preserved unchanged (not rewritten/deleted), and counters/history (N=1, r=1, n=0, attempts=0) are preserved pending planner re-entry decision on revision/cycle coordinates. No provisioning/containers, DO, CHECK or commit this turn.
 
 ## Lessons learned
 
@@ -92,3 +96,4 @@ Source: `.pdca/issue-647/rv1/retrospective-report.md` (complete raw `pdca-check`
 
 2026-12-24T09:30:36Z | ACT | revision r1 | attempt n=0 | PLAN-terminal ACT projection recorded: terminal=infeasible (original task is infeasible under the stated constraints — authorization blocker for current run), state incomplete, disposition=finalized, attempts=0, no DO and no CHECK run, ACT-open pending retrospective | .pdca/issue-647/rv1/item-plan.md
 2026-12-24T09:32:19Z | ACT | revision r1 | attempt n=0 | ACT closed (record: open → completed): retrospective recorded verbatim in §Lessons learned, originating outcome unchanged (incomplete, disposition=finalized, attempts=0, terminal=infeasible, GitHub Notice: not attempted, no commit) | .pdca/issue-647/rv1/retrospective-report.md
+2026-12-25T04:58:39Z | ACT | revision r1 | attempt n=0 | Superseding user authorization recorded (verbatim in §Approval record): previous terminal disposition infeasible/authorization conflict SUPERSEDED for re-entry planning; ACT record + lessons preserved unchanged, counters/history preserved pending planner re-entry decision on revision/cycle coordinates; no provisioning this turn | .pdca/status/issue-647-1.md §Approval record
