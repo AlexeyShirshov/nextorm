@@ -234,6 +234,47 @@ public sealed partial class BatchBuilder
     }
 
     /// <summary>
+    /// Adds a side-effecting typed upsert (<c>INSERT ... ON CONFLICT ... DO UPDATE</c> on PostgreSQL)
+    /// to the batch. It runs before the result-bearing query, on the same session, so the query can
+    /// observe the inserted and updated rows. The builder's own terminal (<c>Merge()</c>) is never
+    /// called — the batch runs the statement. The mapping variant the builder was created with (for
+    /// example a bucket variant) is preserved: the step writes the variant's table and the batch's
+    /// routed steps must agree on it, exactly as for a standalone merge. Source values are bound as
+    /// statement parameters, never interpolated into the SQL text. A merge that returns rows to the
+    /// client (<c>Returning(...)</c>) is a different builder type and enters a batch only through
+    /// <see cref="OutputIntoTableVariable{TEntity, TResult}(MergeReturningBuilder{TEntity, TResult}, string, string)"/>.
+    /// </summary>
+    /// <typeparam name="TEntity">The mapped entity type upserted by the statement.</typeparam>
+    /// <param name="merge">The merge builder whose source, match key and branches define the statement.</param>
+    /// <returns>This builder, for chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="merge"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The result-bearing query has already been added.</exception>
+    /// <exception cref="ArgumentException">The statement is bound to a different data context.</exception>
+    public BatchBuilder Merge<TEntity>(MergeBuilder<TEntity> merge)
+    {
+        ArgumentNullException.ThrowIfNull(merge);
+        return AddMutation(merge.DataContext, merge.BuildBatchCommand(), nameof(merge));
+    }
+
+    /// <summary>
+    /// Adds a typed upsert configured with a builder from this batch's context. The callback runs
+    /// when the step is added; the statement runs only when the batch executes.
+    /// </summary>
+    /// <typeparam name="TEntity">The mapped entity type upserted by the statement.</typeparam>
+    /// <param name="configure">The callback that returns the configured merge builder.</param>
+    /// <returns>This builder, for chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="configure"/> is <see langword="null"/> or returns <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">A result-bearing query has already been added.</exception>
+    /// <exception cref="ArgumentException">The returned builder is bound to a different data context.</exception>
+    [OverloadResolutionPriority(-1)]
+    public BatchBuilder Merge<TEntity>(Func<MergeBuilder<TEntity>, MergeBuilder<TEntity>> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        RequireMutationSlot(_context, nameof(configure));
+        return Merge(configure(_context.CreateMergeBuilder<TEntity>()));
+    }
+
+    /// <summary>
     /// Adds a SQL Server <c>OUTPUT ... INTO</c> mutation targeting an existing table.
     /// Add a regular query on that table to read all visible matching rows, not only this capture.
     /// Use <see cref="FromOutput{TResult}"/> only with a registered batch table-variable capture.

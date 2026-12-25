@@ -162,8 +162,29 @@ select id, status
  where (id = @b1_id)
 ```
 
+Upsert + read — a typed upsert step writes the rows and the trailing query reads their final state on the same session. `Merge(merge)` takes the same `MergeBuilder` as a standalone upsert (see [Data merging](21-merge-statement.md)); the builder's own `Merge()` terminal is never called — the batch runs the statement. The mapping variant the builder was created with is preserved (a bucket variant writes that bucket's table), and source values are bound parameters, never interpolated into the SQL text:
+
+```csharp
+var rows = ctx.CreateBatchBuilder()
+    .Merge(ctx.CreateMergeBuilder<IOrder>()
+        .Using(new Order { Id = id, Status = "shipped" })
+        .OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert())
+    .Query(ctx.From<IOrder>().Where(x => x.Id == id).Select(x => new { x.Id, x.Status }))
+    .ToList();
+```
+
+```sql
+-- PostgreSQL
+insert into orders (id, status) values (@p0, @p1) on conflict (id) do update set status = excluded.status;
+select id, status
+ from orders
+ where (id = @b0_id)
+```
+
+On PostgreSQL the batch travels as one native `NpgsqlBatch` in a single exchange on one backend session, so later steps see earlier writes; with no explicit transaction open, its implicit transaction rolls the whole physical batch back when a step fails — no caller-managed transaction is required.
+
 * `CreateTempTable(name, source, options?)` and `CreateTable(name, source, options?)` add materialisations, in order, any number. Options can be passed as `CreateTableOptions` or as a `CreateTableOptionsBuilder` callback (`o => o.DropExisting()`); a persistent `CreateTable` with `DropExisting` prepends a `DROP TABLE IF EXISTS` so the step replaces an existing table.
-* `Insert(insert)`, `Update(update)`, `Delete(delete)` and `Truncate(truncate)` add a side-effecting DML statement, in order, any number. They take the same builders as `ctx.CreateInsertBuilder<T>()`, `ctx.CreateUpdateBuilder<T>()`, `ctx.CreateDeleteBuilder<T>()` and `ctx.CreateTruncateBuilder<T>()`; the builder's terminal (`Insert()`, `Update()`, …) is never called — the batch runs it.
+* `Insert(insert)`, `Update(update)`, `Delete(delete)`, `Truncate(truncate)` and `Merge(merge)` add a side-effecting DML statement, in order, any number. They take the same builders as `ctx.CreateInsertBuilder<T>()`, `ctx.CreateUpdateBuilder<T>()`, `ctx.CreateDeleteBuilder<T>()`, `ctx.CreateTruncateBuilder<T>()` and `ctx.CreateMergeBuilder<T>()`; the builder's terminal (`Insert()`, `Update()`, …, `Merge()`) is never called — the batch runs it. `Merge(merge)` is the non-returning upsert step above: a merge that returns rows (`Returning(...)`) still enters a batch only through the capture form below.
 * `OutputIntoTableVariable(mutation, "@t", definitions)` adds a **capture** step: one statement that declares a table variable and writes the mutation's returned rows into it (`DECLARE @t TABLE (...); <DML> OUTPUT ... INTO @t (...)`). Unlike the fluent `Returning(...).OutputIntoTableVariable(...)` on the mutation itself, this form appends no automatic read-back and produces no result set of its own: the captured rows are read by the batch's own queries through `FromOutput<TResult>`/`FromOutputTable`, so they can be filtered, joined or aggregated before the batch returns them. SQL Server only; a name that is unknown or captured twice on the batch is refused when the batch is composed.
 * `Raw(sql)` adds a verbatim, side-effecting SQL step, in order, any number: the text is emitted unchanged and no parameters are bound. It follows the same ordering rule as the other side-effecting steps — it must precede `Query`/`AddQuery` (see [Raw steps](#raw-steps)).
 * `Query<TResult>(query)` adds the single result-bearing query and returns the terminal; it must be the last statement. A second `Query`, or any statement after `Query`, throws `InvalidOperationException`. To carry several result sets use `AddQuery<TResult>` and `Execute`/`ExecuteAsync` instead (see [Multiple result sets](#multiple-result-sets)).
@@ -830,7 +851,7 @@ longer in the source table. SQL Server supplies those values through `deleted`.
 
 * In an ordinary `CreateBatchBuilder()` batch, result-bearing queries are the last statements. Use the `Query<TResult>` terminal for one result or `AddQuery<TResult>` with `Execute`/`ExecuteAsync` for several. Side-effecting steps go before them. This rule does not prohibit `Read` followed by `Drop` in the managed-view `ExecuteVariantBatch` example.
 * Multi-result execution is **sequential and eager**: `BatchResult` yields its sets in the order the queries were added (through enumeration or `Read<TResult>()`), each set may be read once, and every set is fully buffered in memory before `Execute()`/`ExecuteAsync()` returns — there is no streaming and no random access. Only the single-result `BatchQuery<TResult>` terminal streams, through `ToAsyncEnumerable`.
-* A mutation added to a batch may not **return** rows to the client: `Returning()`/`ReturningIdentity()` terminals produce a different builder type and are not accepted by `Insert`/`Update`/`Delete`, which take only the non-returning builders. A returning builder is accepted only by the batch-scoped capture `OutputIntoTableVariable(...)`, which writes its rows into a table variable for the batch's own queries instead of returning them. Joined UPDATE, joined DELETE and MERGE can enter a batch through capture, not as standalone mutation steps. Raw SQL/DDL is expressible as a verbatim step through `Raw(sql)` — see [Raw steps](#raw-steps).
+* A mutation added to a batch may not **return** rows to the client: `Returning()`/`ReturningIdentity()` terminals produce a different builder type and are not accepted by `Insert`/`Update`/`Delete`/`Merge`, which take only the non-returning builders. A returning builder is accepted only by the batch-scoped capture `OutputIntoTableVariable(...)`, which writes its rows into a table variable for the batch's own queries instead of returning them. A non-returning MERGE (the key upsert or a full branch form) enters a batch as a standalone step through `Merge(merge)`; a returning MERGE still enters only through capture. Raw SQL/DDL is expressible as a verbatim step through `Raw(sql)` — see [Raw steps](#raw-steps).
 * `ToSql()` shows the `;`-joined text without executing: on the single-result `BatchQuery<TResult>` terminal and on `BatchBuilder` for the multi-result `AddQuery`/`Execute` form (`BatchBuilder.ToSql()` renders the whole batch and requires at least one result step). On a `DbBatch` provider the statements are still sent as separate commands of one batch when the batch executes.
 * Batch execution is **not** routed through the query interceptors: their events carry a `DbCommand`, while a `DbBatch` command is a `DbBatchCommand`.
 * Only prepared `CreateBatchBuilder()` result queries accept `SqlFunctions.Parameter` runtime placeholders. Captured values can be bound in steps that support parameters. In a managed-view `ExecuteVariantBatch`, the `CreateView` definition cannot use bound parameters, but a subsequent `Read` can. `Raw` does not bind parameters.

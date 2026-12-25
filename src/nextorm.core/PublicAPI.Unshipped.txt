@@ -68,3 +68,5 @@
 *REMOVED*static NextORM.Core.ReplaceConstantsExpressionVisitor.GetOuterRefMarkerCI(System.Type! type) -> System.Reflection.ConstructorInfo!
 *REMOVED*virtual NextORM.Core.SqlDialectBase.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
+NextORM.Core.BatchBuilder.Merge<TEntity>(NextORM.Core.MergeBuilder<TEntity>! merge) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchBuilder.Merge<TEntity>(System.Func<NextORM.Core.MergeBuilder<TEntity>!, NextORM.Core.MergeBuilder<TEntity>!>! configure) -> NextORM.Core.BatchBuilder!
