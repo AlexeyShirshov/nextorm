@@ -72,3 +72,5 @@ NextORM.Core.InMemoryDataContextBuilderExtensions
 static NextORM.Core.InMemoryDataContextBuilderExtensions.UseInMemoryContext(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 NextORM.Core.ISqlDialect.VectorSearchUnsupportedReason.get -> string?
 virtual NextORM.Core.SqlDialectBase.VectorSearchUnsupportedReason.get -> string?
+NextORM.Core.BatchBuilder.Merge<TEntity>(NextORM.Core.MergeBuilder<TEntity>! merge) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchBuilder.Merge<TEntity>(System.Func<NextORM.Core.MergeBuilder<TEntity>!, NextORM.Core.MergeBuilder<TEntity>!>! configure) -> NextORM.Core.BatchBuilder!

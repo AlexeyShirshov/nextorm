@@ -218,6 +218,121 @@ public class BatchSqlGenerationTests
     }
 
     [Fact]
+    public void Batch_MergeThenQuery_ShouldRenderUpsertFirstWithBoundParameters()
+    {
+        using var ctx = PostgresTestContext.Create();
+
+        var sql = ctx.CreateBatchBuilder()
+            .Merge(ctx.CreateMergeBuilder<IMergeEntity>()
+                .Using(new MergeEntity { Id = 1, Name = "a", Age = 5 })
+                .OnKeys()
+                .WhenMatchedUpdate()
+                .WhenNotMatchedInsert())
+            .Query(ctx.From<IMergeEntity>().Select(x => new { x.Id, x.Name }))
+            .ToSql();
+
+        var statements = sql.Split("; ");
+        statements.Should().HaveCount(2);
+        statements[0].Should().Be("insert into merge_entity (id, name, age) values (@p0, @p1, @p2) on conflict (id) do update set name = excluded.name, age = excluded.age");
+        statements[1].Should().Be("select id, name\n from merge_entity");
+        statements[0].Should().NotContain("'a'", "the source value is a bound parameter, never an interpolated literal");
+    }
+
+    [Fact]
+    public void Batch_MergeThenQuery_WithCapturedMember_ShouldPrefixTheCapturedMemberPerStatement()
+    {
+        using var ctx = PostgresTestContext.Create();
+        var min = 5;
+
+        var sql = ctx.CreateBatchBuilder()
+            .Merge(ctx.CreateMergeBuilder<IMergeEntity>()
+                .Using(new MergeEntity { Id = 1, Name = "a", Age = 5 })
+                .OnKeys()
+                .WhenMatchedUpdate()
+                .WhenNotMatchedInsert())
+            .Query(ctx.From<IMergeEntity>().Where(x => x.Id > min).Select(x => new { x.Id }))
+            .ToSql();
+
+        var statements = sql.Split("; ");
+        statements.Should().HaveCount(2);
+        statements[0].Should().Contain("on conflict (id) do update");
+        statements[1].Should().Contain("@b1_min");
+    }
+
+    [Fact]
+    public void Batch_MergeCallback_ShouldRenderTheUpsertStep()
+    {
+        using var ctx = PostgresTestContext.Create();
+
+        var sql = ctx.CreateBatchBuilder()
+            .Merge<IMergeEntity>(merge => merge
+                .Using(new MergeEntity { Id = 1, Name = "a", Age = 5 })
+                .OnKeys()
+                .WhenMatchedUpdate()
+                .WhenNotMatchedInsert())
+            .Query(ctx.From<IMergeEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        var statements = sql.Split("; ");
+        statements.Should().HaveCount(2);
+        statements[0].Should().StartWith("insert into merge_entity (id, name, age) values (@p0, @p1, @p2) on conflict (id) do update");
+        statements[1].Should().Be("select id\n from merge_entity");
+    }
+
+    [Fact]
+    public void Batch_MergeThenInsertThenQuery_ShouldRenderStepsInDeclarationOrder()
+    {
+        using var ctx = PostgresTestContext.Create();
+
+        var sql = ctx.CreateBatchBuilder()
+            .Merge(ctx.CreateMergeBuilder<IMergeEntity>()
+                .Using(new MergeEntity { Id = 1, Name = "a", Age = 5 })
+                .OnKeys()
+                .WhenMatchedUpdate()
+                .WhenNotMatchedInsert())
+            .Insert(ctx.CreateInsertBuilder<IInsertEntity>().Value(x => x.Name, "b").Value(x => x.Age, 6))
+            .Query(ctx.From<IMergeEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        var statements = sql.Split("; ");
+        statements.Should().HaveCount(3);
+        statements[0].Should().Contain("on conflict (id) do update", "the merge step is declared first");
+        statements[1].Should().Be("insert into insert_entity (name, age) values (@p3, @p4)", "the insert step follows and continues the shared parameter sequence");
+        statements[2].Should().Be("select id\n from merge_entity");
+    }
+
+    [Fact]
+    public void Batch_MergeAfterQuery_ShouldThrow()
+    {
+        using var ctx = PostgresTestContext.Create();
+        var batch = ctx.CreateBatchBuilder();
+        batch.Query(ctx.From<IMergeEntity>().Select(x => new { x.Id }));
+
+        var act = () => batch.Merge(ctx.CreateMergeBuilder<IMergeEntity>()
+            .Using(new MergeEntity { Id = 1, Name = "a", Age = 5 })
+            .OnKeys()
+            .WhenMatchedUpdate()
+            .WhenNotMatchedInsert());
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Batch_MergeFromAnotherContext_ShouldThrow()
+    {
+        using var ctx = PostgresTestContext.Create();
+        using var other = PostgresTestContext.Create();
+
+        var act = () => ctx.CreateBatchBuilder().Merge(other.CreateMergeBuilder<IMergeEntity>()
+            .Using(new MergeEntity { Id = 1, Name = "a", Age = 5 })
+            .OnKeys()
+            .WhenMatchedUpdate()
+            .WhenNotMatchedInsert());
+
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
     public void Batch_ExecuteAfterQuery_ShouldThrow()
     {
         using var ctx = PostgresTestContext.Create();

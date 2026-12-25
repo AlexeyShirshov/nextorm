@@ -57,6 +57,10 @@ merge into simple_entity as target using (values (@p0, @p1)) as source (id, name
 
 `Merge()`/`MergeAsync()` return the number of affected rows. The key must be declared (`[Key]`/`.Key()`) and must not be database-generated; an entity with only key columns is rejected because there is nothing to update. This is the *key upsert* form; for arbitrary branches (including `DELETE`) see [Full MERGE](#full-merge).
 
+### Merge as a batch step
+
+The same configured builder can run as one step of a [SQL batch](25-sql-batch.md) instead of through its own terminal: pass it to `BatchBuilder.Merge(merge)` (for example `batch.Merge(upsert)`) before the batch's result-bearing query. The batch runs the statement — the builder's `Merge()` terminal is never called — with bound parameters, the builder's mapping variant preserved (a bucket variant writes that bucket's table), and, on PostgreSQL, in the batch's single native exchange on one backend session, so the trailing typed read observes the upserts. A merge built with `Returning(...)` is not a batch step; it enters a batch only through the capture form below.
+
 ## Full MERGE
 
 [`WhenMatched()`](xref:NextORM.Core.MergeBuilder`1.WhenMatched) / [`WhenNotMatched()`](xref:NextORM.Core.MergeBuilder`1.WhenNotMatched) / [`WhenNotMatchedBySource()`](xref:NextORM.Core.MergeBuilder`1.WhenNotMatchedBySource) extend the same builder into a general, multi-branch `MERGE` on the providers that render it natively (SQL Server, PostgreSQL; server 15+). Each branch is finished with an action, and the branches run in the order they are declared:
