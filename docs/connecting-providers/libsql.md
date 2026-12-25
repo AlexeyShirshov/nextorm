@@ -79,6 +79,29 @@ Replace the example address with your sync endpoint. To verify publication, open
 
 `Sync` downloads changes without uploading local writes. `Push` uploads committed changes from an open replica without downloading. The driver handles conflicts with a last-write-wins policy on push. Use one context at a time per replica file.
 
+## Route and shard direct connections
+
+For [topology routing](../guide/34-routing-data-to-topologies.md#route-by-structure) and [sharding](../guide/35-sharding-and-horizontal-partitioning.md#route-a-single-row), register the provider without a connection string and let the topology supply one direct connection string per host or shard:
+
+```csharp
+using NextORM.Core;
+using NextORM.LibSql;
+
+var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
+topology.AddShard("server-a", "Data Source=http://127.0.0.1:8080");
+topology.AddShard("server-b", "Data Source=http://127.0.0.1:8081");
+
+await using var db = new DataContextBuilder()
+    .UseLibSql()
+    .UseSharding(topology)
+    .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=http://127.0.0.1:8080"))
+    .CreateDataContext();
+```
+
+The parameterless `UseLibSql()` overload creates the context from the builder alone. Register a topology with `UseDataRouting` (or shards with `UseSharding`) and select a default topology with `UseDefaultTopology` before creating the context; commands served by the default topology use its host connection string. The connection-string overload `UseLibSql(connectionString)` keeps its unrouted behavior for direct and replica contexts.
+
+Replica mode isn't available in a routed or sharded context. On a context built with the parameterless `UseLibSql()`, a host or shard connection string with `Replica Path` and `Sync` or `Push` on a routed context are refused with an error that names libSQL replica routing as unsupported, before any SQL runs. Passing a connection string to `UseLibSql(connectionString)` together with routing or sharding keeps the usual builder-alone error instead. Use direct host connection strings for routed and sharded contexts, or an unrouted replica context for `Sync` and `Push`.
+
 ## Connection settings
 
 Set these keys in the connection string passed to `UseLibSql`:
@@ -190,6 +213,16 @@ For version and mode restrictions, see the [support requirements](../features/fe
 | <a id="dmp-001-libsql"></a>[`DMP-001-LIBSQL`](#dmp-001-libsql) | [Bind mapped CLR properties to data](../features/index.md#dmp-001) | [Entities and metadata: overview](../getting-started/03-entities-and-metadata.md#overview) |
 | <a id="dmp-002-libsql"></a>[`DMP-002-LIBSQL`](#dmp-002-libsql) | [Rename a source field in metadata](../features/index.md#dmp-002) | [Entities and metadata: attributes](../getting-started/03-entities-and-metadata.md#attributes) |
 | <a id="dmp-003-libsql"></a>[`DMP-003-LIBSQL`](#dmp-003-libsql) | [`MappingVariant` for a SQL source](../features/index.md#dmp-003) | [Runtime mapping variant: terms](../guide/33-runtime-mapping-variant.md#terms) |
+
+### Routing and sharding
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="drt-001-libsql"></a>[`DRT-001-LIBSQL`](#drt-001-libsql) | [Route queries by topology with `UseDataRouting`](../features/index.md#drt-001) | [Route by structure](../guide/34-routing-data-to-topologies.md#route-by-structure) |
+| <a id="drt-002-libsql"></a>[`DRT-002-LIBSQL`](#drt-002-libsql) | [Select a bucket by key with `WithShardKey` in a SQL context](../features/index.md#drt-002) | [Route a single row](../guide/35-sharding-and-horizontal-partitioning.md#route-a-single-row) |
+| <a id="drt-003-libsql"></a>[`DRT-003-LIBSQL`](#drt-003-libsql) | [Read across buckets with `AcrossBuckets`](../features/index.md#drt-003) | [Fan out over buckets](../guide/35-sharding-and-horizontal-partitioning.md#fan-out-over-buckets) |
+
+Routing and sharding use direct connections. Replica options in a routed or sharded context are refused by name; see [Route and shard direct connections](#route-and-shard-direct-connections).
 
 ### Diagnostics and access policies
 
