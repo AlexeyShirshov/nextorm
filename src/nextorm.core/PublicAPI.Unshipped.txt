@@ -70,3 +70,5 @@
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
 NextORM.Core.InMemoryDataContextBuilderExtensions
 static NextORM.Core.InMemoryDataContextBuilderExtensions.UseInMemoryContext(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+NextORM.Core.ISqlDialect.VectorSearchUnsupportedReason.get -> string?
+virtual NextORM.Core.SqlDialectBase.VectorSearchUnsupportedReason.get -> string?

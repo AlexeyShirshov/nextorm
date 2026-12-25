@@ -49,6 +49,10 @@ using IDataContext ctx = new MariaDbDataContext(
   `SqlFunctions.MySql.percentile` нет написания в MariaDB — вызов бросает `NotSupportedException`.
 - `UPDATE ... RETURNING` включается только при явно настроенной версии сервера 13.0 или новее
   ([`SupportsUpdateReturning`](xref:NextORM.Core.ISqlDialect.SupportsUpdateReturning)).
+- Поиск по векторам включается только при явно настроенной версии сервера 11.7 или новее
+  ([`SupportsVectorSearch`](xref:NextORM.Core.ISqlDialect.SupportsVectorSearch)): метрики `Euclidean` и
+  `Cosine` отображаются в `vec_distance_euclidean`/`vec_distance_cosine` по нативным колонкам `VECTOR`,
+  а `DotProduct` отклоняется по имени. См. [Поиск по векторам](#поиск-по-векторам).
 - Агрегат произвольного значения `any_agg` **отключён**, потому что в MariaDB 10.4–12.x нет
   `ANY_VALUE`.
 
@@ -57,8 +61,8 @@ using IDataContext ctx = new MariaDbDataContext(
 
 ## Версия сервера
 
-Версию диалекта можно привязать к версии сервера, чтобы включить `UPDATE ... RETURNING` и терминалы
-bulk `Returning*`. Настройка **явная** — nextorm никогда не опрашивает работающий сервер. Передайте версию через
+Версию диалекта можно привязать к версии сервера, чтобы включить `UPDATE ... RETURNING`, терминалы
+bulk `Returning*` и поиск по векторам (11.7 и новее). Настройка **явная** — nextorm никогда не опрашивает работающий сервер. Передайте версию через
 параметр `Version` конструктора контекста. В отличие от PostgreSQL, **незаданная** версия **не** включает
 возможность: без явной 13.0+ терминал `Returning()` у `UPDATE` и вызов bulk `Returning*` бросают
 `NotSupportedException`. Провайдер отклоняет `RETURNING` при вставке или удалении одной строки. Bulk `Returning*` поддерживается начиная с
@@ -99,6 +103,42 @@ public sealed class MariaDb130DataContext : MariaDbDataContext
         : base(connectionString, builder, new Version(13, 0)) { }
 }
 ```
+
+## Поиск по векторам
+
+MariaDB 11.7 и новее хранит векторы в нативных колонках `VECTOR(n)` (один упакованный float32 на
+размерность) и индексирует их через `VECTOR INDEX`. nextorm передаёт значения `Vector` в этой
+упакованной форме и отображает колонки `VECTOR` обратно в `Vector` с сохранением размерности и
+порядковых значений; константные операнды при компиляции запроса выводятся упакованными hex-литералами
+(`X'...'`), потому что MariaDB отклоняет текстовую форму `'[1,2,3]'` для операндов `VECTOR`.
+
+Явно настройте версию MariaDB конструктором контекста (см. [Версия сервера](#версия-сервера)):
+контекст без версии или с версией ниже 11.7 отклоняет векторные функции исключением
+`NotSupportedException` до вывода SQL. Метрики `VectorDistanceMetric.Euclidean` и `Cosine`
+выводятся как `vec_distance_euclidean`/`vec_distance_cosine`; метрика `DotProduct` отклоняется по
+имени, потому что у MariaDB нет функции расстояния по скалярному произведению, и nextorm не подменяет
+её другой метрикой.
+
+Режим `VectorSearchMode.Exact` оборачивает расстояние в `cast(... as double)`, поэтому сортировка не
+может использовать VECTOR-индекс, и возвращаемые `topK` строк всегда являются истинными ближайшими
+соседями. Режим `VectorSearchMode.Approximate` выводит голую форму `ORDER BY vec_distance_*(...) LIMIT` для
+каждого запроса на контексте, прошедшем гейт; оптимизатор может обслуживать эту форму из VECTOR-индекса
+с совпадающим расстоянием (у таблицы не более одного VECTOR-индекса) — это и есть условие пути с
+индексом. nextorm не гарантирует, что оптимизатор выберет индекс: без подходящего индекса MariaDB
+выполняет ту же форму со сканированием и сортировкой и по-прежнему возвращает истинных ближайших
+соседей (при проверке на MariaDB 12.2.2 фильтрованный запрос на пробной таблице также не использовал
+индекс); участие индекса и полнота результатов для такого пути не обещаются. См.
+[точный и приближённый поиск по провайдерам](../guide/36-ai-and-vector-search.md#точный-и-приближённый-поиск-по-провайдерам).
+
+```sql
+create table document (
+  id int not null primary key,
+  embedding vector(3) not null,
+  vector index idx_embedding (embedding)
+);
+```
+
+DDL таблицы, колонки и индекса выше управляется приложением; nextorm его не генерирует.
 
 ## Операции над множествами
 
@@ -195,6 +235,7 @@ MariaDB отличается от [MySQL](mysql.md) поддержкой опе�
 | <a id="qcc-015-mariadb"></a>[`QCC-015-MARIADB`](#qcc-015-mariadb) | [`INTERSECT ALL` / `EXCEPT ALL`](../features/index.md#qcc-015) | [IntersectAll и ExceptAll](../guide/08-set-operations.md#intersectall-и-exceptall) |
 | <a id="qcc-016-mariadb"></a>[`QCC-016-MARIADB`](#qcc-016-mariadb) | [`ROW_NUMBER()` с условием окна в `OVER`](../features/index.md#qcc-016) | [Номер строки по секции](../guide/11-window-functions.md#номер-строки-по-секции) |
 | <a id="qcc-017-mariadb"></a>[`QCC-017-MARIADB`](#qcc-017-mariadb) | [Именованные окна (`WINDOW`)](../features/index.md#qcc-017) | [Именованные окна](../guide/11-window-functions.md#именованные-окна) |
+| <a id="qcc-018-mariadb"></a>[`QCC-018-MARIADB`](#qcc-018-mariadb) | [Поиск ближайших векторов через `VectorSearch`](../features/index.md#qcc-018) | [Общий API векторов и поиска](../guide/36-ai-and-vector-search.md#общий-api-векторов-и-поиска) |
 | <a id="qcc-019-mariadb"></a>[`QCC-019-MARIADB`](#qcc-019-mariadb) | [`UnionAll`](../features/index.md#qcc-019) | [Union и UnionAll](../guide/08-set-operations.md#union-и-unionall) |
 | <a id="qcc-020-mariadb"></a>[`QCC-020-MARIADB`](#qcc-020-mariadb) | [`Intersect`](../features/index.md#qcc-020) | [Intersect и Except](../guide/08-set-operations.md#intersect-и-except) |
 | <a id="qcc-021-mariadb"></a>[`QCC-021-MARIADB`](#qcc-021-mariadb) | [`Except`](../features/index.md#qcc-021) | [Intersect и Except](../guide/08-set-operations.md#intersect-и-except) |

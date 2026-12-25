@@ -217,7 +217,7 @@ version** — nextorm never probes the live server. Pass the server version when
 leaves `UPDATE ... RETURNING` and the post-11.4 native functions disabled. PostgreSQL's filtered
 aggregates require 9.4+ and throw `NotSupportedException` below it; MariaDB's `UPDATE ... RETURNING`
 requires an explicit 13.0+, while `months_between`/`to_number` (12.2.1), `to_date` (12.3) and the UUID
-generators (11.7) each require their own minimum. PostgreSQL
+generators (11.7) each require their own minimum, and vector search requires an explicit 11.7+ (`DotProduct` is refused by name at every version). PostgreSQL
 enforces one immutable server version per **concrete context type** for the process lifetime, because the
 cached `SELECT` SQL depends on the `FILTER` gate: a second PostgreSQL context of the same concrete type
 that requests a different version throws `InvalidOperationException`, so declare a distinct context

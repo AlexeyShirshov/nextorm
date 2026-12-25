@@ -49,6 +49,10 @@ from [`MySqlDialect`](xref:NextORM.MySql.MySqlDialect). It changes these capabil
   and throws `NotSupportedException`.
 - `UPDATE ... RETURNING` is enabled only when you explicitly configure server version 13.0 or later
   ([`SupportsUpdateReturning`](xref:NextORM.Core.ISqlDialect.SupportsUpdateReturning)).
+- Vector search is enabled only when you explicitly configure server version 11.7 or later
+  ([`SupportsVectorSearch`](xref:NextORM.Core.ISqlDialect.SupportsVectorSearch)): `Euclidean` and
+  `Cosine` map to `vec_distance_euclidean`/`vec_distance_cosine` over native `VECTOR` columns, while
+  `DotProduct` is refused by name. See [Vector search](#vector-search).
 - The arbitrary-value aggregate `any_agg` is disabled. MariaDB 10.4–12.x does not provide `ANY_VALUE`.
 
 MariaDB inherits the remaining behavior from MySQL: parameters, quoting, `concat`, `coalesce`, paging,
@@ -56,8 +60,8 @@ aggregate names, and the `if(...)` spelling of portable `iif`.
 
 ## Server version
 
-The dialect can be pinned to the server version, which gates `UPDATE ... RETURNING` and the bulk
-`Returning*` terminals. Configuration is **explicit** — nextorm never probes the live server. Pass the
+The dialect can be pinned to the server version, which gates `UPDATE ... RETURNING`, the bulk
+`Returning*` terminals, and vector search (11.7 or later). Configuration is **explicit** — nextorm never probes the live server. Pass the
 version with the context constructor's `Version` parameter. Unlike PostgreSQL, an **unset** version does
 **not** enable the feature: without an explicit 13.0+ the `Returning()` terminal of an `UPDATE` and a bulk
 `Returning*` call reject with `NotSupportedException`. The provider rejects `RETURNING` on single-row inserts and deletes. Bulk `Returning*` is supported on 13.0+ and refused below; the live certification runs on
@@ -96,6 +100,41 @@ public sealed class MariaDb130DataContext : MariaDbDataContext
         : base(connectionString, builder, new Version(13, 0)) { }
 }
 ```
+
+## Vector search
+
+MariaDB 11.7 and later stores vectors in native `VECTOR(n)` columns (one packed float32 per
+dimension) and indexes them with a `VECTOR INDEX`. nextorm binds `Vector` values in that packed form
+and maps `VECTOR` columns back to `Vector` with dimensions and ordered values preserved;
+compile-time constant operands render as packed hex literals (`X'...'`), because MariaDB rejects the
+text form `'[1,2,3]'` for `VECTOR` operands.
+
+Configure the MariaDB version explicitly with the context constructor (see [Server version](#server-version)):
+an unversioned context or a version below 11.7 refuses vector functions with `NotSupportedException`
+before any SQL is emitted. `VectorDistanceMetric.Euclidean` and `Cosine` render as
+`vec_distance_euclidean`/`vec_distance_cosine`; `DotProduct` is refused by name, because MariaDB has
+no dot-product distance function and nextorm does not substitute another metric.
+
+`VectorSearchMode.Exact` wraps the distance in `cast(... as double)`, so the ordering cannot engage
+a VECTOR index and the returned `topK` rows are always the true nearest neighbors.
+`VectorSearchMode.Approximate` emits the bare `ORDER BY vec_distance_*(...) LIMIT` form for every
+request on a gate-passing context; the optimizer can serve that form from a VECTOR index whose
+distance matches the metric (a table has at most one VECTOR index), which is the condition for the
+index-backed path. nextorm does not guarantee that the optimizer selects the index: without a
+matching index MariaDB executes the same form with a scan and sort and still returns the true nearest
+rows (in MariaDB 12.2.2 probing, a filtered query on the probed table likewise missed the index);
+no index participation or recall level is promised for that path. See
+[exact and approximate search by provider](../guide/36-ai-and-vector-search.md#exact-and-approximate-search-by-provider).
+
+```sql
+create table document (
+  id int not null primary key,
+  embedding vector(3) not null,
+  vector index idx_embedding (embedding)
+);
+```
+
+The table, column, and index DDL above is application-managed; nextorm does not generate it.
 
 ## Set operations
 
@@ -189,6 +228,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 | <a id="qcc-015-mariadb"></a>[`QCC-015-MARIADB`](#qcc-015-mariadb) | [`INTERSECT ALL` / `EXCEPT ALL`](../features/index.md#qcc-015) | [IntersectAll and ExceptAll](../guide/08-set-operations.md#intersectall-and-exceptall) |
 | <a id="qcc-016-mariadb"></a>[`QCC-016-MARIADB`](#qcc-016-mariadb) | [`ROW_NUMBER()` with an `OVER` clause](../features/index.md#qcc-016) | [Row number over a partition](../guide/11-window-functions.md#row-number-over-a-partition) |
 | <a id="qcc-017-mariadb"></a>[`QCC-017-MARIADB`](#qcc-017-mariadb) | [Named windows (`WINDOW`)](../features/index.md#qcc-017) | [Named windows](../guide/11-window-functions.md#named-windows) |
+| <a id="qcc-018-mariadb"></a>[`QCC-018-MARIADB`](#qcc-018-mariadb) | [Nearest-vector search with `VectorSearch`](../features/index.md#qcc-018) | [Shared vector and search API](../guide/36-ai-and-vector-search.md#shared-vector-and-search-api) |
 | <a id="qcc-019-mariadb"></a>[`QCC-019-MARIADB`](#qcc-019-mariadb) | [`UnionAll`](../features/index.md#qcc-019) | [Union and UnionAll](../guide/08-set-operations.md#union-and-unionall) |
 | <a id="qcc-020-mariadb"></a>[`QCC-020-MARIADB`](#qcc-020-mariadb) | [`Intersect`](../features/index.md#qcc-020) | [Intersect and Except](../guide/08-set-operations.md#intersect-and-except) |
 | <a id="qcc-021-mariadb"></a>[`QCC-021-MARIADB`](#qcc-021-mariadb) | [`Except`](../features/index.md#qcc-021) | [Intersect and Except](../guide/08-set-operations.md#intersect-and-except) |

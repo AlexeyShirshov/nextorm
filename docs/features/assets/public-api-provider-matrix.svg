@@ -1342,8 +1342,8 @@
             <text x="919.0" y="2554.0" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="SQL Server">✓</text>
             <rect x="960" y="2536" width="78" height="24" fill="#f1f3f6" />
             <text x="999.0" y="2554.0" text-anchor="middle" font-size="16" font-weight="700" fill="#566279" data-provider="MySQL">—</text>
-            <rect x="1040" y="2536" width="78" height="24" fill="#f1f3f6" />
-            <text x="1079.0" y="2554.0" text-anchor="middle" font-size="16" font-weight="700" fill="#566279" data-provider="MariaDB">—</text>
+            <rect x="1040" y="2536" width="78" height="24" fill="#e8f4ed" />
+            <text x="1079.0" y="2554.0" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="MariaDB">✓</text>
             <rect x="1120" y="2536" width="78" height="24" fill="#e8f4ed" />
             <text x="1159.0" y="2554.0" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="ClickHouse">✓</text>
             <rect x="1200" y="2536" width="78" height="24" fill="#f1f3f6" />

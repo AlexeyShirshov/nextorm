@@ -192,6 +192,8 @@ public abstract class SqlDialectBase : ISqlDialect
     public virtual bool SupportsExtendedScalarFunctions => false;
     /// <summary>Defaults to <c>false</c>; a provider must explicitly opt into vector-distance translation.</summary>
     public virtual bool SupportsVectorSearch => false;
+    /// <summary>Defaults to <c>null</c> (the generic refusal); a version-gated provider names its gate here.</summary>
+    public virtual string? VectorSearchUnsupportedReason => null;
     /// <summary>Only PostgreSQL has a standalone session random seed (<c>setseed</c>).</summary>
     public virtual bool SupportsRandomSeed => false;
     /// <summary>Only PostgreSQL has the <c>digest</c>/<c>sha256</c> hash surface.</summary>

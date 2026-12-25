@@ -144,7 +144,8 @@ internal static class ExtendedScalarFunctionTranslator
             var isSearchDistance = name == nameof(SqlFunctions.VectorSearchDistance);
             if (!visitor.Dialect.SupportsVectorSearch)
             {
-                var unsupportedReason = visitor.Dialect.SqlServerFunctions?.GetUnsupportedReason("vector_distance");
+                var unsupportedReason = visitor.Dialect.SqlServerFunctions?.GetUnsupportedReason("vector_distance")
+                    ?? visitor.Dialect.VectorSearchUnsupportedReason;
                 throw new NotSupportedException(
                     unsupportedReason
                     ?? $"Vector distance and nearest-neighbor search are not supported by the {visitor.Dialect.GetType().Name} provider.");
@@ -260,6 +261,52 @@ internal static class ExtendedScalarFunctionTranslator
                 EmitVectorFunction(visitor, clickHouseFunction, [node.Arguments[0], node.Arguments[1]]);
                 if (!visitor.IsParamMode && wrapExact)
                     visitor.Builder!.Append(')');
+                return true;
+            }
+
+            if (SqlSourceRenderer.IsMariaDbDialect(visitor.Dialect))
+            {
+                if (metric == VectorDistanceMetric.DotProduct)
+                    throw new NotSupportedException(
+                        "MariaDB vector search metric 'DotProduct' is not supported: MariaDB provides " +
+                        "VEC_DISTANCE_EUCLIDEAN and VEC_DISTANCE_COSINE only and has no dot-product distance " +
+                        "function, so no substitute metric or distance SQL is emitted. Use metric 'Euclidean' or 'Cosine'.");
+
+                var mariaDbFunction = metric switch
+                {
+                    VectorDistanceMetric.Cosine => "vec_distance_cosine",
+                    VectorDistanceMetric.Euclidean => "vec_distance_euclidean",
+                    _ => throw new ArgumentOutOfRangeException(nameof(metric), metric, "The vector distance metric is not supported.")
+                };
+
+                // Exact search wraps the native call in cast(... as double): the wrapped ORDER BY
+                // expression does not match the bare VEC_DISTANCE_*(...) template MariaDB uses to
+                // engage a VECTOR index (probed on MariaDB 12.2.2: the bare form selected the
+                // VECTOR index, the cast-wrapped form filesorted), so an exact topK stays a true
+                // topK even when a VECTOR index is present. Approximate search keeps the bare
+                // call, which is the index-eligible ORDER BY ... LIMIT form (LIMIT comes from the
+                // generic VectorSearch translation); the optimizer still decides whether a
+                // matching VECTOR index exists and is selected.
+                var wrapExact = isSearchDistance && searchMode == VectorSearchMode.Exact;
+                if (!visitor.IsParamMode)
+                {
+                    if (wrapExact)
+                        visitor.Builder!.Append(visitor.Kw("cast("));
+                    visitor.Builder!.Append(mariaDbFunction).Append('(');
+                }
+
+                AppendMariaDbVectorOperand(visitor, node.Arguments[0]);
+                if (!visitor.IsParamMode)
+                    visitor.Builder!.Append(", ");
+                AppendMariaDbVectorOperand(visitor, node.Arguments[1]);
+
+                if (!visitor.IsParamMode)
+                {
+                    visitor.Builder!.Append(')');
+                    if (wrapExact)
+                        visitor.Builder!.Append(visitor.Kw(" as double)"));
+                }
+
                 return true;
             }
 
@@ -644,6 +691,27 @@ internal static class ExtendedScalarFunctionTranslator
 
         if (!visitor.IsParamMode)
             visitor.Builder!.Append(')');
+    }
+
+    /// <summary>
+    /// Renders one MariaDB vector operand. In parameter mode the operand is visited so a captured
+    /// value binds as one parameter (the MariaDB provider packs it to float32 bytes). In literal
+    /// mode a column operand renders as the column and a captured value keeps its parameter
+    /// placeholder — only a compile-time constant vector renders inline, as the packed hex literal
+    /// <c>X'...'</c> MariaDB accepts for VECTOR operands (the text form <c>'[1,2,3]'</c> is rejected
+    /// by the server, errors 1292/4079, probed on MariaDB 12.2.2). Intercepting captured members
+    /// here would inline their values into prepared SQL and break parameter alignment.
+    /// </summary>
+    private static void AppendMariaDbVectorOperand(BaseExpressionVisitor visitor, Expression operand)
+    {
+        if (!visitor.IsParamMode
+            && TypeFacts.UnwrapConvert(operand) is ConstantExpression { Value: IVectorValue vector })
+        {
+            visitor.Builder!.Append(MariaDbVectorBytes.ToHexLiteral(vector));
+            return;
+        }
+
+        SqlOperandTranslator.AppendArgument(visitor, operand);
     }
 
     private static void AppendVectorOperand(BaseExpressionVisitor visitor, Expression operand)
