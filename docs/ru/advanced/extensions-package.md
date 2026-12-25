@@ -18,7 +18,8 @@ dotnet add package nextorm.extensions
 
 Пакет подтягивает `nextorm.core`. Установите пакет нужного провайдера (`nextorm.sqlite`,
 `nextorm.postgres` и т. д.). Операторы выбора экстремальной строки требуют SQL-провайдера.
-`SelectGroup` и `SelectGroupHaving` работают с SQL-провайдерами; для Valkey Search см.
+`SelectGroup` и `SelectGroupHaving` работают с SQL-провайдерами и через OData, где выведенные ключи
+понижаются в тот же конвейер `$apply` groupby/aggregate, что и явный `GroupBy`; для Valkey Search см.
 [ограничения группировки](#валидация-и-границы-отказа).
 
 ## Выбор экстремальной строки (`SelectWhereMin` / `SelectWhereMax`)
@@ -204,6 +205,14 @@ public static class SelectGroupExtensions
 Для Valkey Search используйте сопоставленное скалярное поле `NUMERIC` или `TAG` с одним значением
 как ключ и `SqlFunctions.Sql.count()` как агрегат. Сравнение счётчика в `SelectGroupHaving`
 подчиняется тем же ограничениям, что и [обычный `Having`](../connecting-providers/valkey.md#ограничения-запросов-и-согласованности).
+
+Для OData выведенные ключи отправляются сервису как `$apply` `groupby((...),aggregate(...))`
+(тот же конвейер, что и явный `GroupBy`), а условие `SelectGroupHaving` становится `filter(...)`
+после `groupby`. Сервису можно отправить только отображаемые скалярные ключи и агрегаты,
+поддерживаемые транслятором OData (`count`, `sum`, `avg`, `min`, `max`, `count_distinct`);
+неотображаемый ключ, неподдерживаемый агрегат, недопустимое условие или проекция-константа
+(DISTINCT-подобная) отклоняются до отправки любого запроса, а группировка никогда не выполняется
+на клиенте.
 
 ### Связь с явным `GroupBy`
 

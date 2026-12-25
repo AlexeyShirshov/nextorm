@@ -337,6 +337,14 @@ select nullableint as 'Int', count(*) as 'Count'
  having (count(*) > 1)
 ```
 
+Over OData, both operators lower the inferred keys to the same `$apply` pipeline as explicit
+`GroupBy(...)` with the same keys: `groupby((...),aggregate(...))`, and a `SelectGroupHaving`
+condition is appended as a `filter(...)` after the groupby, so it filters groups rather than detail
+rows. Only mapped scalar keys and the aggregates the OData translator supports (`count`, `sum`,
+`avg`, `min`, `max`, `count_distinct`) can be sent to the service; a non-mapped key, an unsupported
+aggregate, an invalid condition, or the constant (DISTINCT-like) projection is rejected before any
+request is sent. Grouping is evaluated by the service — detail rows are never grouped on the client.
+
 Both operators throw `NotSupportedException` (message contains `in-memory`) when executed against an
 `InMemoryDataContext`.
 

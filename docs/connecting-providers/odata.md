@@ -205,6 +205,14 @@ a mapped `CustomerId` property and summing `Total` produces this request:
 GET /odata/Orders?$apply=groupby((CustomerId),aggregate(Amount with sum as NextormAggregate0))
 ```
 
+The `NextORM.Extensions` operators `SelectGroup` and `SelectGroupHaving` lower to the same
+`$apply` pipeline: the grouping keys are inferred from the projection instead of an explicit
+`GroupBy`, and a `SelectGroupHaving` condition is appended as a `filter(...)` after the groupby,
+so it filters the grouped rows on the service. Only mapped scalar keys and supported aggregates
+(`count`, `sum`, `avg`, `min`, `max`, `count_distinct`) are sent; anything else is rejected before
+the request, never grouped locally. See
+[SelectGroup](../guide/05-grouping-and-aggregates.md#grouping-inferred-from-the-projection-selectgroup).
+
 For an explicit OData transformation pipeline, use
 `web.From<Order>().Apply<TResult>(pipeline)`
 with a `WebContext`. Map the result type's JSON names to the aliases returned
@@ -429,6 +437,13 @@ For version and mode restrictions, see the [support requirements](../features/fe
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
 | <a id="spe-001-odata"></a>[`SPE-001-ODATA`](#spe-001-odata) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+
+### Extension package operators
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="pex-001-odata"></a>[`PEX-001-ODATA`](#pex-001-odata) | [`SelectGroup` by property with `count()`](../features/index.md#pex-001) | [Grouping inferred from the projection: SelectGroup](../guide/05-grouping-and-aggregates.md#grouping-inferred-from-the-projection-selectgroup) |
+| <a id="pex-002-odata"></a>[`PEX-002-ODATA`](#pex-002-odata) | [`SelectGroupHaving` with a count comparison](../features/index.md#pex-002) | [SelectGroupHaving](../guide/05-grouping-and-aggregates.md#selectgrouphaving) |
 
 ### Integrations and tools
 

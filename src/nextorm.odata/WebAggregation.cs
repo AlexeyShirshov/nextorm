@@ -15,18 +15,33 @@ internal sealed class WebAggregation<TResult>
     private readonly bool? _useQueryBody;
     private readonly Func<System.Text.Json.JsonElement, TResult> _project;
     private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
+    private readonly List<string> _keyOrder = [];
     private readonly Dictionary<string, string> _aggregates = new(StringComparer.Ordinal);
 
     internal WebAggregation(WebContext context, WebMapping mapping, QueryCommand command, LambdaExpression projection)
     {
         (_context, _mapping) = (context, mapping);
-        (_condition, _paging, _having) = (command.Condition, command.Paging, command.Having);
+        // An inferred grouping (SelectGroup/SelectGroupHaving) was lowered into the effective state:
+        // its keys replace the explicit GroupBy member and its effective HAVING already combines the
+        // raw source Having with the contributed condition. Explicit queries keep the raw members.
+        var effectiveKeys = command.EffectiveGroupingKeys;
+        (_condition, _paging, _having) = (command.Condition, command.Paging,
+            effectiveKeys is not null ? command.EffectiveHaving : command.Having);
         _useQueryBody = (command.CustomData as WebQueryOptions)?.UseQueryBody;
-        if (command.GroupBy is { } group)
+        if (effectiveKeys is not null)
+        {
+            // Constant-projection lowering requests DISTINCT over no keys; $apply has no distinct
+            // transform, so reject here instead of materializing detail rows.
+            if (command.EffectiveRequireDistinct && effectiveKeys.Count == 0)
+                throw SourceDataContext.Unsupported();
+            foreach (var key in effectiveKeys)
+                AddKey(MappedField(key.Body, key.Parameters[0]));
+        }
+        else if (command.GroupBy is { } group)
         {
             var keys = group.Body is NewExpression composite ? composite.Arguments.AsEnumerable() : [group.Body];
             foreach (var key in keys)
-                _keys.Add(MappedField(key, group.Parameters[0]));
+                AddKey(MappedField(key, group.Parameters[0]));
             if (_keys.Count == 0)
                 throw SourceDataContext.Unsupported();
         }
@@ -70,7 +85,7 @@ internal sealed class WebAggregation<TResult>
         var aggregate = _aggregates.Count == 0 ? null :
             "aggregate(" + string.Join(',', _aggregates.Select(pair => pair.Key + " as " + pair.Value)) + ")";
         var apply = _keys.Count == 0 ? aggregate ?? throw SourceDataContext.Unsupported() :
-            "groupby((" + string.Join(',', _keys) + ")" + (aggregate is null ? ")" : "," + aggregate + ")");
+            "groupby((" + string.Join(',', _keyOrder) + ")" + (aggregate is null ? ")" : "," + aggregate + ")");
         if (query.Filter is { } filter)
             apply = "filter(" + filter + ")/" + apply;
         if (_having is { } having)
@@ -133,10 +148,23 @@ internal sealed class WebAggregation<TResult>
         return alias;
     }
 
-    private string MappedField(Expression expression, ParameterExpression parameter) =>
-        expression is MemberExpression { Expression: var owner, Member: PropertyInfo property } &&
+    private void AddKey(string field)
+    {
+        if (_keys.Add(field))
+            _keyOrder.Add(field);
+    }
+
+    private string MappedField(Expression expression, ParameterExpression parameter)
+    {
+        // Inferred grouping keys arrive boxed to object (SelectGroup wraps each key body in a
+        // Convert); unwrap that box the same way aggregate operands are unwrapped in Bind.
+        if (expression is UnaryExpression { NodeType: ExpressionType.Convert } conversion &&
+            (Nullable.GetUnderlyingType(conversion.Type) == conversion.Operand.Type || conversion.Type == typeof(object)))
+            expression = conversion.Operand;
+        return expression is MemberExpression { Expression: var owner, Member: PropertyInfo property } &&
         owner == parameter && WebFilter.IsScalar(property.PropertyType)
             ? _mapping.Resolve(property).Name : throw SourceDataContext.Unsupported();
+    }
 
     internal static bool HasAggregate(LambdaExpression? projection)
     {

@@ -47,6 +47,87 @@ public partial class QueryCommand
     }
 
     /// <summary>
+    /// Lowers an exclusive-grouping component (for example <c>SelectGroup</c>) for a source-data
+    /// provider that never runs the SQL planner: runs each component's <see cref="IQueryComponent.Prepare"/>
+    /// and applies the resulting grouping contribution to the effective preparation state exactly as
+    /// <see cref="QueryPreparer.Prepare"/> does, so a source translator can consume
+    /// <see cref="EffectiveGroupingKeys"/> and <see cref="EffectiveHaving"/> instead of the raw members.
+    /// Returns <see langword="false"/> without preparing anything when the command carries no grouping
+    /// contribution, leaving the baseline rejection of unsupported components untouched. Re-running the
+    /// lowering resets the effective state first, so repeated invocations cannot accumulate stale state.
+    /// </summary>
+    internal bool TryLowerGroupingComponentsForSource()
+    {
+        if (Components is not { Count: > 0 } components)
+            return false;
+
+        EffectiveGroupingKeys = null;
+        EffectiveHavingMode = QueryPreparationHavingMode.Unchanged;
+        EffectiveHaving = null;
+        EffectiveSourcePredicate = null;
+        EffectiveRequireDistinct = false;
+        PreparedComponents = null;
+
+        // Source providers translate only the grouping contribution. A command carrying any other
+        // contribution kind keeps its baseline rejection instead of running SQL-shaped component
+        // preparation that the source translator cannot consume.
+        foreach (var component in components)
+        {
+            if (component.Contribution != QueryComponentContribution.ExclusiveGrouping)
+                return false;
+        }
+
+        var prepared = new List<IQueryComponentDescriptor>(components.Count);
+        foreach (var component in components)
+        {
+            var descriptor = component.Prepare(new QueryComponentContext(this));
+            if (descriptor is null)
+                throw new BuildSqlCommandException("A query component returned a null prepared descriptor.");
+            if (descriptor.Slot != component.Slot)
+                throw new BuildSqlCommandException("A query component's prepared slot does not match its declared slot.");
+            prepared.Add(descriptor);
+        }
+
+        IQueryPreparationDescriptor? groupingOwner = null;
+        foreach (var descriptor in prepared)
+        {
+            if (descriptor is not IQueryPreparationDescriptor contribution)
+                continue;
+
+            if (groupingOwner is null)
+            {
+                groupingOwner = contribution;
+            }
+            else if (groupingOwner.Slot != contribution.Slot)
+            {
+                throw new BuildSqlCommandException(
+                    "Multiple distinct exclusive grouping components are not supported: " +
+                    $"'{groupingOwner.Slot.Name}' and '{contribution.Slot.Name}'.");
+            }
+        }
+
+        if (groupingOwner is null)
+            return false;
+
+        var prep = groupingOwner.Preparation;
+        // A source translator consumes keys/having only; a contributed source predicate would be
+        // silently dropped, so such a contribution keeps the baseline rejection instead.
+        if (prep.SourcePredicate is not null)
+            return false;
+        EffectiveGroupingKeys = prep.GroupingKeys;
+        EffectiveHavingMode = prep.HavingMode;
+        if (prep.HavingMode == QueryPreparationHavingMode.Replace)
+            EffectiveHaving = Having is null ? prep.Having
+                : prep.Having is null ? Having
+                : CombinePredicates(Having, prep.Having);
+        else
+            EffectiveHaving = prep.Having;
+        EffectiveRequireDistinct = prep.RequireDistinct;
+        PreparedComponents = prepared;
+        return true;
+    }
+
+    /// <summary>
     /// The build pipeline of a <see cref="QueryCommand"/>: turns the configured expression tree into the
     /// prepared pieces (<c>from</c>, joins, columns, <c>where</c>, grouping, sorting, CTEs and set
     /// operations) plus the per-part plan hashes that describe them. <see cref="PrepareCommand(CancellationToken)"/> is the

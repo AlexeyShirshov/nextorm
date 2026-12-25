@@ -208,6 +208,14 @@ GET /odata/Orders?$select=OrderID,NextormComputed0&$compute=(Amount mul 1.05) as
 GET /odata/Orders?$apply=groupby((CustomerId),aggregate(Amount with sum as NextormAggregate0))
 ```
 
+Операторы пакета `NextORM.Extensions` — `SelectGroup` и `SelectGroupHaving` — понижаются в тот же
+конвейер `$apply`: ключи группировки выводятся из проекции вместо явного `GroupBy`, а условие
+`SelectGroupHaving` добавляется как `filter(...)` после `groupby`, то есть фильтрует уже
+сгруппированные строки на сервисе. Отправляются только отображаемые скалярные ключи и
+поддерживаемые агрегаты (`count`, `sum`, `avg`, `min`, `max`, `count_distinct`); всё остальное
+отклоняется до запроса и никогда не группируется локально. См.
+[SelectGroup](../guide/05-grouping-and-aggregates.md#группировка-выведенная-из-проекции-selectgroup).
+
 Чтобы передать готовую цепочку преобразований OData, вызовите
 `web.From<Order>().Apply<TResult>(pipeline)`
 через `WebContext`. Сопоставьте JSON-имена полей результата с именами,
@@ -435,6 +443,13 @@ app.MapGet("/$metadata", (HttpContext context) =>
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
 | <a id="spe-001-odata"></a>[`SPE-001-ODATA`](#spe-001-odata) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+
+### Операторы пакета расширений
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="pex-001-odata"></a>[`PEX-001-ODATA`](#pex-001-odata) | [`SelectGroup` по свойству с `count()`](../features/index.md#pex-001) | [Группировка, выведенная из проекции: SelectGroup](../guide/05-grouping-and-aggregates.md#группировка-выведенная-из-проекции-selectgroup) |
+| <a id="pex-002-odata"></a>[`PEX-002-ODATA`](#pex-002-odata) | [`SelectGroupHaving` со сравнением счётчика](../features/index.md#pex-002) | [SelectGroupHaving](../guide/05-grouping-and-aggregates.md#selectgrouphaving) |
 
 ### Интеграции и инструменты
 
