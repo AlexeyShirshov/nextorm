@@ -2,7 +2,6 @@ using System.Data;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using FluentAssertions;
-using NextORM.ClickHouse;
 using NextORM.Core;
 using NextORM.MariaDb;
 using NextORM.MySql;
@@ -17,7 +16,6 @@ public sealed class UnifiedVectorSearchTests
 {
     private const string PlaceholderSqlServer = "Server=localhost;Database=nextorm;User Id=sa;Password=Nextorm-test-only-123!;TrustServerCertificate=true";
     private const string PlaceholderMySql = "Server=localhost;Database=nextorm;User ID=nextorm;Password=nextorm";
-    private const string PlaceholderClickHouse = "Host=localhost;Port=8123;Database=default;Username=default;Password=";
 
     [SqlTable("unified_vector_search_probe")]
     public sealed class VectorSearchProbe
@@ -131,13 +129,14 @@ public sealed class UnifiedVectorSearchTests
         using var sqlServer = new SqlServerDataContext(PlaceholderSqlServer, new DataContextBuilder());
         using var mySql = new MySqlDataContext(PlaceholderMySql, new DataContextBuilder());
         using var mariaDb = new MariaDbDataContext(PlaceholderMySql, new DataContextBuilder());
-        using var clickHouse = new ClickHouseDataContext(PlaceholderClickHouse, new DataContextBuilder());
 
+        // ClickHouse is no longer in this rejection list: #631 adds its native vector support, covered
+        // by the ClickHouse SQL-generation and live tests. This remaining list pins the dialects that
+        // still reject the unified API during preparation.
         AssertRejected(sqlite, "Vector distance and nearest-neighbor search are not supported by the SqliteDialect provider.");
         AssertRejected(sqlServer, "The VECTOR_DISTANCE function requires SQL Server major version 17 or later; declared major version: unspecified.");
         AssertRejected(mySql, "Vector distance and nearest-neighbor search are not supported by the MySqlDialect provider.");
         AssertRejected(mariaDb, "Vector distance and nearest-neighbor search are not supported by the MariaDbDialect provider.");
-        AssertRejected(clickHouse, "Vector distance and nearest-neighbor search are not supported by the ClickHouseDialect provider.");
     }
 
     [Fact]

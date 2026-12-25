@@ -242,6 +242,40 @@ A second, different declaration for the same type throws `InvalidOperationExcept
 is prepared. The client and data-source constructors are unversioned: they always create the
 pinned-baseline dialect.
 
+## Vector search
+
+The shared `VectorSearch` API (`QCC-018-CH`) maps the shared `Vector` value to a native
+`Array(Float32)` column: parameters bind as `Array(Float32)` and stored values read back as `Vector`.
+Metrics use the native `cosineDistance` (Cosine), `L2Distance` (Euclidean) and negated `dotProduct`
+(DotProduct, so the emitted distance is the negative inner product and lower is nearer, as on every
+provider). `SqlFunctions.VectorDistance` uses the same native forms.
+
+`Exact` wraps the native call in `toFloat64(...)`, so its ordering cannot engage a
+`vector_similarity` index: an exact search always returns the true topK among the filtered rows,
+even when an ANN index is present. `Approximate` keeps the bare `cosineDistance`/`L2Distance` call,
+the form a matching `vector_similarity('hnsw', ...)` index can serve, and is supported only for an
+unfiltered direct-table query. A filtered approximate request and a `DotProduct` approximate request
+are refused naming the metric and mode (ClickHouse would post-filter or brute-force pre-filter, and
+the 25.8 index supports only `cosineDistance` and `L2Distance`); use `Exact` there. Table and index
+DDL are application-managed:
+
+```sql
+CREATE TABLE documents
+(
+    id Int32,
+    embedding Array(Float32),
+    INDEX idx_embedding embedding TYPE vector_similarity('hnsw', 'cosineDistance', 3)
+)
+ENGINE = MergeTree
+ORDER BY id;
+```
+
+Vector-search support is scoped to ClickHouse 25.8: the undeclared dialect keeps the pinned 25.8
+baseline and supports vector search; a dialect declaring a server version older than 25.8 refuses it. Verify index participation with
+`EXPLAIN indexes = 1` (a `Skip` entry naming the `vector_similarity` index). See
+[exact and approximate search by provider](../guide/36-ai-and-vector-search.md#exact-and-approximate-search-by-provider)
+for the mode requirements and limits.
+
 ## Table-valued parameters
 
 ClickHouse emulates a table-valued parameter with a native array bound through `ProcedureParameter.Table<T>` ([`SupportsTableValuedParameters`](xref:NextORM.Core.ISqlDialect.SupportsTableValuedParameters) is `true`): a scalar row type binds as `Array(T)` and an entity row type as `Array(Tuple(col1, col2, ...))`, and the server expands the array with `arrayJoin`. The provider sets the driver's explicit `ClickHouseType` (wrapping a nullable column in `Nullable(...)`) because the driver infers a non-nullable type from a CLR value and would otherwise fail to serialize a null element or an empty array. A `decimal` column binds as the declared `Decimal(p, s)` (from `[DecimalPrecision(p, s)]` or the fluent mapping) or `Decimal(38, 10)` when none is declared.
@@ -435,6 +469,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 | <a id="qcc-015-ch"></a>[`QCC-015-CH`](#qcc-015-ch) | [`INTERSECT ALL` / `EXCEPT ALL`](../features/index.md#qcc-015) | [IntersectAll and ExceptAll](../guide/08-set-operations.md#intersectall-and-exceptall) |
 | <a id="qcc-016-ch"></a>[`QCC-016-CH`](#qcc-016-ch) | [`ROW_NUMBER()` with an `OVER` clause](../features/index.md#qcc-016) | [Row number over a partition](../guide/11-window-functions.md#row-number-over-a-partition) |
 | <a id="qcc-017-ch"></a>[`QCC-017-CH`](#qcc-017-ch) | [Named windows (`WINDOW`)](../features/index.md#qcc-017) | [Named windows](../guide/11-window-functions.md#named-windows) |
+| <a id="qcc-018-ch"></a>[`QCC-018-CH`](#qcc-018-ch) | [Nearest-vector search with `VectorSearch`](../features/index.md#qcc-018) | [Shared vector and search API](../guide/36-ai-and-vector-search.md#shared-vector-and-search-api) |
 | <a id="qcc-019-ch"></a>[`QCC-019-CH`](#qcc-019-ch) | [`UnionAll`](../features/index.md#qcc-019) | [Union and UnionAll](../guide/08-set-operations.md#union-and-unionall) |
 | <a id="qcc-020-ch"></a>[`QCC-020-CH`](#qcc-020-ch) | [`Intersect`](../features/index.md#qcc-020) | [Intersect and Except](../guide/08-set-operations.md#intersect-and-except) |
 | <a id="qcc-021-ch"></a>[`QCC-021-CH`](#qcc-021-ch) | [`Except`](../features/index.md#qcc-021) | [Intersect and Except](../guide/08-set-operations.md#intersect-and-except) |
