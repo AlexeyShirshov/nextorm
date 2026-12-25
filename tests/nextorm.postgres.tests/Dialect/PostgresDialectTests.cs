@@ -369,4 +369,47 @@ public class PostgresDialectTests
         parameter.NpgsqlDbType.Should().Be(NpgsqlDbType.IntegerRange);
         ((NpgsqlRange<int>)parameter.Value!).IsEmpty.Should().BeTrue();
     }
+
+    [Fact]
+    public void CreateParam_MultirangeTypes_ShouldBindToNativeMultirange()
+    {
+        using var ctx = PostgresTestContext.CreatePostgres();
+
+        (object Value, NpgsqlDbType Type)[] cases =
+        [
+            (new[] { new Range<int>(1, 5), new Range<int>(10, 20) }, NpgsqlDbType.IntegerMultirange),
+            (new[] { new Range<long>(1, 5), new Range<long>(10, 20) }, NpgsqlDbType.BigIntMultirange),
+            (new[] { new Range<decimal>(1, 5), new Range<decimal>(10, 20) }, NpgsqlDbType.NumericMultirange),
+            (new[] { new Range<DateTime>(new DateTime(2023, 1, 1), new DateTime(2023, 1, 2)), new Range<DateTime>(new DateTime(2023, 2, 1), new DateTime(2023, 2, 2)) }, NpgsqlDbType.TimestampMultirange),
+            (new[] { new Range<DateTimeOffset>(new DateTimeOffset(2023, 1, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2023, 1, 2, 0, 0, 0, TimeSpan.Zero)), new Range<DateTimeOffset>(new DateTimeOffset(2023, 2, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2023, 2, 2, 0, 0, 0, TimeSpan.Zero)) }, NpgsqlDbType.TimestampTzMultirange),
+            (new[] { new Range<DateOnly>(new DateOnly(2023, 1, 1), new DateOnly(2023, 1, 2)), new Range<DateOnly>(new DateOnly(2023, 2, 1), new DateOnly(2023, 2, 2)) }, NpgsqlDbType.DateMultirange)
+        ];
+
+        foreach (var (value, type) in cases)
+        {
+            var parameter = (NpgsqlParameter)ctx.CreateParam("p", value);
+
+            parameter.NpgsqlDbType.Should().Be(type);
+            ((Array)parameter.Value!).Length.Should().Be(2);
+        }
+
+        var intParameter = (NpgsqlParameter)ctx.CreateParam("p", new[] { new Range<int>(1, 5), Range<int>.Empty, new Range<int>(10, 20) });
+        var driverRanges = (NpgsqlRange<int>[])intParameter.Value!;
+        driverRanges[0].LowerBound.Should().Be(1);
+        driverRanges[0].UpperBound.Should().Be(5);
+        driverRanges[1].IsEmpty.Should().BeTrue();
+        driverRanges[2].LowerBound.Should().Be(10);
+        driverRanges[2].UpperBound.Should().Be(20);
+    }
+
+    [Fact]
+    public void CreateParam_MultirangeUnsupportedBound_ShouldRefuseWithNotSupported()
+    {
+        using var ctx = PostgresTestContext.CreatePostgres();
+
+        var act = () => ctx.CreateParam("p", new[] { new Range<Guid>(Guid.NewGuid(), Guid.NewGuid()) });
+
+        FluentActions.Invoking(act).Should().Throw<NotSupportedException>()
+            .WithMessage("*has no PostgreSQL multirange type*");
+    }
 }

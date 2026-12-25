@@ -390,6 +390,11 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
     // Deliberately internal (and not protected) so the public/protected API of this type is
     // unchanged; it is not part of any provider-facing contract.
     internal ISqlDialect Dialect => _dialect;
+    /// <summary>
+    /// The statement-local SQL Server aggregate argument lift assigned only to a select-column visitor.
+    /// It is deliberately not stored in <see cref="VisitorOptions"/> or propagated to nested visitors.
+    /// </summary>
+    internal SqlServerAggregateLift? AggregateLift { get; set; }
     internal IColumnsProvider ColumnsProvider => _columnsProvider;
     internal IAliasProvider? AliasProvider => _aliasProvider;
     internal IParameterProvider ParameterProvider => _parameterProvider;
@@ -920,6 +925,43 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
             return node;
         }
 
+        // A row-dependent new DateTime(year, month, day) (for example new DateTime(2024, 1, x.Id % 2 + 1))
+        // translates to the dialect's date-from-parts expression. Falling through to base.VisitNew would
+        // render the type name and its arguments as SQL ("DateTime(...)"), which no provider accepts, so
+        // any other row-dependent DateTime constructor shape is refused here instead.
+        if (node.Type == typeof(DateTime) && node.Has<ParameterExpression>())
+        {
+            if (node.Arguments is [var yearArg, var monthArg, var dayArg]
+                && node.Constructor?.GetParameters() is
+                    [{ ParameterType: var yearType }, { ParameterType: var monthType }, { ParameterType: var dayType }]
+                && yearType == typeof(int) && monthType == typeof(int) && dayType == typeof(int))
+            {
+                if (!_dialect.SupportsDateArithmetic)
+                    throw new NotSupportedException(
+                        "A row-dependent new DateTime(year, month, day) constructor is not supported by this provider: " +
+                        "the dialect has no date-from-parts translation.");
+
+                if (_paramMode)
+                {
+                    Visit(yearArg);
+                    Visit(monthArg);
+                    Visit(dayArg);
+                    return node;
+                }
+
+                _needAliasForColumn = true;
+                _builder!.Append(_dialect.MakeDateFromParts(
+                    VisitToString(yearArg),
+                    VisitToString(monthArg),
+                    VisitToString(dayArg)));
+                return node;
+            }
+
+            throw new NotSupportedException(
+                "A row-dependent DateTime constructor is supported only in the new DateTime(year, month, day) form; " +
+                "this constructor shape has no SQL translation.");
+        }
+
         return base.VisitNew(node);
     }
 
@@ -1073,6 +1115,20 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
     /// <exception cref="NotSupportedException">Always: a type-test expression cannot be translated to SQL.</exception>
     protected override Expression VisitTypeBinary(TypeBinaryExpression node)
         => throw new NotSupportedException("SQL translation of type-test expressions (TypeIs/TypeEqual) is not supported. Use explicit mapped-column predicates instead.");
+    /// <summary>
+    /// Renders an invocation expression (a captured delegate such as <c>parity(x.Id)</c>).
+    /// </summary>
+    /// <remarks>
+    /// A captured delegate has no SQL form: the default <see cref="ExpressionVisitor"/> walk would
+    /// visit the delegate member and each argument in sequence, concatenating the delegate's captured
+    /// parameter placeholder with the rendered argument into one unbound placeholder (for example
+    /// <c>$parityId</c>) that only fails in the driver at execution. Refusing during preparation keeps
+    /// the failure early and names the unsupported shape; inline the delegate's logic in the query
+    /// expression instead.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">Always: a delegate invocation cannot be translated to SQL.</exception>
+    protected override Expression VisitInvocation(InvocationExpression node)
+        => throw new NotSupportedException("Captured delegate invocation is not supported in a SQL projection: a captured delegate cannot be translated to SQL; inline its logic in the query expression instead.");
     /// <summary>Returns the SQL emitted into this visitor's builder.</summary>
     /// <returns>The rendered SQL text.</returns>
     public override string ToString()

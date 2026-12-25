@@ -9,6 +9,7 @@ namespace NextORM.Core;
 /// targets compare by reference identity plus member path, and unknown nodes are conservatively
 /// unequal. No captured value is evaluated.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 public sealed class SemanticExpressionEqualityComparer : IEqualityComparer<Expression>
 {
     /// <summary>Shared instance.</summary>

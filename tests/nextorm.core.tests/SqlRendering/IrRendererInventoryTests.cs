@@ -19,6 +19,7 @@ public sealed class IrRendererInventoryTests
         ["VisitConditional"] = "CASE",
         ["VisitConstant"] = "literal or folded parameter",
         ["VisitIndex"] = "captured dictionary/list/array lookup",
+        ["VisitInvocation"] = "rejected by the renderer: captured delegate invocation has no SQL form",
         ["VisitLambda"] = "body-only projection or condition",
         ["VisitMember"] = "column, navigation or captured member",
         ["VisitMethodCall"] = "method-call translator chain",

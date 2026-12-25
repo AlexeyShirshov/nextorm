@@ -245,16 +245,14 @@ public sealed class SqliteStep4StringFunctionTests : ProviderTestSuite
         Context.From<S4StrRow>().Where(x => x.Name!.StartsWith(x.Name!)).Count().Should().Be(3, "non-null names match themselves");
     }
 
-    /// <summary>SQLite cannot force a byte-wise LIKE, so the case-sensitive ordinal form is refused.</summary>
+    /// <summary>SQLite cannot force a byte-wise LIKE, so the case-sensitive ordinal form renders through instr (#499) and stays case-sensitive.</summary>
     [Fact]
-    public void CaseSensitiveOrdinalLike_OnSqlite_ShouldBeRefused()
+    public void CaseSensitiveOrdinalLike_OnSqlite_ShouldCompute()
     {
-        var act = () => Context.From<S4StrRow>()
-            .Where(x => x.Name!.Contains("World", StringComparison.Ordinal))
-            .ToList();
-
-        act.Should().Throw<NotSupportedException>()
-            .WithMessage("*case-sensitive ordinal Contains/StartsWith/EndsWith*collation-based overload*");
+        Context.From<S4StrRow>().Where(x => x.Name!.Contains("World", StringComparison.Ordinal)).Count().Should().Be(1);
+        Context.From<S4StrRow>().Where(x => x.Name!.Contains("world", StringComparison.Ordinal)).Count().Should().Be(0, "the ordinal search is case-sensitive");
+        Context.From<S4StrRow>().Where(x => x.Name!.StartsWith("Hello", StringComparison.Ordinal)).Count().Should().Be(1);
+        Context.From<S4StrRow>().Where(x => x.Name!.EndsWith("World", StringComparison.Ordinal)).Count().Should().Be(1);
     }
 
     /// <summary>The case-insensitive ordinal form is expressible through lower() and stays correct.</summary>

@@ -42,7 +42,8 @@ internal abstract class SourceDataContext(DataContextBuilder options) : DataCont
             || (!SupportsGrouping && (command.GroupBy is not null || command.Having is not null))
             || command.IsDistinct || command.GroupByWithTotals || command.GroupingSets is not null
             || command.GroupingType != GroupingType.None || command.DistinctOn is not null || command.LimitBy is not null
-            || command.Paging.HasWithTies || command.ArrayJoinExpressions is { Count: > 0 } || command.Windows is { Count: > 0 }
+            || command.Paging.HasWithTies || command.ArrayJoins is { Length: > 0 }
+            || command.ArrayJoinExpressions is { Count: > 0 } || command.Windows is { Count: > 0 }
             || command.ForJsonClause is not null || command.ForXmlClause is not null || command.DocumentMode
             || !command.EagerLoadShape.IsEmpty || command.EagerLoadMode is not null
             || command.Ctes is { Count: > 0 } || command.Components is { Count: > 0 }
@@ -65,7 +66,8 @@ internal abstract class SourceDataContext(DataContextBuilder options) : DataCont
     protected static bool IsCount(MethodCallExpression? call) =>
         call is { Method.DeclaringType: var type, Method.Name: "count" or "count_big", Arguments.Count: 1 }
         && type == typeof(CommonFunctions)
-        && call.Arguments[0] is NewArrayExpression { NodeType: ExpressionType.NewArrayInit, Expressions.Count: 0 };
+        && (call.Arguments[0] is NewArrayExpression { NodeType: ExpressionType.NewArrayInit, Expressions.Count: 0 }
+            || call.Arguments[0] is ConstantExpression { Value: object?[] { Length: 0 } });
 
     internal static NotSupportedException Unsupported()
         => new("This read-only provider does not support the requested query shape or SQL operation.");

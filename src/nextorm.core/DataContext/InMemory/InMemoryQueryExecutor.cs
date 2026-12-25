@@ -20,7 +20,8 @@ internal sealed class InMemoryQueryExecutor : IQueryExecutor, IRowReaderFactory
     {
         var cacheEntry = AsInMemoryCommand(preparedQueryCommand);
 
-        return cacheEntry.CreateEnumerator(cacheEntry.QueryCommand, cacheEntry, @params, cancellationToken)!;
+        var enumerator = cacheEntry.CreateEnumerator(cacheEntry.QueryCommand, cacheEntry, @params, cancellationToken)!;
+        return InMemoryPaging.Apply(enumerator, cacheEntry.QueryCommand.Paging);
     }
 
     public IEnumerator<TResult> CreateEnumerator<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params)

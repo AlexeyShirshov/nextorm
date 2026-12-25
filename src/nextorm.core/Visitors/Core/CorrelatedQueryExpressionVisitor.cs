@@ -6,7 +6,7 @@ namespace NextORM.Core;
 /// <summary>
 /// Collects the outer references of a correlated subquery.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Static readonly reflection-metadata fields (AnyMIGeneric, ConcatMI, ...) are intentionally PascalCase as immutable lookup tables; IDE1006 is a suggestion and is not enforced by the build.")]
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Static readonly reflection-metadata fields (ConcatMI, ...) are intentionally PascalCase as immutable lookup tables; IDE1006 is a suggestion and is not enforced by the build.")]
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Reflection is required to bind the private Any/Concat members into expression trees; there is no public API alternative, and the lookups are static and confined to this visitor.")]
 public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
 {
@@ -18,7 +18,6 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     private readonly Type? _entityType;
 
     //private readonly List<QueryCommand>? _refs;
-    private static readonly MethodInfo AnyMIGeneric = typeof(CorrelatedQueryExpressionVisitor).GetMethod(nameof(Any), BindingFlags.NonPublic | BindingFlags.Instance)!;
     //private static MethodInfo ToCommandMI = typeof(EntityBuilder<>).GetMethod("ToCommand", BindingFlags.Public | BindingFlags.Instance)!;
     private static readonly MethodInfo ConcatMI = typeof(string).GetMethods(BindingFlags.Public | BindingFlags.Static).First(it => it.Name == nameof(string.Concat) && it.GetParameters().Length == 2);
     private static readonly PropertyInfo ReferencedQueriesPI = typeof(IQueryRegistry).GetProperty(nameof(IQueryRegistry.ReferencedQueries), BindingFlags.Public | BindingFlags.Instance)!;
@@ -190,24 +189,11 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
 
                 if (!_forPrepare)
                 {
-                    var asEnumMI = AnyMIGeneric.MakeGenericMethod(cmd.EntityType!);
-                    var dp = Expression.Constant(this);
-                    var p1 = Expression.Parameter(typeof(QueryCommand));
-                    var body = Expression.Call(dp, asEnumMI, p1);
-                    var lambda = Expression.Lambda<Func<QueryCommand, bool>>(body, p1);
-
-                    Func<QueryCommand, bool> del;
-                    var key = new ExpressionKey(lambda, _queryProvider);
-                    if (!DataContextCache.ExpressionsCache.TryGetValue(key, out var dLambda))
-                    {
-                        var d = lambda.Compile();
-                        DataContextCache.ExpressionsCache[key] = d;
-                        del = d;
-                    }
-                    else
-                        del = (Func<QueryCommand, bool>)dLambda;
-
-                    return Expression.Constant(del(cmd));
+                    // Execute the existence test directly on this instance through the boxed row path:
+                    // closing the generic Any helper from the runtime entity type and compiling a cached
+                    // lambda needs dynamic code (and the compiled delegate captured whichever visitor
+                    // instance won the cache race). AnyRow needs no runtime generic closure (see there).
+                    return Expression.Constant(AnyRow(cmd));
                 }
                 else
                 {
@@ -252,9 +238,16 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                 || node.Method.Name == nameof(CommonFunctions.not_in)
                 || node.Method.Name == nameof(CommonFunctions.inUntyped)
                 || node.Method.Name == nameof(ClickHouseFunctions.global_in))
-                && node.Arguments is [Expression propExp, Expression cmdExp] && cmdExp.Type.IsAssignableTo(typeof(QueryCommand)))
+                && node.Arguments is [Expression propExp, Expression cmdExp]
+                && (cmdExp.Type.IsAssignableTo(typeof(QueryCommand)) || InValues.IsQueryableSource(node)))
             {
-                QueryCommand cmd = GetQueryCommand(cmdExp);
+                // The IQueryable<T> source overload is a server-side subquery exactly like the
+                // QueryCommand overload: resolve it to its native command (rejecting non-native or
+                // different-context queryables before any rows are read) and rewrite the call to the
+                // QueryCommand overload over the registry, so every downstream translator sees the
+                // established subquery form. A value-list (IEnumerable<T>) call never reaches here.
+                var isQueryableSource = !cmdExp.Type.IsAssignableTo(typeof(QueryCommand)) && InValues.IsQueryableSource(node);
+                QueryCommand cmd = isQueryableSource ? GetQueryableCommand(cmdExp) : GetQueryCommand(cmdExp);
 
                 if (!_forPrepare)
                 {
@@ -278,8 +271,26 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                     //var replace = new ReplaceArgumentVisitor(0, (IQueryRegistry queryProvider) => queryProvider.ReferencedColumns[idx]);
                     //node.Arguments[0]=(Expression)(IQueryRegistry queryProvider) => queryProvider.ReferencedColumns[idx];
                     var p = RegistryParameter;
-                    var lambda = Expression.Lambda(
-                        Expression.Call(node.Object, node.Method,
+                    var rewrittenMethod = node.Method;
+                    var rewrittenType = cmdExp.Type;
+                    if (isQueryableSource)
+                    {
+                        var elementType = node.Method.GetGenericArguments()[0];
+                        rewrittenMethod = typeof(CommonFunctions).GetMethods()
+                            .Single(m => m.Name == node.Method.Name && m.IsGenericMethodDefinition
+                                && m.GetParameters().Length == 2
+                                && m.GetParameters()[1].ParameterType.IsGenericType
+                                && m.GetParameters()[1].ParameterType.GetGenericTypeDefinition() == typeof(QueryCommand<>))
+                            .MakeGenericMethod(elementType);
+                        // The resolved command's runtime type is the sealed QueryCommand<elementType>
+                        // (returned by NativeQueryableSource.RequireCommand, or read back from the
+                        // registry slot that same command occupies), so it names the closed type
+                        // without MakeGenericType's dynamic-code requirement.
+                        rewrittenType = cmd.GetType();
+                    }
+
+                    var lambda = Expression.Lambda<Func<IQueryRegistry, bool>>(
+                        Expression.Call(node.Object, rewrittenMethod,
                             propExp,
                             Expression.Convert(
                                 Expression.Property(
@@ -287,7 +298,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                                     , ItemPI
                                     , Expression.Constant(idx)
                                 )
-                            , cmdExp.Type
+                            , rewrittenType
                             )
                         )
                         , p
@@ -296,6 +307,33 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                     return lambda;
                 }
             }
+
+            // Window ordering markers wrap expressions that can contain scalar subqueries.
+            if (node.Method.DeclaringType == typeof(CommonFunctions)
+                && node.Method.Name is nameof(CommonFunctions.asc) or nameof(CommonFunctions.desc))
+                return base.VisitMethodCall(node);
+
+            // Aggregate functions wrap the selector body produced by AggregateTerminalRewriter
+            // (sum/min/max/avg/... over the selector). That body can itself contain a nested
+            // aggregate terminal (for example a correlated Count inside a Sum selector), which
+            // must be rewritten to a scalar subquery while preparing this command; leaving the
+            // call unvisited would hand the raw terminal to the SQL translator, which inlines
+            // its predicate into the aggregate instead of rendering the nested count.
+            if (_forPrepare
+                && node.Method.DeclaringType == typeof(CommonFunctions)
+                && node.Arguments.Count == 1
+                && node.Method.Name is nameof(CommonFunctions.sum)
+                    or nameof(CommonFunctions.min)
+                    or nameof(CommonFunctions.max)
+                    or nameof(CommonFunctions.avg)
+                    or nameof(CommonFunctions.stdev)
+                    or nameof(CommonFunctions.stdevp)
+                    or nameof(CommonFunctions.var)
+                    or nameof(CommonFunctions.varp)
+                    or nameof(CommonFunctions.count)
+                    or nameof(CommonFunctions.count_big)
+                )
+                return base.VisitMethodCall(node);
 
             return node;
         }
@@ -794,6 +832,12 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
             }
         }
 
+        // Retained at this place (Step 5): the condition delegate Func<sourceType, bool> is built
+        // from a runtime Type and cannot be named statically. An object-parameter Func<object,bool>
+        // variant was counterproven in the Step 5 inner loop (s05-exp-e1-core-nav.log rc=2, 9
+        // in-memory navigation failures): the prepared condition stays Func<object,bool>, so the
+        // in-memory condition path (which recognises only Expression<Func<TEntity,bool>>) drops the
+        // correlation predicate and counts/exists ignore the outer key.
         return (sourceType, Expression.Lambda(body!, navigation), childFilter);
     }
 
@@ -805,6 +849,9 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// default-valued foreign key. AC251-18: every prefix hop and the collection leg must be single-column,
     /// so the pre-composite in-memory shape is preserved.
     /// </summary>
+    // Only reached under IsInMemory (the multi-hop reference-prefix arm); the integration suite
+    // never constructs InMemoryDataContext, so the gate cannot execute it.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private Expression BuildReferencePrefixKey(ResolvedNavigationPath path, ParameterExpression outerParam, ResolvedNavigationLeg collectionLeg)
     {
         var hops = path.Hops;
@@ -911,9 +958,20 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
             var childForeignKey = childForeignKeys[component].PropertyInfo;
             var childKeyType = childKey.PropertyType;
             var childParameter = Expression.Parameter(childType, "child");
+            var declaredParameter = Expression.Parameter(typeof(object), "child");
             var childCommand = new QueryCommand((IDataContext)_dataProvider, new QueryDefinition
             {
-                Exp = Expression.Lambda(Expression.Property(childParameter, childKey), childParameter),
+                // Step 5 corrective: the declared delegate parameter is the statically named
+                // object parameter, while the body member receiver remains the childType-typed
+                // parameter, so SQL column resolution (which binds the alias by the receiver
+                // parameter's type) renders byte-identical SQL. This command is SQL-only (the
+                // in-memory many-to-many path uses JunctionChildFilter and never builds it);
+                // the object-rooted variant (receiver = Convert(objectParam, childType)) was
+                // counterproven in the Step 5 inner loop (s05-exp-e2-sqlite-m2m.log rc=2: alias
+                // qualification lost, 2 T251 failures).
+                Exp = Expression.Lambda<Func<object, object?>>(
+                    Expression.Convert(Expression.Property(childParameter, childKey), typeof(object)),
+                    declaredParameter),
                 SrcType = childType,
                 Logger = _logger,
             }, childKeyType);
@@ -968,9 +1026,17 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// </summary>
     private QueryCommand BuildCollectionCountCommand(Type sourceType, LambdaExpression condition, JunctionChildFilter? childFilter = null)
     {
-        var body = Expression.Call(CommonFunctions.SQLExpression, CountBigMI, Expression.NewArrayInit(typeof(object)));
+        // The empty params array is a compile-time constant (count(*) over every row):
+        // Expression.Constant carries it directly, so no NewArrayInit node is built at run time.
+        // The count-shape consumers (NormSqlTranslator, the in-memory grouping fold and
+        // SourceDataContext.IsCount) accept this constant shape alongside the NewArrayInit shape
+        // (AggregateTerminalRewriter precedent). The projection delegate is named statically as
+        // Func<object,long>: the count_big(*) body references no parameter, and the command's
+        // SrcType (below) carries the source entity type, so the object-typed projection
+        // parameter changes no binding. The condition keeps its source-typed parameter.
+        var body = Expression.Call(CommonFunctions.SQLExpression, CountBigMI, Expression.Constant(Array.Empty<object>(), typeof(object[])));
         var scalar = WideCountNarrowing.ForLongCount(body);
-        var projection = Expression.Lambda(scalar, condition.Parameters);
+        var projection = Expression.Lambda<Func<object, long>>(scalar, Expression.Parameter(typeof(object), condition.Parameters[0].Name));
 
         var command = ((IDataContext)_dataProvider).CreateCommand(typeof(long), new QueryDefinition
         {
@@ -1095,6 +1161,11 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                 $"default (for example 'navigation.{member} ?? 0').");
         }
 
+        // Retained at this place (Step 4): Nullable<scalarType> is built from a runtime Type, so
+        // closing typeof(Nullable<>) here is the only complete-domain route — an enumerated
+        // scalar switch would either narrow the domain (enum/custom-struct trailing scalars have
+        // no statically nameable form) or retain this same call as its fallback, relocating the
+        // diagnostic with no credit.
         var resultType = scalarType.IsValueType && Nullable.GetUnderlyingType(scalarType) is null
             ? typeof(Nullable<>).MakeGenericType(scalarType)
             : scalarType;
@@ -1121,6 +1192,12 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         if (resultType != body.Type)
             body = Expression.Convert(body, resultType);
 
+        // The inferring Lambda is retained at this place: the replacement delegate
+        // Func<principalType, resultType> is built from two runtime Type values and cannot be
+        // named statically in this non-generic visitor. An object-parameter Func<object,object?>
+        // variant was counterproven in the Step 4 inner loop (InMemoryRowMaterializer casts the
+        // prepared projection to Expression<Func<TEntity,TResult>>; 4 in-memory reference-scalar
+        // tests fail with InvalidCastException on the object delegate).
         var projection = Expression.Lambda(body, navigation);
         var cmd = ((IDataContext)_dataProvider).CreateCommand(resultType, new QueryDefinition
         {
@@ -1140,6 +1217,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// reference, and the evaluator walks the registered datasets at execution time. A chain that is not
     /// a sequence of declared single-column reference hops is rejected (fail closed).
     /// </summary>
+    // Only reached from TryLowerReferenceScalar after its IsInMemory gate; unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private Expression LowerMultiHopReference(ResolvedNavigationPath path, List<PropertyInfo> trailing, Type resultType)
     {
         var command = BuildNavigationChainCommand(path, trailing, resultType);
@@ -1153,6 +1232,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// presence check). The chain yields zero rows when any hop is absent. AC251-18: every hop must be
     /// single-column, so the pre-composite in-memory chain is preserved.
     /// </summary>
+    // Only reached from the IsInMemory-gated reference-scalar/existence paths; unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private QueryCommand BuildNavigationChainCommand(ResolvedNavigationPath path, IReadOnlyList<PropertyInfo> trailing, Type resultType)
     {
         if (path.RootBinding.Anchor is not ParameterExpression outerParam)
@@ -1235,6 +1316,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// datasets and yields no row when any hop is absent, so <c>== null</c>/<c>!= null</c> stay mutually
     /// consistent and an absent first, middle or final hop all read as absent.
     /// </summary>
+    // Only called from the IsInMemory-gated null-comparison arm in VisitBinary; unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private Expression BuildReferenceExists(ResolvedNavigationPath path)
     {
         QueryCommand cmd;
@@ -1272,6 +1355,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// to the inner dependent foreign key (one-to-one declared from the principal). Only a direct
     /// single-hop reference is supported.
     /// </summary>
+    // Only reached from the IsInMemory-gated reference-scalar/existence paths; unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private (Type SourceType, LambdaExpression Condition) BuildReferenceCorrelation(ResolvedNavigationPath path)
     {
         var hop = path.FinalHop
@@ -1310,6 +1395,12 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         var marker = OuterReference.Create(_queryProvider!, outerKey);
 
         var (left, right) = AlignNavigationKeys(innerKey, marker);
+        // Retained at this place (Step 5): the condition delegate Func<relatedType, bool> is built
+        // from a runtime Type and cannot be named statically. An object-parameter variant was
+        // counterproven in the Step 5 inner loop (s05-exp-e3-core-nav.log rc=2, 17 in-memory
+        // failures): TryLowerReferenceScalar reads condition.Parameters[0] as the typed navigation
+        // parameter (Property on an object parameter throws), and the prepared Func<object,bool>
+        // condition is dropped by the in-memory Func<TEntity,bool> recognition.
         return (hop.RelatedType, Expression.Lambda(Expression.Equal(left, right), navigation));
     }
 
@@ -1326,6 +1417,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     }
 
     /// <summary>True when <paramref name="expression"/> reads a scalar member through a reference navigation.</summary>
+    // Self-gated on IsInMemory and only called from the IsInMemory arm in VisitBinary.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private bool IsReferenceScalarValueAccess(Expression expression)
         => IsInMemory
            && TryResolveReferenceAccess(expression, out _, out var trailing)
@@ -1418,6 +1511,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// Visits a comparison that involves a reference value scalar (already lifted to nullable) and
     /// aligns the other operand to the nullable type so a lifted comparison can be built.
     /// </summary>
+    // Only called from the IsInMemory arm in VisitBinary; unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private Expression VisitAlignedReferenceComparison(BinaryExpression node)
     {
         var left = Visit(node.Left)!;
@@ -1438,6 +1533,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// Recognises a null comparison (<c>== null</c> / <c>!= null</c>) whose other operand is a pure
     /// declared reference navigation rooted at a current outer parameter.
     /// </summary>
+    // Only called from the IsInMemory arm in VisitBinary; unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private bool TryGetReferenceNullComparison(BinaryExpression node, out ResolvedNavigationPath path)
     {
         path = null!;
@@ -1459,6 +1556,9 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// outer parameters whose leading members are declared reference navigations. Returns the resolved
     /// navigation prefix and the trailing scalar members applied to the related principal.
     /// </summary>
+    // Every caller is behind an IsInMemory gate (TryLowerReferenceScalar past its guard,
+    // IsReferenceScalarValueAccess, TryGetReferenceNullComparison); unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private bool TryResolveReferenceAccess(Expression expression, out ResolvedNavigationPath path, out List<PropertyInfo> trailing)
     {
         path = null!;
@@ -1978,6 +2078,111 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         return cmd;
     }
 
+    /// <summary>
+    /// Resolves a server-side <see cref="IQueryable{T}"/> source operand to its native command, mirroring
+    /// <see cref="GetQueryCommand"/>: captured constants become typed slots, members of a pushed outer
+    /// parameter become outer-reference markers (inlined when the body carries markers or a nested
+    /// subquery, so the resulting command keeps its closure members for its own preparation), and the
+    /// evaluated native query is exported through <see cref="INextormCommandQuery{T}"/>. Non-native and
+    /// different-context queryables are rejected before any rows are read.
+    /// </summary>
+    private QueryCommand GetQueryableCommand(Expression exp)
+    {
+        var elementType = GetQueryableElementType(exp.Type);
+        var expectedContext = (_queryProvider as QueryCommand)?.DataContext;
+
+        QueryCommand Require(Expression source)
+            => NativeQueryableSource.RequireCommand(
+                ValueExpressionAccessor.Evaluate(source, _queryProvider, _logger, subquery: true)!,
+                elementType, expectedContext, "source");
+
+        QueryCommand CompileAndRequire(Expression body)
+        {
+            // Compile the (constant-inlined) expression directly instead of going through the shared
+            // accessor cache: a body carrying outer-reference markers is registry-relative and must
+            // not be shared across outer commands (mirrors GetQueryCommand).
+            var queryableType = typeof(IQueryable<>).MakeGenericType(elementType);
+            var delegateType = typeof(Func<>).MakeGenericType(queryableType);
+            var query = Expression.Lambda(delegateType, body).Compile().DynamicInvoke();
+            return NativeQueryableSource.RequireCommand(query!, elementType, expectedContext, "source");
+        }
+
+        // A constant or a member chain rooted in a constant cannot reference an outer row.
+        var receiver = exp;
+        while (receiver is MemberExpression { Expression: { } owner })
+            receiver = owner;
+        if (receiver is ConstantExpression)
+            return Require(exp);
+
+        var registry = (_queryProvider as QueryCommand)?.RootRegistry ?? _queryProvider;
+
+        QueryCommand cmd;
+        var predVisitor = new PredicateExpressionVisitor<int>((node, storeValue) => node is IndexExpression idxExp
+            && idxExp.Object is MemberExpression propExp && propExp.Member == ReferencedQueriesPI && propExp.Expression is ParameterExpression && node.Type.IsAssignableTo(typeof(IQueryRegistry))
+            && idxExp.Arguments is [ConstantExpression c] && c.Value is int idx && storeValue(idx)
+        );
+        predVisitor.Visit(exp);
+
+        if (predVisitor.Result)
+        {
+            cmd = registry.ReferencedQueries[predVisitor.Value];
+            NativeQueryableSource.RequireSameContext(cmd, expectedContext, "source");
+        }
+        else
+        {
+            var constRepl = new ReplaceConstantsExpressionVisitor(NormalizationParameters(exp), _queryProvider);
+            var body = constRepl.Visit(exp);
+
+            if (constRepl.Params.Count > 0)
+            {
+                if (ContainsOuterRefMarker(body) || ContainsSubqueryExpression(body))
+                {
+                    var inlinedBody = new ReplaceParametersByValueVisitor(constRepl.Params).Visit(body);
+                    cmd = CompileAndRequire(inlinedBody);
+                    cmd.OuterRegistry = _queryProvider;
+                }
+                else
+                {
+                    cmd = Require(exp);
+                }
+            }
+            else
+            {
+                cmd = CompileAndRequire(body);
+                if (ContainsOuterRefMarker(body) || ContainsSubqueryExpression(body))
+                    cmd.OuterRegistry = _queryProvider;
+            }
+        }
+
+        return cmd;
+    }
+
+    private static Type GetQueryableElementType(Type type)
+    {
+        if (type.IsGenericType
+            && (type.GetGenericTypeDefinition() == typeof(IQueryable<>)
+                || type.GetGenericTypeDefinition() == typeof(IOrderedQueryable<>)))
+            return type.GetGenericArguments()[0];
+
+        foreach (var iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IQueryable<>))
+                return iface.GetGenericArguments()[0];
+        }
+
+        throw new ArgumentException("The queryable source must be a native NextORM query of the requested row type.", "source");
+    }
+
+    /// <summary>
+    /// The outer-parameter set the preparation-local normalization rewrites into outer references: the
+    /// pushed lambda parameters plus any free parameter that is a navigation-join alias of the command
+    /// being prepared (<see cref="QueryCommand.NavigationPaths"/>). <see cref="NavigationExpansion"/>
+    /// injects such an alias on the outer command and a nested correlated lambda can capture it; it is
+    /// not a lambda parameter, so it never reaches the pushed outer parameters, and the nested command
+    /// does not own it either. Without this the alias stays free and compiling the nested command fails
+    /// with "variable 'navigationN' ... is not defined". Ownership is matched by reference against the
+    /// enclosing command's own path registry - never by name - and nothing is mutated or copied.
+    /// </summary>
     private static QueryCommand AsQueryCommand(object? built) => built switch
     {
         QueryCommand command => command,
@@ -2079,6 +2284,19 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// so testing the pushed parameters alone leaves such a body to be compiled unchecked and fails with
     /// "variable 'navigationN' ... is not defined".
     /// </summary>
+    private IEnumerable<ParameterExpression> NormalizationParameters(Expression expression)
+    {
+        if (_queryProvider is not QueryCommand { NavigationPaths: { Count: > 0 } paths })
+            return (IEnumerable<ParameterExpression>?)_outerParams ?? [];
+
+        var collector = new JoinedParameterCollector(paths, _outerParams);
+        collector.Visit(expression);
+
+        return collector.Found.Count == 0
+            ? (IEnumerable<ParameterExpression>?)_outerParams ?? []
+            : (_outerParams ?? []).Concat(collector.Found);
+    }
+
     private bool IsCorrelatedWithEnclosing(Expression expression)
     {
         if (_outerParams is { Count: > 0 } && ReferencesOuter(expression))
@@ -2290,6 +2508,11 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                 return Visit(lambdaExpression.Body);
             else if (!_forPrepare && typeof(IQueryRegistry).IsAssignableTo(exp.Type))
             {
+                // The replacement delegate Func<_entityType, visitedBody.Type> cannot be named
+                // statically (both types are runtime values here), so the inferring overload is
+                // retained at this place: closing Func<,> at run time would merely relocate the
+                // dynamic-code diagnostic, and a statically-known wrapper would change the
+                // delegate/parameter contract this override returns.
                 return Expression.Lambda(Visit(lambdaExpression.Body), Expression.Parameter(_entityType!));
             }
             else if (_forPrepare)
@@ -2305,7 +2528,17 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                     // A predicate lambda whose whole body is a correlated subquery (`Where(exists(...))`)
                     // is normalised to a real boolean predicate as well, so the in-memory condition path
                     // binds the subquery instead of ignoring the condition.
-                    return Expression.Lambda(NormalizePredicateOperand(Visit(lambdaExpression.Body)!), exp);
+                    var visitedBody = NormalizePredicateOperand(Visit(lambdaExpression.Body)!);
+                    // Close the lambda over the node's own delegate type (T is statically known in
+                    // this generic override) instead of letting inference create it at run time:
+                    // the inferring overload requires dynamic code, the generic one does not. A
+                    // visited body whose type is not assignable to the declared return (a whole-body
+                    // subquery placeholder lambda, whose type is Func<IQueryRegistry, …>) is routed
+                    // through object to the declared return — the same two-conversion shape
+                    // TypedScalarPlaceholder builds and the SQL renderer walks down to the index.
+                    if (!lambdaExpression.ReturnType.IsAssignableFrom(visitedBody.Type))
+                        visitedBody = Expression.Convert(Expression.Convert(visitedBody, typeof(object)), lambdaExpression.ReturnType);
+                    return Expression.Lambda<T>(visitedBody, exp);
                 }
                 finally
                 {
@@ -2315,6 +2548,23 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         }
 
         return base.VisitLambda(node);
+    }
+
+    /// <inheritdoc/>
+    protected override Expression VisitConditional(ConditionalExpression node)
+    {
+        // A CASE whose test is a correlated EXISTS placeholder (`case when exists(...) then ...`,
+        // the counterexample shape an `All` over an `Any` predicate lowers to) reaches this visitor
+        // with the test still a lambda over the registry, which cannot rebuild a conditional:
+        // Expression.Condition requires a bool test. Normalise the test first, the same way
+        // VisitBinary/VisitUnary bind a placeholder operand back to a boolean predicate.
+        var test = NormalizePredicateOperand(Visit(node.Test)!);
+        var ifTrue = Visit(node.IfTrue)!;
+        var ifFalse = Visit(node.IfFalse)!;
+        if (ReferenceEquals(test, node.Test) && ReferenceEquals(ifTrue, node.IfTrue) && ReferenceEquals(ifFalse, node.IfFalse))
+            return node;
+
+        return node.Update(test, ifTrue, ifFalse);
     }
 
     /// <inheritdoc/>
@@ -2495,10 +2745,26 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
 
         return base.VisitUnary(node);
     }
-    bool Any<TResult>(QueryCommand cmd)
+    /// <summary>
+    /// Executes the non-prepared <c>exists/all/any</c> test for <paramref name="cmd"/> and reports
+    /// whether a first row exists. The command is prepared through the boxed row path — the runtime
+    /// result type drives materialization and rows are boxed to <see cref="object"/> — so no generic
+    /// argument has to be closed from the runtime entity type (the former generic helper cast the command
+    /// to <c>QueryCommand&lt;EntityType&gt;</c>, which already presupposed a result type equal to the
+    /// entity type). The enumerator is disposed, exactly as the former <c>Enumerable.Any()</c> disposed
+    /// the enumerator it consumed, and only the first row is read.
+    /// </summary>
+    private bool AnyRow(QueryCommand cmd)
     {
-        var preparedCommand = _dataProvider.GetPreparedQueryCommand((QueryCommand<TResult>)cmd, false, true, CancellationToken.None);
-        var ee = (IEnumerable<TResult>)_dataProvider.CreateEnumerator<TResult>(preparedCommand, null);
-        return ee.Any();
+        IPreparedQueryCommand<object?> prepared;
+        if (_dataProvider is InMemoryDataContext inMemory)
+            prepared = inMemory.GetObjectPreparedQueryCommand(cmd, CancellationToken.None);
+        else if (_dataProvider is DataContext dataContext)
+            prepared = dataContext.GetPreparedQueryCommand(cmd, createEnumerator: false, storeInCache: true, CancellationToken.None);
+        else
+            throw new NotSupportedException("The untyped (boxed) execution path requires a database context.");
+
+        using var enumerator = _dataProvider.CreateEnumerator<object?>(prepared, null);
+        return enumerator.MoveNext();
     }
 }

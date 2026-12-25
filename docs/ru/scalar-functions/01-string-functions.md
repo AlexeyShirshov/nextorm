@@ -133,10 +133,14 @@ var loose = dataContext.From<IComplexEntity>()
 | SQLite | `s collate binary` | `lower(s) collate binary` |
 | ClickHouse | `s` (нативный побайтовый порядок) | `lower(s)` |
 
-`LIKE` в SQLite всегда регистронезависим для ASCII независимо от коллации операнда, поэтому
-**регистрозависимые** ordinal `Contains`/`StartsWith`/`EndsWith` там отклоняются
-([`SupportsOrdinalLike`](xref:NextORM.Core.ISqlDialect.SupportsOrdinalLike)); `CompareOrdinal`,
-`Equals` и `OrdinalIgnoreCase` работают.
+В SQLite `LIKE` всегда регистронезависим для ASCII независимо от коллации операнда, поэтому
+**регистрозависимые** ordinal `Contains`/`StartsWith`/`EndsWith` там не рендерятся через `LIKE`
+([`SupportsOrdinalLike`](xref:NextORM.Core.ISqlDialect.SupportsOrdinalLike) остаётся `false`); вместо
+этого они рендерятся через бинарные функции `instr`/`substr` (`instr(v, p) > 0`, `instr(v, p) = 1` и
+сравнение суффикса через `substr` для `EndsWith`), поэтому `%`, `_` и `\` в шаблоне — литеральные
+символы. Поскольку это функциональные выражения, а не префикс `LIKE`, они не могут использовать
+префиксный индекс `LIKE`. `CompareOrdinal`, `Equals` и `OrdinalIgnoreCase` работают как у остальных
+провайдеров.
 
 Для разовой коллации провайдера задайте её через `SqlFunctions.Sql.collate` (требует
 [`SupportsCollation`](xref:NextORM.Core.ISqlDialect.SupportsCollation), то есть все SQL-провайдеры

@@ -160,7 +160,7 @@ insert into orders (total) values (@p0), (@p1)
 insert into simple_entity (name) values (@p0), (@p1)
 ```
 
-**A batch from a query (server-side).** Pass an `EntityBuilder<TSource>` to `Values(source, mapping)` to
+**A batch from a query (server-side).** Pass an `EntityBuilder<TSource>` — or a native `IQueryable<TSource>` on the same data context, including a repository itself — to `Values(source, mapping)` to
 render `INSERT ... SELECT`. The database reads the source rows instead of the client, which is useful for
 copying or filtering rows on the server. The mapping selects the written columns as in the previous
 example:
@@ -289,6 +289,16 @@ SQLite; `() VALUES ()` on MySQL/MariaDB). Writing `DEFAULT` as a value is not ex
 throw `NotSupportedException`. `SqlDefault.Value` also works as a mapped member in a
 `Values(source, mapping)` projection.
 
+Declaring what a column's default _is_ is separate from using it at insert time. `[ColumnDefault("7")]`
+(or the fluent `.ColumnDefault("7")`) records the declared SQL `DEFAULT` expression as mapping data,
+readable as [`IPropertyMetadata.DefaultExpression`](xref:NextORM.Core.IPropertyMetadata.DefaultExpression):
+`null` when nothing is declared, and the supplied text (`"7"`, `"NULL"`, `"CURRENT_TIMESTAMP"`) when
+it is - so an explicit `DEFAULT NULL` stays distinguishable from absence. nextorm generates no DDL
+and never evaluates or renders that text, and the declaration does not change the insert behavior
+above: the database default is still applied by omitting the column, or by the `SqlDefault.Value`
+marker where the provider renders it. Generated/scaffolded code can emit the attribute when the
+catalog declares a default, and emits nothing when it does not.
+
 ## Sharded entities
 
 A sharded entity is written into the bucket its shard key hashes to: the bucket is read from the entity
@@ -303,6 +313,20 @@ foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
 // nothing to route from — the key is supplied directly
 ctx.CreateInsertBuilder<Order>().WithShardKey(tenant).Value(x => x.Id, 1).Insert();
 ```
+
+To insert a mixed list in one call, `ValuesAcrossBuckets(rows)` groups the rows by bucket itself, and
+`InsertAcrossBucketsAsync(parallelism, cancellationToken)` runs one INSERT per bucket — sequentially
+within a shard, in parallel across shards up to the parallelism limit — and returns the total inserted:
+
+```csharp
+var inserted = await ctx.CreateInsertBuilder<Order>()
+    .ValuesAcrossBuckets(orders)
+    .InsertAcrossBucketsAsync(parallelism: 4, cancellationToken);  // sync twin: InsertAcrossBuckets(...)
+```
+
+There is no cross-shard atomicity: if a bucket insert fails, that shard's remaining buckets are skipped,
+other shards are still attempted, and the first failure is thrown. See
+[Per-bucket and per-shard work](35-sharding-and-horizontal-partitioning.md#per-bucket-and-per-shard-work).
 
 A column-only insert has no instance to route from and throws until the key is supplied, and so does
 `Insert()` on an entity whose columns are all generated. Buckets, their physical names and the fan-out
@@ -816,6 +840,16 @@ same-batch table variable for a later statement of the same batch; see
   [INSERT and MERGE (validation)](../advanced/query-filters.md#insert-and-merge-validation) and
   [Write-target isolation](../advanced/query-filters.md#write-target-isolation).
 * The in-memory provider is query-only: `INSERT`/`UPDATE`/`DELETE` and the full `MERGE` throw `NotSupportedException`; only the key-upsert merge is applied to the registered sequence in the context.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DWR-001`](../features/index.md#dwr-001) | Insert a row with an explicit key |
+| [`DWR-008`](../features/index.md#dwr-008) | Return rows after insert (`Returning`) |
+| [`DWR-011`](../features/index.md#dwr-011) | Write modified rows into a table (`OutputInto`) |
 
 ## See also
 

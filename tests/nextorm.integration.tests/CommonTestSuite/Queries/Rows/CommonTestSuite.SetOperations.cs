@@ -202,6 +202,185 @@ public abstract partial class CommonTestSuite
         }
     }
 
+    [Fact]
+    public void UnionBy_DuplicateAndNullKeys_ShouldDeduplicateByKey()
+    {
+        // complex_entity keys (nullableint) are null, 1, 1 for ids 1, 2, 3: UnionBy collapses the
+        // duplicate key 1 and keeps the null key as its own key.
+        var cmd = _sut.ComplexEntity.UnionBy(_sut.ComplexEntity.Where(it => it.Id >= 2), it => it.Int);
+
+        var rows = _sut.From(cmd).ToList();
+
+        rows.Should().HaveCount(2);
+        rows.Select(it => it.Int).Should().BeEquivalentTo(new int?[] { null, 1 });
+        // First occurrence wins on every provider: id 2 (not id 3) represents key 1, with its
+        // own payload ('xxx'), not id 3's null String.
+        rows.Select(it => it.Id).Should().BeEquivalentTo(new long[] { 1, 2 });
+        rows.Single(it => it.Int == 1).String.Should().Be("xxx", "the left/first occurrence of key 1 retains its payload");
+        rows.Single(it => it.Int is null).String.Should().Be("dadfasd");
+    }
+
+    [Fact]
+    public void IntersectBy_NullKey_ShouldMatchNullKey()
+    {
+        // The right keys are { null } (id 1); only the null-keyed left row survives.
+        var cmd = _sut.ComplexEntity.IntersectBy(_sut.ComplexEntity.Where(it => it.Id == 1), it => it.Int);
+
+        var rows = _sut.From(cmd).ToList();
+
+        rows.Should().ContainSingle().Which.Id.Should().Be(1);
+    }
+
+    [Fact]
+    public void IntersectBy_DuplicateKey_ShouldKeepOneRowPerKey()
+    {
+        // The right keys are { 1 } (id 2); two left rows carry key 1, exactly one survives.
+        var cmd = _sut.ComplexEntity.IntersectBy(_sut.ComplexEntity.Where(it => it.Id == 2), it => it.Int);
+
+        var rows = _sut.From(cmd).ToList();
+
+        rows.Should().ContainSingle();
+        rows[0].Int.Should().Be(1);
+        rows[0].Id.Should().Be(2, "the first occurrence of key 1 is id 2");
+        rows[0].String.Should().Be("xxx", "the retained row is id 2 with its own payload");
+    }
+
+    [Fact]
+    public void ExceptBy_ShouldExcludeMatchingKeysIncludingNull()
+    {
+        // The right keys are { 1, 1 }; the null-keyed row (id 1) is the only survivor.
+        var cmd = _sut.ComplexEntity.ExceptBy(_sut.ComplexEntity.Where(it => it.Id >= 2), it => it.Int);
+
+        var rows = _sut.From(cmd).ToList();
+
+        rows.Should().ContainSingle().Which.Id.Should().Be(1);
+        rows[0].Int.Should().BeNull();
+    }
+
+    [Fact]
+    public void UnionBy_AfterWholeElementExcept_ShouldComposeAndOrder()
+    {
+        // (simple EXCEPT complex) = {4..10}; UnionBy over all simple ids by identity key = {1..10}.
+        var cmd = _sut.SimpleEntity.Select(it => it.Id)
+            .Except(_sut.ComplexEntity.Select(it => (int)it.Id))
+            .UnionBy(_sut.SimpleEntity.Select(it => it.Id), it => it);
+
+        _sut.From(cmd).OrderBy(it => it).ToList()
+            .Should().Equal(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+    }
+
+    [Fact]
+    public void UnionBy_ThenSelectProjection_ShouldCompose()
+    {
+        var cmd = _sut.ComplexEntity.UnionBy(_sut.ComplexEntity.Where(it => it.Id >= 2), it => it.Int);
+
+        var ids = _sut.From(_sut.From(cmd).Select(it => (int)it.Id)).ToList();
+
+        ids.Should().HaveCount(2);
+        ids.Should().BeEquivalentTo(new[] { 1, 2 });
+    }
+
+    // Corrective attempt 3 (recheck4 oracle strengthening): equal keys with different payloads
+    // on the two sides — the left payload must win (id 2 'xxx', not id 3 null String).
+    [Fact]
+    public void UnionBy_LeftPayloadWinsOnEqualKeyWithDifferentPayload()
+    {
+        var cmd = _sut.ComplexEntity.Where(it => it.Id == 2)
+            .UnionBy(_sut.ComplexEntity.Where(it => it.Id == 3), it => it.Int);
+
+        var rows = _sut.From(cmd).ToList();
+
+        rows.Should().ContainSingle();
+        rows[0].Id.Should().Be(2);
+        rows[0].String.Should().Be("xxx", "the left occurrence owns key 1, so its payload is retained");
+    }
+
+    // (ids INTERSECT {5..10}) UnionBy {1,2} = {1,2,5..10}; dropping the INTERSECT would
+    // wrongly yield {1..10} (ids 3,4 present), dropping the UnionBy would lose {1,2}.
+    [Fact]
+    public void UnionBy_AfterWholeIntersect_ShouldComposeDiscriminating()
+    {
+        var cmd = _sut.SimpleEntity.Select(it => it.Id)
+            .Intersect(_sut.SimpleEntity.Where(it => it.Id >= 5).Select(it => it.Id))
+            .UnionBy(_sut.SimpleEntity.Where(it => it.Id <= 2).Select(it => it.Id), it => it);
+
+        _sut.From(cmd).OrderBy(it => it).ToList()
+            .Should().Equal(1, 2, 5, 6, 7, 8, 9, 10);
+    }
+
+    // ({1,2} UNION ALL {9,10}) UnionBy {3} = {1,2,3,9,10}; dropping the UNION ALL would lose {9,10}.
+    [Fact]
+    public void UnionBy_AfterWholeUnionAll_ShouldComposeDiscriminating()
+    {
+        var cmd = _sut.SimpleEntity.Where(it => it.Id <= 2).Select(it => it.Id)
+            .UnionAll(_sut.SimpleEntity.Where(it => it.Id >= 9).Select(it => it.Id))
+            .UnionBy(_sut.SimpleEntity.Where(it => it.Id == 3).Select(it => it.Id), it => it);
+
+        _sut.From(cmd).OrderBy(it => it).ToList()
+            .Should().Equal(1, 2, 3, 9, 10);
+    }
+
+    // ({1,2} UNION {9}) UnionBy {3} = {1,2,3,9}; dropping the UNION would lose {9}.
+    [Fact]
+    public void UnionBy_AfterWholeUnion_ShouldComposeDiscriminating()
+    {
+        var cmd = _sut.SimpleEntity.Where(it => it.Id <= 2).Select(it => it.Id)
+            .Union(_sut.SimpleEntity.Where(it => it.Id == 9).Select(it => it.Id))
+            .UnionBy(_sut.SimpleEntity.Where(it => it.Id == 3).Select(it => it.Id), it => it);
+
+        _sut.From(cmd).OrderBy(it => it).ToList()
+            .Should().Equal(1, 2, 3, 9);
+    }
+
+    // (ids EXCEPT {1..8}) UnionBy {1} = {1,9,10}; dropping the EXCEPT would yield {1..10}.
+    [Fact]
+    public void UnionBy_AfterWholeExcept_ShouldComposeDiscriminating()
+    {
+        var cmd = _sut.SimpleEntity.Select(it => it.Id)
+            .Except(_sut.SimpleEntity.Where(it => it.Id <= 8).Select(it => it.Id))
+            .UnionBy(_sut.SimpleEntity.Where(it => it.Id == 1).Select(it => it.Id), it => it);
+
+        _sut.From(cmd).OrderBy(it => it).ToList()
+            .Should().Equal(1, 9, 10);
+    }
+
+    // (ids INTERSECT {5..10}) ExceptBy {6} = {5,7,8,9,10}; dropping the INTERSECT would
+    // wrongly retain {1,2,3,4}.
+    [Fact]
+    public void ExceptBy_AfterWholeIntersect_ShouldComposeDiscriminating()
+    {
+        var cmd = _sut.SimpleEntity.Select(it => it.Id)
+            .Intersect(_sut.SimpleEntity.Where(it => it.Id >= 5).Select(it => it.Id))
+            .ExceptBy(_sut.SimpleEntity.Where(it => it.Id == 6).Select(it => it.Id), it => it);
+
+        _sut.From(cmd).OrderBy(it => it).ToList()
+            .Should().Equal(5, 7, 8, 9, 10);
+    }
+
+    // The supported From(...)-wrapped route: Where after the keyed operation must filter
+    // (dropping it would return both keyed rows), and the exact ordered result is asserted.
+    [Fact]
+    public void UnionBy_ThenWrappedWhere_ShouldComposeDiscriminating()
+    {
+        var cmd = _sut.ComplexEntity.UnionBy(_sut.ComplexEntity.Where(it => it.Id >= 2), it => it.Int);
+
+        var rows = _sut.From(cmd).Where(it => it.Int == 1).ToList();
+
+        rows.Should().ContainSingle();
+        rows[0].Id.Should().Be(2);
+        rows[0].String.Should().Be("xxx");
+    }
+
+    [Fact]
+    public void UnionBy_ThenWrappedOrderAndSelect_ShouldComposeExactOrder()
+    {
+        var cmd = _sut.ComplexEntity.UnionBy(_sut.ComplexEntity.Where(it => it.Id >= 2), it => it.Int);
+
+        var ids = _sut.From(cmd).OrderByDescending(it => it.Id).Select(it => (int)it.Id).ToList();
+
+        ids.Should().Equal(2, 1);
+    }
+
     private readonly record struct SetOpOutcome(int? Rows, string? ExceptionType, string? ExceptionMessage);
 }
 

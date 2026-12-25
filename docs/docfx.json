@@ -10,7 +10,7 @@
             "nextorm.libsql/nextorm.libsql.csproj",
             "nextorm.mongodb/nextorm.mongodb.csproj",
             "nextorm.file/nextorm.file.csproj",
-            "nextorm.web/nextorm.web.csproj",
+            "nextorm.odata/nextorm.odata.csproj",
             "nextorm.valkey/nextorm.valkey.csproj",
             "nextorm.sqlserver/nextorm.sqlserver.csproj",
             "nextorm.postgres/nextorm.postgres.csproj",
@@ -44,6 +44,7 @@
           "_site/**",
           "_template.md",
           "README.md",
+          "**/readme.md",
           "specs/**",
           "superpowers/**",
           "docfx.json"

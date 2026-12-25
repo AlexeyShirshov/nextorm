@@ -63,13 +63,49 @@ public class StringSemanticsSqlGenerationTests
     }
 
     [Fact]
-    public void ContainsOrdinalCaseSensitive_ShouldThrowBecauseLikeIsCaseInsensitive()
+    public void ContainsOrdinalCaseSensitive_ShouldRenderInstrWithoutLike()
     {
         using var ctx = SqliteTestContext.Create();
         var e = ctx.From<IComplexEntity>();
 
-        var act = () => SqlOf(ctx, e.Where(x => x.String!.Contains("X", StringComparison.Ordinal)).Select(x => new { x.Id }));
-        act.Should().Throw<NotSupportedException>().WithMessage("*ordinal*");
+        var sql = SqlOf(ctx, e.Where(x => x.String!.Contains("X", StringComparison.Ordinal)).Select(x => new { x.Id }));
+
+        sql.Should().Contain("instr(somestring collate binary, 'X' collate binary) > 0");
+        sql.Should().NotContain(" like ");
+    }
+
+    [Fact]
+    public void StartsWithOrdinalCaseSensitive_ShouldRenderInstrEqualsOneWithoutLike()
+    {
+        using var ctx = SqliteTestContext.Create();
+        var e = ctx.From<IComplexEntity>();
+
+        var sql = SqlOf(ctx, e.Where(x => x.String!.StartsWith("x", StringComparison.Ordinal)).Select(x => new { x.Id }));
+
+        sql.Should().Contain("instr(somestring collate binary, 'x' collate binary) = 1");
+        sql.Should().NotContain(" like ");
+    }
+
+    [Fact]
+    public void EndsWithOrdinalCaseSensitive_ShouldRenderSubstrLengthFormulaWithoutLike()
+    {
+        using var ctx = SqliteTestContext.Create();
+        var e = ctx.From<IComplexEntity>();
+
+        var sql = SqlOf(ctx, e.Where(x => x.String!.EndsWith("x", StringComparison.Ordinal)).Select(x => new { x.Id }));
+
+        sql.Should().Contain("substr(somestring collate binary, length(somestring collate binary) - length('x' collate binary) + 1) collate binary = 'x' collate binary");
+        sql.Should().NotContain(" like ");
+    }
+
+    [Fact]
+    public void ContainsPlain_ShouldKeepRenderingLikeUnchanged()
+    {
+        using var ctx = SqliteTestContext.Create();
+        var e = ctx.From<IComplexEntity>();
+
+        SqlOf(ctx, e.Where(x => x.String!.Contains("X")).Select(x => new { x.Id }))
+            .Should().Contain("somestring like '%X%'");
     }
 
     [Fact]

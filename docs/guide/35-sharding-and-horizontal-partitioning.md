@@ -332,6 +332,24 @@ foreach (var entitiesPerBucket in context.GroupByBucket(orders))
 }
 ```
 
+When the rows are already collected in one list, the insert builder can take the mixed list itself:
+`ValuesAcrossBuckets` groups the rows by bucket (the same grouping `GroupByBucket` returns), and the
+terminal runs one INSERT per bucket and returns the total number of inserted rows. Buckets that share a
+physical shard run sequentially on that shard; different shards run in parallel, bounded by the
+`parallelism` argument (clamped to `[1, shardCount]`, defaulting to the number of shards the rows touch):
+
+```csharp
+var inserted = await context.CreateInsertBuilder<Order>()
+    .ValuesAcrossBuckets(orders)                    // rows of every bucket, one call
+    .InsertAcrossBucketsAsync(parallelism: 4, cancellationToken);
+```
+
+The synchronous terminal is `InsertAcrossBuckets(parallelism: ...)`. Builder options set before
+`ValuesAcrossBuckets` — `OnConflictDoNothing()`, `IgnoreFilters(...)` — apply to every per-bucket
+insert, and the plain one-bucket `Values(...).Insert()` path is unchanged. There is no cross-shard
+atomicity: every shard group is attempted even when another shard fails, the remaining buckets of the
+failed shard are skipped, the first failure is thrown, and rows already inserted stay inserted.
+
 To run several statements on one bucket, use a batch: one session, one round trip, one variant.
 
 ```csharp
@@ -412,6 +430,129 @@ Order[] first = context.From<Order>().AcrossBuckets().OrderBy(order => order.Id)
 `AcrossBuckets(...).Buckets` lists the buckets the fan-out covers. `AsAsyncEnumerable()` streams the
 result one vector at a time in bucket order, sequentially, so a large fan-out does not have to
 materialize every bucket at once.
+
+### Update rows across buckets
+
+Define a typed `UPDATE` once and execute it over all or selected buckets — no manual per-bucket
+routing or scheduling:
+
+```csharp
+int[] updated = context.CreateUpdateBuilder<Order>()
+    .Set(order => order.Status, "archived")
+    .Where(order => order.Total > 100m)
+    .AcrossBuckets()
+    .Update();   // one affected-row count per bucket, in bucket order
+
+// selected buckets only; results keep the supplied order
+int[] selected = await context.CreateUpdateBuilder<Order>()
+    .Set(order => order.Status, "archived")
+    .Where(order => order.Total > 100m)
+    .AcrossBuckets([3, 5], parallelism: 1)
+    .UpdateAsync(cancellationToken);
+```
+
+Starting from a shard query works too; a predicate already applied to the query becomes part of the
+update filter:
+
+```csharp
+int[] counts = context.From<Order>().AcrossBuckets()
+    .CreateUpdateBuilder<Order>()
+    .Set(order => order.Status, "archived")
+    .Update();
+```
+
+Both entry points return a `ShardUpdateBuilder<TEntity>`: its `Set`/`Where`/`IgnoreFilters`
+calls mirror `UpdateBuilder<TEntity>`, `Buckets` lists the buckets the fan-out covers in
+result order, and `Update()`/`UpdateAsync()`/`ToSql()` are the terminals.
+
+Each bucket executes its own copy of the statement under its own mapping variant, so the bucket
+table (or schema), its shard connection and the applicable global query filters are preserved per
+bucket; `IgnoreFilters()` on the builder applies in every bucket. Parallelism is bounded across
+**physical shards**, exactly like the read fan-out: buckets that share a shard run sequentially on
+that shard's connection, different shards run in parallel up to the limit (the shard count by
+default; `parallelism: 1` serializes the whole fan-out — see
+[Execution and parallelism](#execution-and-parallelism)). The context must be configured with a
+shard router (`UseSharding`); selected buckets must be distinct and within the topology.
+`ToSql()` renders the per-bucket statements without executing them.
+
+There is no transaction or atomicity across shards: when the fan-out uses several connections, a
+failure in one bucket aborts the call while other buckets may already have been updated. The
+row-returning `Returning()` form is not fanned out — route a single bucket as usual, or read the
+updated rows back with `AcrossBuckets()` after the update.
+
+### Prepare the fan-out once and reuse it
+
+`PrepareBuffered()` freezes the query shape and the ordered bucket set of a buffered fan-out. The
+prepared handle does not keep the context that created it: execute it through any context with a
+compatible provider/dialect and an equivalent mapping for the entity, with fresh positional values
+on every call:
+
+```csharp
+var prepared = context.From<Order>()
+    .AcrossBuckets()
+    .Where(order => order.Total > SqlFunctions.Parameter<decimal>(0))
+    .Select(order => order.Total)
+    .PrepareBuffered();
+
+context.Dispose();
+
+List<decimal>[] rows = prepared.ToList(otherContext, 100m);          // one value set for every bucket
+List<decimal>[] more = await prepared.ToListAsync(otherContext, cancellationToken, 200m);
+decimal[][] arrays = prepared.ToArray(otherContext, 100m);            // the same rows, one array per bucket
+decimal[][] moreArrays = await prepared.ToArrayAsync(otherContext, cancellationToken, 200m);
+int[] counts = prepared.Count(otherContext, 100m);                    // one server-side count per bucket
+int[] moreCounts = await prepared.CountAsync(otherContext, cancellationToken, 200m);
+bool[] any = prepared.Any(otherContext, 100m);                        // one server-side existence per bucket
+bool[] moreAny = await prepared.AnyAsync(otherContext, cancellationToken, 300m);
+await foreach (var vector in prepared.AsAsyncEnumerable(otherContext, cancellationToken, 100m))
+{
+    // vector holds one bucket's rows (empty for an empty bucket), in fixed bucket order
+}
+```
+
+The entity facade (without `Select`) also exposes the cardinality terminals `First` and `Single`,
+selected at execution on the same handle — one row per bucket, bounded on the server exactly like
+the ordinary terminals:
+
+```csharp
+var preparedEntities = context.From<Order>()
+    .AcrossBuckets()
+    .Where(order => order.Total > SqlFunctions.Parameter<decimal>(0))
+    .PrepareBuffered();
+
+Order[] firsts = preparedEntities.First(otherContext, 100m);    // the first matching row of every bucket
+Order[] singles = preparedEntities.Single(otherContext, 200m);  // the only matching row of every bucket
+```
+
+A bucket with no matching row fails `First`, and a bucket with zero or more than one matching row
+fails `Single`; the whole call throws, just as the immediate `ShardQuery<TEntity>` terminals do —
+there is no partial result.
+
+Results keep the supplied bucket order, including empty buckets, and the ordinary batching
+applies: on a batch-eligible shape each participating shard connection receives one send per
+invocation. A context whose provider/dialect differs, or whose effective mapping for the entity
+cannot be established as equivalent, is refused with `InvalidOperationException` before any SQL
+reaches a shard.
+
+The terminal is chosen at execution, on the same handle: `Count → ToList → Count` returns the
+count of the second call for its own values, not a stale result of the first. `ToArray`/`ToArrayAsync`
+are the array form of the buffered list (empty buckets stay empty arrays), and `Any`/`AnyAsync`
+return one server-side existence result per bucket — `false` for an empty bucket — without
+materializing the rows. `AsAsyncEnumerable` streams the rows the same way the ordinary terminal
+does: one vector per bucket, sequentially in the fixed bucket order including empty vectors,
+never one flattened stream of rows. Streaming is not batched: like ordinary `AsAsyncEnumerable`,
+it executes one bucket at a time on that bucket's current connection and yields its vector
+before moving to the next bucket, so stopping an enumeration early does not run the buckets it
+never reached. The count, existence, first and single shapes are built at their first use through
+the handle and reused while they stay compatible — preparing the fan-out does not build shapes for
+terminals that are never called. Ownership is re-resolved on every invocation, so when a bucket's
+owner changes between runs the same handle regroups the buckets by their current connections
+without re-preparing. Concurrent calls through separate compatible contexts may overlap; each
+call applies its own values, routing and access checks. The prepared surface currently exposes
+the buffered list (`ToList`/`ToListAsync`), its array form (`ToArray`/`ToArrayAsync`), count
+(`Count`/`CountAsync`), existence (`Any`/`AnyAsync`) and streaming (`AsAsyncEnumerable`)
+terminals on both facades, plus `First` and `Single` on the entity facade; the other terminals
+stay on the immediate `ShardQuery` API.
 
 ### Read selected buckets or run a manual variant batch
 
@@ -544,6 +685,19 @@ are not isolated by variant.
 - A `params`-supplied value that only exists at execution time cannot be extracted from the predicate;
   capture the value in a closure, call `WithShardKey(...)`, or fan out.
 - For [bulk inserts](22-bulk-insert.md), pass one bucket's `MappingVariant` and supply only rows
-  for that bucket. Bulk insert doesn't split rows across shards.
+  for that bucket. Bulk insert doesn't split rows across shards; use
+  `ValuesAcrossBuckets(...).InsertAcrossBucketsAsync(...)` for a mixed-bucket typed insert instead.
+- A mixed-bucket insert (`ValuesAcrossBuckets`) has no cross-shard atomicity, ordering guarantee or
+  retry: a failed shard stops its remaining buckets, other shards are still attempted, and the first
+  failure is thrown with already-inserted rows left in place.
 - `ExecuteRaw`/`ExecuteProcedure` run on the context connection and carry no variant: address a bucket's
   table on its shard with `FromSql` under a variant, or with a context already pointed at that shard.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DRT-002`](../features/index.md#drt-002) | Select a bucket by key with `WithShardKey` in a SQL context |
+| [`DRT-003`](../features/index.md#drt-003) | Read across buckets with `AcrossBuckets` |

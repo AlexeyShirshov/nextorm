@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using Microsoft.Extensions.Logging;
 
@@ -226,12 +227,396 @@ internal static class NormSqlTranslator
         // A component can supply an operand at render time. Closed operands use typed value slots;
         // unusual registry expressions evaluate locally so their bindings cannot cross callers.
         if (!operand.Has<ParameterExpression>())
-            return (QueryCommand)ValueExpressionAccessor.Evaluate(operand, registry, visitor.Logger, subquery: true)!;
+            return ConvertSubqueryOperand(
+                ValueExpressionAccessor.Evaluate(operand, registry, visitor.Logger, subquery: true), operand.Type, visitor);
 
         var parameters = new ReplaceConstantsExpressionVisitor(registry);
         var body = parameters.Visit(operand);
-        var accessor = Expression.Lambda(body, parameters.Params.Select(static pair => pair.Item1)).Compile();
-        return (QueryCommand)accessor.DynamicInvoke(parameters.Params.Select(static pair => pair.Item2).ToArray())!;
+        // Inline the captured values (the CorrelatedQueryExpressionVisitor precedent) so the
+        // unusual registry expression is a closed tree evaluated locally for this caller. The
+        // closed tree is interpreted where its node shapes are plain value reads; shapes the
+        // interpreter does not cover fall back to a statically typed compiled accessor. Neither
+        // route uses the inferring Lambda overload and neither crosses callers through a cache.
+        var inlined = new ReplaceParametersByValueVisitor(parameters.Params).Visit(body);
+        return ConvertSubqueryOperand(EvaluateOperand(inlined), operand.Type, visitor);
+    }
+
+    /// <summary>
+    /// Restores the values captured by <see cref="ReplaceConstantsExpressionVisitor"/> as constants,
+    /// so the resulting tree is closed and can be evaluated for the current caller only.
+    /// </summary>
+    private sealed class ReplaceParametersByValueVisitor(List<(ParameterExpression Parameter, object? Value)> parameters) : ExpressionVisitor
+    {
+        // Parameters declared by a lambda inside the operand keep their binding: replacing their
+        // declaration (or a bound occurrence) with a constant would break the lambda's shape.
+        private readonly HashSet<ParameterExpression> _declared = new(ReferenceEqualityComparer.Instance);
+
+        protected override Expression VisitLambda<TDelegate>(Expression<TDelegate> node)
+        {
+            var added = new List<ParameterExpression>();
+            foreach (var parameter in node.Parameters)
+            {
+                if (_declared.Add(parameter))
+                    added.Add(parameter);
+            }
+
+            var result = base.VisitLambda(node);
+            foreach (var parameter in added)
+                _declared.Remove(parameter);
+            return result;
+        }
+
+        protected override Expression VisitParameter(ParameterExpression node)
+        {
+            if (_declared.Contains(node))
+                return base.VisitParameter(node);
+
+            for (var (i, count) = (0, parameters.Count); i < count; i++)
+            {
+                var (parameter, value) = parameters[i];
+                if (ReferenceEquals(parameter, node))
+                    return Expression.Constant(value, node.Type);
+            }
+
+            return base.VisitParameter(node);
+        }
+    }
+
+    /// <summary>Signals a node shape the closed-operand interpreter does not cover; the caller falls back to a compiled accessor.</summary>
+    private sealed class UnsupportedOperandShapeException : Exception;
+
+    private static object? EvaluateOperand(Expression expression)
+    {
+        try
+        {
+            return InterpretClosed(expression);
+        }
+        catch (UnsupportedOperandShapeException)
+        {
+            return Expression.Lambda<Func<object?>>(Expression.Convert(expression, typeof(object))).Compile()();
+        }
+    }
+
+    /// <summary>
+    /// Interprets a closed operand tree (constants and captured values already inlined) without
+    /// compiling it, so the render-time registry shapes stay usable where dynamic code generation
+    /// is unavailable. Only plain value-read shapes are covered; anything else raises
+    /// <see cref="UnsupportedOperandShapeException"/> and the caller uses the compiled route,
+    /// preserving the previous evaluation semantics for those shapes.
+    /// </summary>
+    private static object? InterpretClosed(Expression node)
+    {
+        switch (node)
+        {
+            case ConstantExpression constant:
+                return constant.Value;
+
+            case DefaultExpression defaultValue:
+                // A value-type default has no plain value read here; the compiled route evaluates it.
+                if (defaultValue.Type.IsValueType && Nullable.GetUnderlyingType(defaultValue.Type) is null)
+                    throw new UnsupportedOperandShapeException();
+                return null;
+
+            case ParameterExpression:
+                throw new UnsupportedOperandShapeException();
+
+            case MemberExpression member:
+            {
+                var target = member.Expression is null ? null : InterpretClosed(member.Expression);
+                return member.Member switch
+                {
+                    FieldInfo field => field.GetValue(target),
+                    PropertyInfo property when property.GetIndexParameters().Length == 0 => property.GetValue(target),
+                    _ => throw new UnsupportedOperandShapeException()
+                };
+            }
+
+            case MethodCallExpression call:
+            {
+                var target = call.Object is null ? null : InterpretClosed(call.Object);
+                var arguments = new object?[call.Arguments.Count];
+                for (var i = 0; i < arguments.Length; i++)
+                    arguments[i] = InterpretClosed(call.Arguments[i]);
+                try
+                {
+                    return call.Method.Invoke(target, arguments);
+                }
+                catch (TargetInvocationException ex) when (ex.InnerException is not null)
+                {
+                    ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                    throw;
+                }
+            }
+
+            case UnaryExpression unary:
+                switch (unary.NodeType)
+                {
+                    case ExpressionType.Convert:
+                    case ExpressionType.ConvertChecked:
+                        if (unary.Method is not null)
+                            throw new UnsupportedOperandShapeException();
+                        return ConvertOperandValue(InterpretClosed(unary.Operand), unary.Type);
+                    case ExpressionType.TypeAs:
+                    {
+                        var value = InterpretClosed(unary.Operand);
+                        return value is not null && unary.Type.IsInstanceOfType(value) ? value : null;
+                    }
+                    case ExpressionType.Not:
+                    {
+                        var operand = InterpretClosed(unary.Operand);
+                        if (operand is null)
+                            throw new UnsupportedOperandShapeException();
+                        return operand is not true;
+                    }
+                    case ExpressionType.Negate:
+                    case ExpressionType.NegateChecked:
+                        return NegateOperandValue(InterpretClosed(unary.Operand), unary.Type);
+                    case ExpressionType.ArrayLength:
+                        return ConvertOperandValue(((Array)InterpretClosed(unary.Operand)!).Length, unary.Type);
+                    default:
+                        throw new UnsupportedOperandShapeException();
+                }
+
+            case BinaryExpression binary:
+                switch (binary.NodeType)
+                {
+                    case ExpressionType.AndAlso:
+                    {
+                        var left = InterpretClosed(binary.Left);
+                        if (left is null)
+                            throw new UnsupportedOperandShapeException();
+                        if (left is not true)
+                            return false;
+                        var right = InterpretClosed(binary.Right);
+                        if (right is null)
+                            throw new UnsupportedOperandShapeException();
+                        return right is true;
+                    }
+                    case ExpressionType.OrElse:
+                    {
+                        var left = InterpretClosed(binary.Left);
+                        if (left is null)
+                            throw new UnsupportedOperandShapeException();
+                        if (left is true)
+                            return true;
+                        var right = InterpretClosed(binary.Right);
+                        if (right is null)
+                            throw new UnsupportedOperandShapeException();
+                        return right is true;
+                    }
+                    case ExpressionType.ArrayIndex:
+                        return ((Array)InterpretClosed(binary.Left)!).GetValue(Convert.ToInt32(InterpretClosed(binary.Right)));
+                    case ExpressionType.Equal:
+                    case ExpressionType.NotEqual:
+                    {
+                        // A user-defined equality operator is not reproduced by object.Equals; keep those on the compiled route.
+                        if (binary.Method is not null)
+                            throw new UnsupportedOperandShapeException();
+                        var equal = Equals(InterpretClosed(binary.Left), InterpretClosed(binary.Right));
+                        return binary.NodeType == ExpressionType.Equal ? equal : !equal;
+                    }
+                    case ExpressionType.Add:
+                    case ExpressionType.AddChecked:
+                    case ExpressionType.Subtract:
+                    case ExpressionType.SubtractChecked:
+                    case ExpressionType.Multiply:
+                    case ExpressionType.MultiplyChecked:
+                    case ExpressionType.Divide:
+                    case ExpressionType.Modulo:
+                        return ArithmeticOperandValue(binary.NodeType, InterpretClosed(binary.Left), InterpretClosed(binary.Right), binary.Type);
+                    default:
+                        throw new UnsupportedOperandShapeException();
+                }
+
+            case ConditionalExpression conditional:
+            {
+                var test = InterpretClosed(conditional.Test);
+                if (test is null)
+                    throw new UnsupportedOperandShapeException();
+                return test is true
+                    ? InterpretClosed(conditional.IfTrue)
+                    : InterpretClosed(conditional.IfFalse);
+            }
+
+            case IndexExpression index:
+            {
+                var target = index.Object is null ? null : InterpretClosed(index.Object);
+                var arguments = new object?[index.Arguments.Count];
+                for (var i = 0; i < arguments.Length; i++)
+                    arguments[i] = InterpretClosed(index.Arguments[i]);
+                if (index.Indexer is not null)
+                    return index.Indexer.GetValue(target, arguments);
+                if (target is Array array && arguments.Length == 1)
+                    return array.GetValue(Convert.ToInt32(arguments[0]));
+                if (target is System.Collections.IList list && arguments.Length == 1)
+                    return list[Convert.ToInt32(arguments[0])];
+                throw new UnsupportedOperandShapeException();
+            }
+
+            case NewExpression creation:
+            {
+                // A parameterless struct construction has no plain value read here; the compiled route evaluates it.
+                if (creation.Constructor is null)
+                    throw new UnsupportedOperandShapeException();
+                var arguments = new object?[creation.Arguments.Count];
+                for (var i = 0; i < arguments.Length; i++)
+                    arguments[i] = InterpretClosed(creation.Arguments[i]);
+                return creation.Constructor.Invoke(arguments);
+            }
+
+            case NewArrayExpression newArray:
+            {
+                var elementType = newArray.Type.GetElementType()!;
+                if (newArray.NodeType == ExpressionType.NewArrayInit)
+                {
+                    var array = Array.CreateInstance(elementType, newArray.Expressions.Count);
+                    for (var i = 0; i < newArray.Expressions.Count; i++)
+                        array.SetValue(InterpretClosed(newArray.Expressions[i]), i);
+                    return array;
+                }
+
+                // Sized array creation without initializers has no plain value read here; the compiled route evaluates it.
+                throw new UnsupportedOperandShapeException();
+            }
+
+            case TypeBinaryExpression typeTest:
+            {
+                var value = InterpretClosed(typeTest.Expression);
+                return typeTest.TypeOperand.IsInstanceOfType(value);
+            }
+
+            default:
+                throw new UnsupportedOperandShapeException();
+        }
+    }
+
+    private static object? ConvertOperandValue(object? value, Type targetType)
+    {
+        if (value is null)
+        {
+            // Unboxing null to a non-nullable value type throws in compiled code; keep that shape on the compiled route.
+            if (targetType.IsValueType && Nullable.GetUnderlyingType(targetType) is null)
+                throw new UnsupportedOperandShapeException();
+            return null;
+        }
+
+        if (targetType.IsInstanceOfType(value))
+            return value;
+
+        var underlying = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (underlying.IsEnum)
+            return Enum.ToObject(underlying, value);
+
+        try
+        {
+            return Convert.ChangeType(value, underlying);
+        }
+        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
+        {
+            throw new UnsupportedOperandShapeException();
+        }
+    }
+
+    private static object? NegateOperandValue(object? value, Type resultType)
+    {
+        if (value is null)
+            throw new UnsupportedOperandShapeException();
+
+        object result = value switch
+        {
+            double d => -d,
+            float f => -(double)f,
+            decimal m => -m,
+            _ => -Convert.ToInt64(value)
+        };
+        return ConvertOperandValue(result, resultType);
+    }
+
+    private static object? ArithmeticOperandValue(ExpressionType kind, object? left, object? right, Type resultType)
+    {
+        if (left is null || right is null)
+            throw new UnsupportedOperandShapeException();
+
+        if (kind is ExpressionType.Add or ExpressionType.AddChecked && left is string leftText && right is string rightText)
+            return ConvertOperandValue(leftText + rightText, resultType);
+
+        object result;
+        if (left is double or float || right is double or float)
+        {
+            var l = Convert.ToDouble(left);
+            var r = Convert.ToDouble(right);
+            result = kind switch
+            {
+                ExpressionType.Add or ExpressionType.AddChecked => l + r,
+                ExpressionType.Subtract or ExpressionType.SubtractChecked => l - r,
+                ExpressionType.Multiply or ExpressionType.MultiplyChecked => l * r,
+                ExpressionType.Divide => l / r,
+                ExpressionType.Modulo => l % r,
+                _ => throw new UnsupportedOperandShapeException()
+            };
+        }
+        else if (left is decimal || right is decimal)
+        {
+            var l = Convert.ToDecimal(left);
+            var r = Convert.ToDecimal(right);
+            result = kind switch
+            {
+                ExpressionType.Add or ExpressionType.AddChecked => l + r,
+                ExpressionType.Subtract or ExpressionType.SubtractChecked => l - r,
+                ExpressionType.Multiply or ExpressionType.MultiplyChecked => l * r,
+                ExpressionType.Divide => l / r,
+                ExpressionType.Modulo => l % r,
+                _ => throw new UnsupportedOperandShapeException()
+            };
+        }
+        else
+        {
+            var l = Convert.ToInt64(left);
+            var r = Convert.ToInt64(right);
+            result = kind switch
+            {
+                ExpressionType.Add or ExpressionType.AddChecked => l + r,
+                ExpressionType.Subtract or ExpressionType.SubtractChecked => l - r,
+                ExpressionType.Multiply or ExpressionType.MultiplyChecked => l * r,
+                ExpressionType.Divide => l / r,
+                ExpressionType.Modulo => l % r,
+                _ => throw new UnsupportedOperandShapeException()
+            };
+        }
+
+        return ConvertOperandValue(result, resultType);
+    }
+
+    /// <summary>
+    /// Resolves an evaluated subquery operand to its command: a <see cref="QueryCommand"/> operand is
+    /// used as-is, while a native <see cref="IQueryable{T}"/> operand (the server-side source overload)
+    /// is exported through its native command, rejecting non-native or different-context queryables
+    /// before any rows are read.
+    /// </summary>
+    private static QueryCommand ConvertSubqueryOperand(object? value, Type operandType, BaseExpressionVisitor visitor)
+    {
+        if (value is QueryCommand command)
+            return command;
+
+        var elementType = GetQueryableElementType(operandType);
+        var expectedContext = (visitor.QueryProvider as QueryCommand)?.DataContext;
+        return NativeQueryableSource.RequireCommand(value!, elementType, expectedContext, "source");
+    }
+
+    private static Type GetQueryableElementType(Type type)
+    {
+        if (type.IsGenericType
+            && (type.GetGenericTypeDefinition() == typeof(IQueryable<>)
+                || type.GetGenericTypeDefinition() == typeof(IOrderedQueryable<>)))
+            return type.GetGenericArguments()[0];
+
+        foreach (var iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IQueryable<>))
+                return iface.GetGenericArguments()[0];
+        }
+
+        throw new ArgumentException("The queryable source must be a native NextORM query of the requested row type.", "source");
     }
 
     private static void TranslateNormSql(BaseExpressionVisitor visitor, MethodCallExpression node)
@@ -315,41 +700,50 @@ internal static class NormSqlTranslator
             || node.Method.Name == nameof(CommonFunctions.not_in)
             || node.Method.Name == nameof(CommonFunctions.inUntyped)
             || node.Method.Name == nameof(ClickHouseFunctions.global_in))
-            && node.Arguments is [Expression parExp, Expression cmdExp] && cmdExp.Type.IsAssignableTo(typeof(QueryCommand)))
+            && node.Arguments is [Expression parExp, Expression cmdExp]
+            && (cmdExp.Type.IsAssignableTo(typeof(QueryCommand)) || InValues.IsQueryableSource(node)))
         {
             var globalIn = node.Method.Name == nameof(ClickHouseFunctions.global_in);
             var negated = node.Method.Name == nameof(CommonFunctions.not_in);
             if (globalIn && !visitor.Dialect.SupportsGlobalPredicates)
                 throw new NotSupportedException("The GLOBAL IN predicate is not supported by this provider.");
 
-            if (!visitor.IsParamMode || negated)
-                visitor.Visit(parExp);
-
-            if (!visitor.IsParamMode)
-                visitor.Builder!.Append(negated ? visitor.Kw(" not in (") : globalIn ? " global in (" : " in (");
-
-            var sqlBuilder = new SqlBuilder(visitor.Options);
-            var sql = sqlBuilder.MakeSelect(ReadSubqueryOperand(visitor, cmdExp));
-
-            if (!visitor.IsParamMode)
+            if (visitor.IsParamMode)
             {
                 if (negated)
-                {
-                    visitor.NeedAliasForColumn = true;
-                    visitor.AppendSql(sql!);
-                    visitor.Builder!.Append(')');
-                }
-                else
-                    visitor.Builder!.Append(sql).Append(')');
+                    visitor.Visit(parExp);
+
+                var parameterSqlBuilder = new SqlBuilder(visitor.Options);
+                parameterSqlBuilder.MakeSelect(ReadSubqueryOperand(visitor, cmdExp));
+                return;
             }
 
+            if (negated)
+                visitor.NeedAliasForColumn = true;
+
+            // Render a scalar subquery-membership predicate in a detached visitor so a dialect without
+            // scalar booleans (T-SQL) can wrap the complete IN expression while retaining both the left
+            // operand's and subquery's parameter occurrences as one transformed fragment.
+            using var inVisitor = new BaseExpressionVisitor(visitor.Options with { Dim = 0 });
+            inVisitor.Visit(parExp);
+            var sqlBuilder = new SqlBuilder(visitor.Options);
+            var sql = sqlBuilder.MakeSelect(ReadSubqueryOperand(visitor, cmdExp));
+            inVisitor.Builder!.Append(
+                negated ? visitor.Kw(" not in (") : globalIn ? " global in (" : visitor.Kw(" in ("));
+            inVisitor.AppendSql(sql!);
+            inVisitor.Builder.Append(')');
+
+            var predicate = inVisitor.ToString();
+            var rendered = visitor.Dialect.MakeBooleanPredicate(predicate, visitor.IsPredicateContext);
+            visitor.AppendTransformed(rendered, predicate, inVisitor.Recorder);
             return;
         }
         else if ((node.Method.Name == nameof(CommonFunctions.@in)
             || node.Method.Name == nameof(CommonFunctions.not_in)
             || node.Method.Name == nameof(ClickHouseFunctions.global_in))
             && node.Arguments is [Expression inColumnExp, Expression inValuesExp]
-            && !inValuesExp.Type.IsAssignableTo(typeof(QueryCommand)))
+            && !inValuesExp.Type.IsAssignableTo(typeof(QueryCommand))
+            && !InValues.IsQueryableSource(node))
         {
             var globalIn = node.Method.Name == nameof(ClickHouseFunctions.global_in);
             if (globalIn && !visitor.Dialect.SupportsGlobalPredicates)
@@ -404,6 +798,12 @@ internal static class NormSqlTranslator
 
             if (countFilter is not null)
             {
+                if (!visitor.IsParamMode) visitor.Builder!.Append('*');
+            }
+            else if (node.Arguments is [ConstantExpression { Value: object?[] { Length: 0 } }])
+            {
+                // The correlated aggregate-terminal rewriter emits the empty params array as a
+                // constant; it is the same count(*) shape as the empty NewArrayInit below.
                 if (!visitor.IsParamMode) visitor.Builder!.Append('*');
             }
             else if (node.Arguments is [NewArrayExpression newArray])//ReadOnlyCollection<Expression> args
@@ -463,7 +863,19 @@ internal static class NormSqlTranslator
                 var argExp = args[i];
                 using var subVisitor = new BaseExpressionVisitor(visitor.Options with { Dim = 0 });
                 subVisitor.Visit(argExp);
-                if (!visitor.IsParamMode) visitor.Builder!.Append(subVisitor.ToString()).Append(", ");
+                if (!visitor.IsParamMode)
+                {
+                    var rendered = subVisitor.ToString();
+                    if (i == 0 && visitor.AggregateLift is { } aggregateLift)
+                    {
+                        // Flatten child parameter fragments before transferring their recorder to the
+                        // statement-level APPLY insertion.
+                        aggregateLift.Capture(rendered, subVisitor.Recorder);
+                        rendered = aggregateLift.ColumnReference;
+                    }
+
+                    visitor.Builder!.Append(rendered).Append(", ");
+                }
             }
 
             if (!visitor.IsParamMode)
@@ -538,17 +950,25 @@ internal static class NormSqlTranslator
             var last = aggregateFilter is null ? args.Count : args.Count - 1;
             for (var (i, cnt) = (0, last); i < cnt; i++)
             {
-                var argExp = args[i];
-                using var subVisitor = new BaseExpressionVisitor(visitor.Options with { Dim = 0 });
-                subVisitor.Visit(argExp);
-                if (!visitor.IsParamMode)
-                {
-                    // The AVG argument policy runs on the rendered argument, so a dialect that has to
-                    // widen an integral argument does it inside the parentheses (after `distinct`)
-                    // rather than around the aggregate result.
-                    var rendered = subVisitor.ToString();
-                    if (IsAverage(node.Method.Name))
-                        renderedAverageArgument = rendered = visitor.Dialect.MakeAverageArgument(rendered, argExp.Type);
+                    var argExp = args[i];
+                    using var subVisitor = new BaseExpressionVisitor(visitor.Options with { Dim = 0 });
+                    subVisitor.Visit(argExp);
+                    if (!visitor.IsParamMode)
+                    {
+                        // The AVG argument policy runs on the rendered argument, so a dialect that has to
+                        // widen an integral argument does it inside the parentheses (after `distinct`)
+                        // rather than around the aggregate result.
+                        var rendered = subVisitor.ToString();
+                        if (i == 0 && visitor.AggregateLift is { } aggregateLift)
+                        {
+                            // The APPLY computes the complete correlated selector once per source row;
+                            // AVG's provider-specific widening remains around the lifted value here.
+                            aggregateLift.Capture(rendered, subVisitor.Recorder);
+                            rendered = aggregateLift.ColumnReference;
+                        }
+
+                        if (IsAverage(node.Method.Name))
+                            renderedAverageArgument = rendered = visitor.Dialect.MakeAverageArgument(rendered, argExp.Type);
                     visitor.Builder!.Append(rendered).Append(", ");
                 }
             }

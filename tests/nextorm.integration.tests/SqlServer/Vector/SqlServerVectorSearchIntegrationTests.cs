@@ -125,6 +125,20 @@ public sealed class SqlServerVectorSearchIntegrationTests(ITestOutputHelper outp
         }
     }
 
+    [Fact]
+    public void VectorDistanceOnSqlServer16_ThrowsVersionReason()
+    {
+        using var context16 = new SqlServer16Context("Server=localhost;Database=master;Trusted_Connection=True");
+        var queryVector = new Vector([1f, 2f, 3f]);
+
+        var act = () => context16.From<VectorSearchProbe>()
+            .Select(row => SqlFunctions.VectorDistance(row.Embedding, queryVector, VectorDistanceMetric.Cosine))
+            .ToList();
+
+        FluentActions.Invoking(act).Should().ThrowExactly<NotSupportedException>()
+            .Which.Message.Should().Contain("requires SQL Server major version 17 or later; declared major version: 16");
+    }
+
     private static List<VectorSearchProbe> CreateRows()
     {
         var rows = new List<VectorSearchProbe>(100)

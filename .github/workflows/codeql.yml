@@ -17,6 +17,19 @@ name: CodeQL
 #     analysis itself (`.github/codeql/codeql-config.yml`).
 #   * Preinstalled toolchains the build never touches (Android SDK, GHC, Swift, Edge) are removed first,
 #     so the runner starts with several more gigabytes of free space.
+#
+# The trigger below is intentionally unfiltered: ruleset "Protect main" requires the
+# `Analyze (csharp)` check, and a workflow skipped by path filtering leaves required checks in
+# Pending forever (the same trap documented in build_test.yml). Filtering happens in the
+# `changes` job instead: when nothing CodeQL reads changed - e.g. the benchmarks bot's
+# `chore(benchmarks): refresh comparison tables` PRs, which touch only `benchmarks/**`,
+# `docs/**` and `readme.md` - `analyze` is skipped, and a skipped job reports Success even
+# when the check is required. A failed diff fails open (the analysis still runs).
+#
+# C# is a standalone job (`analyze-csharp`), not a matrix leg, for the same reason:
+# a skipped matrix job is never expanded, so it would report under the literal name
+# `Analyze (${{ matrix.language }})` and the required `Analyze (csharp)` context would
+# stay `Expected` forever on exactly those table-refresh PRs.
 
 on:
   push:
@@ -39,16 +52,136 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect CodeQL-relevant changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      codeql: ${{ steps.detect.outputs.codeql }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Detect whether CodeQL has anything to analyse
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          fail_open() {
+            echo "::notice::$1 - running CodeQL anyway (fail open)."
+            echo "codeql=true" >> "$GITHUB_OUTPUT"
+          }
+          case "$EVENT_NAME" in
+            schedule|workflow_dispatch)
+              fail_open "Event '$EVENT_NAME' has no diff to filter on"
+              exit 0
+              ;;
+            pull_request)
+              range="${PR_BASE_SHA}...${PR_HEAD_SHA}"
+              ;;
+            push)
+              zero_sha="0000000000000000000000000000000000000000"
+              if [ -z "$PUSH_BEFORE_SHA" ] || [ "$PUSH_BEFORE_SHA" = "$zero_sha" ]; then
+                fail_open "Push has no 'before' commit to diff against"
+                exit 0
+              fi
+              range="${PUSH_BEFORE_SHA}..${GITHUB_SHA}"
+              ;;
+            *)
+              fail_open "Unknown event '$EVENT_NAME'"
+              exit 0
+              ;;
+          esac
+          if ! files="$(git diff --name-only "$range")"; then
+            fail_open "git diff $range failed"
+            exit 0
+          fi
+          relevant=false
+          while IFS= read -r file; do
+            case "$file" in
+              src/*|.github/*|tools/*|Directory.Build.props|Directory.Packages.props|global.json|.config/dotnet-tools.json)
+                echo "::notice::CodeQL-relevant change: $file"
+                relevant=true
+                break
+                ;;
+            esac
+          done <<< "$files"
+          echo "codeql=$relevant" >> "$GITHUB_OUTPUT"
+          if [ "$relevant" = false ]; then
+            echo "::notice::No CodeQL-relevant files changed; skipping analysis."
+          fi
+
+  # Standalone (not a matrix leg) so the required `Analyze (csharp)` context keeps its exact
+  # name when this job is skipped - see the header comment.
+  analyze-csharp:
+    name: Analyze (csharp)
+    needs: changes
+    if: needs.changes.outputs.codeql == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Free disk space
+        run: |
+          set -euo pipefail
+          df -h /
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/share/swift \
+            /opt/microsoft/msedge
+          df -h /
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore local tools
+        run: dotnet tool restore
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: csharp
+          build-mode: manual
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Build the library projects
+        run: |
+          set -euo pipefail
+          for project in src/*/*.csproj; do
+            echo "::group::dotnet build ${project}"
+            dotnet build "${project}" -c Release --nologo
+            echo "::endgroup::"
+          done
+          df -h /
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: "/language:csharp"
+
   analyze:
     name: Analyze (${{ matrix.language }})
+    needs: changes
+    if: needs.changes.outputs.codeql == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - language: csharp
-            build-mode: manual
           - language: actions
             build-mode: none
           - language: python
@@ -70,33 +203,12 @@ jobs:
             /opt/microsoft/msedge
           df -h /
 
-      - name: Setup .NET
-        if: matrix.language == 'csharp'
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          dotnet-version: 11.0.x
-
-      - name: Restore local tools
-        if: matrix.language == 'csharp'
-        run: dotnet tool restore
-
       - name: Initialize CodeQL
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           config-file: ./.github/codeql/codeql-config.yml
-
-      - name: Build the library projects
-        if: matrix.language == 'csharp'
-        run: |
-          set -euo pipefail
-          for project in src/*/*.csproj; do
-            echo "::group::dotnet build ${project}"
-            dotnet build "${project}" -c Release --nologo
-            echo "::endgroup::"
-          done
-          df -h /
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4

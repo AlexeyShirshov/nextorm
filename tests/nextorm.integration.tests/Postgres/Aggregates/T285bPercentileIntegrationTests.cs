@@ -176,6 +176,114 @@ public sealed class T285bPercentilePostgresTests : ProviderTestSuite
             .WithMessage("The percentile_cont function on PostgreSQL requires a floating-point sort expression.");
     }
 
+    [Fact]
+    public void PercentileGenericAlias_ShouldThrowNotSupported()
+    {
+        var act = () => _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.Postgres.percentile(0.5, () => (double?)x.Id) })
+            .First();
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("The percentile function is not supported by PostgreSQL.");
+    }
+
+    [Fact]
+    public void PercentileCont_WithAnIntegerSortExpression_ShouldThrow()
+    {
+        var act = () => _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.Postgres.percentile_cont(0.5, () => x.Id) })
+            .First();
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("The percentile_cont function on PostgreSQL requires a floating-point sort expression.");
+    }
+
+    [Fact]
+    public void PercentileCont_WithARowDependentFraction_ShouldThrow()
+    {
+        var act = () => _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.Postgres.percentile_cont((double)x.Id, () => (double?)x.Id) })
+            .First();
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*must be a constant or a captured scalar*");
+    }
+
+    [Fact]
+    public void PercentileCont_WithAnOutOfRangeFraction_ShouldThrow()
+    {
+        var act = () => _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.Postgres.percentile_cont(1.5, () => (double?)x.Id) })
+            .First();
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Median_WithAFloatSortExpression_ShouldExecute()
+    {
+        CreateTable("(1, 1, 1), (2, 2, 1), (3, 3, 1), (4, 4, 1)");
+        try
+        {
+            var r = Values()
+                .Select(x => new { Median = SqlFunctions.Postgres.median(() => (float?)x.Val) })
+                .First();
+
+            r.Median.Should().Be(2.5);
+        }
+        finally
+        {
+            DropTable();
+        }
+    }
+
+    [Fact]
+    public void GroupingId_OnPostgres_ShouldThrow()
+    {
+        var act = () => _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.SqlServer.grouping_id(x.Id) })
+            .First();
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*grouping_id*not supported*");
+    }
+
+    [Fact]
+    public void UniqAndQuantile_OnPostgres_ShouldThrow()
+    {
+        var uniq = () => _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.ClickHouse.uniq(x.Id) })
+            .First();
+        uniq.Should().Throw<NotSupportedException>()
+            .WithMessage("*uniq*not supported*");
+
+        var quantile = () => _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.ClickHouse.quantile(0.5, x.Id) })
+            .First();
+        quantile.Should().Throw<NotSupportedException>()
+            .WithMessage("*quantile*not supported*");
+    }
+
+    [Fact]
+    public void PercentileCont_WithACapturedFraction_ShouldExecute()
+    {
+        CreateTable("(1, 1, 1), (2, 2, 1), (3, 3, 1), (4, 4, 1)");
+        try
+        {
+            var fraction = 0.5;
+
+            var r = Values()
+                .Select(x => new { V = SqlFunctions.Postgres.percentile_cont(fraction, () => (double?)x.Val) })
+                .First();
+
+            r.V.Should().Be(2.5);
+        }
+        finally
+        {
+            DropTable();
+        }
+    }
+
     /// <summary>The class-owned marker table: an optional value and an optional group key.</summary>
     [SqlTable("t285b_pg_value")]
     public sealed class T285bPgValue

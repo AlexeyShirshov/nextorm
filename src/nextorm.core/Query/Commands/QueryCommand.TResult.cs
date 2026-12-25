@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using System.Linq.Expressions;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
@@ -59,6 +60,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public override void PrepareCommand(bool dontCalculateHash, CancellationToken cancellationToken)
     {
         base.PrepareCommand(dontCalculateHash, cancellationToken);
+
         ResultType = typeof(TResult);
     }
     /// <summary>
@@ -140,6 +142,14 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         [EnumeratorCancellation] CancellationToken cancellationToken,
         params object[] @params)
     {
+        if (CollectionSlotCarrier is IAsyncCollectionSlotCarrier<TResult> carrier)
+        {
+            await foreach (var group in EnumerateBufferedGroupsAsync(carrier, @params, cancellationToken).ConfigureAwait(false))
+                yield return group;
+
+            yield break;
+        }
+
         var preparedCommand = RequireExecutionContext().GetPreparedQueryCommand(this, true, true, cancellationToken);
 
         await using var enumerator = _dataContext.CreateAsyncEnumerator<TResult>(preparedCommand, @params, cancellationToken);
@@ -164,6 +174,14 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     // member to sequential access (see DataContext.GetStreamingRowsQueryCommand).
     private async IAsyncEnumerable<TResult> ToAsyncEnumerableCore([EnumeratorCancellation] CancellationToken cancellationToken, object[] @params)
     {
+        if (CollectionSlotCarrier is IAsyncCollectionSlotCarrier<TResult> carrier)
+        {
+            await foreach (var group in EnumerateBufferedGroupsAsync(carrier, @params, cancellationToken).ConfigureAwait(false))
+                yield return group;
+
+            yield break;
+        }
+
         var dataContext = _dataContext!;
         var preparedCommand = dataContext is DataContext db
             ? db.GetStreamingRowsQueryCommand(this, cancellationToken)
@@ -171,6 +189,17 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
         await foreach (var row in dataContext.GetAsyncEnumerable<TResult>(preparedCommand, cancellationToken, @params).ConfigureAwait(false))
             yield return row;
+    }
+
+    private static async IAsyncEnumerable<TResult> EnumerateBufferedGroupsAsync(
+        IAsyncCollectionSlotCarrier<TResult> carrier, object[] args, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var groups = await carrier.ToListAsync(cancellationToken, args).ConfigureAwait(false);
+        foreach (var group in groups)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return group;
+        }
     }
 
     /// <summary>
@@ -303,7 +332,16 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
     /// <returns>A sequence over the result rows.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<TResult> ToEnumerable(params object[] @params) => RequireExecutionContext().GetEnumerable(RequireExecutionContext().GetPreparedQueryCommand(this, true, true, CancellationToken.None), @params);
+    public IEnumerable<TResult> ToEnumerable(params object[] @params)
+        => CollectionSlotCarrier is CollectionSlotCarrier<TResult> carrier and IBufferedGroupJoinCarrier
+            ? EnumerateBufferedGroups(carrier, @params)
+            : RequireExecutionContext().GetEnumerable(RequireExecutionContext().GetPreparedQueryCommand(this, true, true, CancellationToken.None), @params);
+
+    private static IEnumerable<TResult> EnumerateBufferedGroups(CollectionSlotCarrier<TResult> carrier, object[] args)
+    {
+        foreach (var group in carrier.ToList(args))
+            yield return group;
+    }
     /// <summary>
     /// Evaluates the entity access policies for this query without executing it, through the standard
     /// preparation flow: a cache hit reuses the stored plan's requirements, a cache miss builds and
@@ -356,6 +394,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
     private Task<List<TResult>> ToListAsyncCore(CancellationToken cancellationToken, object[] @params)
     {
+        if (CollectionSlotCarrier is IAsyncCollectionSlotCarrier<TResult> carrier)
+            return carrier.ToListAsync(cancellationToken, @params);
+
         var preparedCommand = PrepareListInvocation(cancellationToken);
         return _dataContext!.ToListAsync(preparedCommand, @params, cancellationToken);
     }
@@ -504,6 +545,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns><c>true</c> if at least one row exists; otherwise <c>false</c>.</returns>
     public bool Any(params ReadOnlySpan<object?> @params)
     {
+        if (IncompatibleCastFailure() is { } failure)
+            throw failure;
+
         if (_dataContext is SourceDataContext source)
             return source.ExecuteScalar(source.PrepareSource<bool>(this, false, CancellationToken.None, exists: true), @params, true);
 
@@ -534,6 +578,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing <c>true</c> if at least one row exists; otherwise <c>false</c>.</returns>
     public async Task<bool> AnyAsync(CancellationToken cancellationToken, params object[] @params)
     {
+        if (IncompatibleCastFailure() is { } failure)
+            throw failure;
+
         if (_dataContext is SourceDataContext source)
             return await source.ExecuteScalar(source.PrepareSource<bool>(this, false, cancellationToken, exists: true),
                 @params, true, cancellationToken).ConfigureAwait(false);
@@ -721,8 +768,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         {
             var sorting = _sorting[i];
             var flipped = sorting.ColumnIndex is int columnIndex
-                ? new Sorting(columnIndex, sorting.NullsPosition)
-                : new Sorting(sorting.SortExpression!, sorting.NullsPosition);
+                ? new Sorting(columnIndex, sorting.NullsPosition, sorting.Comparison)
+                : new Sorting(sorting.SortExpression!, sorting.NullsPosition, sorting.Comparison);
             flipped.Direction = sorting.Direction == OrderDirection.Asc ? OrderDirection.Desc : OrderDirection.Asc;
             // The reversed order must stay logically equivalent: flipping the direction flips which end
             // the NULL group occupies, so an explicit placement swaps too. Default stays Default (the
@@ -853,7 +900,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A new command carrying the added sort.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
     public QueryCommand<TResult> OrderBy(Expression<Func<TResult, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition)
-        => AppendOrdering(orderExp ?? throw new ArgumentNullException(nameof(orderExp)), null, direction, nullsPosition);
+        => AppendOrdering(orderExp ?? throw new ArgumentNullException(nameof(orderExp)), null, direction, nullsPosition, SortComparison.Default);
     /// <summary>
     /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
     /// descending direction and the requested NULL placement.
@@ -888,7 +935,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     {
         if (columnIndex < 1) throw new ArgumentException("Column index must be greater than zero", nameof(columnIndex));
 
-        return AppendOrdering(expression: null, columnIndex, direction, nullsPosition);
+        return AppendOrdering(expression: null, columnIndex, direction, nullsPosition, SortComparison.Default);
     }
     /// <summary>
     /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
@@ -1015,15 +1062,264 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> ThenByDescending(int columnIndex, NullsPosition nullsPosition)
         => OrderByDescending(columnIndex, nullsPosition);
     /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// ascending direction and the requested string comparison.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> OrderBy(Expression<Func<TResult, object?>> orderExp, SortComparison comparison)
+        => OrderBy(orderExp, OrderDirection.Asc, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// given direction and the requested string comparison.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> OrderBy(Expression<Func<TResult, object?>> orderExp, OrderDirection direction, SortComparison comparison)
+        => AppendOrdering(orderExp ?? throw new ArgumentNullException(nameof(orderExp)), null, direction, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// given direction, the requested NULL placement and the requested string comparison.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="nullsPosition">Where SQL <c>NULL</c> values are placed for this key.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member, or <paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
+    public QueryCommand<TResult> OrderBy(Expression<Func<TResult, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
+        => AppendOrdering(orderExp ?? throw new ArgumentNullException(nameof(orderExp)), null, direction, nullsPosition, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// descending direction and the requested string comparison.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public QueryCommand<TResult> OrderByDescending(Expression<Func<TResult, object?>> orderExp, SortComparison comparison)
+        => OrderBy(orderExp, OrderDirection.Desc, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// ascending direction and the requested string comparison.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> OrderBy(int columnIndex, SortComparison comparison)
+        => OrderBy(columnIndex, OrderDirection.Asc, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// given direction and the requested string comparison.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> OrderBy(int columnIndex, OrderDirection direction, SortComparison comparison)
+    {
+        if (columnIndex < 1) throw new ArgumentException("Column index must be greater than zero", nameof(columnIndex));
+
+        return AppendOrdering(expression: null, columnIndex, direction, NullsPosition.Default, comparison);
+    }
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// given direction, the requested NULL placement and the requested string comparison.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="nullsPosition">Where SQL <c>NULL</c> values are placed for this key.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member, or <paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
+    public QueryCommand<TResult> OrderBy(int columnIndex, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
+    {
+        if (columnIndex < 1) throw new ArgumentException("Column index must be greater than zero", nameof(columnIndex));
+
+        return AppendOrdering(expression: null, columnIndex, direction, nullsPosition, comparison);
+    }
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// descending direction and the requested string comparison.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public QueryCommand<TResult> OrderByDescending(int columnIndex, SortComparison comparison)
+        => OrderBy(columnIndex, OrderDirection.Desc, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// ascending direction and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> ThenBy(Expression<Func<TResult, object?>> orderExp, SortComparison comparison)
+        => OrderBy(orderExp, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// given direction and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> ThenBy(Expression<Func<TResult, object?>> orderExp, OrderDirection direction, SortComparison comparison)
+        => OrderBy(orderExp, direction, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// given direction, the requested NULL placement and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="nullsPosition">Where SQL <c>NULL</c> values are placed for this key.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member, or <paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
+    public QueryCommand<TResult> ThenBy(Expression<Func<TResult, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
+        => OrderBy(orderExp, direction, nullsPosition, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// descending direction and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public QueryCommand<TResult> ThenByDescending(Expression<Func<TResult, object?>> orderExp, SortComparison comparison)
+        => OrderByDescending(orderExp, comparison);
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// ascending direction and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> ThenBy(int columnIndex, SortComparison comparison) => OrderBy(columnIndex, comparison);
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// given direction and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> ThenBy(int columnIndex, OrderDirection direction, SortComparison comparison) => OrderBy(columnIndex, direction, comparison);
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// given direction, the requested NULL placement and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="nullsPosition">Where SQL <c>NULL</c> values are placed for this key.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member, or <paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
+    public QueryCommand<TResult> ThenBy(int columnIndex, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
+        => OrderBy(columnIndex, direction, nullsPosition, comparison);
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// descending direction and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public QueryCommand<TResult> ThenByDescending(int columnIndex, SortComparison comparison)
+        => OrderByDescending(columnIndex, comparison);
+    /// <summary>
+    /// Returns a clone keeping only the row whose <paramref name="keySelector"/> value is greatest,
+    /// as a single-row command (empty when this command produces no rows). Keys compare with
+    /// <see cref="Comparer{TKey}.Default"/> semantics, so a <see langword="null"/> key is the
+    /// smallest value and can win only when every key is <see langword="null"/>. Rows tied on the
+    /// greatest key resolve deterministically: first by this command's existing ordering, then by
+    /// the mapped key columns (or the remaining orderable mapped/output members when the result
+    /// type has no key), so an unordered source still yields one pinned winner instead of a
+    /// dialect-dependent row. The in-memory provider keeps the source enumeration order for ties.
+    /// </summary>
+    /// <typeparam name="TKey">The key type compared for the extremum; a tuple or anonymous key compares lexicographically component by component.</typeparam>
+    /// <param name="keySelector">Selects the compared key from each row produced by this command.</param>
+    /// <returns>A single-row clone carrying the extremum ordering.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">
+    /// This command is already paged or is a set operation, a key component is not an orderable
+    /// scalar, or no deterministic tie-break exists for the result type.
+    /// </exception>
+    public QueryCommand<TResult> MaxBy<TKey>(Expression<Func<TResult, TKey>> keySelector)
+        => WithExtremeBy(keySelector, isMax: true);
+
+    /// <summary>
+    /// Returns a clone keeping only the row whose <paramref name="keySelector"/> value is smallest,
+    /// as a single-row command (empty when this command produces no rows). Keys compare with
+    /// <see cref="Comparer{TKey}.Default"/> semantics, so a <see langword="null"/> key is the
+    /// smallest value and wins over every non-<see langword="null"/> key. Ties resolve exactly as
+    /// documented for <see cref="MaxBy{TKey}"/>.
+    /// </summary>
+    /// <typeparam name="TKey">The key type compared for the extremum; a tuple or anonymous key compares lexicographically component by component.</typeparam>
+    /// <param name="keySelector">Selects the compared key from each row produced by this command.</param>
+    /// <returns>A single-row clone carrying the extremum ordering.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">
+    /// This command is already paged or is a set operation, a key component is not an orderable
+    /// scalar, or no deterministic tie-break exists for the result type.
+    /// </exception>
+    public QueryCommand<TResult> MinBy<TKey>(Expression<Func<TResult, TKey>> keySelector)
+        => WithExtremeBy(keySelector, isMax: false);
+
+    internal QueryCommand<TResult> WithExtremeBy(LambdaExpression keySelector, bool isMax)
+    {
+        ArgumentNullException.ThrowIfNull(keySelector);
+        if (!Paging.IsEmpty || Paging.HasWithTies)
+            throw new NotSupportedException(
+                "MaxBy/MinBy cannot be applied to a paged command: the extremum must be taken over the composed source rows, " +
+                "so page the extremal result instead, or wrap the paged command as a derived source before applying MaxBy/MinBy.");
+        if (UnionQuery is not null)
+            throw new NotSupportedException(
+                "MaxBy/MinBy cannot be applied directly to a set-operation command: wrap the combined result as a derived source first.");
+        if (DistinctOn is not null)
+            throw new NotSupportedException(
+                "MaxBy/MinBy cannot be applied directly to a DISTINCT ON command: its leading ordering already picks each row, so wrap the result as a derived source first.");
+
+        var keys = ExtremeBySupport.BuildExtremeSortKeys(keySelector, isMax);
+        var sourceOrdering = ExtremeBySupport.RemoveSortKeysAlreadyPresent(_sorting, keys);
+        var fallback = ExtremeBySupport.BuildFallbackSortKeys<TResult>(_dataContext is InMemoryDataContext);
+        fallback = ExtremeBySupport.RemoveFallbackSortKeysAlreadyPresent(fallback, keys, sourceOrdering);
+        var cmd = new QueryCommand<TResult>(_dataContext, this, forCache: false);
+        cmd._sorting = [.. keys, .. sourceOrdering, .. fallback];
+        CopyTo(cmd, true);
+        cmd.ResetPreparationPreservingFrom();
+        var paging = cmd.Paging;
+        paging.Limit = 1;
+        paging.HasWithTies = false;
+        cmd.Paging = paging;
+        return cmd;
+    }
+    /// <summary>
     /// Appends one sort key to this command's ordering and returns the prepared clone. Shared by the
     /// additive placement overloads and the <c>ThenBy</c> family; the existing <c>OrderBy</c> overloads
     /// keep their own bodies so their behavior is unchanged.
     /// </summary>
-    private QueryCommand<TResult> AppendOrdering(Expression? expression, int? columnIndex, OrderDirection direction, NullsPosition nullsPosition)
+    private QueryCommand<TResult> AppendOrdering(Expression? expression, int? columnIndex, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
     {
         var sorting = expression is not null
-            ? new Sorting(expression, nullsPosition) { Direction = direction }
-            : new Sorting(columnIndex!.Value, nullsPosition) { Direction = direction };
+            ? new Sorting(expression, nullsPosition, comparison) { Direction = direction }
+            : new Sorting(columnIndex!.Value, nullsPosition, comparison) { Direction = direction };
         var cmd = new QueryCommand<TResult>(_dataContext, this, forCache: false);
         cmd._sorting = _sorting is null ? [sorting] : [.. _sorting, sorting];
         CopyTo(cmd, true);
@@ -1079,6 +1375,289 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         cmd.ResetPreparationPreservingFrom();
         cmd.IsDistinct = true;
         return cmd;
+    }
+    /// <summary>
+    /// Returns a new command that keeps exactly the non-NULL elements assignable to
+    /// <typeparamref name="TSelect"/> (<c>Enumerable.OfType</c> semantics), executing through this
+    /// command's SQL shape. Statically decidable filtering is folded into the SQL: a scalar selection
+    /// adds the element <c>IS NOT NULL</c> filter over a derived source, and a statically incompatible
+    /// target selects no rows. A narrowing target (a derived type of this command's element type) is
+    /// refused: the mapping carries no discriminator or subtype-union metadata identifying such rows.
+    /// </summary>
+    /// <typeparam name="TSelect">The type an element must be assignable to in order to be kept.</typeparam>
+    /// <returns>A new command producing <typeparamref name="TSelect"/> rows.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The target is a narrowing selection the current mapping cannot express, the command is not
+    /// bound to a SQL provider, or this selection cannot be folded onto the selection the command
+    /// already carries without hiding a cast failure.
+    /// </exception>
+    public QueryCommand<TSelect> OfType<TSelect>() => TypeSelect<TSelect>(TypeSelectionKind.OfType);
+    /// <summary>
+    /// Returns a new command that converts every element to <typeparamref name="TSelect"/>
+    /// (<c>Enumerable.Cast</c> semantics), executing through this command's SQL shape. A compatible
+    /// element is retained (a NULL element stays NULL when the target accepts it); an incompatible
+    /// element, or a NULL the target cannot represent, fails the enumeration with the CLR cast failure
+    /// instead of being dropped or coerced. A narrowing target (a derived type of this command's
+    /// element type) is refused: the mapping carries no discriminator or subtype-union metadata
+    /// identifying such rows.
+    /// </summary>
+    /// <typeparam name="TSelect">The type every element is converted to.</typeparam>
+    /// <returns>A new command producing <typeparamref name="TSelect"/> rows.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The target is a narrowing selection the current mapping cannot express, the command is not
+    /// bound to a SQL provider, or this selection cannot be folded onto the selection the command
+    /// already carries without hiding the first cast's failure.
+    /// </exception>
+    /// <exception cref="InvalidCastException">An element cannot be cast to <typeparamref name="TSelect"/>.</exception>
+    public QueryCommand<TSelect> Cast<TSelect>() => TypeSelect<TSelect>(TypeSelectionKind.Cast);
+
+    private QueryCommand<TSelect> TypeSelect<TSelect>(TypeSelectionKind kind)
+    {
+        var sourceType = typeof(TResult);
+        var targetType = typeof(TSelect);
+        var operation = kind == TypeSelectionKind.OfType ? "OfType" : "Cast";
+
+        if (_dataContext is not global::NextORM.Core.DataContext)
+        {
+            throw new NotSupportedException(
+                $"NextORM {operation} type selection from '{sourceType}' to '{targetType}' is backed by SQL providers only: " +
+                "this command is not bound to a SQL data context, so no SQL translation of the selection exists.");
+        }
+
+        if (TypeSelectionKind != TypeSelectionKind.None)
+            return TypeSelectChained<TSelect>(kind, operation);
+
+        if (kind == TypeSelectionKind.OfType && sourceType == typeof(object))
+        {
+            // An object-typed element has no derived-source null test of its own (the `element != null`
+            // predicate over an object parameter does not render), but a projection that boxes one
+            // concrete element type — Select(p => (object)p.Name) — materializes rows of that concrete
+            // type, so the selection runs over a command retyped to it. A projection whose element type
+            // the shape cannot determine stays refused: an object-typed conditional/computed projection
+            // does not translate to a derived-source column today (a plain object conditional projection
+            // renders invalid SQL), so neither its element null test nor its per-row assignability can
+            // be folded into the derived source.
+            if (TryGetConcreteProjectionType() is { } concreteType)
+            {
+                var retyped = (QueryCommand)RetypeCommandAsMI.MakeGenericMethod(concreteType).Invoke(this, null)!;
+                return (QueryCommand<TSelect>)OfTypeViaConcreteMI.MakeGenericMethod(concreteType, targetType)
+                    .Invoke(this, [retyped])!;
+            }
+
+            throw new NotSupportedException(
+                $"NextORM OfType type selection from '{sourceType}' to '{targetType}' is not backed over object-typed elements " +
+                "whose concrete projected type the SQL shape does not determine: the shape carries no single concrete element " +
+                "type, and an object-typed conditional projection does not translate to a derived-source column today, " +
+                "so neither the element null test nor per-row assignability can be folded into the derived source. " +
+                "Project the element in its concrete type first (for example Select(p => p.Name), or a homogeneous " +
+                "conditional in its concrete type), then apply OfType.");
+        }
+
+        var wideningOrSame = targetType.IsAssignableFrom(sourceType);
+        var narrowing = !wideningOrSame && sourceType.IsAssignableFrom(targetType);
+
+        // A scalar Cast narrowing (int? -> int, object -> string) needs no mapping fact: the source
+        // rows materialize in the source type and the per-element CLR conversion decides each row.
+        // A narrowing that involves a mapped entity type stays refused below — the mapping cannot
+        // identify derived rows. OfType narrowing stays refused for every pair: skipping elements
+        // needs an SQL-side filter the shape cannot express for a narrowing target.
+        var scalarCastNarrowing = kind == TypeSelectionKind.Cast && narrowing
+            && !IsMappedEntityType(sourceType) && !IsMappedEntityType(targetType);
+
+        if (narrowing && !scalarCastNarrowing)
+        {
+            throw new NotSupportedException(
+                $"NextORM {operation} type selection from '{sourceType}' to '{targetType}' is not expressible over the current mapping: " +
+                $"the mapping for '{sourceType}' carries no discriminator or subtype-union metadata identifying rows of type '{targetType}'. " +
+                $"Query '{targetType}' through its own mapped source, or add discriminator metadata to the mapping.");
+        }
+
+        var incompatible = !wideningOrSame && !scalarCastNarrowing;
+        var shapeSource = this;
+
+        // OfType filtering that is decidable before materialization is folded into SQL over a derived
+        // source: a scalar selection keeps only non-NULL elements, and a statically incompatible target
+        // keeps none. Entity rows are never NULL elements of a mapped source, so a same/widening entity
+        // selection needs no filter; the materializer conversion alone carries its semantics.
+        if (kind == TypeSelectionKind.OfType && (incompatible || CanCarryNullElements(sourceType)))
+        {
+            var derived = _dataContext.From(this);
+            shapeSource = incompatible
+                ? derived.Where(static _ => false).ToCommand()
+                : derived.Where(static (TResult element) => element != null).ToCommand();
+        }
+
+        var cmd = new QueryCommand<TSelect>(_dataContext, shapeSource, forCache: false);
+        shapeSource.CopyTo(cmd, copyAll: true);
+        cmd.ResetPreparationPreservingFrom();
+        cmd.ResultType = targetType;
+        cmd.TypeSelectionKind = kind;
+        cmd.TypeSelectionSourceType = sourceType;
+
+        // A derived wrap moves an upstream ORDER BY inside the subquery, where its order is not
+        // guaranteed; reapply the source ordering on the selection result.
+        if (!ReferenceEquals(shapeSource, this) && Sorting is { Length: > 0 } sorting)
+            cmd.SetSorting(sorting);
+
+        return cmd;
+    }
+
+    // A second type selection folds onto the first only where the folded single selection keeps the
+    // sequential semantics exactly: the SQL filter (if any) was fixed by the first selection, and the
+    // materializer converts source rows straight to the final target. Same-target selections are the
+    // identity; OfType -> Cast keeps the OfType filter and converts each surviving element; OfType ->
+    // OfType keeps the first filter (an incompatible final target selects no rows); Cast -> Cast folds
+    // only when the first cast is widening, so no failure of the first cast can be hidden by the
+    // direct conversion; Cast -> OfType folds likewise only when the first cast is widening (it
+    // cannot fail, so there is no decided failure for the skip to hide), keeping the first filter
+    // shape and selecting no rows for a target the source type is not assignable to. Everything else
+    // is refused with the ordering limitation named, because a single-selection shape cannot express
+    // a skip (or a second conversion) that must run after a cast failure has already been decided.
+    private QueryCommand<TSelect> TypeSelectChained<TSelect>(TypeSelectionKind kind, string operation)
+    {
+        var targetType = typeof(TSelect);
+        var currentType = typeof(TResult);
+        var existingKind = TypeSelectionKind;
+        var existingSource = TypeSelectionSourceType!;
+
+        if (targetType == currentType)
+            return FoldSelection<TSelect>(existingKind, existingSource, this);
+
+        if (existingKind == TypeSelectionKind.OfType && kind == TypeSelectionKind.Cast)
+        {
+            EnsureSelectionExpressible(kind, currentType, targetType, operation);
+            return FoldSelection<TSelect>(TypeSelectionKind.OfType, existingSource, this);
+        }
+
+        if (existingKind == TypeSelectionKind.OfType && kind == TypeSelectionKind.OfType)
+        {
+            EnsureSelectionExpressible(kind, existingSource, targetType, operation);
+            var shapeSource = targetType.IsAssignableFrom(existingSource)
+                ? this
+                : _dataContext!.From(this).Where(static _ => false).ToCommand();
+            return FoldSelection<TSelect>(TypeSelectionKind.OfType, existingSource, shapeSource);
+        }
+
+        if (existingKind == TypeSelectionKind.Cast && kind == TypeSelectionKind.Cast
+            && currentType.IsAssignableFrom(existingSource))
+        {
+            EnsureSelectionExpressible(kind, currentType, targetType, operation);
+            return FoldSelection<TSelect>(TypeSelectionKind.Cast, existingSource, this);
+        }
+
+        if (existingKind == TypeSelectionKind.Cast && kind == TypeSelectionKind.OfType
+            && currentType.IsAssignableFrom(existingSource))
+        {
+            // The first cast is widening, so it cannot fail: there is no decided cast failure for
+            // the OfType skip to hide, and the elements keep their source runtime types. The fold
+            // is therefore an OfType from the original source type (no rows for a target the source
+            // type is not assignable to; a mapped narrowing target keeps its discriminator refusal).
+            EnsureSelectionExpressible(kind, existingSource, targetType, operation);
+            // Run the selection over the original source type (the widening cast is the identity
+            // on runtime values), so the normal OfType shape decides the rows: the SQL NULL filter
+            // for a null-carrying source, and no rows for an incompatible target.
+            var retyped = (QueryCommand)RetypeCommandAsMI.MakeGenericMethod(existingSource).Invoke(this, null)!;
+            return (QueryCommand<TSelect>)OfTypeViaConcreteMI.MakeGenericMethod(existingSource, targetType)
+                .Invoke(this, [retyped])!;
+        }
+
+        if (existingKind == TypeSelectionKind.Cast && kind == TypeSelectionKind.OfType)
+        {
+            throw new NotSupportedException(
+                $"NextORM OfType type selection from '{currentType}' to '{targetType}' cannot be chained onto a Cast selection " +
+                $"('Cast' from '{existingSource}'): an OfType after Cast would have to skip elements the cast already failed on, " +
+                "which the SQL shape cannot express without hiding the cast failure. Apply OfType to the source command, or a single type selection.");
+        }
+
+        throw new NotSupportedException(
+            $"NextORM Cast type selection from '{currentType}' to '{targetType}' cannot be chained onto a narrowing Cast selection " +
+            $"('Cast' from '{existingSource}'): the first cast's failure, including a NULL the target cannot represent, must surface " +
+            "before any second conversion, which a single-selection shape cannot order. Apply a single Cast to the source command.");
+    }
+
+    private void EnsureSelectionExpressible(TypeSelectionKind kind, Type fromType, Type toType, string operation)
+    {
+        var wideningOrSame = toType.IsAssignableFrom(fromType);
+        var narrowing = !wideningOrSame && fromType.IsAssignableFrom(toType);
+        var scalarCastNarrowing = kind == TypeSelectionKind.Cast && narrowing
+            && !IsMappedEntityType(fromType) && !IsMappedEntityType(toType);
+
+        if (narrowing && !scalarCastNarrowing)
+        {
+            throw new NotSupportedException(
+                $"NextORM {operation} type selection from '{fromType}' to '{toType}' is not expressible over the current mapping: " +
+                $"the mapping for '{fromType}' carries no discriminator or subtype-union metadata identifying rows of type '{toType}'. " +
+                $"Query '{toType}' through its own mapped source, or add discriminator metadata to the mapping.");
+        }
+    }
+
+    private QueryCommand<TSelect> FoldSelection<TSelect>(
+        TypeSelectionKind foldedKind, Type foldedSource, QueryCommand<TResult> shapeSource)
+    {
+        var cmd = new QueryCommand<TSelect>(_dataContext, shapeSource, forCache: false);
+        shapeSource.CopyTo(cmd, copyAll: true);
+        cmd.ResetPreparationPreservingFrom();
+        cmd.ResultType = typeof(TSelect);
+        cmd.TypeSelectionKind = foldedKind;
+        cmd.TypeSelectionSourceType = foldedSource;
+
+        if (!ReferenceEquals(shapeSource, this) && Sorting is { Length: > 0 } sorting)
+            cmd.SetSorting(sorting);
+
+        return cmd;
+    }
+
+    /// <summary>
+    /// The concrete element type an object-typed projection boxes, from the projection expression with
+    /// boxing conversions stripped, or <see langword="null"/> when the shape determines no single
+    /// concrete element type.
+    /// </summary>
+    private Type? TryGetConcreteProjectionType()
+    {
+        Expression? body = ProjectionExpression?.Body;
+        while (body is UnaryExpression { NodeType: ExpressionType.Convert } convert)
+            body = convert.Operand;
+
+        return body is not null && body.Type != typeof(object) ? body.Type : null;
+    }
+
+    private QueryCommand<TConcrete> RetypeCommandAs<TConcrete>()
+    {
+        var cmd = new QueryCommand<TConcrete>(_dataContext, this, forCache: false);
+        CopyTo(cmd, copyAll: true);
+        cmd.ResetPreparationPreservingFrom();
+        cmd.ResultType = typeof(TConcrete);
+        cmd.TypeSelectionKind = TypeSelectionKind.None;
+        cmd.TypeSelectionSourceType = null;
+        return cmd;
+    }
+
+    private QueryCommand<TSelect> OfTypeViaConcrete<TConcrete, TSelect>(QueryCommand<TConcrete> source)
+        => source.OfType<TSelect>();
+
+    // Looked up on the closed QueryCommand<object> instantiation: the open-generic MetadataHandle
+    // methods carry generic parameters and cannot be invoked late-bound.
+    private static readonly MethodInfo RetypeCommandAsMI = typeof(QueryCommand<object>)
+        .GetMethod(nameof(RetypeCommandAs), BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    private static readonly MethodInfo OfTypeViaConcreteMI = typeof(QueryCommand<object>)
+        .GetMethod(nameof(OfTypeViaConcrete), BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    // Cache presence alone is not entity-ness: scalar types (int, string, ...) also land in the
+    // process-wide metadata cache when some earlier test read them as a scalar source, and
+    // treating them as mapped entities would refuse every scalar narrowing Cast depending on
+    // test order. A mapped entity is a non-scalar type with registered mapped properties.
+    private static bool IsMappedEntityType(Type type)
+        => !RawMapperFactory.IsScalarType(type)
+           && DataContextCache.Metadata.TryGetValue(type, out var metadata)
+           && metadata.Properties.Count > 0;
+
+    private static bool CanCarryNullElements(Type elementType)
+    {
+        if (Nullable.GetUnderlyingType(elementType) is not null)
+            return true;
+
+        return !elementType.IsValueType && RawMapperFactory.IsScalarType(elementType);
     }
     /// <summary>
     /// Returns a new command carrying statement-level query hints, for example SQL Server
@@ -1541,6 +2120,95 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         if (_dataContext is null)
             throw new InvalidOperationException("This query command is not bound to a data context.");
         return ExceptAll(_dataContext.From<TEntity>().Select(selector));
+    }
+
+    /// <summary>
+    /// Returns a clone of this command prepared to carry a set operation: the clone drops the
+    /// execution-only <c>IgnoreColumns</c> loss and the prepared state, while keeping a typed-CTE
+    /// source stored in <c>_from</c> (resetting preparation would lose it).
+    /// </summary>
+    private QueryCommand<TResult> CloneForSetOperation()
+    {
+        // A keyed operation applied to an already-combined command wraps that command as a derived
+        // source first, so composition stays left-associative: in `(a.Except(b)).UnionBy(c)` the
+        // keyed union combines the rows of `a.Except(b)` with `c`, instead of binding `b` and `c`
+        // as the keyed operands of a flat branch.
+        var operand = UnionQuery is null ? this : WrapCombinedForKeyedOperation();
+        var cmd = (QueryCommand<TResult>)operand.Clone();
+        cmd.IgnoreColumns = operand.IgnoreColumns;
+        var source = cmd._from;
+        cmd.ResetPreparation();
+        cmd._from = source;
+        return cmd;
+    }
+
+    private QueryCommand<TResult> WrapCombinedForKeyedOperation()
+    {
+        if (_dataContext is null)
+            throw new InvalidOperationException(
+                "A keyed set operation applied to a combined command requires a data context to wrap it; wrap the combined command with From(...) first.");
+        return _dataContext.From(this).ToCommand();
+    }
+
+    /// <summary>
+    /// Returns a clone of this command combined with <paramref name="other"/> through a keyed union:
+    /// rows are deduplicated by the key that <paramref name="keySelector"/> computes for each element,
+    /// and the first occurrence of each key wins (left side first, then the right side in encounter
+    /// order). Two rows whose keys are both <see langword="null"/> share one key.
+    /// </summary>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/>.</typeparam>
+    /// <param name="other">The second operand; must project the same element type as this command.</param>
+    /// <param name="keySelector">The key selector applied to elements of both sides; must not be <see langword="null"/>.</param>
+    /// <returns>A new command carrying the keyed union.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="other"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public QueryCommand<TResult> UnionBy<TKey>(QueryCommand<TResult> other, Expression<Func<TResult, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        var cmd = CloneForSetOperation();
+        cmd.SetOperation(other, UnionType.UnionBy, keySelector, keySelector);
+        return cmd;
+    }
+
+    /// <summary>
+    /// Returns a clone of this command combined with the keys of <paramref name="otherKeys"/> through
+    /// a keyed intersect: first-occurrence rows of this command whose key (computed by
+    /// <paramref name="keySelector"/>) appears among <paramref name="otherKeys"/>. Two <see langword="null"/>
+    /// keys match each other.
+    /// </summary>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/> and projected by <paramref name="otherKeys"/>.</typeparam>
+    /// <param name="otherKeys">A command projecting the keys to intersect with; must not be <see langword="null"/>.</param>
+    /// <param name="keySelector">The key selector applied to this command's elements; must not be <see langword="null"/>.</param>
+    /// <returns>A new command carrying the keyed intersect.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="otherKeys"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public QueryCommand<TResult> IntersectBy<TKey>(QueryCommand<TKey> otherKeys, Expression<Func<TResult, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(otherKeys);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        var cmd = CloneForSetOperation();
+        cmd.SetOperation(otherKeys, UnionType.IntersectBy, keySelector, null);
+        return cmd;
+    }
+
+    /// <summary>
+    /// Returns a clone of this command combined with the keys of <paramref name="otherKeys"/> through
+    /// a keyed except: first-occurrence rows of this command whose key (computed by
+    /// <paramref name="keySelector"/>) does not appear among <paramref name="otherKeys"/>. Two
+    /// <see langword="null"/> keys match each other, so a <see langword="null"/> key on the right
+    /// excludes the <see langword="null"/>-keyed rows on the left.
+    /// </summary>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/> and projected by <paramref name="otherKeys"/>.</typeparam>
+    /// <param name="otherKeys">A command projecting the keys to exclude; must not be <see langword="null"/>.</param>
+    /// <param name="keySelector">The key selector applied to this command's elements; must not be <see langword="null"/>.</param>
+    /// <returns>A new command carrying the keyed except.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="otherKeys"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public QueryCommand<TResult> ExceptBy<TKey>(QueryCommand<TKey> otherKeys, Expression<Func<TResult, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(otherKeys);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        var cmd = CloneForSetOperation();
+        cmd.SetOperation(otherKeys, UnionType.ExceptBy, keySelector, null);
+        return cmd;
     }
 
     /// <summary>

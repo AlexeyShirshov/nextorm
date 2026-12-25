@@ -108,10 +108,11 @@ allocations) / **Verification** (exact command). Answer in Russian.
 
 ## Boundaries
 
-- **C# symbols — `roslyn` only, in V2 inside `execute`:**
-  `const r = await tools.roslyn({ action: "refs", target: "NextORM.Core.X.Y" }); return r`;
-  never symbol-grep (`rg`/`grep`/`sed`); batch calls in one `execute`; if it is not in the
-  Code Mode catalog, `search({ query: "roslyn" })` first.
+- **C# navigation — `codegraph` first (semantics verified), in V2 inside `execute`:**
+  `const r = await tools.codegraph.find_references({ symbol: "NextORM.Core.X.Y" }); return r`;
+  never blind symbol-grep (`rg`/`grep`/`sed`); batch calls in one `execute`; if it is not in the
+  Code Mode catalog, `search({ query: "codegraph" })` first. The graph is name-based: confirm
+  overloads, generics and interface dispatch with the build/tests before editing.
 - You may modify code: keep the change minimal, scoped to the hot path, and
   build clean (`dotnet build nextorm.slnx -c Release`, warnings are errors).
 - Stay on the in-memory path; for ADO/plan-cache/SQL-builder issues defer to

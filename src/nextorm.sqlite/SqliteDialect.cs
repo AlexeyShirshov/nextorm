@@ -14,6 +14,30 @@ public sealed class SqliteDialect : SqlDialectBase
     /// <summary>Creates the SQLite dialect.</summary>
     public SqliteDialect() => PlanDialectIdentity.Register(this, typeof(SqliteDialect));
 
+    /// <summary>Renders the SQLite column store type for a mapped property, unwrapping 
+    /// <c>Nullable&lt;T&gt;</c> and enums. This closed map is the single DDL storage-type definition
+    /// for the provider; migration generators delegate here instead of keeping their own copy.</summary>
+    /// <param name="type">The provider (storage) CLR type of the column.</param>
+    /// <returns>The DDL column type name, without nullability decoration.</returns>
+    public override string MakeColumnType(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type.IsEnum)
+            type = Enum.GetUnderlyingType(type);
+        if (type == typeof(byte[]))
+            return "BLOB";
+        if (type == typeof(bool) || type == typeof(byte) || type == typeof(sbyte) || type == typeof(short)
+            || type == typeof(ushort) || type == typeof(int) || type == typeof(uint) || type == typeof(long))
+            return "INTEGER";
+        if (type == typeof(float) || type == typeof(double))
+            return "REAL";
+        if (type == typeof(string) || type == typeof(char) || type == typeof(decimal) || type == typeof(Guid)
+            || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
+            || type == typeof(DateOnly) || type == typeof(TimeOnly))
+            return "TEXT";
+        throw new NotSupportedException($"SQLite Initial has no storage mapping for provider type '{type}'.");
+    }
+
     internal override string TemporaryViewSchema => "temp";
 
     internal override bool IsBatchReadSchemaIsolatedFromTemporarySources(string schema)
@@ -239,9 +263,23 @@ public sealed class SqliteDialect : SqlDialectBase
     public override bool SupportsOrdinalComparison => true;
 
     // SQLite's LIKE is case-insensitive for ASCII no matter the operand's COLLATE, so a byte-order
-    // LIKE cannot be expressed; the case-sensitive ordinal Contains/StartsWith/EndsWith are rejected.
-    /// <summary>SQLite's <c>LIKE</c> cannot be made byte-wise.</summary>
+    // LIKE cannot be expressed; the case-sensitive ordinal Contains/StartsWith/EndsWith therefore
+    // render through instr/substr (MakeOrdinalStringMatch) instead of LIKE, and SupportsOrdinalLike
+    // stays false so no caller silently takes the LIKE route.
+    /// <summary>SQLite's <c>LIKE</c> cannot be made byte-wise; the ordinal forms render through <c>instr</c>/<c>substr</c> instead.</summary>
     public override bool SupportsOrdinalLike => false;
+
+    /// <inheritdoc/>
+    public override string? MakeOrdinalStringMatch(string value, string substring, OrdinalStringMatchKind kind) => kind switch
+    {
+        OrdinalStringMatchKind.Contains => $"instr({value}, {substring}) > 0",
+        OrdinalStringMatchKind.StartsWith => $"instr({value}, {substring}) = 1",
+        // The suffix starting at length(value) - length(substring) + 1. A pattern longer than the
+        // value makes the start 0 or negative, and the shortened suffix can never equal the longer
+        // pattern, so the comparison stays false; a NULL operand propagates SQL NULL.
+        OrdinalStringMatchKind.EndsWith => $"substr({value}, length({value}) - length({substring}) + 1) collate binary = {substring}",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown ordinal string match kind.")
+    };
 
     /// <inheritdoc/>
     public override string MakeOrdinal(string value, bool ignoreCase) =>

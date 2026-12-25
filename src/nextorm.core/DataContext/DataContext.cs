@@ -2983,8 +2983,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             read.ReferencedQueries is not { Count: > 0 };
 
     private BatchPlan RenderVariantBatch(IReadOnlyList<BatchStepSpec> steps, IConnectionManager manager,
-        bool deferredSourcesExpanded = false)
-        => RenderBatch(steps, null, manager, orderedEffects: SupportsOrderedVariantBatch,
+        bool deferredSourcesExpanded = false, bool prepare = false)
+        => RenderBatch(steps, null, manager, prepare: prepare, orderedEffects: SupportsOrderedVariantBatch,
             forceJoinedCommand: VariantBatchUsesJoinedCommand, deferredSourcesExpanded: deferredSourcesExpanded);
 
     private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources,
@@ -3263,7 +3263,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                     {
                         var name = accumulator[p].Name;
                         if (!name.StartsWith(memberPrefix, StringComparison.Ordinal) &&
-                            !name.StartsWith(generatedPrefix, StringComparison.Ordinal))
+                            !name.StartsWith(generatedPrefix, StringComparison.Ordinal) &&
+                            !NormParam.IsName(name))
                             throw new NotSupportedException("A shard read batch cannot rename caller-supplied SQL parameters.");
                     }
                 }
@@ -3310,6 +3311,15 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     internal bool CanBatchShardReads => Dialect.SupportsBatch && _interceptors.QueryInterceptors.Length == 0;
 
     internal BatchPlan? TryRenderShardReadBatch(IReadOnlyList<BatchStepSpec> steps, CancellationToken cancellationToken)
+        => TryRenderShardReadBatchCore(steps, cancellationToken, prepare: false);
+
+    // The prepared variant keeps runtime placeholders (SqlFunctions.Parameter) in the rendered
+    // statements so the caller can bind one positional value set per execution; the ordinary
+    // entry point rejects them above, exactly as before.
+    internal BatchPlan? TryRenderPreparedShardReadBatch(IReadOnlyList<BatchStepSpec> steps, CancellationToken cancellationToken)
+        => TryRenderShardReadBatchCore(steps, cancellationToken, prepare: true);
+
+    private BatchPlan? TryRenderShardReadBatchCore(IReadOnlyList<BatchStepSpec> steps, CancellationToken cancellationToken, bool prepare)
     {
         CheckBatchRawSql(steps, cancellationToken);
         IConnectionManager? manager = null;
@@ -3340,7 +3350,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         BatchPlan plan;
         try
         {
-            plan = RenderVariantBatch(steps, manager);
+            plan = RenderVariantBatch(steps, manager, prepare: prepare);
         }
         catch (NotSupportedException)
         {

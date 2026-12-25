@@ -82,6 +82,14 @@ internal readonly record struct SqlBuildContext
     internal bool ForceProjectionAliases { get; init; }
 
     /// <summary>
+    /// When <see langword="true"/> the render is inside a keyed set operation branch (#510), so a
+    /// whole-element <c>UNION</c> (distinct) branch renders the explicit <c>UNION DISTINCT</c>
+    /// keyword on ClickHouse, which rejects a bare <c>UNION</c> (Code 558). Scoped to keyed
+    /// branches only: standalone whole-element union rendering is unchanged.
+    /// </summary>
+    internal bool RenderExplicitUnionDistinct { get; init; }
+
+    /// <summary>
     /// When <see langword="true"/> the select list being rendered is a boundary that an enclosing query
     /// addresses by column identifier: a derived subquery/derived table body or a CTAS source projection.
     /// Such a boundary must declare the generated output name (see <see cref="SelectExpression.OutputName"/>)
@@ -92,6 +100,16 @@ internal readonly record struct SqlBuildContext
     /// untouched; elsewhere it stays <see langword="false"/>.
     /// </summary>
     internal bool RequireDerivedScalarOutputName { get; init; }
+
+    /// <summary>
+    /// When <see langword="true"/> the select list being rendered is the body of a derived-table
+    /// subquery (<c>from (…) as tN</c>), whose output column names must be unique for the
+    /// enclosing query to address them (SQL Server/MySQL/PostgreSQL reject duplicate derived
+    /// column names). Scoped by a <c>with</c> copy to that one render in
+    /// <see cref="SqlSourceRenderer"/>; top-level statements keep <see langword="false"/> so
+    /// their result column names are unchanged.
+    /// </summary>
+    internal bool IsDerivedSubqueryBody { get; init; }
 
     /// <summary>
     /// Renders the body of a data-modifying CTE whose command is a single-table <c>UPDATE</c> or

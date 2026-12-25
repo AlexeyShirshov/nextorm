@@ -37,6 +37,21 @@ public static class GeneratedEntityMetadata
         ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(factory);
 
+        // The generator tags only factories whose schema comes from TableAttribute.
+        // A manually registered descriptor's Schema remains an explicit mapping.
+        var generated = factory.Method.GetCustomAttribute<System.CodeDom.Compiler.GeneratedCodeAttribute>();
+        if (generated?.Tool == "NextORM.TableAttributeSchema")
+        {
+            var generatedFactory = factory;
+            factory = () =>
+            {
+                var metadata = generatedFactory();
+                if (metadata is EntityMetadata core)
+                    core.MoveDeclaredSchemaToAttribute();
+                return metadata;
+            };
+        }
+
         return Factories.TryAdd(entityType, factory);
     }
 
@@ -130,6 +145,7 @@ public sealed class EntityMetadataDescriptor
                 DecimalPrecision = property.DecimalPrecision,
                 DecimalScale = property.DecimalScale,
                 Collation = property.Collation,
+                DefaultExpression = property.DefaultExpression,
                 Converter = property.Converter,
                 RangeColumns = property.RangeColumns,
             });
@@ -307,6 +323,9 @@ public sealed class EntityPropertyDescriptor
 
     /// <summary>The declared provider-native collation, or <see langword="null"/> for the database default.</summary>
     public string? Collation { get; init; }
+
+    /// <summary>The declared SQL <c>DEFAULT</c> expression text, exactly as supplied, or <see langword="null"/> when no default is declared.</summary>
+    public string? DefaultExpression { get; init; }
 
     /// <summary>The storage unit of a <see cref="System.TimeSpan"/> property, or <see langword="null"/> for the provider's native duration type.</summary>
     public DurationUnit? DurationUnit { get; init; }

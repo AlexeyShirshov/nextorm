@@ -72,6 +72,7 @@ internal static class InMemoryGrouping
             {
                 // count() is emitted as a single empty-array argument for the params array.
                 case NewArrayExpression { Expressions.Count: 0 }:
+                case ConstantExpression { Value: object?[] { Length: 0 } }:
                     break;
                 case NewArrayExpression { Expressions.Count: 1 } array:
                     selectorBody = array.Expressions[0];

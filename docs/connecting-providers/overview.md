@@ -36,20 +36,23 @@ support matrix.
 | Basic CRUD on MongoDB | [`nextorm.mongodb`](mongodb.md) |
 | Read through an existing Valkey Search index | [`nextorm.valkey`](valkey.md) |
 | Read a local CSV file or XLSX worksheet | [`nextorm.file`](file.md) |
-| Read from an OData v4 service | [`nextorm.web`](web.md) |
+| Read from an OData v4 service | [`nextorm.odata`](odata.md) |
 | In-memory queries and tests without a database | [`nextorm`](in-memory.md) |
 
 For optional packages, see [`nextorm.entityframeworkcore`](../advanced/integration-efcore.md)
 for EF Core integration and [`nextorm.extensions`](../advanced/extensions-package.md) for extra query operators.
 
-Use the choice table to select a package. Use the support matrix as a reference when you need to know
-whether a feature has a provider-specific implementation. SQL providers share the query API, but that
-does not mean every feature is supported by every database.
+Use the choice table to select a package. To compare features across all 12 providers, see the
+[feature support matrix](../features/feature-matrix.md). For specific SQL operations and dialect limits,
+see the [detailed support matrix](#support-matrix).
 
 ## Registering a provider
 
-Each SQL provider package adds `UseXxx` extension methods on [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder), and every context also has a
-public constructor that takes a connection string or an existing `DbConnection`:
+Each SQL provider package adds `UseXxx` extension methods on [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder).
+SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, and ClickHouse also accept an existing
+`DbConnection`. For [libSQL](libsql.md#register-the-provider), pass a connection string to `UseLibSql`.
+
+For example, configure a SQLite context with the builder:
 
 ```csharp
 using NextORM.Core;
@@ -113,9 +116,9 @@ refer to SQL concepts that don't apply to this provider.
 | Offset only | `limit -1 offset m` | `limit -1 offset m` | `offset m rows` | `offset m` | `limit 18446744073709551615 offset m` | `limit 18446744073709551615 offset m` | `limit 18446744073709551615 offset m` | `Offset` | `Offset` | in-process skip |
 | Paging without `ORDER BY` | accepted | accepted | injects `order by (select null as anyorder)` | accepted | accepted | accepted | accepted | accepted | allowed without explicit sorting; no snapshot | accepted |
 | Explicit NULL placement (`NullsPosition`) | native `NULLS FIRST`/`NULLS LAST` | `NULLS FIRST`/`NULLS LAST` | portable `CASE` emulation | native | portable `CASE` emulation | portable `CASE` emulation | native | not supported | not supported | honoured in process |
-| `INTERSECT ALL` / `EXCEPT ALL` (`*ALL`) | throws `NotSupportedException` | not supported | throws `NotSupportedException` | supported | throws `NotSupportedException` | supported | supported | not supported | not supported | not applicable |
+| `INTERSECT ALL` / `EXCEPT ALL` (`*ALL`) | throws `NotSupportedException` | not supported | throws `NotSupportedException` | supported | throws `NotSupportedException` | supported | supported | not supported | not supported | over buffered sources |
 | Recursive CTE keyword | `with recursive` | `with recursive` | `with` (plus `option (maxrecursion n)`) | `with recursive` | `with recursive` | `with recursive` | `with` (no recursive CTE support) | not applicable | not applicable | not applicable |
-| Named windows / `GROUPS` / `EXCLUDE` | named window + `GROUPS` + `EXCLUDE` | not supported | throws (no `WINDOW` clause) | named window + `GROUPS` + `EXCLUDE` | named window only | named window only | named window + `GROUPS` | not supported | not supported | not applicable |
+| Named windows / `GROUPS` / `EXCLUDE` | named window + `GROUPS` + `EXCLUDE` | not supported | not enabled by the NextORM provider | named window + `GROUPS` + `EXCLUDE` | named window only | named window only | named window + `GROUPS` | not supported | not supported | not applicable |
 | String concatenation | `\|\|` | `\|\|` | `+` | `\|\|` | `concat(a, b)` | `concat(a, b)` | `concat(a, b)` | not supported | not applicable | not applicable |
 | Boolean literal | `1` / `0` | `1` / `0` | `1` / `0` (via `bit`) | `true` / `false` | `1` / `0` (`true` / `false`) | `1` / `0` (`true` / `false`) | `true` / `false` | not applicable | not applicable | not applicable |
 | `??` (coalesce) | `ifnull(a, b)` | `coalesce(a, b)` | `isnull(a, b)` | `coalesce(a, b)` | `coalesce(a, b)` | `coalesce(a, b)` | `coalesce(a, b)` | not supported | not applicable | not applicable |
@@ -187,7 +190,7 @@ provider-specific. The decision for every known divergence:
 | Row-locking wait modes (`NOWAIT`/`SKIP LOCKED`) | **Unified** | [`ILockRenderer.Render`](xref:NextORM.Core.ILockRenderer.Render(NextORM.Core.LockMode,NextORM.Core.LockWaitMode,NextORM.Core.KeywordCase)) emits each capable provider's native form: PostgreSQL/MySQL/MariaDB append `NOWAIT`/`SKIP LOCKED` (MySQL switches a shared lock to `FOR SHARE`), SQL Server adds `NOWAIT`/`READPAST` to the locking table hint (`READPAST` approximates `SKIP LOCKED`); SQLite/ClickHouse/in-memory reject any row lock. |
 | Raw SQL as a composable `FROM` source | **Unified** | `FromSql` + `SupportsRawSqlSource` on every SQL provider (see [Raw SQL](../guide/14-raw-sql.md#compositing-raw-sql-as-a-from-source)). |
 | Per-query source override levels | **Gated per level** | `MakeQualifiedTableName` plus `SupportsCrossDatabase`/`SupportsLinkedServer`: a provider that cannot express a level rejects `WithDatabase`/`WithServer` with `NotSupportedException` instead of silently dropping the qualifier. Schema/data-table naming and raw `WithTableExpression` are the universal levels on SQL providers. |
-| `INTERSECT ALL`/`EXCEPT ALL` | **Gated** | PostgreSQL and MariaDB support them; SQL Server/SQLite/MySQL reject via `SupportsIntersectExceptAll`. |
+| `INTERSECT ALL`/`EXCEPT ALL` | **Gated** | PostgreSQL, MariaDB, and ClickHouse support these variants in SQL. The in-memory provider evaluates them over buffered sources. |
 | Server-version-gated syntax (`FILTER` on PostgreSQL; `UPDATE ... RETURNING` and the post-11.4 native functions on MariaDB) | **Gated by an explicitly configured version** | The provider carries the server `Version` (`SupportsUpdateReturning` reflects the MariaDB gate). PostgreSQL enables ANSI `FILTER` at 9.4+ and keeps the unset default at ≥9.4 (today's behaviour); MariaDB enables `UPDATE ... RETURNING` only at an explicit 13.0+ and each post-11.4 function only at its own minimum. There is no live server-version probing. PostgreSQL additionally fixes one version per concrete context type for the process lifetime; MariaDB imposes no such guard (each context carries its own dialect and capability predicate). |
 
 The per-feature rows in the [limitations](../advanced/limitations.md) table spell out the resulting
@@ -249,6 +252,15 @@ public class SqliteDataContext : DataContext
 The dialect contract deliberately excludes connection/parameter creation (`CreateConnection`/
 `CreateParam`) and column mapping (`MapColumnExpression`): those live on the context, because they are a
 separate axis from SQL text.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DCX-003`](../features/index.md#dcx-003) | Data source configuration with `DataContextBuilder` |
+| [`DCX-004`](../features/index.md#dcx-004) | Application-supplied `DbConnection` |
 
 ## See also
 

@@ -747,10 +747,11 @@ namespace NextORM.Core;
         public string? current_timezone() => default!;
 
         /// <summary>
-        /// <c>current_timezone_id()</c>: the id of the current time zone. Requires a provider that
-        /// supports it (see <see cref="ISqlDialect.SqlServerFunctions"/>; SQL Server 2016+).
+        /// <c>current_timezone_id()</c>: the id (name) of the current time zone as configured on
+        /// the server. Requires a provider that supports it (see
+        /// <see cref="ISqlDialect.SqlServerFunctions"/>; SQL Server 2016+).
         /// </summary>
-        public int? current_timezone_id() => default!;
+        public string? current_timezone_id() => default!;
 
         /// <summary>
         /// <c>current_transaction_id()</c>: the id of the current transaction (NULL outside a
@@ -1356,7 +1357,7 @@ namespace NextORM.Core;
         ///   </item>
         ///   <item>
         ///     <description>
-        ///       <c>decimal</c> to <c>decimal(38,10)</c>, <c>bool</c> to <c>bit</c>, and
+        ///       <c>decimal</c> to <c>decimal(38,18)</c>, <c>bool</c> to <c>bit</c>, and
         ///       <see cref="Guid"/> to <c>uniqueidentifier</c>.
         ///     </description>
         ///   </item>

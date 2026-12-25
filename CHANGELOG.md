@@ -1,5 +1,323 @@
 # Release notes
 
+## 1.2.3
+
+Nextorm 1.2.3 adds typed write fan-out over shard buckets: a typed
+`UPDATE` and a mixed-bucket insert now run over all or selected
+buckets in one call, returning one result per bucket. It also adds
+opt-in idempotent migrations and EF-bridge nested subqueries, fixes
+Valkey `SelectGroup` materialization and OData filter generation for
+string/numeric comparisons, and expands live provider test coverage
+(#620–#627). Packages target .NET 10 and .NET 11.
+
+### Added
+
+- **Typed UPDATE fan-out across buckets.** `UpdateBuilder<TEntity>.AcrossBuckets()`
+  and `ShardQuery<TEntity>.CreateUpdateBuilder()` return a
+  `ShardUpdateBuilder<TEntity>` that runs the defined update once per
+  bucket and returns the affected-row counts in bucket order
+  (`Buckets` lists the covered buckets; `ToSql()` renders the
+  per-bucket statements without executing them). Buckets that share a
+  physical shard run sequentially on that shard's connection; different
+  shards run in parallel up to the limit. There is no cross-shard
+  atomicity. See [Update rows across buckets](docs/guide/35-sharding-and-horizontal-partitioning.md#update-rows-across-buckets)
+  ([#637](https://github.com/AlexeyShirshov/nextorm/issues/637)).
+- **Mixed-bucket insert in one call.** `InsertBuilder<TEntity>.ValuesAcrossBuckets(rows)`
+  groups the rows by bucket itself, and `InsertAcrossBuckets(...)` /
+  `InsertAcrossBucketsAsync(...)` execute one `INSERT` per bucket and
+  return the total number of inserted rows. See
+  [Insert statement](docs/guide/17-insert-statement.md#sharded-entities)
+  ([#638](https://github.com/AlexeyShirshov/nextorm/issues/638)).
+
+- **Idempotent migrations (opt-in).** PostgreSQL generation can now
+  emit repeat-safe SQL: `GenerateIdempotent` guards nullable-column
+  additions against the catalog, `GenerateIdempotentWithIndex` (with
+  the new `PostgresMigrationIndex`) does the same for one simple
+  index, including a guarded Down for an index-only migration; on
+  MariaDB, `Idempotent = true` supports one restricted initial shape
+  (a single unqualified table with one `int` primary key). Everything
+  outside these slices is refused at generation time instead of
+  emitting unguarded SQL. See
+  [Repeat-safe nullable column additions on PostgreSQL (opt-in)](docs/migrations/model-migrations.md#repeat-safe-nullable-column-additions-on-postgresql-opt-in)
+  ([#530](https://github.com/AlexeyShirshov/nextorm/issues/530)).
+- **EF bridge nested subqueries.** `ToNextOrm` now translates nested
+  `DbSet` queries inside `Where` predicates and ordering keys —
+  `EXISTS`/`IN` subqueries, correlated scalar and aggregate terminals,
+  and captured-collection `Contains` (including nullable and negated
+  forms) — instead of refusing them; shapes outside the supported set
+  still fail closed with a reasoned `NotSupportedException`. See
+  [Nested `DbSet` queries in predicates and ordering](docs/advanced/integration-efcore.md#nested-dbset-queries-in-predicates-and-ordering)
+  ([#572](https://github.com/AlexeyShirshov/nextorm/issues/572)).
+
+### Fixed
+
+- **Valkey `SelectGroup` with a Convert grouping key.** Grouping keys
+  wrapped in an object `Convert` are unwrapped before aggregation, and
+  `FT.AGGREGATE` plain-field outputs are resolved by storage path, so
+  group-key materialization no longer fails
+  ([#645](https://github.com/AlexeyShirshov/nextorm/issues/645),
+  [#646](https://github.com/AlexeyShirshov/nextorm/issues/646)).
+- **OData filter generation for string/numeric comparisons.** `$filter`
+  generation now renders the correct comparisons over string and
+  numeric columns ([#627](https://github.com/AlexeyShirshov/nextorm/issues/627)).
+
+## 1.2.2
+
+Nextorm 1.2.2 is a maintenance release. It fixes MERGE expression
+inserts under active target query filters on PostgreSQL: an
+enforceable `WhenNotMatched().ThenInsert(...)` projection is now
+allowed instead of being rejected, while unsupported projections
+stay refused fail-closed. Packages target .NET 10 and .NET 11.
+
+### Fixed
+
+- **MERGE `ThenInsert` under active target filters.** When every
+  column an active predicate filter reads is assigned by every
+  INSERT branch as a direct same-name source read, the written
+  value equals the source value the pre-execution filter validation
+  already checked, so the insert proceeds with the filter kept on
+  matching. Every other expression-insert shape under an active
+  filter stays refused without writing rows; use `IgnoreFilters()`
+  to opt out explicitly. See
+  [Query filters](docs/advanced/query-filters.md)
+  ([#589](https://github.com/AlexeyShirshov/nextorm/issues/589)).
+
+## 1.2.1
+
+Nextorm 1.2.1 is a maintenance release. It fixes schema handling for
+PostgreSQL table mappings, adds explicit rename hints for
+data-preserving schema migrations, and continues the Native AOT work
+on correlated queries and `JoinInto` pair commands. Packages target
+.NET 10 and .NET 11.
+
+### Fixed
+
+- **PostgreSQL honors `TableAttribute.Schema`.** A schema declared with
+  `[Table("documents", Schema = "reporting")]` is now rendered in
+  generated PostgreSQL queries on both the reflection and
+  source-generated metadata paths
+  ([#576](https://github.com/AlexeyShirshov/nextorm/issues/576)).
+- **PostgreSQL `DELETE` keeps the mapped schema.** An explicitly
+  configured or mapped schema is preserved on the delete target
+  instead of being dropped, so a delete cannot silently address an
+  unqualified shadow table
+  ([#578](https://github.com/AlexeyShirshov/nextorm/issues/578)).
+
+### Added
+
+- **Explicit renames in schema migrations.** `RenameFromAttribute`
+  marks the previous physical name on a mapped property or entity, so
+  an ordinary migration emits a native column or table rename and
+  preserves existing data instead of a drop/add pair. Supported by
+  the PostgreSQL, SQLite, SQL Server, MySQL/MariaDB and ClickHouse
+  migration generators; see
+  [Renaming objects](docs/migrations/model-migrations.md)
+  ([#531](https://github.com/AlexeyShirshov/nextorm/issues/531)).
+
+### Improved
+
+- **Native AOT coverage for correlated queries and `JoinInto`.**
+  Dynamic-code warning sites on the correlated-query and navigation
+  paths are reduced from 20 to 10 per profile, and on the `JoinInto`
+  pair-command and many-to-many paths from 24 to 4; a small number of
+  sites on these paths remain
+  ([#560](https://github.com/AlexeyShirshov/nextorm/issues/560),
+  [#561](https://github.com/AlexeyShirshov/nextorm/issues/561)).
+
+## 1.2.0
+
+Nextorm 1.2.0 adds offline schema migrations from C# models (the
+`nextorm.migrations.design` package and the `nextorm-migrate` tool), a
+LINQPad driver for all six relational providers, native `MaxBy`/`MinBy`,
+keyed set operations, positional `ROW_NUMBER` indexing, repositories as
+native `IQueryable<T>` sources, and startup entity-metadata configuration.
+It also renames the `nextorm.web` package to `nextorm.odata` and removes
+the legacy extreme-row API. Packages target .NET 10 and .NET 11; the
+LINQPad driver targets `net10.0-windows` and `net11.0-windows`.
+
+### Changed
+
+- **Package `nextorm.web` renamed to `nextorm.odata` (breaking).** Replace
+  the `nextorm.web` PackageReference with `nextorm.odata`; the `UseOData`
+  API is unchanged. The OData `$metadata` generator now ships as the
+  separate `nextorm.edm` package (`EdmModelBuilder`,
+  `EdmMetadataGenerator`)
+  ([#470](https://github.com/AlexeyShirshov/nextorm/issues/470)).
+- **Repositories are native `IQueryable<T>` sources (breaking).**
+  `IRepository<TEntity>` now extends `IQueryable<TEntity>`, so LINQ
+  operators run directly on a repository. The sync starter extensions on
+  repositories are removed; query the repository directly with LINQ
+  operators and create DML builders from it with `MakeInsert()` /
+  `MakeUpdate()` / `MakeDelete()`. See
+  [Repositories](docs/guide/37-repositories.md)
+  ([#521](https://github.com/AlexeyShirshov/nextorm/issues/521)).
+- **Legacy extreme-row API removed (breaking).** `SelectWhereMaxOld` and
+  `SelectWhereMinOld`, the `ExtremeRowDescription`,
+  `ExtremeRowRenderColumn` and `ExtremeRowRenderRequest` records,
+  `IExtremeRowRenderer`, and the `ISqlDialect.ExtremeRowRenderer` /
+  `SupportsSelectWhereMinMax` members (including provider overrides) are
+  removed. Use the native `MaxBy`/`MinBy` operators added below
+  ([#509](https://github.com/AlexeyShirshov/nextorm/issues/509)).
+- **Preparation starters removed (breaking).** `PrepareOptions.Streaming`
+  and the `Prepare(PrepareOptions)` overloads are removed; call
+  `PrepareBuffered()` or `PrepareStreaming()` instead.
+- **`PostgresFunctions.crc32` and `crc32c` removed (breaking).**
+  PostgreSQL has no `crc32`/`crc32c` functions, so these helpers were
+  incorrect and are gone.
+- **`nextorm-migrate --check` renamed to `--dry-run` (breaking).** The
+  migrations tool now evaluates pending changes with `--dry-run`
+  ([#527](https://github.com/AlexeyShirshov/nextorm/issues/527)).
+
+### Added
+
+- **Offline schema migrations from C# models.** The new
+  `nextorm.migrations.design` package discovers annotated models
+  (`MigrationModels.Discover`, `MigrationModels.InitializeFromMetadata`)
+  and design-time factories (`IMigrationDesignTimeFactory`), and the new
+  `nextorm.migrations.tool` package provides the `nextorm-migrate` CLI
+  with `--dry-run`, `--snapshot-only` for manual migrations and
+  existing-database baselines, and sharded bucket generation. See
+  [Schema migrations from C# models](docs/migrations/index.md)
+  ([#423](https://github.com/AlexeyShirshov/nextorm/issues/423),
+  [#526](https://github.com/AlexeyShirshov/nextorm/issues/526),
+  [#528](https://github.com/AlexeyShirshov/nextorm/issues/528),
+  [#529](https://github.com/AlexeyShirshov/nextorm/issues/529),
+  [#532](https://github.com/AlexeyShirshov/nextorm/issues/532)).
+- **LINQPad driver for all relational providers.** `Nextorm.LINQPad`
+  offers dynamic and static modes for SQLite, PostgreSQL, SQL Server,
+  MySQL, MariaDB and ClickHouse. See
+  [Explore Nextorm in LINQPad](docs/advanced/linqpad-driver.md)
+  ([#463](https://github.com/AlexeyShirshov/nextorm/issues/463),
+  [#570](https://github.com/AlexeyShirshov/nextorm/issues/570)).
+- **Native `MaxBy`/`MinBy` extremum by key.** `MaxBy`/`MinBy` on
+  `EntityBuilder<T>` and `QueryCommand<TResult>`, mapped by the native
+  LINQ provider (`MaxByOrDefault`/`MinByOrDefault`)
+  ([#509](https://github.com/AlexeyShirshov/nextorm/issues/509)).
+- **Keyed set operations.** `ExceptBy`, `UnionBy` and `IntersectBy` on
+  builders and query commands, with matching LINQ provider operators
+  ([#510](https://github.com/AlexeyShirshov/nextorm/issues/510)).
+- **Positional numbering over queries.** `Index()` yields `IndexedRow<T>`
+  rows numbered with `ROW_NUMBER`; `SelectIndexed` and `WhereIndexed`
+  expose the same numbering in projections and predicates
+  ([#511](https://github.com/AlexeyShirshov/nextorm/issues/511)).
+- **Startup entity-metadata configuration.**
+  `EntityMetadataStartup.Register(...)` and
+  `EntityMetadataStartup.Register<TEntity>(...)` configure metadata (with
+  `EntityMetadataCandidateBuilder`) process-wide before the first context
+  caches it; `EntityMetadataModels.Discover`/`Initialize` initialize
+  metadata from assemblies or explicit model types
+  ([#520](https://github.com/AlexeyShirshov/nextorm/issues/520),
+  [#528](https://github.com/AlexeyShirshov/nextorm/issues/528)).
+- **Insert/merge from `IQueryable` sources.** `InsertBuilder.Values`
+  accepts an `IQueryable<TSource>` source and `MergeBuilder.Using`
+  accepts an `IQueryable<TEntity>` source
+  ([#521](https://github.com/AlexeyShirshov/nextorm/issues/521)).
+
+### Fixed
+
+- **Native AOT residual warnings resolved.** The packages no longer emit
+  the residual trim/dynamic-code warnings on the covered paths:
+  PostgreSQL single- and multi-range materialization, range accessors,
+  junction link metadata, mapper selection conversion, and aggregate
+  terminals ([#454](https://github.com/AlexeyShirshov/nextorm/issues/454)).
+
+[Changes since 1.1.6](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.6...v1.2.0)
+
+## 1.1.6
+
+Nextorm 1.1.6 adds a native LINQ provider, prepared fan-out of
+`AcrossBuckets()` queries, engine `OfType`/`Cast` type selection, per-query
+ordinal string ordering, SQLite ordinal search translation, and declared
+column `DEFAULT` expressions in the mapping contract. Packages target
+.NET 10 and .NET 11.
+
+### Changed
+
+- **`SqlServerFunctions.current_timezone_id()` now returns `string?`
+  (breaking).** T-SQL `CURRENT_TIMEZONE_ID()` returns the time zone name, so
+  the helper is no longer declared `int?`; update code that reads it as an
+  integer ([#503](https://github.com/AlexeyShirshov/nextorm/issues/503)).
+
+### Added
+
+- **Native LINQ provider.** Call `AsQueryable()` on a mapped builder and query
+  through standard `Queryable` operators: `Where`, `Select`, `Distinct`,
+  `OrderBy`/`ThenBy` (both directions), `Skip`/`Take` (including `Range`),
+  `Count`/`LongCount`, `First`/`Single` and ordered `Last`/`ElementAt`
+  families, joins and grouping (`GroupJoin`, `SelectMany`, `DefaultIfEmpty`),
+  and `CountBy`/`DistinctBy`. Enumeration executes a NextORM query command;
+  unsupported shapes are refused instead of falling back to LINQ to Objects.
+  `LoadWith` relations and direct collection slots are honored through the
+  provider. See [Project through `IQueryable`](docs/guide/02-projections.md)
+  ([#20](https://github.com/AlexeyShirshov/nextorm/issues/20),
+  [#515](https://github.com/AlexeyShirshov/nextorm/issues/515)).
+- **Prepared `AcrossBuckets` fan-out.** `PrepareBuffered()` freezes the query
+  shape and the ordered bucket set; execute the handle through any context
+  with a compatible provider and equivalent mapping. `ToArray`, `Any`,
+  `Count`, `First`/`Single`, and `AsAsyncEnumerable` run per bucket, in sync
+  and async forms. See
+  [Prepare the fan-out once and reuse it](docs/guide/35-sharding-and-horizontal-partitioning.md)
+  ([#513](https://github.com/AlexeyShirshov/nextorm/issues/513)).
+- **`OfType`/`Cast` type selection on the engine.** `OfType<TResult>()` and
+  `Cast<TResult>()` on builders and `QueryCommand<TResult>` (with native LINQ
+  `Queryable.OfType`/`Queryable.Cast` mapping onto them) reinterpret the
+  statically declared element type: same-type and widening selections execute
+  through the source query, `OfType` keeps exactly the non-NULL assignable
+  elements, and `Cast` keeps NULLs for targets that accept them. Narrowing to
+  a derived type is refused because the mapping carries no
+  discriminator metadata. See
+  [Select with `OfType`/`Cast`](docs/guide/32-inheritance-and-derived-entities.md)
+  ([#514](https://github.com/AlexeyShirshov/nextorm/issues/514)).
+- **Per-query ordinal string comparison for ordering.**
+  `OrderBy`/`ThenBy` (and descending/index/window forms) accept
+  `SortComparison.Ordinal` or `SortComparison.OrdinalIgnoreCase` per key,
+  independent of the column collation; providers without ordinal support
+  refuse an explicit comparison instead of ignoring it. See
+  [String comparison for ordering keys](docs/guide/06-sorting-and-paging.md)
+  ([#500](https://github.com/AlexeyShirshov/nextorm/issues/500)).
+- **SQLite ordinal search translation.** Case-sensitive ordinal
+  `Contains`/`StartsWith`/`EndsWith` with `StringComparison.Ordinal` now
+  translate through `instr`/`substr` instead of being rejected, and stay
+  case-sensitive with `%`, `_`, and `\` treated literally. See
+  [String functions](docs/scalar-functions/01-string-functions.md)
+  ([#499](https://github.com/AlexeyShirshov/nextorm/issues/499)).
+- **Declared column `DEFAULT` expressions in mapping metadata.**
+  `[ColumnDefault("...")]` or fluent `.ColumnDefault("...")` records the
+  declared SQL default as `IPropertyMetadata.DefaultExpression` (`null` when
+  undeclared, so explicit `DEFAULT NULL` stays distinguishable). Nextorm
+  generates no DDL and insert behavior is unchanged. See
+  [Insert statement](docs/guide/17-insert-statement.md)
+  ([#516](https://github.com/AlexeyShirshov/nextorm/issues/516)).
+
+### Fixed
+
+- **`Except` over bound untyped queries with `@in` in an operand.** The right
+  operand now renders against its own registry, so a `Where` with an `@in`
+  subquery no longer fails with a null reference
+  ([#498](https://github.com/AlexeyShirshov/nextorm/issues/498)).
+- **Correlated `CrossJoin` re-preparation on a used context (SQLite).**
+  Re-preparing a correlated `CrossJoin` over `json_each` on an already-used
+  context no longer fails
+  ([#501](https://github.com/AlexeyShirshov/nextorm/issues/501)).
+- **PostgreSQL bare single-column APPLY projections are refused at SQL build**
+  instead of rendering invalid SQL for an unbindable projection
+  ([#504](https://github.com/AlexeyShirshov/nextorm/issues/504)).
+- **Nested captured members in `SelectGroup` keys are refused at
+  preparation** in the extensions package, instead of failing at execution
+  with an unbound parameter
+  ([#505](https://github.com/AlexeyShirshov/nextorm/issues/505)).
+- **Captured delegate invocation in projections is refused at preparation**,
+  instead of binding an unbound parameter
+  ([#506](https://github.com/AlexeyShirshov/nextorm/issues/506)).
+- **Row-dependent `DateTime` constructors in projections now translate**
+  instead of rendering invalid SQL
+  ([#507](https://github.com/AlexeyShirshov/nextorm/issues/507)).
+- **ARRAY JOIN form on File/Web providers is refused at execution** instead
+  of silently executing without expansion
+  ([#512](https://github.com/AlexeyShirshov/nextorm/issues/512)).
+
+[Changes since 1.1.5](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.5...v1.1.6)
+
 ## 1.1.5
 
 Nextorm 1.1.5 replaces interceptor-based entity access authorization with
@@ -101,7 +419,7 @@ Packages target .NET 10 and .NET 11.
   ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)).
 - **OData v4 queries.** Use `WebContext` to read mapped entity sets and send
   filters, projections, paging, navigation expansions, and search to the
-  service. See [Query an OData service](docs/guide/40-odata-queries.md)
+  service. See [Query an OData service](docs/guide/40-odata.md)
   ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
 - **PostgreSQL insert conflict handling.** Call `OnConflictDoNothing()` on
   `InsertBuilder` with a `VALUES` or `SELECT` source. `Returning()` yields

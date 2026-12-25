@@ -64,6 +64,14 @@ var builder = new DataContextBuilder()
 Logging behaves the same across every provider; only the connection type differs. See
 [Connections: provider differences](01-connections.md#provider-differences).
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DOB-001`](../features/index.md#dob-001) | Log executed SQL commands |
+
 ## See also
 
 * [Telemetry](06-telemetry.md)

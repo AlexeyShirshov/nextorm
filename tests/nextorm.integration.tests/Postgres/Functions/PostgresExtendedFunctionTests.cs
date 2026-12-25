@@ -109,4 +109,60 @@ public sealed class PostgresExtendedFunctionTests : ProviderTestSuite
         r.IsEmpty.Should().BeTrue();
         r.Date.Should().NotBeNull();
     }
+
+    [Fact]
+    public void Char_ShouldRenderChrOnPostgres()
+    {
+        var r = _sut.SimpleEntity
+            .Where(x => x.Id == 1)
+            .Select(x => new
+            {
+                Letter = SqlFunctions.Sql.@char(65),
+                Digit = SqlFunctions.Sql.@char(48)
+            })
+            .First();
+
+        r.Letter.Should().Be("A");
+        r.Digit.Should().Be("0");
+    }
+
+    [Fact]
+    public void ArrayReverse_OnPostgres_ShouldThrow()
+    {
+        var act = () => _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.Postgres.array_reverse(new[] { 1, 2, 3 }) })
+            .ToList();
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*array_reverse*not supported*");
+    }
+
+    [Fact]
+    public void ArraySort_OnPostgres17_ShouldThrow()
+    {
+        var versionNum = _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.Postgres.current_setting("server_version_num") })
+            .First().V;
+        var major = int.Parse(versionNum!) / 10000;
+        Assert.SkipUnless(major < 18, "array_sort is a PostgreSQL 18+ function.");
+
+        var act = () => _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.Postgres.array_sort(new[] { 3, 1, 2 }) })
+            .ToList();
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*array_sort*not supported*");
+    }
+
+    [Fact]
+    public void ArrayShuffle_ShouldReturnAPermutation()
+    {
+        var r = _sut.SimpleEntity
+            .Where(x => x.Id == 1)
+            .Select(x => new { V = SqlFunctions.Postgres.array_shuffle(new[] { 1, 2, 3 }) })
+            .First();
+
+        r.V.Should().HaveCount(3);
+        r.V.OrderBy(v => v).Should().Equal(1, 2, 3);
+    }
 }

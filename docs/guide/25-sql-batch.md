@@ -836,6 +836,14 @@ longer in the source table. SQL Server supplies those values through `deleted`.
 * Only prepared `CreateBatchBuilder()` result queries accept `SqlFunctions.Parameter` runtime placeholders. Captured values can be bound in steps that support parameters. In a managed-view `ExecuteVariantBatch`, the `CreateView` definition cannot use bound parameters, but a subsequent `Read` can. `Raw` does not bind parameters.
 * Direct terminal calls assemble the batch plan each time. `Prepare()` assembles it once.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DCM-004`](../features/index.md#dcm-004) | SQL batch of read queries (`Batch`) |
+
 ## See also
 
 - [Materializing a query into a table](20-create-table-as.md)

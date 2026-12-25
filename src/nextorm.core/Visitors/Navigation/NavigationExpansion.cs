@@ -130,6 +130,119 @@ internal static class NavigationExpansion
         return null;
     }
 
+    /// <summary>
+    /// Walks a projected expression and reports the first navigation scalar that is materialized without
+    /// a nullable lift or coalesce. A nullable <c>Convert</c> and the left side of a <c>Coalesce</c> are
+    /// treated as compensated, so the supported lifted and coalesced forms are not rejected.
+    /// </summary>
+    private sealed class NavigationNullabilityVisitor(IReadOnlyDictionary<ParameterExpression, string> paths) : ExpressionVisitor
+    {
+        private int _compensated;
+
+        internal string? Path { get; private set; }
+
+        internal string? Member { get; private set; }
+
+        protected override Expression VisitUnary(UnaryExpression node)
+        {
+            if (node.NodeType == ExpressionType.Convert && Nullable.GetUnderlyingType(node.Type) is not null)
+            {
+                _compensated++;
+                Visit(node.Operand);
+                _compensated--;
+                return node;
+            }
+
+            return base.VisitUnary(node);
+        }
+
+        protected override Expression VisitBinary(BinaryExpression node)
+        {
+            if (node.NodeType == ExpressionType.Coalesce)
+            {
+                _compensated++;
+                Visit(node.Left);
+                _compensated--;
+                Visit(node.Right);
+                return node;
+            }
+
+            // A null test over a navigation scalar is compensated by the test itself: the
+            // generated presence predicate (BuildPresence) null-tests the joined key through
+            // an object conversion, so the member under the test is not an uncompensated
+            // scalar projection (the adapter Count/LongCount shapes consume exactly it).
+            if (node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
+                && (TypeFacts.IsNullLiteral(node.Left) || TypeFacts.IsNullLiteral(node.Right)))
+            {
+                var operand = TypeFacts.IsNullLiteral(node.Left) ? node.Right : node.Left;
+                var literal = TypeFacts.IsNullLiteral(node.Left) ? node.Left : node.Right;
+                _compensated++;
+                Visit(operand);
+                _compensated--;
+                Visit(literal);
+                return node;
+            }
+
+            return base.VisitBinary(node);
+        }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            if (Path is null
+                && _compensated == 0
+                && node.Expression is ParameterExpression parameter
+                && paths.TryGetValue(parameter, out var path)
+                && node.Type.IsValueType
+                && Nullable.GetUnderlyingType(node.Type) is null)
+            {
+                Path = path;
+                Member = node.Member.Name;
+                return node;
+            }
+
+            return base.VisitMember(node);
+        }
+    }
+
+    /// <summary>
+    /// Fails closed when a projection materializes an unlifted non-nullable value scalar read through a
+    /// reference navigation (#148-B A7): an absent principal yields SQL <c>NULL</c>, which the non-nullable
+    /// result type cannot represent, so the silent column-default (or a raw reader error) is replaced with
+    /// a diagnostic that names the navigation path and the result type. A nullable lift
+    /// (<c>(int?)nav.Age</c>), a coalesce (<c>... ?? 0</c>) and a bool predicate projection are permitted.
+    /// (Ported from main onto the HEAD fused preparation; called from PrepareColumns.)
+    /// </summary>
+    internal static void ValidateProjectionNullability(QueryCommand cmd, SelectExpression[]? selectList)
+    {
+        var paths = cmd.NavigationPaths;
+        if (paths is not { Count: > 0 } || selectList is null)
+            return;
+
+        for (var i = 0; i < selectList.Length; i++)
+        {
+            var column = selectList[i];
+            if (column.ProjectionItem is not null
+                || column.Nullable
+                || column.Expression is null
+                || !column.PropertyType.IsValueType
+                // A bool projection is a null-compensated predicate (SQL NULL -> false), so a navigation
+                // scalar underneath it is not materialized as the scalar itself.
+                || column.PropertyType == typeof(bool))
+                continue;
+
+            var visitor = new NavigationNullabilityVisitor(paths);
+            visitor.Visit(column.Expression);
+            if (visitor.Path is null)
+                continue;
+
+            throw new QueryPreparationException(
+                $"The navigation scalar '{visitor.Path}.{visitor.Member}' is projected as the non-nullable type " +
+                $"'{column.PropertyType}', but an absent principal yields SQL NULL, which cannot be stored in that type. " +
+                $"Project it as a nullable value (for example '(int?)navigation.{visitor.Member}') or provide an explicit " +
+                $"default (for example 'navigation.{visitor.Member} ?? 0').");
+        }
+    }
+
     /// <summary>Per-preparation expansion state: the join registry and the collision set.</summary>
     internal sealed class ExpansionState
     {
@@ -285,6 +398,12 @@ internal static class NavigationExpansion
                         : Expression.AndAlso(joinCondition, equality);
                 }
 
+                // Retained inferring Lambda: the delegate Func<leftType, rightType, bool> is
+                // built from two run-time types and cannot be named statically, and the
+                // join-condition consumers read the declared Parameters directly
+                // (SqlSourceRenderer.MakeJoin entity-type/alias scope, InjectJoinFilters
+                // filter receivers) — an object-typed declared-parameter variant loses the
+                // left-side alias qualification (counterproven pre-freeze, Step 6).
                 var condition = Expression.Lambda(joinCondition!, leftParameter, rightParameter);
 
                 var from = _command.DataContext?.GetFrom(hop.RelatedType, null)
@@ -330,12 +449,23 @@ internal static class NavigationExpansion
                 if (outerRegistry is not null)
                     key = OuterReference.Create(outerRegistry, key);
 
-                var nullableType = key.Type.IsValueType && Nullable.GetUnderlyingType(key.Type) is null
-                    ? typeof(Nullable<>).MakeGenericType(key.Type)
-                    : key.Type;
-
-                Expression left = key.Type == nullableType ? key : Expression.Convert(key, nullableType);
-                var nullConstant = Expression.Constant(null, nullableType);
+                // The presence predicate is SQL-only (this pass never runs for the in-memory
+                // provider), so a non-nullable value key is null-tested through an object
+                // conversion instead of a run-time Nullable<T> closing: the SQL translators
+                // recognise the object null constant and render the member unchanged as an
+                // IS [NOT] NULL test, for every key type, with no dynamic generic closing.
+                Expression left;
+                ConstantExpression nullConstant;
+                if (key.Type.IsValueType && Nullable.GetUnderlyingType(key.Type) is null)
+                {
+                    left = Expression.Convert(key, typeof(object));
+                    nullConstant = Expression.Constant(null, typeof(object));
+                }
+                else
+                {
+                    left = key;
+                    nullConstant = Expression.Constant(null, key.Type);
+                }
 
                 var test = isNull ? Expression.Equal(left, nullConstant) : Expression.NotEqual(left, nullConstant);
                 presence = presence is null ? test : Expression.AndAlso(presence, test);
@@ -512,12 +642,23 @@ internal static class NavigationExpansion
         /// <summary>Builds <c>operand IS NULL OR expression</c> so an absent principal qualifies.</summary>
         internal static Expression CompensateAbsent(Expression expression, Expression operand)
         {
+            // SQL-only, like BuildPresence: a non-nullable value operand is null-tested
+            // through an object conversion instead of a run-time Nullable<T> closing; the
+            // SQL translators render the member unchanged as IS NULL for every operand type.
             Expression nullable = operand;
+            ConstantExpression nullConstant;
             if (operand.Type.IsValueType && Nullable.GetUnderlyingType(operand.Type) is null)
-                nullable = Expression.Convert(operand, typeof(Nullable<>).MakeGenericType(operand.Type));
+            {
+                nullable = Expression.Convert(operand, typeof(object));
+                nullConstant = Expression.Constant(null, typeof(object));
+            }
+            else
+            {
+                nullConstant = Expression.Constant(null, nullable.Type);
+            }
 
             return Expression.OrElse(
-                Expression.Equal(nullable, Expression.Constant(null, nullable.Type)),
+                Expression.Equal(nullable, nullConstant),
                 expression);
         }
 

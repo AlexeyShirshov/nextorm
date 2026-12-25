@@ -2,7 +2,9 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using NextORM.Core;
+using NextORM.Extensions;
 using Valkey.Glide;
 using static Valkey.Glide.ConnectionConfiguration;
 using Xunit;
@@ -222,6 +224,70 @@ public sealed class LiveSearchTests
         filtered.Should().BeEmpty();
     }
 
+    // PEX-001-VALKEY (live): SelectGroup infers the Sequence key and FT.AGGREGATE counts each group.
+    [Fact]
+    public async Task SelectGroupCountUsesServerReduction()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await SearchFixture.Create(false, token, sortableSequence: true);
+
+        var rows = await fixture.Context.From<SortedDocument>()
+            .SelectGroup(doc => new { doc.Sequence, Total = SqlFunctions.Sql.count() }).ToListAsync(token);
+
+        rows.OrderBy(row => row.Sequence).Should().Equal(
+            new { Sequence = 10L, Total = 1 },
+            new { Sequence = 20L, Total = 1 },
+            new { Sequence = 30L, Total = 1 });
+    }
+
+    // PEX-002-VALKEY (live): SelectGroupHaving FILTERs the server-side reduction.
+    [Fact]
+    public async Task SelectGroupHavingCountFilterUsesServerReduction()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await SearchFixture.Create(false, token, sortableSequence: true);
+
+        var passing = await fixture.Context.From<SortedDocument>()
+            .SelectGroupHaving(doc => new { doc.Sequence, Rows = SqlFunctions.Sql.count() },
+                result => result.Rows > 0).ToListAsync(token);
+        passing.Should().HaveCount(3);
+        passing.Select(row => row.Sequence).OrderBy(sequence => sequence).Should().Equal(10L, 20L, 30L);
+
+        var failing = await fixture.Context.From<SortedDocument>()
+            .SelectGroupHaving(doc => new { doc.Sequence, Rows = SqlFunctions.Sql.count() },
+                result => result.Rows > 1).ToListAsync(token);
+        failing.Should().BeEmpty("every seeded Sequence group has exactly one row");
+    }
+
+    // DCX-002-VALKEY (live): the public ValkeyDataContext(GlideClient, ownsClient) ctor registered
+    // as a scoped IDataContext factory resolves one instance per scope, executes against the live
+    // server, and is disposed with its scope (the externally owned client survives for the next scope).
+    // The generic core path AddNextOrmContext<ValkeyDataContext>() cannot construct this context:
+    // its only public ctor additionally requires an unregisterable bool parameter (probe-verified, #626 n3).
+    [Fact]
+    public async Task Dcx002_DiRegistrationResolvesValkeyContextScoped()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await SearchFixture.Create(false, token, sortableSequence: true);
+        var services = new ServiceCollection();
+        services.AddSingleton(fixture.Client);
+        services.AddScoped<IDataContext>(sp => new ValkeyDataContext(sp.GetRequiredService<GlideClient>(), ownsClient: false));
+        using var provider = services.BuildServiceProvider();
+        var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        context.Should().NotBeNull();
+        scope.ServiceProvider.GetRequiredService<IDataContext>().Should().BeSameAs(context);
+        fixture.ConfigureSortedDocument((ValkeyDataContext)context);
+        context.From<SortedDocument>().Count().Should().Be(3);
+        scope.Dispose();
+        FluentActions.Invoking(() => context.From<SortedDocument>().Count()).Should().Throw<ObjectDisposedException>();
+        using var scope2 = provider.CreateScope();
+        var context2 = scope2.ServiceProvider.GetRequiredService<IDataContext>();
+        context2.Should().NotBeSameAs(context);
+        fixture.ConfigureSortedDocument((ValkeyDataContext)context2);
+        context2.From<SortedDocument>().Count().Should().Be(3);
+    }
+
     public sealed class DocumentWithStoredVector
     {
         public string Title { get; set; } = "";
@@ -288,6 +354,17 @@ public sealed class LiveSearchTests
         private bool _indexCreated;
 
         public ValkeyDataContext Context { get; } = new(client, ownsClient: false);
+
+        internal GlideClient Client => client;
+
+        internal void ConfigureSortedDocument(ValkeyDataContext context) =>
+            context.From<SortedDocument>(config =>
+            {
+                config.HasValkeyIndex(Index, ValkeyStorageKind.Hash, ValkeyKeyMode.StoredField);
+                config.Property(doc => doc.Key).Key().HasValkeyField("title_idx", TitlePath, ValkeyFieldKind.Text);
+                config.Property(doc => doc.Sequence).HasValkeyField("sequence_idx", SequencePath,
+                    ValkeyFieldKind.Numeric, sortable: true);
+            });
 
         internal static async Task<SearchFixture> Create(
             bool json, CancellationToken token, bool includeAmounts = false, bool sortableSequence = false,

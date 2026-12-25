@@ -10,6 +10,7 @@ namespace NextORM.Postgres;
 public class PostgresDialect : SqlDialectBase
 {
     internal override string TemporaryViewSchema => "pg_temp";
+    internal override bool UsesTableAttributeSchemaInFrom => true;
 
     // Session-local relation schemas and their pg_temp alias use the reserved pg_ prefix.
     internal override bool IsBatchReadSchemaIsolatedFromTemporarySources(string schema)
@@ -22,6 +23,8 @@ public class PostgresDialect : SqlDialectBase
     internal override bool RecreateParameterizedBatchCommandsOnReuse => true;
 
     internal override bool SupportsBoundedDelete => true;
+
+    internal override bool UsesMappedSchemaForDefaultDelete => true;
 
     internal override bool SupportsWindowNullTreatment => _version is { Major: >= 19 };
     internal override bool SupportsTemporalRandom => _version is { Major: >= 19 };
@@ -221,6 +224,32 @@ public class PostgresDialect : SqlDialectBase
 
     /// <inheritdoc/>
     public override string MakeBool(bool v) => v ? "true" : "false";
+
+    /// <summary>Renders the PostgreSQL column store type for a mapped property, unwrapping 
+    /// <c>Nullable&lt;T&gt;</c> and enums. This closed map is the single DDL storage-type definition
+    /// for the provider; migration generators delegate here instead of keeping their own copy.</summary>
+    /// <param name="type">The provider (storage) CLR type of the column.</param>
+    /// <returns>The DDL column type name, without nullability decoration.</returns>
+    public override string MakeColumnType(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type.IsEnum)
+            type = Enum.GetUnderlyingType(type);
+        if (type == typeof(byte[])) return "bytea";
+        if (type == typeof(bool)) return "boolean";
+        if (type == typeof(short) || type == typeof(byte) || type == typeof(sbyte)) return "smallint";
+        if (type == typeof(int) || type == typeof(ushort)) return "integer";
+        if (type == typeof(long) || type == typeof(uint)) return "bigint";
+        if (type == typeof(float)) return "real";
+        if (type == typeof(double)) return "double precision";
+        if (type == typeof(decimal)) return "numeric";
+        if (type == typeof(string) || type == typeof(char)) return "text";
+        if (type == typeof(Guid)) return "uuid";
+        if (type == typeof(DateOnly)) return "date";
+        if (type == typeof(TimeOnly)) return "time without time zone";
+        if (type == typeof(DateTimeOffset)) return "timestamp with time zone";
+        throw new NotSupportedException($"PostgreSQL Initial has no storage mapping for provider type '{type}'.");
+    }
 
     /// <summary>PostgreSQL's text type is <c>text</c>, its duration type is <c>interval</c>, a <see cref="Range{T}"/> maps to the native range type selected by its bound type and a <see cref="Range{T}"/> array maps to the matching multirange.</summary>
     /// <param name="type">The CLR type to name.</param>

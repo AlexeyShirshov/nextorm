@@ -436,7 +436,12 @@ parameter.
 
 ## `IN` and `Contains`
 
-`SqlFunctions.Sql.@in` takes a column plus a `QueryCommand<T>`, an `IEnumerable<T>` or a `params T[]`:
+`SqlFunctions.Sql.@in` takes a column plus a `QueryCommand<T>`, a native `IQueryable<T>`
+(including a repository), an `IEnumerable<T>` or a `params T[]`: the static type of the
+source decides the route — a queryable becomes a SQL subquery with no extra standalone
+`SELECT` for the source, while a collection becomes a client-side value list. The same
+object typed as `IEnumerable<T>` (for example via `AsEnumerable()`, which itself fetches
+no rows) stays on the client-side route; there is no runtime promotion between them:
 
 ```csharp
 var values = new long[] { 1, 3, 10 };
@@ -720,6 +725,14 @@ array is bound as one parameter; see [Arrays](../scalar-functions/06-arrays.md#a
 
 Continue with [projections](02-projections.md) to choose which fields the query returns, or see
 [joins](04-joins.md) to combine rows from related tables.
+
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QCC-001`](../features/index.md#qcc-001) | `Where` filter that compares a property to a value |
 
 ## See also
 

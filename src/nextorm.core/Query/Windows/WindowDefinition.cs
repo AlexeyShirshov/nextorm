@@ -9,9 +9,15 @@ namespace NextORM.Core;
 public sealed class NamedWindowOrderKey
 {
     internal NamedWindowOrderKey(LambdaExpression expression, OrderDirection direction)
+        : this(expression, direction, SortComparison.Default)
+    {
+    }
+
+    internal NamedWindowOrderKey(LambdaExpression expression, OrderDirection direction, SortComparison comparison)
     {
         Expression = expression;
         Direction = direction;
+        Comparison = Sorting.ValidateComparison(comparison);
     }
 
     /// <summary>The key expression (a lambda over the query's entity parameter).</summary>
@@ -19,6 +25,9 @@ public sealed class NamedWindowOrderKey
 
     /// <summary>Ascending or descending.</summary>
     public OrderDirection Direction { get; }
+
+    /// <summary>The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</summary>
+    public SortComparison Comparison { get; }
 }
 
 /// <summary>

@@ -266,6 +266,25 @@ public sealed partial class MergeBuilder<TEntity>
         return Using(source.ToCommand());
     }
 
+    /// <summary>
+    /// Uses a native NextORM queryable as the server-side query source
+    /// (<c>MERGE ... USING (&lt;select&gt;) AS source</c>), including a directly supplied repository.
+    /// The queryable is fed to the existing full-<c>MERGE</c> query-source route without enumeration or
+    /// an extra standalone <c>SELECT</c>; the full-<c>MERGE</c> vs key-upsert restrictions, source and
+    /// target filters and permission checks of the <see cref="Using(QueryCommand{TEntity})"/> route are
+    /// preserved. Only the full-<c>MERGE</c> branch form is supported for a query source.
+    /// </summary>
+    /// <param name="source">The native queryable supplying the source rows.</param>
+    /// <returns>This builder, for chaining.</returns>
+    /// <exception cref="ArgumentException">The source is not a native NextORM query, or belongs to a different data context.</exception>
+    /// <exception cref="InvalidOperationException">The source was already specified.</exception>
+    [OverloadResolutionPriority(1)]
+    public MergeBuilder<TEntity> Using(IQueryable<TEntity> source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return Using(NativeQueryableSource.RequireCommand(source, _dataContext, nameof(source)));
+    }
+
     /// <summary>Uses a server-side query command as the source rows.</summary>
     /// <param name="source">The entity query command supplying the source rows.</param>
     /// <returns>This builder, for chaining.</returns>
@@ -908,16 +927,77 @@ public sealed partial class MergeBuilder<TEntity>
 
     /// <summary>
     /// Fail-closed guard for an expression INSERT under an active target filter that the statement cannot
-    /// prove in one statement (§7.1): the user must opt out explicitly with <c>IgnoreFilters</c>.
+    /// prove in one statement (§7.1): the user must opt out explicitly with <c>IgnoreFilters</c>. An
+    /// enforceable projection is allowed instead (#589): on the full-MERGE branch form, when every column
+    /// an active predicate filter reads is assigned by every INSERT branch as a direct same-name source
+    /// read, the written value equals the source value the pre-execution validation
+    /// (<see cref="ValidateFilters"/>) already checked against the filter, and the filter stays in the
+    /// MERGE <c>ON</c>. Every other shape keeps the frozen refusal.
     /// </summary>
-    /// <exception cref="NotSupportedException">An active relevant target filter is in effect.</exception>
+    /// <exception cref="NotSupportedException">An active relevant target filter is in effect and the expression INSERT is not enforceable.</exception>
     private void EnsureAssignmentFilterSupported()
     {
         if (!HasExpressionInsert() || _filterScope.All)
             return;
 
-        if (QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataContext).Count > 0)
-            throw new NotSupportedException("MERGE expression INSERT with active target filters is not supported. Use IgnoreFilters() explicitly.");
+        var filters = QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataContext);
+        if (filters.Count == 0)
+            return;
+
+        if (IsEnforceableExpressionInsert(filters))
+            return;
+
+        throw new NotSupportedException("MERGE expression INSERT with active target filters is not supported. Use IgnoreFilters() explicitly.");
+    }
+
+    /// <summary>
+    /// Whether the expression INSERT in effect can be enforced against the active target filters: the
+    /// full-MERGE branch form on a provider that renders a general <c>MERGE</c>, every active filter a
+    /// predicate filter, and every mapped column any filter reads assigned by every INSERT branch as a
+    /// direct same-name source read. Decided from metadata and expression shapes only, before any
+    /// connection or source read.
+    /// </summary>
+    /// <param name="filters">The active target filters.</param>
+    /// <returns>Whether the projection is enforceable.</returns>
+    private bool IsEnforceableExpressionInsert(IReadOnlyList<IQueryFilterMetadata> filters)
+    {
+        if (_branches.Count == 0 || _keyInsertAssignments is not null)
+            return false;
+
+        if (_dataContext is not DataContext database || !database.Dialect.SupportsMergeStatement)
+            return false;
+
+        var filterColumns = new List<IPropertyMetadata>();
+        foreach (var filter in filters)
+        {
+            if (filter.Lambda is not { Parameters.Count: >= 1 } lambda)
+                return false;
+
+            var reader = new FilterColumnReader(lambda.Parameters[0], _metadata);
+            reader.Visit(lambda.Body);
+            if (reader.Unresolved)
+                return false;
+
+            filterColumns.AddRange(reader.Columns);
+        }
+
+        foreach (var branch in _branches)
+        {
+            if (branch.Action != MergeActionKind.Insert || branch.Assignments is null)
+                continue;
+
+            foreach (var column in filterColumns)
+            {
+                var assignment = branch.Assignments.Find(column);
+                if (assignment is null
+                    || !branch.Assignments.IsDirectRoleRead(assignment.Value, MergeAssignmentRole.Source, column))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Whether any full-MERGE branch carries explicit assignments.</summary>
@@ -995,5 +1075,49 @@ public sealed partial class MergeBuilder<TEntity>
     {
         public required IPropertyMetadata Property { get; init; }
         public List<InsertValue> Values { get; } = [];
+    }
+
+    /// <summary>
+    /// Collects the mapped columns a filter lambda reads off its entity parameter, resolved by member
+    /// name against the target metadata. A read that does not resolve to a mapped property (a field, an
+    /// unmapped member) marks the filter unresolved, so the projection stays fail-closed.
+    /// </summary>
+    private sealed class FilterColumnReader(ParameterExpression entityParameter, IEntityMetadata metadata) : ExpressionVisitor
+    {
+        /// <summary>The mapped columns the filter reads.</summary>
+        public List<IPropertyMetadata> Columns { get; } = [];
+
+        /// <summary>Whether a read on the entity parameter did not resolve to a mapped property.</summary>
+        public bool Unresolved { get; private set; }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            if (node.Expression == entityParameter)
+            {
+                if (node.Member is PropertyInfo property)
+                {
+                    IPropertyMetadata? mapped = null;
+                    foreach (var candidate in metadata.Properties)
+                    {
+                        if (candidate.PropertyInfo.Name == property.Name)
+                        {
+                            mapped = candidate;
+                            break;
+                        }
+                    }
+
+                    if (mapped is null)
+                        Unresolved = true;
+                    else if (!Columns.Contains(mapped))
+                        Columns.Add(mapped);
+                }
+                else
+                {
+                    Unresolved = true;
+                }
+            }
+
+            return base.VisitMember(node);
+        }
     }
 }

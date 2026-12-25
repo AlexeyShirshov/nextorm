@@ -2,12 +2,12 @@
 
 Здесь можно выбрать генератор, настроить вывод или уточнить, как обновлять модели после изменения
 схемы. [`Nextorm.Scaffold`](https://www.nuget.org/packages/Nextorm.Scaffold) — инструмент .NET
-для Linux x64. Версия `1.0.0` требует glibc 2.38 или новее. Инструмент не входит в NuGet-пакет
+для Linux x64. Текущие сборки требуют glibc 2.38 или новее. Инструмент не входит в NuGet-пакет
 `nextorm.extensions` с операторами запросов.
 Команда инструмента — `dotnet-nextorm scaffold`. Установка и первый запрос описаны в руководстве
 [Генерация моделей из существующей базы данных](../getting-started/05-existing-database.md).
 Внутренний проект `Nextorm.Scaffolding` находится в
-[репозитории `nextorm.extensions`](https://github.com/AlexeyShirshov/nextorm.extensions).
+[репозитории `nextorm.extensions`](https://github.com/AlexeyShirshov/nextorm.extensions). Офлайн-миграции из модели описаны на странице [Миграции схемы из C# моделей](../migrations/index.md).
 
 ## Поддерживаемые базы данных
 

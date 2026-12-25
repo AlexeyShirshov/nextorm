@@ -629,6 +629,28 @@ internal static class StringFunctionTranslator
         var value = hasComparison
             ? visitor.VisitToStringSuppressingColumnCollation(node.Object)
             : visitor.VisitToString(node.Object);
+
+        // A case-sensitive ordinal match on a provider whose LIKE cannot be made byte-wise (SQLite)
+        // renders through the dialect's non-LIKE hook over the MakeOrdinal-normalised operands and the
+        // raw substring (not the %-wrapped LIKE pattern, so %, _ and \ stay literal); only a provider
+        // without the hook keeps the rejection.
+        if (hasComparison && !ignoreCase && !visitor.Dialect.SupportsOrdinalLike)
+        {
+            var ordinalValue = visitor.Dialect.MakeOrdinal(value, ignoreCase: false);
+            var ordinalSubstring = visitor.Dialect.MakeOrdinal(
+                visitor.VisitToStringSuppressingColumnCollation(args[0]), ignoreCase: false);
+            var ordinalPredicate = visitor.Dialect.MakeOrdinalStringMatch(
+                ordinalValue, ordinalSubstring, ToOrdinalStringMatchKind(position));
+
+            if (ordinalPredicate is not null)
+            {
+                visitor.Builder!.Append(visitor.Dialect.MakeBooleanPredicate(ordinalPredicate, visitor.IsPredicateContext));
+                return true;
+            }
+
+            throw new NotSupportedException("A case-sensitive ordinal Contains/StartsWith/EndsWith cannot be expressed by this provider; use the collation-based overload or StringComparison.OrdinalIgnoreCase.");
+        }
+
         var pattern = BuildLikePattern(visitor, args[0], position, out var escaped);
 
         visitor.Builder!.Append(RenderStringLike(visitor, value, pattern, escaped, hasComparison, ignoreCase));
@@ -640,8 +662,8 @@ internal static class StringFunctionTranslator
     {
         if (ordinal)
         {
-            if (!ignoreCase && !visitor.Dialect.SupportsOrdinalLike)
-                throw new NotSupportedException("A case-sensitive ordinal Contains/StartsWith/EndsWith cannot be expressed by this provider; use the collation-based overload or StringComparison.OrdinalIgnoreCase.");
+            // The left operand's collation governs the LIKE comparison; for a case-insensitive ordinal
+            // match both sides are case-folded instead.
             value = visitor.Dialect.MakeOrdinal(value, ignoreCase);
             if (ignoreCase)
                 pattern = $"lower({pattern})";
@@ -653,6 +675,14 @@ internal static class StringFunctionTranslator
     internal static (string Prefix, string Suffix) LikeAffixes(LikePosition position)
         => (position is LikePosition.Contains or LikePosition.EndsWith ? "%" : "",
             position is LikePosition.Contains or LikePosition.StartsWith ? "%" : "");
+
+    private static OrdinalStringMatchKind ToOrdinalStringMatchKind(LikePosition position) => position switch
+    {
+        LikePosition.Contains => OrdinalStringMatchKind.Contains,
+        LikePosition.StartsWith => OrdinalStringMatchKind.StartsWith,
+        LikePosition.EndsWith => OrdinalStringMatchKind.EndsWith,
+        _ => throw new ArgumentOutOfRangeException(nameof(position), position, "Unknown LIKE position.")
+    };
 
     private static bool TryTranslateIsNullOrEmpty(BaseExpressionVisitor visitor, MethodCallExpression node)
     {

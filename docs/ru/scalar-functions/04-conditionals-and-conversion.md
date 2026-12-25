@@ -313,3 +313,11 @@ compile-time масштаб, а `accurate_cast_*` поставлен как дв
 `BigInteger`, 96-битная мантисса `System.Decimal` и типы `Interval*`, существующие только в
 ClickHouse соответственно). См.
 [ClickHouse-specific SQL › Неподдерживаемые функции](../guide/provider-specific-sql/clickhouse.md#неподдерживаемые-функции).
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`QCC-002`](../features/index.md#qcc-002) | Фильтр с `??` над nullable-свойством |

@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.OData;
+using NextORM.ClickHouse;
 using EntityMappingVariant = NextORM.Core.MappingVariant;
 
 namespace NextORM.Core.Tests.WebProvider;
@@ -748,6 +749,26 @@ public sealed class WebContextTests(ITestOutputHelper output)
     {
         public BudgetChild() => BudgetProbe.Value?.Create();
         public int Id { get; set; }
+    }
+
+    [Fact]
+    public async Task ArrayJoinFormIsRefusedAtExecution()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var source = context.From<Order>();
+        var token = TestContext.Current.CancellationToken;
+
+        var arrayJoin = () => source.ArrayJoin(r => new[] { r.Key }).Select(r => r.Key)
+            .ToListAsync(token);
+        var leftArrayJoin = () => source.LeftArrayJoin(r => new[] { r.Key }).Select(r => r.Key)
+            .ToListAsync(token);
+
+        (await arrayJoin.Should().ThrowAsync<NotSupportedException>()).Which.Message
+            .Should().StartWith("This read-only provider does not support the requested query shape");
+        (await leftArrayJoin.Should().ThrowAsync<NotSupportedException>()).Which.Message
+            .Should().StartWith("This read-only provider does not support the requested query shape");
+        service.Reads.Should().BeEmpty();
     }
 
     private static CapturedRead Single(ODataService service, string path)

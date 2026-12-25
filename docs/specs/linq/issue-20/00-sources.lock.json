@@ -1,0 +1,582 @@
+{
+  "schema_version": 1,
+  "environment": {
+    "sdk_version": "11.0.100",
+    "ref_pack_version": "10.0.12",
+    "tfm": "net10.0",
+    "resolved_assemblies": [
+      {
+        "assembly_identity": "System.Linq, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a",
+        "path": "/home/alex/.dotnet/packs/Microsoft.NETCore.App.Ref/10.0.12/ref/net10.0/System.Linq.dll",
+        "sha256": "9cb73d57c035503bdc70fdc422dee5bf4f9de97b812cd0dcb379d652c6f91205"
+      },
+      {
+        "assembly_identity": "System.Linq.Queryable, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a",
+        "path": "/home/alex/.dotnet/packs/Microsoft.NETCore.App.Ref/10.0.12/ref/net10.0/System.Linq.Queryable.dll",
+        "sha256": "5baf83b98f103d9304eac427c4296c9dd501d320b7b5495ed8ede892aaf1076d"
+      },
+      {
+        "assembly_identity": "Microsoft.EntityFrameworkCore, Version=10.0.12.0, Culture=neutral, PublicKeyToken=adb9793829ddae60",
+        "path": "/home/alex/.nuget/packages/microsoft.entityframeworkcore/10.0.12/lib/net10.0/Microsoft.EntityFrameworkCore.dll",
+        "sha256": "f5b1703d608e241314952b2ede8dcdd1b8d8adda8c91a13cb7e6b1007414cef4"
+      },
+      {
+        "assembly_identity": "Microsoft.EntityFrameworkCore.Relational, Version=10.0.12.0, Culture=neutral, PublicKeyToken=adb9793829ddae60",
+        "path": "/home/alex/.nuget/packages/microsoft.entityframeworkcore.relational/10.0.12/lib/net10.0/Microsoft.EntityFrameworkCore.Relational.dll",
+        "sha256": "a1e4f36208650b15b75a4b01a5821d61d5be417ac2e86ec3c65e2560a87e0d7d"
+      },
+      {
+        "assembly_identity": "linq2db, Version=6.5.1.0, Culture=neutral, PublicKeyToken=e41013125f9e410a",
+        "path": "/home/alex/.nuget/packages/linq2db/6.5.1/lib/net10.0/linq2db.dll",
+        "sha256": "c4ad66721b594ad16b08b7de97584df6e3cffa4ab2a751a5b144124486830a75"
+      },
+      {
+        "assembly_identity": "Microsoft.EntityFrameworkCore.Sqlite, Version=10.0.12.0, Culture=neutral, PublicKeyToken=adb9793829ddae60",
+        "path": "/home/alex/.nuget/packages/microsoft.entityframeworkcore.sqlite.core/10.0.12/lib/net10.0/Microsoft.EntityFrameworkCore.Sqlite.dll",
+        "sha256": "69683d0960188b56da3d5b69db14e2255f073d355aa6da333d6916303aa1fa33"
+      },
+      {
+        "assembly_identity": "Microsoft.EntityFrameworkCore.SqlServer, Version=10.0.12.0, Culture=neutral, PublicKeyToken=adb9793829ddae60",
+        "path": "/home/alex/.nuget/packages/microsoft.entityframeworkcore.sqlserver/10.0.12/lib/net10.0/Microsoft.EntityFrameworkCore.SqlServer.dll",
+        "sha256": "ed9f7738bcd41d986b542ada36b8cb9df074c07d54be7d3dacc189d3969f948f"
+      },
+      {
+        "assembly_identity": "Npgsql.EntityFrameworkCore.PostgreSQL, Version=10.0.3.0, Culture=neutral, PublicKeyToken=5d8b90d52f46fda7",
+        "path": "/home/alex/.nuget/packages/npgsql.entityframeworkcore.postgresql/10.0.3/lib/net10.0/Npgsql.EntityFrameworkCore.PostgreSQL.dll",
+        "sha256": "94fcf66e8e953fdb02c40c72ca89821dd5eed5324d4c0f12a7219ea8cd3d5a5e"
+      },
+      {
+        "assembly_identity": "MySql.EntityFrameworkCore, Version=26.7.0.0, Culture=neutral, PublicKeyToken=c5687fc88969c44d",
+        "path": "/home/alex/.nuget/packages/mysql.entityframeworkcore/10.0.9/lib/net10.0/MySql.EntityFrameworkCore.dll",
+        "sha256": "045ad7df78d77c3090c02e0702921ec7bcb1dd083ed1a32e4c78b8dcbdf857e2"
+      }
+    ],
+    "captured_utc": "2026-12-02T18:22:40Z"
+  },
+  "sources": [
+    {
+      "id": "L20-S-0001",
+      "kind": "package-metadata",
+      "url": "https://api.nuget.org/v3-flatcontainer/linq2db/6.5.1/linq2db.nuspec",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-02T18:20:50Z",
+      "proof_origin": "SHA-256 сохранённого ответа NuGet: .pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/nuget-linq2db.log. SHA-256 .nupkg: f523103bf0f1be0bb3f5eb6710bcbb5ccc9447f743cf88811b2656851d5c2ccc; net10 lib assets: lib/net10.0/linq2db.dll, lib/net10.0/linq2db.xml .",
+      "sha256": "4608de4bf83cc7827b2122c0ad33219f054563ad9f357de53dc47be5ef149a0b"
+    },
+    {
+      "id": "L20-S-0002",
+      "kind": "package-metadata",
+      "url": "https://api.nuget.org/v3-flatcontainer/linq2db.sqlite/6.5.1/linq2db.sqlite.nuspec",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-02T18:20:51Z",
+      "proof_origin": "SHA-256 сохранённого ответа NuGet: .pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/nuget-linq2db.sqlite.log. SHA-256 .nupkg: e4a82c1585e4466ae85d61b44e4388ebe63aeb885e384c2c67c403d0e0e1c819; net10 lib assets: нет (пакет зависимостей) .",
+      "sha256": "5d49701a0782470a548e587ac5c413a03341a5e9580dbe3b9bae52e8ec8194d9"
+    },
+    {
+      "id": "L20-S-0003",
+      "kind": "package-metadata",
+      "url": "https://api.nuget.org/v3-flatcontainer/linq2db.entityframeworkcore/10.6.0/linq2db.entityframeworkcore.nuspec",
+      "version": "10.6.0",
+      "commit": "f74d8d345e20f39b71457fbd81d2feb6836abb5b",
+      "retrieved_utc": "2026-12-02T18:19:43Z",
+      "proof_origin": "SHA-256 сохранённого ответа NuGet: .pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/source-3.log. Отдельный bridge pin; runtime не наблюдался.",
+      "sha256": "df7d16088249667142afc7e6a6abdfefeac4989775ad2e40421e7cdf90eb434f"
+    },
+    {
+      "id": "L20-S-0004",
+      "kind": "official-api",
+      "url": "https://api.github.com/repos/linq2db/linq2db/git/ref/tags/v6.5.1",
+      "version": "v6.5.1",
+      "commit": "a987817007fb97817206de66ca24df20e851911f",
+      "retrieved_utc": "2026-12-02T18:19:42Z",
+      "proof_origin": "HTTP 200 response; execution log .pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/source-2.log; SHA-256 сохранённого ответа.",
+      "sha256": "412e3ba2ac51d3b431745f1ec46c9f4bc57f5321f25d9d233bf849b78834a623"
+    },
+    {
+      "id": "L20-S-0005",
+      "kind": "official-api",
+      "url": "https://api.github.com/repos/linq2db/linq2db/compare/a987817007fb97817206de66ca24df20e851911f...1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-02T18:21:02Z",
+      "proof_origin": "HTTP 200 response; execution log .pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/commit-comparison.log; SHA-256 сохранённого ответа.",
+      "sha256": "d91a96533325e116b751ce142a3c2a560fd8fdf688dcebd53cea04f1e99f0918"
+    },
+    {
+      "id": "L20-S-0006",
+      "kind": "reference-assembly",
+      "url": "/home/alex/.dotnet/packs/Microsoft.NETCore.App.Ref/10.0.12/ref/net10.0/System.Linq.dll",
+      "version": "10.0.12",
+      "commit": null,
+      "retrieved_utc": "2026-12-03T07:41:11.651278+00:00",
+      "proof_origin": "Local file; AssemblyName and SHA-256 in .pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/net10-metadata.json Повторное чтение локального источника и сверка SHA-256: /home/alex/.local/share/opencode/worktree/f1a6e9/sf-run_00mx6boimr_c40bba8b3d76/.pdca/sf-run_00mx75mmzl_d6880779a805-step-2/rv1/attempts/n2/source-observations.json (время нового наблюдения, не исходного получения).",
+      "sha256": "9cb73d57c035503bdc70fdc422dee5bf4f9de97b812cd0dcb379d652c6f91205"
+    },
+    {
+      "id": "L20-S-0007",
+      "kind": "reference-assembly",
+      "url": "/home/alex/.dotnet/packs/Microsoft.NETCore.App.Ref/10.0.12/ref/net10.0/System.Linq.Queryable.dll",
+      "version": "10.0.12",
+      "commit": null,
+      "retrieved_utc": "2026-12-03T07:41:11.651377+00:00",
+      "proof_origin": "Local file; AssemblyName and SHA-256 in .pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/net10-metadata.json Повторное чтение локального источника и сверка SHA-256: /home/alex/.local/share/opencode/worktree/f1a6e9/sf-run_00mx6boimr_c40bba8b3d76/.pdca/sf-run_00mx75mmzl_d6880779a805-step-2/rv1/attempts/n2/source-observations.json (время нового наблюдения, не исходного получения).",
+      "sha256": "5baf83b98f103d9304eac427c4296c9dd501d320b7b5495ed8ede892aaf1076d"
+    },
+    {
+      "id": "L20-S-0008",
+      "kind": "package-metadata",
+      "url": "/home/alex/.nuget/packages/microsoft.entityframeworkcore/10.0.12/lib/net10.0/Microsoft.EntityFrameworkCore.dll",
+      "version": "10.0.12",
+      "commit": null,
+      "retrieved_utc": "2026-12-03T07:41:11.655253+00:00",
+      "proof_origin": "Local file; AssemblyName and SHA-256 in .pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/net10-metadata.json Повторное чтение локального источника и сверка SHA-256: /home/alex/.local/share/opencode/worktree/f1a6e9/sf-run_00mx6boimr_c40bba8b3d76/.pdca/sf-run_00mx75mmzl_d6880779a805-step-2/rv1/attempts/n2/source-observations.json (время нового наблюдения, не исходного получения).",
+      "sha256": "f5b1703d608e241314952b2ede8dcdd1b8d8adda8c91a13cb7e6b1007414cef4"
+    },
+    {
+      "id": "L20-S-0009",
+      "kind": "package-metadata",
+      "url": "/home/alex/.nuget/packages/microsoft.entityframeworkcore.relational/10.0.12/lib/net10.0/Microsoft.EntityFrameworkCore.Relational.dll",
+      "version": "10.0.12",
+      "commit": null,
+      "retrieved_utc": "2026-12-03T07:41:11.657309+00:00",
+      "proof_origin": "Local file; AssemblyName and SHA-256 in .pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/net10-metadata.json Повторное чтение локального источника и сверка SHA-256: /home/alex/.local/share/opencode/worktree/f1a6e9/sf-run_00mx6boimr_c40bba8b3d76/.pdca/sf-run_00mx75mmzl_d6880779a805-step-2/rv1/attempts/n2/source-observations.json (время нового наблюдения, не исходного получения).",
+      "sha256": "a1e4f36208650b15b75a4b01a5821d61d5be417ac2e86ec3c65e2560a87e0d7d"
+    },
+    {
+      "id": "L20-S-0010",
+      "kind": "package-metadata",
+      "url": "/home/alex/.nuget/packages/linq2db/6.5.1/lib/net10.0/linq2db.dll",
+      "version": "6.5.1",
+      "commit": null,
+      "retrieved_utc": "2026-12-03T07:41:11.665783+00:00",
+      "proof_origin": "Local file; AssemblyName and SHA-256 in .pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/net10-metadata.json Повторное чтение локального источника и сверка SHA-256: /home/alex/.local/share/opencode/worktree/f1a6e9/sf-run_00mx6boimr_c40bba8b3d76/.pdca/sf-run_00mx75mmzl_d6880779a805-step-2/rv1/attempts/n2/source-observations.json (время нового наблюдения, не исходного получения).",
+      "sha256": "c4ad66721b594ad16b08b7de97584df6e3cffa4ab2a751a5b144124486830a75"
+    },
+    {
+      "id": "L20-S-0011",
+      "kind": "repository-config",
+      "url": "Directory.Packages.props",
+      "version": null,
+      "commit": "dbc9417b9286625ddaffc15e0ae898f4d7f20d2d",
+      "retrieved_utc": "2026-12-03T07:41:11.665908+00:00",
+      "proof_origin": "Frozen checkout; .pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/pre-work.log Повторное чтение локального источника и сверка SHA-256: /home/alex/.local/share/opencode/worktree/f1a6e9/sf-run_00mx6boimr_c40bba8b3d76/.pdca/sf-run_00mx75mmzl_d6880779a805-step-2/rv1/attempts/n2/source-observations.json (время нового наблюдения, не исходного получения).",
+      "sha256": "59e3e1bbd8a48aa7e7f7b3e2e8826f1dfb0ed2d1765d7a6cb54282f40fafa2be"
+    },
+    {
+      "id": "L20-S-0012",
+      "kind": "repository-config",
+      "url": "global.json",
+      "version": null,
+      "commit": "dbc9417b9286625ddaffc15e0ae898f4d7f20d2d",
+      "retrieved_utc": "2026-12-03T07:41:11.666880+00:00",
+      "proof_origin": "Frozen checkout; .pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/pre-work.log Повторное чтение локального источника и сверка SHA-256: /home/alex/.local/share/opencode/worktree/f1a6e9/sf-run_00mx6boimr_c40bba8b3d76/.pdca/sf-run_00mx75mmzl_d6880779a805-step-2/rv1/attempts/n2/source-observations.json (время нового наблюдения, не исходного получения).",
+      "sha256": "5188e8c6f895d72c528a92be752750a9d3219844a7fc470de06a9a29917671b4"
+    },
+    {
+      "id": "L20-S-0013",
+      "kind": "package-metadata",
+      "url": "/home/alex/.nuget/packages/microsoft.entityframeworkcore.sqlite.core/10.0.12/lib/net10.0/Microsoft.EntityFrameworkCore.Sqlite.dll",
+      "version": "10.0.12",
+      "commit": null,
+      "retrieved_utc": "2026-08-22T15:54:34+00:00",
+      "proof_origin": "/home/alex/.nuget/packages/microsoft.entityframeworkcore.sqlite.core/10.0.12/lib/net10.0/Microsoft.EntityFrameworkCore.Sqlite.dll",
+      "sha256": "69683d0960188b56da3d5b69db14e2255f073d355aa6da333d6916303aa1fa33"
+    },
+    {
+      "id": "L20-S-0014",
+      "kind": "package-metadata",
+      "url": "/home/alex/.nuget/packages/microsoft.entityframeworkcore.sqlserver/10.0.12/lib/net10.0/Microsoft.EntityFrameworkCore.SqlServer.dll",
+      "version": "10.0.12",
+      "commit": null,
+      "retrieved_utc": "2026-08-22T15:54:34+00:00",
+      "proof_origin": "/home/alex/.nuget/packages/microsoft.entityframeworkcore.sqlserver/10.0.12/lib/net10.0/Microsoft.EntityFrameworkCore.SqlServer.dll",
+      "sha256": "ed9f7738bcd41d986b542ada36b8cb9df074c07d54be7d3dacc189d3969f948f"
+    },
+    {
+      "id": "L20-S-0015",
+      "kind": "package-metadata",
+      "url": "/home/alex/.nuget/packages/npgsql.entityframeworkcore.postgresql/10.0.3/lib/net10.0/Npgsql.EntityFrameworkCore.PostgreSQL.dll",
+      "version": "10.0.3",
+      "commit": null,
+      "retrieved_utc": "2026-07-10T08:53:34+00:00",
+      "proof_origin": "/home/alex/.nuget/packages/npgsql.entityframeworkcore.postgresql/10.0.3/lib/net10.0/Npgsql.EntityFrameworkCore.PostgreSQL.dll",
+      "sha256": "94fcf66e8e953fdb02c40c72ca89821dd5eed5324d4c0f12a7219ea8cd3d5a5e"
+    },
+    {
+      "id": "L20-S-0016",
+      "kind": "package-metadata",
+      "url": "/home/alex/.nuget/packages/mysql.entityframeworkcore/10.0.9/lib/net10.0/MySql.EntityFrameworkCore.dll",
+      "version": "10.0.9",
+      "commit": null,
+      "retrieved_utc": "2026-07-09T03:30:50+00:00",
+      "proof_origin": "/home/alex/.nuget/packages/mysql.entityframeworkcore/10.0.9/lib/net10.0/MySql.EntityFrameworkCore.dll",
+      "sha256": "045ad7df78d77c3090c02e0702921ec7bcb1dd083ed1a32e4c78b8dcbdf857e2"
+    },
+    {
+      "id": "L20-S-0017",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/AggregationBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:51.239430+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/AggregationBuilder.cs.txt",
+      "sha256": "0d30212cb3ebb0681ea94690e77c5953bdc27e2e753af7fb49062fb4bc4f3151"
+    },
+    {
+      "id": "L20-S-0018",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/AllAnyBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:51.192111+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/AllAnyBuilder.cs.txt",
+      "sha256": "669bdc3b01108a5a33c608b1d381575eda43e5b2c7cec1696106939586074b6a"
+    },
+    {
+      "id": "L20-S-0019",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/ContainsBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:51.275099+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/ContainsBuilder.cs.txt",
+      "sha256": "0147fb70392e785412d189100d0eb8623194734d44e0d34919b10f6c3d1a1782"
+    },
+    {
+      "id": "L20-S-0020",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/DefaultIfEmptyBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:51.483142+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/DefaultIfEmptyBuilder.cs.txt",
+      "sha256": "361ce803679f2bc9454da9208994d44c0fcaec1598f6abb2572365545281d495"
+    },
+    {
+      "id": "L20-S-0021",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/DistinctBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:51.208945+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/DistinctBuilder.cs.txt",
+      "sha256": "cc7db08d8592064182b9fc2a9a9fc2d5145f95fc0f5301cb65be6b5712c02125"
+    },
+    {
+      "id": "L20-S-0022",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/f74d8d345e20f39b71457fbd81d2feb6836abb5b/Source/LinqToDB.EntityFrameworkCore/EFCoreMetadataReader.ManyToMany.cs",
+      "version": "10.6.0",
+      "commit": "f74d8d345e20f39b71457fbd81d2feb6836abb5b",
+      "retrieved_utc": "2026-12-03T04:57:52.391212+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/EFCoreMetadataReader.ManyToMany.cs.txt",
+      "sha256": "a84305bd0f3f02856990712d085231bc4240270c07f327c1dbfafb1eb73f4399"
+    },
+    {
+      "id": "L20-S-0023",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/f74d8d345e20f39b71457fbd81d2feb6836abb5b/Source/LinqToDB.EntityFrameworkCore/EFCoreMetadataReader.cs",
+      "version": "10.6.0",
+      "commit": "f74d8d345e20f39b71457fbd81d2feb6836abb5b",
+      "retrieved_utc": "2026-12-03T04:57:52.808628+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/EFCoreMetadataReader.cs.txt",
+      "sha256": "75241500650509613481b288a18b7e3143e880c28c22f269b3b2a20a3521b940"
+    },
+    {
+      "id": "L20-S-0024",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/ElementAtBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:52.298553+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/ElementAtBuilder.cs.txt",
+      "sha256": "0bcd92a5d628bc89ca3f9a2792e1f7f9486c8b9f8fe43f0755e74b94a0837c9a"
+    },
+    {
+      "id": "L20-S-0025",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/EnumerableBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:52.194982+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/EnumerableBuilder.cs.txt",
+      "sha256": "17d8bca1ae764f6aca649beec47016e7b53f6c82869349fba34156f7ced6c59f"
+    },
+    {
+      "id": "L20-S-0026",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/FirstSingleBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:51.242449+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/FirstSingleBuilder.cs.txt",
+      "sha256": "70a03c086dd71b70a5cc0d2eb7a846c62e4ecb9a18385562459f15c3cbfe9b26"
+    },
+    {
+      "id": "L20-S-0027",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/GroupByBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:50.344575+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/GroupByBuilder.cs.txt",
+      "sha256": "fcbfc2e39b0f6cb34ecbb932713797282091f05eeb8c761809178d1a95ab79ed"
+    },
+    {
+      "id": "L20-S-0028",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/GroupJoinBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:50.212916+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/GroupJoinBuilder.cs.txt",
+      "sha256": "14cf823d6569afd156e7117f8fa727316bc5a4ce3df520769382d6018caf3e29"
+    },
+    {
+      "id": "L20-S-0029",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/JoinBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:50.170112+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/JoinBuilder.cs.txt",
+      "sha256": "2d214c8a2875411fd7c9ee82d75cd69f7b330380e3b185f8983841fe89cc2e3a"
+    },
+    {
+      "id": "L20-S-0030",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/f74d8d345e20f39b71457fbd81d2feb6836abb5b/Source/LinqToDB.EntityFrameworkCore/LinqToDBForEFTools.Extensions.cs",
+      "version": "10.6.0",
+      "commit": "f74d8d345e20f39b71457fbd81d2feb6836abb5b",
+      "retrieved_utc": "2026-12-03T04:57:52.283691+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/LinqToDBForEFTools.Extensions.cs.txt",
+      "sha256": "4c210834c4b14b0f0a59c90307ea3c97bb939e561a4750e90b70b3b8ed220ad9"
+    },
+    {
+      "id": "L20-S-0031",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/f74d8d345e20f39b71457fbd81d2feb6836abb5b/Source/LinqToDB.EntityFrameworkCore/LinqToDBForEFTools.Mapping.cs",
+      "version": "10.6.0",
+      "commit": "f74d8d345e20f39b71457fbd81d2feb6836abb5b",
+      "retrieved_utc": "2026-12-03T04:57:52.325436+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/LinqToDBForEFTools.Mapping.cs.txt",
+      "sha256": "a4ab7cf285da53dd648f6003096cc8dde242a4e4e5b1cb8eb45b60a074adaa74"
+    },
+    {
+      "id": "L20-S-0032",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/f74d8d345e20f39b71457fbd81d2feb6836abb5b/Source/LinqToDB.EntityFrameworkCore/LinqToDBForEFTools.cs",
+      "version": "10.6.0",
+      "commit": "f74d8d345e20f39b71457fbd81d2feb6836abb5b",
+      "retrieved_utc": "2026-12-03T04:57:52.584181+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/LinqToDBForEFTools.cs.txt",
+      "sha256": "34954c3109d0613ee14928a0421d865f06fa91f1b28cfca0c814f5d5c72dc878"
+    },
+    {
+      "id": "L20-S-0033",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/OrderByBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:50.184709+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/OrderByBuilder.cs.txt",
+      "sha256": "1a75f91eb858488fd7c011c028969bee086d1584f17cc24a5fe1256d7797a37e"
+    },
+    {
+      "id": "L20-S-0034",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/SelectBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:50.170943+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/SelectBuilder.cs.txt",
+      "sha256": "0648d031cbfac560aa43a0d0c210ceb92272fe54541e039c2ff8e8a1d194415c"
+    },
+    {
+      "id": "L20-S-0035",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/SelectManyBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:50.093153+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/SelectManyBuilder.cs.txt",
+      "sha256": "4ac77cbd587eecde6592b388d87d1a9e059fb72c07bb4b13f6d069fbabbe3365"
+    },
+    {
+      "id": "L20-S-0036",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/TakeSkipBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:50.126877+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/TakeSkipBuilder.cs.txt",
+      "sha256": "4e4b9907e6e72f599deea7adbd3d99dd52d72cca48017e16b96489fe4de9ef81"
+    },
+    {
+      "id": "L20-S-0037",
+      "kind": "upstream-source",
+      "url": "https://github.com/linq2db/linq2db/blob/1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320/Source/LinqToDB/Internal/Linq/Builder/WhereBuilder.cs",
+      "version": "6.5.1",
+      "commit": "1e78d6d3fcc43fb6795f89c836b5c7e55e8c7320",
+      "retrieved_utc": "2026-12-03T04:57:50.149961+00:00",
+      "proof_origin": ".pdca/sf-run_00mx6fwy6k_bc287b78cb6c-step-1/rv1/upstream/WhereBuilder.cs.txt",
+      "sha256": "a5ad051f9e69f9328f3662d268eb0dab26ed31ecd8f3931548aaa8c3703af108"
+    },
+    {
+      "id": "L20-S-0038",
+      "kind": "repository-config",
+      "url": "docs/superpowers/specs/2026-10-04-linq-provider-roadmap-design.md",
+      "version": null,
+      "commit": null,
+      "retrieved_utc": "2026-12-02T16:11:02.385257+00:00",
+      "proof_origin": "docs/superpowers/specs/2026-10-04-linq-provider-roadmap-design.md",
+      "sha256": "ef56a1ca77143320e033cd8dc4417bd366f4e80ec4f52ce0155a73ff76f6307f"
+    },
+    {
+      "id": "L20-S-0039",
+      "kind": "repository-config",
+      "url": "docs/superpowers/plans/2026-10-04-linq-phase-0-plan.md",
+      "version": null,
+      "commit": null,
+      "retrieved_utc": "2026-12-02T16:11:02.381343+00:00",
+      "proof_origin": "docs/superpowers/plans/2026-10-04-linq-phase-0-plan.md",
+      "sha256": "477a439d3bce526b0a913112b5b73bdf5a5da10c5be4b3838ef9f29f6dea4dbd"
+    }
+  ],
+  "provider_profiles": [
+    {
+      "id": "native-sqlite",
+      "provider": "sqlite",
+      "entry": "native",
+      "description": "native sqlite",
+      "server_version_constraint": "версию deployed SQLite требуется измерить позднее",
+      "capability_doc_refs": [
+        "L20-S-0039"
+      ],
+      "observation": "not-run"
+    },
+    {
+      "id": "native-postgres",
+      "provider": "postgres",
+      "entry": "native",
+      "description": "native postgres",
+      "server_version_constraint": "17-alpine (кандидат)",
+      "capability_doc_refs": [
+        "L20-S-0039"
+      ],
+      "observation": "not-run"
+    },
+    {
+      "id": "native-sqlserver",
+      "provider": "sqlserver",
+      "entry": "native",
+      "description": "native sqlserver",
+      "server_version_constraint": "2025-latest (кандидат)",
+      "capability_doc_refs": [
+        "L20-S-0039"
+      ],
+      "observation": "not-run"
+    },
+    {
+      "id": "native-mysql",
+      "provider": "mysql",
+      "entry": "native",
+      "description": "native mysql",
+      "server_version_constraint": "8.4 (кандидат)",
+      "capability_doc_refs": [
+        "L20-S-0039"
+      ],
+      "observation": "not-run"
+    },
+    {
+      "id": "native-mariadb",
+      "provider": "mariadb",
+      "entry": "native",
+      "description": "native mariadb",
+      "server_version_constraint": "11.4 (кандидат)",
+      "capability_doc_refs": [
+        "L20-S-0039"
+      ],
+      "observation": "not-run"
+    },
+    {
+      "id": "native-clickhouse",
+      "provider": "clickhouse",
+      "entry": "native",
+      "description": "native clickhouse",
+      "server_version_constraint": "25.8-alpine (кандидат)",
+      "capability_doc_refs": [
+        "L20-S-0039"
+      ],
+      "observation": "not-run"
+    },
+    {
+      "id": "ef-sqlite",
+      "provider": "sqlite",
+      "entry": "EF",
+      "description": "EF sqlite",
+      "server_version_constraint": "версию deployed SQLite требуется измерить позднее",
+      "capability_doc_refs": [
+        "L20-S-0039"
+      ],
+      "observation": "not-run"
+    },
+    {
+      "id": "ef-postgres",
+      "provider": "postgres",
+      "entry": "EF",
+      "description": "EF postgres",
+      "server_version_constraint": "17-alpine (кандидат)",
+      "capability_doc_refs": [
+        "L20-S-0039"
+      ],
+      "observation": "not-run"
+    },
+    {
+      "id": "ef-sqlserver",
+      "provider": "sqlserver",
+      "entry": "EF",
+      "description": "EF sqlserver",
+      "server_version_constraint": "2025-latest (кандидат)",
+      "capability_doc_refs": [
+        "L20-S-0039"
+      ],
+      "observation": "not-run"
+    },
+    {
+      "id": "ef-mysql",
+      "provider": "mysql",
+      "entry": "EF",
+      "description": "EF mysql",
+      "server_version_constraint": "8.4 (кандидат)",
+      "capability_doc_refs": [
+        "L20-S-0039"
+      ],
+      "observation": "not-run"
+    },
+    {
+      "id": "ef-mariadb",
+      "provider": "mariadb",
+      "entry": "EF",
+      "description": "conditional; требуется отдельная сертификация EF/MariaDB",
+      "server_version_constraint": "11.4 (кандидат)",
+      "capability_doc_refs": [
+        "L20-S-0039"
+      ],
+      "observation": "not-run"
+    },
+    {
+      "id": "ef-clickhouse",
+      "provider": "clickhouse",
+      "entry": "EF",
+      "description": "неприменимо: нет EF-адаптера ClickHouse",
+      "server_version_constraint": "25.8-alpine (кандидат)",
+      "capability_doc_refs": [
+        "L20-S-0039"
+      ],
+      "observation": "not-run"
+    }
+  ]
+}

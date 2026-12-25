@@ -1,0 +1,9 @@
+{
+  "lsp": {
+    "autoWarmup": true,
+    "idleTimeoutSec": 600
+  },
+  "scan": {
+    "excludeDirs": [".pdca", "artifacts", "BenchmarkDotNet.Artifacts", "TestResults"]
+  }
+}

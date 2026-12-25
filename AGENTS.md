@@ -2,18 +2,14 @@
 
 ## Build & toolchain
 - .NET 11 SDK (pinned in `global.json`, `rollForward: latestFeature`); production and test projects target `net11.0` (the source generator targets `netstandard2.0`). Published packages multi-target `net10.0;net11.0` — `NextormSupportedTargetFrameworks` in the root `Directory.Build.props` — while `tests/`, `benchmarks/` and `examples/` use the single host TFM `NextormHostTargetFramework`.
-- **Local build memory gate (Linux/WSL):** Immediately before each command that can build (including `dotnet test` or `dotnet run` without `--no-build`), read `MemAvailable` from `/proc/meminfo`. Start only if it is at least 2.5 GiB (`2621440 kB`). Below that threshold, report the measured amount and suggest closing unused IDE/browser sessions, waiting for other builds to finish, or stopping unused containers. Recheck before retrying.
+- **Linux/WSL:** For every build-capable `dotnet` command, including `test` and `run` without `--no-build`, replace `dotnet` with `python3 tools/dotnet-capped.py` from the repo root. This applies to examples and retries. Report a refused start and retry through the wrapper after freeing memory. Never shut down build servers while another session builds.
 - Central Package Management: reference packages as `<PackageReference Include="X" />` (no `Version`); add/update the version in `Directory.Packages.props`.
 - `TreatWarningsAsErrors=true` for every project and configuration — nullable and analyzer warnings fail the build. Fix them or suppress explicitly via `NoWarn`.
 - `Directory.Build.props` redirects build output into per-host-OS dirs: `bin/<linux|windows>/`, `obj/<linux|windows>/`, so WSL and Windows builds coexist. Look there for artifacts; there is no shared `obj/`.
 - Benchmarks: `benchmarks/nextorm.benchmark` is a BenchmarkDotNet console app using `BenchmarkSwitcher` — `dotnet run --project benchmarks/nextorm.benchmark -c Release -- --filter *SqliteBenchmarkWhere*`.
 
-## C# semantic analysis (Roslyn-only)
-- **Roslyn-only.** Definitions, references, call sites, implementations, overloads and renames go through the `roslyn` tool; text search reads only non-symbol material (string literals, comments, docs, configs). The global rule in `~/.config/opencode/AGENTS.md` is the authority.
-- V2: the tool is never top-level — call it inside `execute`: `const r = await tools.roslyn({ action: "refs", target: "NextORM.Core.SqlBuilder.MakeSelect" }); return r`. A missing catalog entry means the catalog is partial, not the tool gone: run `search({ query: "roslyn" })` first.
-- Batch calls in ONE `execute` (`Promise.all([...])`): the `MSBuildWorkspace` cold start is slow on this solution and is paid once. Pass `solution: "/home/alex/sources/nextorm/nextorm.slnx"` only when auto-detection is wrong or the call is made from outside this repo. The tool wraps the global `roslynq` binary.
-- Actions: `structure`, `types`, `symbols`, `members`, `refs`, `callers`, `implementations`, `rename`; pass symbols by full name (`NextORM.Core.SqlBuilder.MakeSelect`).
-- Bulk renames: `rename <symbol> <newName>` (dry-run), then `apply=true` once the diff looks right — never file-by-file edits. Verify with `dotnet build`.
+## C# navigation (codegraph first, semantics verified)
+- Follow the global `~/.config/opencode/AGENTS.md` C# navigation rule: start with codegraph and verify semantics in source or by build/tests. Rename manually using `find_references`, then verify with a build.
 
 ### Searching text (ignore-aware only)
 - Plain text is searched with ignore-aware tools only: the built-in `grep` (ripgrep), `rg`, or — cheapest — `git grep` (tracked files only), scoped to sources: `rg -n --glob '*.cs' '<literal>' src tests` or `git grep -n '<literal>' -- 'src/**' 'tests/**'`.
@@ -21,22 +17,7 @@
 
 ## .NET skills routing
 
-The host ships a large on-demand .NET skills pack. Never load the whole pack: match the task signal below and load only the named skills for the step. A registered skill loads with the `skill` tool; otherwise read it directly from the pack: `~/.config/opencode/skills-deepseek/<name>/SKILL.md`. When the signal is unclear, load `dotnet-advisor` (the pack's router) and let it route. The PDCA overlay `nextorm-pdca` carries the same table for cycles.
-
-| Task signal | Skills |
-|---|---|
-| C# correctness and style: nullability, modern patterns, code smells, formatting | `modern-csharp-coding-standards`, `dotnet-csharp-modern-patterns`, `dotnet-csharp-code-smells`, `dotnet-editorconfig`, `dotnet-csharp-nullable-reference-types` |
-| async/await, streaming, channels, pipes | `dotnet-csharp-async-patterns`, `dotnet-channels`, `dotnet-io-pipelines` |
-| SQL translation, LINQ → SQL, joins/CTE/projections/DML, provider dialects, JSON | `dotnet-linq-optimization`, `database-performance`, `dotnet-data-access-strategy`, `serialization` |
-| EF Core bridge only | `efcore-patterns`, `dotnet-efcore-architecture`, `optimizing-ef-core-queries` |
-| Perf, allocations, benchmarks, GC, profiling | `analyzing-dotnet-performance`, `microbenchmarking`, `dotnet-benchmarkdotnet`, `dotnet-gc-memory`, `dotnet-performance-patterns`, `dotnet-profiling` |
-| Native AOT, `PublishAot`, IL2xxx/IL3xxx, trimming, dynamic code/reflection | `dotnet-trimming`, `dotnet-aot-compat`, `dotnet-native-aot`, `dotnet-aot-architecture`, `dotnet-add-analyzers` |
-| Source generators, Roslyn analyzers | `dotnet-csharp-source-generators`, `dotnet-roslyn-analyzers` |
-| Public API surface, compatibility, versioning | `dotnet-api-surface-validation`, `dotnet-library-api-compat`, `dotnet-api-versioning` |
-| Tests: unit, integration, coverage | `dotnet-xunit`, `dotnet-testing-strategy`, `dotnet-test-quality`, `dotnet-integration-testing`, `testcontainers`, `snapshot-testing` |
-| CI/CD, releases | `dotnet-gha-patterns`, `dotnet-add-ci`, `dotnet-release-management` |
-| Docs, diagrams | `dotnet-xml-docs`, `dotnet-mermaid-diagrams`, `dotnet-documentation-strategy` |
-| Security, crypto, secrets | `dotnet-security-owasp`, `dotnet-cryptography`, `dotnet-secrets-management` |
+For .NET work, consult only the [task-to-skill table](.opencode/skills/nextorm-pdca/SKILL.md#хостовые-dotnet-скиллы) and load the matching skills. In PDCA, do this before PLAN.
 
 ## Layout
 - `src/nextorm.core` is the engine: query builder/plan cache, expression visitors (`Visitors/`), dialects, in-memory context. Providers reference it: `nextorm.sqlite`, `nextorm.sqlserver`, `nextorm.postgres`, `nextorm.mysql`, `nextorm.clickhouse`; `nextorm.mariadb` builds on `nextorm.mysql`.
@@ -59,37 +40,12 @@ The host ships a large on-demand .NET skills pack. Never load the whole pack: ma
 - **Integration tests use a real DBMS.** A test in `tests/nextorm.integration.tests` or `tests/nextorm.extensions.integration.tests` must exercise a live database: a container-backed provider through `ProviderTestSuite` / `ITestProvider`, a raw ADO.NET connection to a container, a file-based SQLite connection, or — for **core-level** tests only — a single provider (SQLite is the natural choice: in-process, no container). A test that needs no database is a unit test and belongs to the matching unit project: `tests/nextorm.core.tests` for core/DI/type contracts and the in-memory provider, `tests/nextorm.<provider>.tests` for SQL-generation and dialect assertions over a placeholder connection. The in-memory provider is never used in the integration project (`InMemoryDataContext` is unit-only); `tests/nextorm.core.tests/Conventions/IntegrationSuiteScopingTests.cs` enforces both halves by parsing every source of both integration projects.
 - Run unit tests with `dotnet test tests/<project> -c Debug` (Microsoft.Testing.Platform); focus one test with `--filter "FullyQualifiedName~InMemoryTests"`. xUnit v3 native filters also work: `dotnet run --project tests/<project> -c Debug -- -class nextorm.core.tests.InMemoryTests` (`-method`, `-namespace`, `-trait`).
 - **Live integration evidence is required for changes that affect SQL generation, providers, or the query engine.** For local runs, use the server databases already running in `wslc` containers; SQLite runs in-process. Follow [the integration test workflow](.opencode/skills/running-integration-tests/SKILL.md) for test selection, serialization, timeout, and ownership.
-- **Local server preflight (WSL):** `wslc.exe` requires no login or credentials to work with existing local containers. Database authentication, when required by the test endpoint, is separate.
-  1. Start with `wslc.exe ps` from WSL. If a required instance or version isn't listed, use `wslc.exe ps -a --no-trunc` to distinguish a stopped container from a missing one and to see complete image tags. Check the Windows executable `wslc.exe` by name, including `.exe`: an absent `wslc`, `docker`, or Linux `psql` command doesn't establish a blocker for this route.
-  2. Match the container to the test's required engine version and fixture. Try the published endpoint from `PORTS` first. If `PORTS` is blank or the published endpoint is unreachable, inspect only the container's network fields with `wslc.exe inspect -f json CONTAINER_ID` and check the bridge address and service port from the test process's network namespace. Don't print the full inspection output; it can contain credentials.
-  3. Before running the selected tests, connect through that endpoint with the test credentials and run an authenticated readiness and version query. Check fixture prerequisites, such as required PostgreSQL extensions. `wslc.exe exec` can query the server from inside its container to diagnose a failure, but doesn't prove the test process can connect. Pass the verified connection through the fixture's `NEXTORM_*_CONNECTION` variable and keep connection values out of logs.
-  4. Use the existing instances without restarting or reconfiguring them. Use Podman only on explicit request. If a required version is still unavailable, report which instance, route, or prerequisite failed and run the other affected provider groups independently. A running container, an open port, or a skipped test isn't evidence that the required live test passed.
+- **WSL server preflight:** Follow [Connect to existing `wslc` databases](.opencode/skills/running-integration-tests/SKILL.md#connect-to-existing-wslc-databases) before server probes or tests. Keep credentials private. Use Podman only on explicit request.
 - **Local acceptance uses native xUnit IDs.** Reconcile the affected scope against one frozen build and discovery configuration. Compare exact skip reasons with the pinned budget only when the pre-existing acceptance scope requires canonical full-suite evidence. An unavailable required provider fails closed; an opt-out is not evidence for that provider.
 - CI uses `--max-parallel-test-modules 1` for solution-wide `dotnet test`: the two integration assemblies resolve the same reused containers and seed the same tables, so overlapping modules collide and stop the containers under each other. This flag does not replace the local one-provider rule.
 
 ## Coverage
-- Whole-solution gate: `coverage.settings.xml` covers only `nextorm.{core,sqlite,postgres,sqlserver}`; `MIN_LINE_COVERAGE=85` and `MIN_BRANCH_COVERAGE=75`, hard-failing on `main` only. The thresholds and the `dotnet-coverage` → `reportgenerator` steps live in `.github/workflows/build_test.yml`. A narrow local fix does not run this full gate unless its already-declared acceptance scope requires it.
-- The integration coverage gate unions the two live database suites (`tests/nextorm.integration.tests` and `tests/nextorm.extensions.integration.tests`) with the FileContext and WebContext integration tests in `tests/nextorm.core.tests`. `coverage.integration.settings.xml` lists the measured assemblies. Thresholds `MIN_INTEGRATION_LINE_COVERAGE=65` / `MIN_INTEGRATION_BRANCH_COVERAGE=75`, same main-only hard-fail. `NextORM.Core.InMemory*` is excluded from this gate's denominator (`reportgenerator -classfilters:"-NextORM.Core.InMemory*"`): the in-memory provider is unit-only by policy, so the integration tests can never execute those paths. In-memory-only members that live inside shared classes (`MergeBuilder.MergeInMemory`, `EntityBuilder.BuildInMemoryJoinIntos` and its two many-to-many builders, `EntityBuilder.RewriteInMemoryJoinIntoJoin`, `JunctionLinkSourceFactory.GetInMemorySource`) carry `[ExcludeFromCodeCoverage]`, which `dotnet-coverage` already honours (`coverage.integration.settings.xml`): they have no SQL entry point at all. A guard that merely returns early on the SQL path is **not** such a member — its remaining code is reachable, so it stays in the denominator. The numbers are not comparable to 85/75 — unit-only paths are 0 % there by design. Reproduce:
-  ```bash
-  DOCKER_HOST=unix:///mnt/wsl/podman-sockets/podman-machine-default/podman-user.sock \
-    dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura \
-      -o tests/coverage/integration-builtin.cobertura.xml \
-      "dotnet test tests/nextorm.integration.tests --no-build --verbosity normal"
-  DOCKER_HOST=unix:///mnt/wsl/podman-sockets/podman-machine-default/podman-user.sock \
-    dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura \
-      -o tests/coverage/integration-extensions.cobertura.xml \
-      "dotnet test tests/nextorm.extensions.integration.tests --no-build --verbosity normal"
-  dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura \
-    -o tests/coverage/integration-file-web.cobertura.xml \
-    "dotnet test --project tests/nextorm.core.tests --no-build -- --filter-class NextORM.Core.Tests.FileContextTests --filter-class NextORM.Core.Tests.WebProvider.WebContextTests --filter-not-trait Category=Diagnostic"
-  # ReportGenerator unions the three reports; do not merge them with dotnet-coverage
-  # (its cobertura output drops branch data).
-  dotnet tool run reportgenerator \
-    -reports:"tests/coverage/integration-builtin.cobertura.xml;tests/coverage/integration-extensions.cobertura.xml;tests/coverage/integration-file-web.cobertura.xml" \
-    -targetdir:tests/coverage/integration-report -reporttypes:"Html;TextSummary" \
-    -classfilters:"-NextORM.Core.InMemory*" \
-    -riskhotspotassemblyfilters:"+nextorm.*"
-  ```
+- For coverage scope, exclusions, thresholds, and reproduction, see [Coverage gates](tools/integration/coverage.md). Run full gates only when the declared acceptance scope requires them.
 - Coverage and mutation measurements are gates only when an applicable PLAN or existing CI/release contract explicitly requires them. For required comparisons, record the exact candidate, baseline, denominator, configuration and test selection; establish that they are comparable before interpreting a delta. Don't add blanket branch-delta or mutation gates to a narrow fix. New-cycle status and evidence live under `.pdca/status/**` and `.pdca/<task>/rv<k>/**`; historical `docs/specs/status/**` remains read-only.
 
 ## Docs

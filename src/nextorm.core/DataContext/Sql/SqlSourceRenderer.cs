@@ -788,7 +788,7 @@ internal static class SqlSourceRenderer
     /// </summary>
     internal static string MakeFrom(in SqlBuildContext ctx, FromExpression from, FromRenderOptions options, out string? alias)
     {
-        var (needAlias, entityType, hasJoins, tableHints, temporal, indexHints, indexHintKind, tablesInScopeHints, sourceParameter, globalLock) = options;
+        var (needAlias, entityType, hasJoins, tableHints, temporal, indexHints, indexHintKind, tablesInScopeHints, sourceParameter, globalLock, additionalSourceParameters) = options;
         alias = null;
 
         if (from.LinqSource is not null)
@@ -859,8 +859,9 @@ internal static class SqlSourceRenderer
                 if (from.DatabaseOverride is not null && !ctx.Dialect.SupportsCrossDatabase)
                     throw new NotSupportedException("A cross-database table qualifier is not supported by this SQL dialect");
 
-                if (from.HasQualificationOverride || from.Schema is not null)
-                    tableName = ctx.Dialect.MakeQualifiedTableName(from.ServerOverride, from.DatabaseOverride, from.SchemaOverride ?? from.Schema, tableName);
+                var schema = from.ResolveSchema(ctx.Dialect);
+                if (from.HasQualificationOverride || schema is not null)
+                    tableName = ctx.Dialect.MakeQualifiedTableName(from.ServerOverride, from.DatabaseOverride, schema, tableName);
 
                 // A raw physical name is emitted verbatim only while it is a plain dotted identifier
                 // and quoting is off; any other runtime name is quoted part by part so it can never
@@ -896,6 +897,8 @@ internal static class SqlSourceRenderer
                         ctx.ColumnsProvider.Add(entityType!.GetGenericArguments()[0], false, sourceParameter);
                     else
                         ctx.ColumnsProvider.Add(entityType!, false, sourceParameter);
+
+                    BindAdditionalSourceParameters(in ctx, additionalSourceParameters);
 
                     alias = ctx.AliasProvider!.GetNextAlias(from);
                     sqlBuilder.Append(ctx.Dialect.MakeTableAlias(alias, ctx.KeywordCase));
@@ -946,8 +949,20 @@ internal static class SqlSourceRenderer
                 var sql = new SqlBuilder(ctx with
                 {
                     ExactProjectionAliases = false,
+                    // Forced projection aliases are scoped to the enclosing branch's own select list
+                    // (the keyed-envelope branch render sets it, #510): they must not leak into this
+                    // nested derived body for the same reason ExactProjectionAliases does not — a
+                    // case-only forced alias ("Id" for physical `id`) renames the derived column
+                    // while the enclosing body still references the physical name, which
+                    // case-sensitive dialects (PostgreSQL, ClickHouse) reject.
+                    ForceProjectionAliases = false,
                     RequireDerivedScalarOutputName = true,
+                    IsDerivedSubqueryBody = true,
                     MappingVariant = cmd.MappingVariant,
+                    // An APPLY body or a derived table containing a subquery resolves reference
+                    // indices in the registry used to prepare that body, not the wrapping SELECT.
+                    QueryProvider = cmd.OuterRegistry is not null || cmd.ReferencedQueries is { Count: > 0 }
+                        ? cmd.RootRegistry : ctx.QueryProvider,
                 }).MakeSelect(cmd);
 
                 if (ctx.ParamMode) return string.Empty;
@@ -965,6 +980,8 @@ internal static class SqlSourceRenderer
                 else
                     ctx.ColumnsProvider.Add(cmd, false);
 
+                BindAdditionalSourceParameters(in ctx, additionalSourceParameters);
+
                 var sqlBuilder = StringBuilderPool.Shared.Get();
                 try
                 {
@@ -980,6 +997,21 @@ internal static class SqlSourceRenderer
             }
         }
         return string.Empty;
+    }
+
+    /// <summary>
+    /// Binds every additional denoting parameter to the source entry <c>MakeFrom</c> just registered
+    /// for this <c>FROM</c> source, so alias resolution for those parameters binds by occurrence
+    /// identity instead of by CLR type (see <see cref="FromRenderOptions.AdditionalSourceParameters"/>).
+    /// A provider without occurrence bindings keeps its type-based resolution.
+    /// </summary>
+    private static void BindAdditionalSourceParameters(in SqlBuildContext ctx, IReadOnlyList<ParameterExpression>? parameters)
+    {
+        if (parameters is null || ctx.ColumnsProvider is not DefaultColumnsProvider provider)
+            return;
+
+        for (var i = 0; i < parameters.Count; i++)
+            provider.BindSourceParameter(parameters[i]);
     }
 
     /// <summary>
@@ -1705,7 +1737,22 @@ internal static class SqlSourceRenderer
         return visitor.ToString();
     }
 
-    internal static (bool NeedAliasForColumn, string Column) MakeColumn(in SqlBuildContext ctx, SelectExpression selExp, Type entityType, bool dontNeedAlias, bool renameAware = false, bool selectList = false, bool bridgeVectorToText = true)
+    // A projection over another derived table can resolve its members only in its own FROM scope.
+    // Give the consumer stable identifiers so it never re-renders those expressions in its scope.
+    internal static bool HasNamedDerivedProjection(QueryCommand command) =>
+        (command.From?.SubQuery is not null
+            && command.ProjectionExpression?.Body is NewExpression { Members: not null } or MemberInitExpression)
+        || QueryCommand.TryGetNamedRowPresence(command.ProjectionExpression?.Body, out _, out _);
+
+    internal static (bool NeedAliasForColumn, string Column) MakeColumn(
+        in SqlBuildContext ctx,
+        SelectExpression selExp,
+        Type entityType,
+        bool dontNeedAlias,
+        bool renameAware = false,
+        bool selectList = false,
+        bool bridgeVectorToText = true,
+        SqlServerAggregateLift? aggregateLift = null)
     {
         // A consumer-side reference to a projection source's output identifier (an unaliased computed
         // scalar has no member name to re-resolve): render the source's output column directly instead
@@ -1715,6 +1762,7 @@ internal static class SqlSourceRenderer
 
         using var visitor = ctx.CreateColumnVisitor(entityType, 0, dontNeedAlias);
         visitor.RangeColumnRole = selExp.RangeColumnRole;
+        visitor.AggregateLift = aggregateLift;
         // #296: a boolean SELECT projection whose expression needs the approved null-safe translation
         // is assembled in predicate context (no per-node legalisation) and legalised once at this
         // scalar boundary below; every other projection (and every ORDER BY/GROUP BY/window/LIMIT BY

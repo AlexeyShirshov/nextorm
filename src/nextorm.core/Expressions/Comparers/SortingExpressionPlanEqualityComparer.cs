@@ -12,12 +12,14 @@ public sealed class SortingExpressionPlanEqualityComparer(IQueryRegistry queryPr
     /// <summary>Determines whether two sort keys are equal for plan-cache purposes.</summary>
     /// <param name="x">The first sort key.</param>
     /// <param name="y">The second sort key.</param>
-    /// <returns><c>true</c> when the direction, column index and prepared expression all match.</returns>
+    /// <returns><c>true</c> when the direction, NULL placement, comparison, column index and prepared expression all match.</returns>
     public bool Equals(Sorting x, Sorting y)
     {
         if (x.Direction != y.Direction) return false;
 
         if (x.NullsPosition != y.NullsPosition) return false;
+
+        if (x.Comparison != y.Comparison) return false;
 
         if (x.ColumnIndex != y.ColumnIndex) return false;
 
@@ -31,6 +33,8 @@ public sealed class SortingExpressionPlanEqualityComparer(IQueryRegistry queryPr
         if (x.Direction != y.Direction) return false;
 
         if (x.NullsPosition != y.NullsPosition) return false;
+
+        if (x.Comparison != y.Comparison) return false;
 
         if (x.ColumnIndex != y.ColumnIndex) return false;
 
@@ -51,6 +55,8 @@ public sealed class SortingExpressionPlanEqualityComparer(IQueryRegistry queryPr
 
             hash.Add(obj.NullsPosition);
 
+            hash.Add(obj.Comparison);
+
             hash.Add(obj.ColumnIndex);
 
             hash.Add(obj.PreparedExpression, _queryProvider.GetExpressionPlanEqualityComparer());
@@ -68,6 +74,8 @@ public sealed class SortingExpressionPlanEqualityComparer(IQueryRegistry queryPr
             hash.Add(obj.Direction);
 
             hash.Add(obj.NullsPosition);
+
+            hash.Add(obj.Comparison);
 
             hash.Add(obj.ColumnIndex);
 

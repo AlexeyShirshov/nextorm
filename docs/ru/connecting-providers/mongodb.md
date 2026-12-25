@@ -95,6 +95,71 @@ var page = await context.From<Product>()
 
 Провайдер отклоняет настроенные фильтры запросов. Специфичные для SQL настройки (схемы, преобразователи значений, генерируемые столбцы и варианты маппинга), маршрутизация, перехватчики и запись без подтверждения также недоступны.
 
+## Поддерживаемые фичи
+
+В [реестре фич по провайдерам](../features/provider-registry.md) суффикс `MONGO`
+обозначает этот провайдер. В таблицах перечислены его фичи из [матрицы](../features/feature-matrix.md).
+Требования к версиям и режимам см. в [условиях поддержки](../features/feature-matrix.md#условия-поддержки).
+
+### Построение и композиция запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qcc-001-mongo"></a>[`QCC-001-MONGO`](#qcc-001-mongo) | [Фильтр `Where` по сравнению свойства со значением](../features/index.md#qcc-001) | [Найдите заказы по статусу](../guide/03-filtering-where.md#найдите-заказы-по-статусу) |
+| <a id="qcc-003-mongo"></a>[`QCC-003-MONGO`](#qcc-003-mongo) | [Проекция `Select` сопоставленных свойств](../features/index.md#qcc-003) | [Выберите нужные поля](../guide/02-projections.md#выберите-нужные-поля) |
+| <a id="qcc-004-mongo"></a>[`QCC-004-MONGO`](#qcc-004-mongo) | [Сортировка `OrderBy` по сопоставленному полю](../features/index.md#qcc-004) | [Сортировка и постраничная выборка](../guide/06-sorting-and-paging.md) |
+| <a id="qcc-005-mongo"></a>[`QCC-005-MONGO`](#qcc-005-mongo) | [Пагинация `Offset` + `Limit`](../features/index.md#qcc-005) | [Сортировка и постраничная выборка](../guide/06-sorting-and-paging.md) |
+
+### Выполнение запросов
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qex-001-mongo"></a>[`QEX-001-MONGO`](#qex-001-mongo) | [Подготовленная типизированная команда запроса](../features/index.md#qex-001) | [Явная подготовка](../engine/03-plan-cache-and-reuse.md#явная-подготовка) |
+| <a id="qex-002-mongo"></a>[`QEX-002-MONGO`](#qex-002-mongo) | [Буферизованное чтение `ToListAsync`](../features/index.md#qex-002) | [Терминалы и формы результата](../engine/02-execution-and-rows.md#терминалы-и-формы-результата) |
+| <a id="qex-003-mongo"></a>[`QEX-003-MONGO`](#qex-003-mongo) | [Асинхронное перечисление `ToAsyncEnumerable`](../features/index.md#qex-003) | [Терминалы и формы результата](../engine/02-execution-and-rows.md#терминалы-и-формы-результата) |
+
+### LINQ и репозитории
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="qln-001-mongo"></a>[`QLN-001-MONGO`](#qln-001-mongo) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-002-mongo"></a>[`QLN-002-MONGO`](#qln-002-mongo) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+
+### Контексты данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dcx-001-mongo"></a>[`DCX-001-MONGO`](#dcx-001-mongo) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mongo"></a>[`DCX-002-MONGO`](#dcx-002-mongo) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-mongo"></a>[`DCX-003-MONGO`](#dcx-003-mongo) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+
+### Сопоставление данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dmp-001-mongo"></a>[`DMP-001-MONGO`](#dmp-001-mongo) | [Привязка сопоставленных свойств CLR к данным](../features/index.md#dmp-001) | [Сущности и метаданные: обзор](../getting-started/03-entities-and-metadata.md#обзор) |
+| <a id="dmp-002-mongo"></a>[`DMP-002-MONGO`](#dmp-002-mongo) | [Переименование поля источника в метаданных](../features/index.md#dmp-002) | [Сущности и метаданные: атрибуты](../getting-started/03-entities-and-metadata.md#атрибуты) |
+
+### Изменение данных
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dwr-001-mongo"></a>[`DWR-001-MONGO`](#dwr-001-mongo) | [Вставка записи с явным ключом](../features/index.md#dwr-001) | [Запись значений](../guide/17-insert-statement.md#запись-значений) |
+| <a id="dwr-002-mongo"></a>[`DWR-002-MONGO`](#dwr-002-mongo) | [Обновление константой по условию](../features/index.md#dwr-002) | [Присваивания](../guide/19-update-statement.md#присваивания) |
+| <a id="dwr-003-mongo"></a>[`DWR-003-MONGO`](#dwr-003-mongo) | [Удаление по фильтру](../features/index.md#dwr-003) | [Удаление строк по предикату](../guide/18-delete-statement.md#удаление-строк-по-предикату) |
+
+### Расширение движка
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="spe-001-mongo"></a>[`SPE-001-MONGO`](#spe-001-mongo) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+
+### Интеграции и инструменты
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="pin-005-mongo"></a>[`PIN-005-MONGO`](#pin-005-mongo) | [Экспорт EDM из CLR-модели без подключения к источнику](../features/index.md#pin-005) | [Генерация EDM-документа по типам сущностей](../advanced/edm-metadata-package.md#генерация-edm-документа-по-типам-сущностей) |
+
 ## См. также
 
 - [Матрица поддержки провайдеров](overview.md#матрица-поддержки)

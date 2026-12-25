@@ -188,6 +188,102 @@ public static class EntityBuilderExtensions
         return source.DataProvider.From(ToOperandCommand(source).ExceptAll(ToOperandCommand(other)));
     }
 
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through a keyed union: deduplicated by <paramref name="keySelector"/>, first occurrence wins (left side first).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/>.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="keySelector">The key selector applied to elements of both sides; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the keyed union command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/>, <paramref name="other"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> UnionBy<T, TKey>(this EntityBuilder<T> source, EntityBuilder<T> other, Expression<Func<T, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        return source.DataProvider.From(ToOperandCommand(source).UnionBy(ToOperandCommand(other), keySelector));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through a keyed union: deduplicated by <paramref name="keySelector"/>, first occurrence wins (left side first).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/>.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <param name="keySelector">The key selector applied to elements of both sides; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the keyed union command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/>, <paramref name="other"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> UnionBy<T, TKey>(this EntityBuilder<T> source, QueryCommand<T> other, Expression<Func<T, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        return source.DataProvider.From(ToOperandCommand(source).UnionBy(ToOperandCommand(other), keySelector));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s keys through a keyed intersect: first-occurrence rows of this builder whose key (<paramref name="keySelector"/>) appears in <paramref name="other"/>.</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/>.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder, keyed by the same selector; must not be <see langword="null"/>.</param>
+    /// <param name="keySelector">The key selector applied to elements of both sides; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the keyed intersect command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/>, <paramref name="other"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> IntersectBy<T, TKey>(this EntityBuilder<T> source, EntityBuilder<T> other, Expression<Func<T, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        return source.DataProvider.From(ToOperandCommand(source).IntersectBy(other.Select(keySelector), keySelector));
+    }
+
+    /// <summary>Returns this builder's command combined with the keys of <paramref name="otherKeys"/> through a keyed intersect: first-occurrence rows of this builder whose key (<paramref name="keySelector"/>) appears among the keys.</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/> and projected by <paramref name="otherKeys"/>.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="otherKeys">A command projecting the keys to intersect with; must not be <see langword="null"/>.</param>
+    /// <param name="keySelector">The key selector applied to this builder's elements; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the keyed intersect command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/>, <paramref name="otherKeys"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> IntersectBy<T, TKey>(this EntityBuilder<T> source, QueryCommand<TKey> otherKeys, Expression<Func<T, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(otherKeys);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        return source.DataProvider.From(ToOperandCommand(source).IntersectBy(otherKeys, keySelector));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s keys through a keyed except: first-occurrence rows of this builder whose key (<paramref name="keySelector"/>) does not appear in <paramref name="other"/>.</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/>.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder, keyed by the same selector; must not be <see langword="null"/>.</param>
+    /// <param name="keySelector">The key selector applied to elements of both sides; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the keyed except command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/>, <paramref name="other"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> ExceptBy<T, TKey>(this EntityBuilder<T> source, EntityBuilder<T> other, Expression<Func<T, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        return source.DataProvider.From(ToOperandCommand(source).ExceptBy(other.Select(keySelector), keySelector));
+    }
+
+    /// <summary>Returns this builder's command combined with the keys of <paramref name="otherKeys"/> through a keyed except: first-occurrence rows of this builder whose key (<paramref name="keySelector"/>) does not appear among the keys.</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/> and projected by <paramref name="otherKeys"/>.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="otherKeys">A command projecting the keys to exclude; must not be <see langword="null"/>.</param>
+    /// <param name="keySelector">The key selector applied to this builder's elements; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the keyed except command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/>, <paramref name="otherKeys"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> ExceptBy<T, TKey>(this EntityBuilder<T> source, QueryCommand<TKey> otherKeys, Expression<Func<T, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(otherKeys);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        return source.DataProvider.From(ToOperandCommand(source).ExceptBy(otherKeys, keySelector));
+    }
+
     /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>UNION</c> (duplicates removed).</summary>
     /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
     /// <typeparam name="TResult">The project type of the second operand.</typeparam>

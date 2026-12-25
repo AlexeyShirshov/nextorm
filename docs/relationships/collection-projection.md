@@ -1,11 +1,13 @@
 # Collection-valued projection slots (`Select`)
 
-> A projection can include a **declared** collection navigation. Use the direct form
-> `Select(p => new { p.Id, p.Comments })` or the adapter form
-> `p.Comments.AsEntityBuilder<Comment>().Where(..).OrderBy(..).Limit(..).Select(..).ToList()` to project a
-> **per-parent collection** into the result type you declare. nextorm materializes the entity graph through
+> A projection can include a **declared** collection navigation. Prefer the direct LINQ chain
+> `p.Comments.Where(..).OrderBy(..).Take(..).Select(..)` (or the direct form
+> `Select(p => new { p.Id, p.Comments })` for the collection as-is) to project a
+> **per-parent collection** into the result type you declare. The older adapter form
+> (`p.Comments.AsEntityBuilder<Comment>()...ToList()`) is kept for compatibility and yields identical
+> results. nextorm materializes the entity graph through
 > eager loading (split by default, one denormalized statement in single-query mode), then applies the
-> adapter pipeline and builds the projected shape **in memory**. The statement count follows eager loading,
+> slot pipeline and builds the projected shape **in memory**. The statement count follows eager loading,
 > does not grow with the number of parents, and adds no correlation column to SQL. This page documents the
 > delivered v1 surface and its limits.
 
@@ -35,7 +37,7 @@ Three things define the surface:
 - **Both collection cardinalities are projected** — one-to-many and many-to-many. A projected **reference**
   (many-to-one / one-to-one) is also honoured when the projection carries a collection slot as well, with its own
   cardinality rule ([below](#projected-references-and-cardinality)).
-- **The projection is computed in memory, after materialization.** SQL selects the entity rows; the adapter
+- **The projection is computed in memory, after materialization.** SQL selects the entity rows; the slot
   operations and the destination shape are applied to the materialized collection. There is no SQL column pruning
   and no pushed-down DTO column in v1 — see [v1 limitations](#v1-limitations).
 
@@ -44,15 +46,22 @@ The public result type is exactly the type you declare: `Select` still returns
 
 ### Choose a slot form
 
-Use the direct form to include the declared collection as-is. Use the adapter when each parent needs its own
-filter, ordering, limit or element projection:
+Use the direct LINQ chain whenever each parent needs its own filter, ordering, limit or element projection —
+it is the preferred form. Use the direct form to include the declared collection as-is. The adapter form is
+legacy: it stays supported with identical semantics, but new code should write the LINQ chain.
 
 | Form | What you write | What it returns |
 |---|---|---|
+| Direct LINQ chain slot (preferred) | A plain LINQ pipeline over the navigation: `p.Comments.Where(...).OrderBy(...).ThenByDescending(...).Take(n).Select(...)`. | A filtered, ordered, limited or projected collection for each parent. |
 | Direct slot | The navigation member, such as `p.Comments`. | The declared collection for each parent. |
-| Adapter slot | A per-parent pipeline through `AsEntityBuilder<T>()`. | A filtered, ordered, limited or projected collection for each parent. |
+| Adapter slot (legacy) | A per-parent pipeline through `AsEntityBuilder<T>()`. | The same filtered, ordered, limited or projected collection for each parent. |
 
-Both forms use eager loading to fetch the entity rows first; the projection shape is then built in memory.
+All three forms use eager loading to fetch the entity rows first; the projection shape is then built in memory.
+The LINQ chain needs no adapter and no terminal: `Take(n)` is the per-parent `Limit`, and the destination
+member's declared collection shape (`List<T>` vs `T[]`) selects between list and array materialization; an
+explicit terminal `ToList()`/`ToArray()` is accepted as well. Both pipeline forms share one operator set —
+`Where`, `OrderBy`/`OrderByDescending`, `ThenBy`/`ThenByDescending`, `Take`/`Limit`, `Select` — and anything
+else is refused by name before any SQL.
 
 ## Declaring the entities
 
@@ -145,14 +154,51 @@ var posts = ctx.From<Post>()
 - **Empty children are an empty collection.** A post with no comments appears in the result with an empty
   `Comments` collection — never `null`.
 - **Order and duplicates follow the child rows.** The direct form declares no ordering, so the order inside each
-  collection is the child statement's order; add the adapter's `OrderBy` when it matters. Many-to-many slots keep
+  collection is the child statement's order; add a chain `OrderBy` when it matters. Many-to-many slots keep
   one element per **distinct junction row** (a cartesian repeat of one junction row collapses; a literally
   duplicated link stays two elements).
 - **Two statements for a one-to-many slot in split mode** — the parent statement and one batched child statement
   driven by the parent keys. The child statement is chunked, so it is one statement per 1000 parent keys, never one
   per parent.
 
-## Adapter slot
+## Direct LINQ chain slot
+
+The same pipeline can be written as plain LINQ directly over the navigation — no `AsEntityBuilder<T>()` and
+no terminal `ToList()` on the slot:
+
+```csharp
+var posts = ctx.From<Post>()
+    .Where(p => p.Published)
+    .OrderBy(p => p.Id)
+    .Select(p => new
+    {
+        p.Id,
+        Recent = p.Comments
+            .Where(c => c.Active && c.AuthorId == authorId)
+            .OrderBy(c => c.CreatedAt)
+            .ThenByDescending(c => c.Id)
+            .Take(pageSize)
+            .Select(c => new CommentRow { Id = c.Id, CreatedAt = c.CreatedAt }),
+    })
+    .ToList();
+```
+
+- **`Take(n)` is the per-parent `Limit`.** Each parent's elements are filtered and ordered, then at most `n`
+  elements **of that parent** survive — exactly like the adapter's `Limit`; the statement count does not
+  change.
+- **No terminal is needed.** The destination member's declared type picks the shape: a `List<T>` member
+  materializes as a list, `T[]` as an array. An explicit `.ToList()`/`.ToArray()` at the end of the chain is
+  accepted and yields the same value.
+- **The same operator set.** `Where`, `OrderBy`/`OrderByDescending`, `ThenBy`/`ThenByDescending`, `Take` and
+  `Select` are supported; anything else (`Distinct`, `Skip`, `GroupBy`, joins) is refused by name before any
+  SQL, like the adapter.
+- **It also works through the LINQ provider.** The same member can be written in a `Select` over
+  `AsQueryable()`; the slot binds to the declared navigation the same way and applies to each parent's
+  loaded elements.
+
+## Adapter slot (legacy)
+
+The adapter form is kept for compatibility. Write new queries with the direct LINQ chain above: the results are identical. The only spelling differences are `Limit(n)` for `Take(n)` and `ThenBy(..., OrderDirection.Desc)` for `ThenByDescending(...)`.
 
 The adapter form starts from the same navigation and applies a pipeline per parent before projecting:
 
@@ -213,7 +259,7 @@ pipeline:
 
 ## Nested slots (depth 2 and deeper)
 
-A slot nests through the adapter's `Select(...)`: the nested slot is declared on the child element, so the same
+A slot nests through a chain's `Select(...)`: the nested slot is declared on the child element, so the same
 code path handles any depth.
 
 ```csharp
@@ -223,20 +269,16 @@ var posts = ctx.From<Post>()
     {
         p.Id,
         Comments = p.Comments
-            .AsEntityBuilder<Comment>()
             .Where(c => c.Active)
             .OrderBy(c => c.CreatedAt)
             .Select(c => new
             {
                 c.Id,
                 Reactions = c.Reactions
-                    .AsEntityBuilder<Reaction>()
                     .OrderBy(r => r.Kind)
-                    .Limit(3)
-                    .Select(r => r.Kind)
-                    .ToList(),
-            })
-            .ToList(),
+                    .Take(3)
+                    .Select(r => r.Kind),
+            }),
     })
     .ToList();
 ```
@@ -244,12 +286,13 @@ var posts = ctx.From<Post>()
 - **One statement per level.** In split mode the graph above costs three statements (parent, comments, reactions);
   a three-level chain costs four, and a many-to-many level adds its junction statement. Single-query mode flattens
   the whole graph into one statement. The counts are constant across 1, 3 and 30 roots.
-- **Each level filters, orders and pages its own elements.** A `Limit` applies to the element of its **own**
-  level: at level one it pages each post's comments, at level two it pages each comment's reactions. Level-one
-  ordering is unaffected by a level-two order, and two consecutive levels can order independently.
-- **A nested slot must sit inside the adapter's `Select(...)`.** An inline child shape in the direct form that
+- **Each level filters, orders and pages its own elements.** A `Take` (the adapter's `Limit`) applies to the
+  element of its **own** level: at level one it pages each post's comments, at level two it pages each
+  comment's reactions. Level-one ordering is unaffected by a level-two order, and two consecutive levels can
+  order independently.
+- **A nested slot must sit inside a chain's `Select(...)`.** An inline child shape in the direct form that
   itself carries a slot (`Select(p => new { p.Id, X = new { p.Comments } })`) is refused by name: the drawer has no
-  way to address a shape built outside the adapter.
+  way to address a shape built outside the chain.
 - **Many-to-many nests too.** A slot over `Comment → Tag` inside a depth-two graph is loaded with the level's own
   statement set and returns the correct rows, including in single-query mode.
 
@@ -297,7 +340,7 @@ A slot's **destination member type** must be one of seven shapes over the elemen
 
 The direct form can only declare a destination that is **assignable from the navigation's declared CLR type**, so
 a `List<T>`-typed navigation covers the six collection interfaces but never `T[]` — an array destination exists
-only through the adapter's `ToArray()`, which materializes a real `T[]`.
+only through a terminal `ToArray()`, which materializes a real `T[]`.
 
 **Any other shape fails closed, with no substitution.** A `HashSet<T>`, a custom collection type or an `object`
 destination is refused before any SQL is generated:
@@ -308,9 +351,10 @@ only List<T>, T[], IEnumerable<T>, ICollection<T>, IList<T>, IReadOnlyCollection
 supported, and no other shape is substituted.
 ```
 
-The same rule applies to an expression that is neither a direct member nor an adapter chain — `.ToHashSet()` on a
+The same rule applies to an expression that is neither a direct member nor a slot chain — `.ToHashSet()` on a
 declared collection navigation is refused with *"… is not a supported collection slot: declare it as a direct
-navigation member or as a navigation adapter (nav.AsEntityBuilder<T>() ... .ToList()/.ToArray())."* A scalar
+navigation member, as a navigation adapter (nav.AsEntityBuilder<T>() ... .ToList()/.ToArray()), or as a LINQ
+chain over the navigation (nav.Where(...).OrderBy(...).ThenByDescending(...).Take(...).Select(...))."* A scalar
 collection **column** (for example `byte[]`) is not a navigation and stays an ordinary projected value.
 
 ## Terminals and the parameterless overloads
@@ -329,7 +373,7 @@ public List<TResult> ToList();
 public TResult[] ToArray();
 ```
 
-They exist because the adapter chain has to be **expressible in an expression tree**: the sibling
+They exist because a slot chain has to be **expressible in an expression tree**: the sibling
 `params ReadOnlySpan<object?>` overloads are a `ref struct` with an expanded `params` collection, which an
 expression tree cannot reference (`CS8640`/`CS9226`). Each parameterless overload forwards to its `ReadOnlySpan`
 twin with an empty span and binds no parameters, so a zero-argument call executes exactly the same query and
@@ -378,13 +422,13 @@ statements** and is a `NotSupportedException`:
 
 | Refused form | Example | Message names |
 |---|---|---|
-| `GroupBy` inside the adapter | `p.Comments.AsEntityBuilder<Comment>().GroupBy(c => c.AuthorId)…` | the adapter's operator whitelist |
-| `Distinct`, `Union`, `Except`, `Intersect` or a join inside the adapter | `…AsEntityBuilder<Comment>().Distinct()…` | the adapter's operator whitelist |
+| `GroupBy` inside a slot chain | `p.Comments.GroupBy(c => c.AuthorId)…` or the adapter spelling `p.Comments.AsEntityBuilder<Comment>().GroupBy(c => c.AuthorId)…` | the slot operator whitelist |
+| `Distinct`, `Union`, `Except`, `Intersect` or a join inside a slot chain | `p.Comments.Distinct()…` | the slot operator whitelist |
 | explicit grouping composed with the projection | `GroupBy` / `SelectGroup` (NextORM.Extensions) plus a slot | *"cannot be combined with grouping"* |
 | an outer terminal other than `ToList`/`ToArray` | `.ToEnumerable()` on the slot-bearing command | *"supports only ToList() and ToArray()"* |
 | the in-memory provider | any slot over `InMemoryDataContext` | *"requires a SQL provider"* |
 | an unsupported destination shape | `HashSet<T>`, `object`, a custom collection | the seven-shape list |
-| a collection expression that is not a slot | `p.Comments.ToHashSet()`, LINQ composition on the bare navigation | *"not a supported collection slot"* |
+| a collection expression that is not a slot | `p.Comments.ToHashSet()`, an unsupported operator on the navigation | *"not a supported collection slot"* |
 | a nested slot inside an inline child shape | a child `new { … }` in the direct form that carries a slot | *"nested slot must be declared inside an adapter Select(...)"* |
 
 A rejected projection leaves no trace: it produces no SQL and no cached plan, and the next valid projection on the
@@ -393,15 +437,16 @@ same context runs correctly.
 ## v1 limitations
 
 1. **The projection is computed in memory over fully materialized entities.** SQL selects the entity rows (every
-   mapped column of the parent and of each child level); the adapter pipeline and the destination shape are
+   mapped column of the parent and of each child level); the slot pipeline and the destination shape are
    applied afterwards. There is **no SQL column pruning and no pushed-down DTO column** in this release — a
-   `Select` inside the adapter narrows the projected CLR shape, not the SQL select list.
+   `Select` inside the slot chain narrows the projected CLR shape, not the SQL select list.
 2. **A many-to-many `Limit` is trimmed after loading.** The junction rows and the linked children of every parent
    are read, then each parent's **surviving occurrences** are trimmed to the page. The statement count and the
    selected columns are the unpaged many-to-many ones; there is no SQL-side per-junction `row_number()` partition in
    this release, so a page does not reduce the rows read. One-to-many child paging keeps its ranked SQL lowering.
-3. **The adapter operator set is closed:** `Where`, `OrderBy`, `OrderByDescending`, `ThenBy`, `ThenByDescending`,
-   `Limit`, `Select`, terminated by `ToList()`/`ToArray()`. `GroupBy`, `Distinct`, `Union`/`Except`/`Intersect`,
+3. **The slot operator set is closed** (both spellings): `Where`, `OrderBy`, `OrderByDescending`, `ThenBy`,
+   `ThenByDescending`, `Limit`/`Take`, `Select` — the adapter spelling terminates with `ToList()`/`ToArray()`,
+   the LINQ chain may omit the terminal. `GroupBy`, `Distinct`, `Union`/`Except`/`Intersect`,
    joins and `Offset` are refused by name before SQL, as are an explicit grouping composition, an unsupported outer
    terminal, an in-memory arm and a custom slot.
 4. **A broken reference cardinality throws at materialization.** `InvalidOperationException`, naming the navigation,
@@ -416,7 +461,7 @@ same context runs correctly.
 
 ## Providers
 
-| Provider | Direct and adapter slots | Split and single-query |
+| Provider | Direct, LINQ chain and adapter (legacy) slots | Split and single-query |
 |---|---|---|
 | SQLite | yes | yes |
 | PostgreSQL | yes | yes |

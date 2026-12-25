@@ -177,6 +177,14 @@ var slowIds = ctx.From<ISimpleEntity>()
 | ClickHouse | `ClickHouseConnection` | Параметры отправляются как HTTP query-параметры; для null нельзя вывести тип ClickHouse, поэтому задайте тип параметра на уровне драйвера. |
 | In-memory | нет | [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) реализует только [`IDataContext`](xref:NextORM.Core.IDataContext) и не предоставляет [`GetConnection`](xref:NextORM.Core.DataContext.GetConnection)/[`IConnectionManager`](xref:NextORM.Core.IConnectionManager). |
 
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`DCX-001`](../features/index.md#dcx-001) | Контекст `IDataContext` и освобождение ресурсов |
+
 ## См. также
 
 * [Логирование](04-logging.md)

@@ -15,7 +15,7 @@ public sealed class PostgresUpdateRowImagesLiveTests
         Assert.SkipUnless(PostgresContainer.IsExternallyConfigured, "Requires an external PostgreSQL 18 endpoint.");
         using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
         connection.Open();
-        Assert.SkipUnless(connection.PostgreSqlVersion.Major == 18, "Requires PostgreSQL 18.");
+        Assert.SkipUnless(connection.PostgreSqlVersion.Major >= 18, "Requires PostgreSQL 18 or later.");
         using var command = connection.CreateCommand();
         command.CommandText = "CREATE TEMP TABLE pg18_update_images (id integer primary key, amount integer NOT NULL); INSERT INTO pg18_update_images VALUES (1, 10), (2, 99);";
         command.ExecuteNonQuery();

@@ -161,6 +161,14 @@ Both layers remain independent for mapped operations: disabling the raw SQL proh
 * Dynamic policies are fixed when the context is created; register them on the builder, not on the context instance.
 * Without any registered policy, existing behavior is unchanged and no authorization work is performed.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DOB-005`](../features/index.md#dob-005) | Entity read policy with `IEntityAccessPolicy` |
+
 ## See also
 
 * [Global query filters](query-filters.md)

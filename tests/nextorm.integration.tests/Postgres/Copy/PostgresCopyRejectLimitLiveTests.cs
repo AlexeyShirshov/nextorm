@@ -17,7 +17,7 @@ public sealed class PostgresCopyRejectLimitLiveTests
         var token = TestContext.Current.CancellationToken;
         await using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
         await connection.OpenAsync(token);
-        Assert.SkipUnless(connection.PostgreSqlVersion.Major == 18, "Requires PostgreSQL 18.");
+        Assert.SkipUnless(connection.PostgreSqlVersion.Major >= 18, "Requires PostgreSQL 18 or later.");
         await using var command = connection.CreateCommand();
         command.CommandText = "CREATE TEMP TABLE copy_reject_rows (id integer NOT NULL, amount integer NOT NULL)";
         await command.ExecuteNonQueryAsync(token);

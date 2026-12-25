@@ -37,6 +37,24 @@ public sealed class DeleteBuilder<TEntity>
         return this;
     }
 
+    /// <summary>Orders the rows considered for a bounded delete with the given string comparison.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public DeleteBuilder<TEntity> OrderBy(Expression<Func<TEntity, object?>> key, SortComparison comparison)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        _filter = FilterForOrdering().OrderBy(key, comparison);
+        return this;
+    }
+
+    /// <summary>Orders the rows considered for a bounded delete in descending order with the given string comparison.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public DeleteBuilder<TEntity> OrderByDescending(Expression<Func<TEntity, object?>> key, SortComparison comparison)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        _filter = FilterForOrdering().OrderByDescending(key, comparison);
+        return this;
+    }
+
     /// <summary>Sets the maximum number of rows eligible for deletion.</summary>
     public DeleteBuilder<TEntity> Limit(int limit)
     {
@@ -363,8 +381,10 @@ public sealed class DeleteBuilder<TEntity>
 
         EnsureShardScopeResolved(scope);
 
+        var useTargetSchema = scope != MappingVariant.Default || boundedKeys is not null ||
+            _dataContext is DataContext { Dialect: SqlDialectBase { UsesMappedSchemaForDefaultDelete: true } };
         return new(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, condition, keys, returningColumns, outputInto,
-            scope == MappingVariant.Default && boundedKeys is null ? null : _targetMetadata.Schema, scope)
+            useTargetSchema ? _targetMetadata.Schema : null, scope)
         {
             BoundedKeys = boundedKeys,
         };

@@ -12,7 +12,7 @@ internal static class WindowSql
     /// <summary>Maps the <see cref="CommonFunctions"/> method name to the SQL window function name.</summary>
     internal static string? MapWindowFunctionName(string methodName) => methodName switch
     {
-        nameof(CommonFunctions.row_number) => "row_number",
+        nameof(CommonFunctions.row_number) or nameof(CommonFunctions.RowNumber64) => "row_number",
         nameof(CommonFunctions.rank) => "rank",
         nameof(CommonFunctions.dense_rank) => "dense_rank",
         nameof(CommonFunctions.ntile) => "ntile",

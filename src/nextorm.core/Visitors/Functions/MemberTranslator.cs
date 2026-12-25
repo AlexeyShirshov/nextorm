@@ -489,6 +489,15 @@ internal static class MemberTranslator
                 if (!visitor.IsParamMode && TryRenderBoundSlotValue(visitor, node))
                     return node;
 
+                // #504: a bare scalar projection item whose slot exposes no single derived output
+                // column cannot be bound. Refuse at SQL build instead of emitting the unfinished
+                // `ItemN.` fragment, which the server would reject as a syntax error. A
+                // non-scalar bare item keeps the legacy path above: whole-object slots are
+                // expanded by preparation and never reach this branch as a scalar value.
+                if (!visitor.IsParamMode && RawMapperFactory.IsScalarType(node.Type))
+                    throw new BuildSqlCommandException(
+                        $"Cannot bind bare projection item '{node.Member.Name}' to a derived source column: the addressed slot does not expose a single output column. Project the slot's member or select the derived source's column explicitly.");
+
                 if (!visitor.IsParamMode)
                     visitor.Builder!.Append(node.Member.Name).Append('.');
 
@@ -616,6 +625,22 @@ internal static class MemberTranslator
                     visitor.Builder!.Append(tableAliasForColumn).Append('.');
                     visitor.AppendIdentifier(colName);
                     visitor.ColumnName = colName;
+                    return node;
+                }
+
+                // Named projections have no entity metadata. Resolve their column from the
+                // enclosing source occurrence instead of emitting the outer marker's slot index.
+                if (memberAccessExp.Expression is ParameterExpression outerParameter
+                    && visitor.SourceProvider is IOuterSlotSourceRegistry sources
+                    && visitor.ColumnsProvider!.FindAlias(outerParameter, fromProjection: false,
+                        includeOuterScopes: true, includeNestedSources: visitor.IncludeNestedSources) is int sourceIndex
+                    && sources.FindSourceCommand(sourceIndex) is { } outerCommand
+                    && FindDerivedSlotColumn(outerCommand, memberAccessExp.Member) is { } outerColumn
+                    && !string.IsNullOrEmpty(tableAliasForColumn))
+                {
+                    visitor.Builder!.Append(tableAliasForColumn).Append('.');
+                    AppendDerivedColumn(visitor, outerCommand, outerColumn);
+                    visitor.ColumnName = outerColumn.PropertyName;
                     return node;
                 }
 
@@ -991,9 +1016,8 @@ internal static class MemberTranslator
     /// Renders a bare projection item (<c>p.ItemN</c>) that denotes the whole value of a single-column
     /// APPLY/derived slot: the slot's own projection aliases that value, so the reference must use the
     /// derived source's exposed identifier instead of the projection member's name (which is not a
-    /// column of the derived source). Only a frame bound to this projection by a correlated APPLY
-    /// answers, and only a derived source with exactly one readable column; every other shape keeps
-    /// its previous translation.
+    /// column of the derived source). Use the bound APPLY occurrence when available, or the current
+    /// join frame's exact slot when the item is a scalar.
     /// </summary>
     /// <returns><see langword="true"/> when the item was rendered as the derived slot's column.</returns>
     private static bool TryRenderBoundSlotValue(BaseExpressionVisitor visitor, MemberExpression node)
@@ -1002,8 +1026,14 @@ internal static class MemberTranslator
             || ProjectionAliasCache.GetMemberSlot(node.Member) is not int slot)
             return false;
 
-        if (visitor.SourceProvider is not IOuterSlotSourceRegistry registry
-            || registry.ResolveProjectionSlotSourceIndex(projectionParameter.Type, slot) is not int sourceIndex)
+        if (visitor.SourceProvider is not IOuterSlotSourceRegistry registry)
+            return false;
+
+        var index = registry.ResolveProjectionSlotSourceIndex(projectionParameter.Type, slot);
+        if (index is null && RawMapperFactory.IsScalarType(node.Type))
+            index = registry.ResolveFrameSourceIndex(slot);
+
+        if (index is not int sourceIndex)
             return false;
 
         // A plain physical-table slot has no derived projection to name; leave it to the mapped-column
@@ -1016,8 +1046,11 @@ internal static class MemberTranslator
             return false;
 
         visitor.Builder!.Append(alias).Append('.');
-        AppendDerivedColumn(visitor, slotCommand, shape[0]);
-        visitor.ColumnName = shape[0].PropertyName;
+        if (shape[0].OutputName is { } output && shape[0].PropertyName is null)
+            visitor.Builder.Append(visitor.Dialect.MakeColumnReference(output));
+        else
+            AppendDerivedColumn(visitor, slotCommand, shape[0]);
+        visitor.ColumnName = shape[0].PropertyName ?? shape[0].OutputName;
         return true;
     }
 
@@ -1090,7 +1123,11 @@ internal static class MemberTranslator
         QueryCommand innerQuery,
         SelectExpression innerCol)
     {
-        if (innerQuery.From?.ColumnShape is not null || IsTypedCteProducer(visitor, innerQuery))
+        // The SELECT renderer always aliases CASE expressions. Looking up the alias
+        // must not re-render a CASE whose branches read a joined source in another scope.
+        if (innerQuery.From?.ColumnShape is not null || IsTypedCteProducer(visitor, innerQuery)
+            || (innerCol.PropertyName is not null
+                && (innerCol.Expression is ConditionalExpression || SqlSourceRenderer.HasNamedDerivedProjection(innerQuery))))
             return (true, innerCol.PropertyName!);
 
         var sqlBuilder = new SqlBuilder(visitor.Options with
@@ -1109,10 +1146,56 @@ internal static class MemberTranslator
     /// the parameter would emit no SQL and produce a malformed expression (<c>( + 1)</c>). A multi-column
     /// or non-projection source is left to the default parameter handling.
     /// </summary>
+    private static bool IsScalarSourceColumnTypeMatch(Type columnType, Type nodeType)
+    {
+        if (columnType == nodeType)
+            return true;
+
+        var columnUnderlying = Nullable.GetUnderlyingType(columnType) ?? columnType;
+        var nodeUnderlying = Nullable.GetUnderlyingType(nodeType) ?? nodeType;
+        return columnUnderlying == nodeUnderlying
+            && (Nullable.GetUnderlyingType(columnType) is not null || Nullable.GetUnderlyingType(nodeType) is not null);
+    }
+
     /// <returns><see langword="true"/> when the parameter was rendered as the scalar source's column.</returns>
     internal static bool TryVisitScalarSourceParameter(BaseExpressionVisitor visitor, ParameterExpression node)
-        => TryEmitScalarSource(visitor, node.Type);
+    {
+        var joinedSource = node.Type != visitor.EntityType;
+        (int Index, QueryCommand? Command)? source = joinedSource
+            ? visitor.ColumnsProvider.FindInScopeQueryCommand(node, fromProjection: false)
+            : visitor.ColumnsProvider.FindInScopeQueryCommand(node.Type)
+                ?? visitor.ColumnsProvider.FindQueryCommand(node.Type, visitor.IncludeNestedSources);
 
+        // Only a projection source (a command registered as a column shape) with exactly one readable
+        // column whose type is the row type itself can stand for the bare parameter. A scalar cast
+        // selection (int? -> int) registers the command under its target type while the column keeps
+        // the source type, so a nullable/non-nullable pair over the same underlying scalar type also
+        // matches; every other type pair keeps the exact-match rule.
+        if (source is not { Index: var index, Command: { SelectList: [var column] } shape }
+            || !IsScalarSourceColumnTypeMatch(column.PropertyType, node.Type))
+            return false;
+
+        var name = column.PropertyName ?? column.OutputName;
+        if (string.IsNullOrEmpty(name) && !joinedSource)
+            return false;
+
+        // Parameter mode only walks the tree without emitting text.
+        if (visitor.IsParamMode)
+            return true;
+
+        if (!visitor.DontNeedAlias && visitor.ColumnsProvider.HasAliases && visitor.AliasProvider is { } aliases)
+            visitor.Builder!.Append(aliases.FindAlias(index)).Append('.');
+
+        if (column.PropertyName is null && column.OutputName is { Length: > 0 } output)
+            visitor.Builder!.Append(visitor.Dialect.MakeColumnReference(output));
+        else
+            AppendDerivedColumn(visitor, shape, column);
+        visitor.ColumnName = name;
+        return true;
+    }
+
+    // IR-compiler entry (HEAD): only the entity's own scalar source is emittable from a bare
+    // Type; joined-source resolution needs the ParameterExpression node (TryVisit above).
     internal static bool TryEmitScalarSource(BaseExpressionVisitor visitor, Type type)
     {
         if (type != visitor.EntityType)
@@ -1157,6 +1240,28 @@ internal static class MemberTranslator
         // QueryProvider carries no Ctes). The marker set by Cte<TResult>.CreateRecursive identifies it.
         if (innerQuery.TypedRecursiveAnchor is not null)
             return true;
+
+        // The statement renderer hoists the owner's declarations and renders the body through a
+        // cache clone whose Ctes were stripped (QueryPlanner), so the declaration-set check below
+        // cannot see the typed definition. A recursive typed CTE body (anchor UNION ALL step) is
+        // still reachable by reference as the consumer's ColumnShape, and the declaration exposes
+        // the anchor's property names. The UNION ALL shape is the discriminator: mutation RETURNING
+        // shapes and batch table-variable shapes also ride in ColumnShape slots but expose their
+        // physical column names, so they must not take this path.
+        if (innerQuery.UnionQuery is not null && visitor.QueryProvider is QueryCommand sourceOwner)
+        {
+            if (ReferenceEquals(sourceOwner.From?.ColumnShape, innerQuery))
+                return true;
+
+            if (sourceOwner.Joins is { } joins)
+            {
+                for (var i = 0; i < joins.Length; i++)
+                {
+                    if (ReferenceEquals(joins[i].From?.ColumnShape, innerQuery))
+                        return true;
+                }
+            }
+        }
 
         if (visitor.QueryProvider is not QueryCommand owner || owner.Ctes is not { Count: > 0 } definitions)
             return false;

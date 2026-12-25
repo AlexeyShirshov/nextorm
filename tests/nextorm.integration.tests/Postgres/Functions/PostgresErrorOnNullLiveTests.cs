@@ -39,6 +39,29 @@ public sealed class PostgresErrorOnNullLiveTests
             .Which.SqlState.Should().Be("22004");
     }
 
+    [Fact]
+    public void RefusesOnPre19Dialect()
+    {
+        Assert.SkipUnless(PostgresContainer.IsExternallyConfigured, "Requires an external PostgreSQL endpoint.");
+        using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
+        connection.Open();
+        Assert.SkipUnless(connection.PostgreSqlVersion.Major == 17, "Requires PostgreSQL 17.");
+        using (var setup = connection.CreateCommand())
+        {
+            setup.CommandText = """
+                CREATE TEMP TABLE pg17_error_on_null_probe (id integer, amount integer);
+                INSERT INTO pg17_error_on_null_probe VALUES (1, 42);
+                """;
+            setup.ExecuteNonQuery();
+        }
+
+        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        var act = () => context.From<ProbeRow>().Select(row => SqlFunctions.Postgres.error_on_null(row.Amount)).ToList();
+
+        FluentActions.Invoking(act).Should().Throw<NotSupportedException>()
+            .WithMessage("*error_on_null requires a PostgreSQL dialect configured for version 19*");
+    }
+
     private sealed class Pg19Context(NpgsqlConnection connection)
         : PostgresDataContext(connection, new DataContextBuilder(), new Version(19, 0));
 

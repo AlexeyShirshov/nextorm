@@ -1128,6 +1128,35 @@ public class ClickHouseDialect : SqlDialectBase
     public override string MakeFilteredStringAgg(string value, string delimiter, string predicate) =>
         $"arrayStringConcat(groupArrayIf({value}, {predicate}), {delimiter})";
 
+    /// <summary>Renders the ClickHouse column store type for a mapped property, unwrapping 
+    /// <c>Nullable&lt;T&gt;</c> and enums. This closed map is the single DDL storage-type definition
+    /// for the provider; migration generators delegate here instead of keeping their own copy.</summary>
+    /// <param name="type">The provider (storage) CLR type of the column.</param>
+    /// <returns>The DDL column type name, without nullability decoration.</returns>
+    public override string MakeColumnType(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type.IsEnum)
+            type = Enum.GetUnderlyingType(type);
+        if (type == typeof(sbyte)) return "Int8";
+        if (type == typeof(byte)) return "UInt8";
+        if (type == typeof(short)) return "Int16";
+        if (type == typeof(ushort)) return "UInt16";
+        if (type == typeof(int)) return "Int32";
+        if (type == typeof(uint)) return "UInt32";
+        if (type == typeof(long)) return "Int64";
+        if (type == typeof(ulong)) return "UInt64";
+        if (type == typeof(bool)) return "Bool";
+        if (type == typeof(float)) return "Float32";
+        if (type == typeof(double)) return "Float64";
+        if (type == typeof(decimal)) return "Decimal(38,10)";
+        if (type == typeof(string)) return "String";
+        if (type == typeof(Guid)) return "UUID";
+        if (type == typeof(DateOnly)) return "Date32";
+        if (type == typeof(DateTime)) return "DateTime64(7)";
+        throw new NotSupportedException($"ClickHouse Initial has no storage mapping for provider type '{type}'.");
+    }
+
     /// <summary>Maps the CLR type to its ClickHouse type name (<c>UInt8</c>, <c>Int16</c>, <c>Int32</c>, <c>Int64</c>, <c>Float32</c>, <c>Float64</c>, <c>Decimal</c>).</summary>
     public override string MakeTypeName(Type type) => type switch
     {

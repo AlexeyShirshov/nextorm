@@ -31,7 +31,7 @@ internal class EntityMetadata : IEntityMetadata
 
     public IReadOnlyList<IPropertyMetadata> Properties => _propertiesMeta;
     public string? TableName { get; }
-    public string? Schema { get; }
+    public string? Schema { get; private set; }
     public bool IsTableNameAuto { get; }
 
     public IPropertyMetadata? DynamicColumnsStore { get; }
@@ -42,6 +42,13 @@ internal class EntityMetadata : IEntityMetadata
 
     internal IReadOnlyList<PropertyInfo>? ShardKey { get; init; }
     internal object? ProviderMetadata { get; init; }
+    internal string? AttributeSchema { get; set; }
+
+    internal void MoveDeclaredSchemaToAttribute()
+    {
+        AttributeSchema = Schema;
+        Schema = null;
+    }
 
     /// <summary>Looks up a mapped property by its CLR member; <see langword="null"/> when it is not mapped.</summary>
     internal IPropertyMetadata? FindProperty(PropertyInfo property)

@@ -1,3 +1,6 @@
+using System.Collections;
+using System.Linq.Expressions;
+
 namespace NextORM.Core.Repositories;
 
 /// <summary>Provides typed repositories over a borrowed data context.</summary>
@@ -46,10 +49,43 @@ public abstract class RepositoryContext
         return (IRepository<TEntity>)repository;
     }
 
-    private sealed class MappedRepository<TEntity>(IDataContext dataContext) : IRepository<TEntity>
+    private sealed class MappedRepository<TEntity>(IDataContext dataContext)
+        : IRepository<TEntity>, INextormCommandQuery<TEntity>
     {
+        private readonly object _rootLock = new();
+        private IQueryable<TEntity>? _root;
+
         public IDataContext DataContext => dataContext;
 
         public EntityBuilder<TEntity> Query() => dataContext.From<TEntity>();
+
+        // One lazy native root, delegating to Query().AsQueryable(). The provider/expression identity
+        // pair of that root is kept together (see NextormQueryProvider). A failed creation is not
+        // cached: startup or metadata-resolution failures leave _root null so the next access retries.
+        private IQueryable<TEntity> Root
+        {
+            get
+            {
+                lock (_rootLock)
+                {
+                    if (_root is null)
+                        _root = Query().AsQueryable();
+                    return _root;
+                }
+            }
+        }
+
+        Type IQueryable.ElementType => Root.ElementType;
+
+        Expression IQueryable.Expression => Root.Expression;
+
+        System.Linq.IQueryProvider IQueryable.Provider => Root.Provider;
+
+        IEnumerator<TEntity> IEnumerable<TEntity>.GetEnumerator() => Root.GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => ((IEnumerable)Root).GetEnumerator();
+
+        QueryCommand<TEntity> INextormCommandQuery<TEntity>.GetCommand() =>
+            ((INextormCommandQuery<TEntity>)Root).GetCommand();
     }
 }

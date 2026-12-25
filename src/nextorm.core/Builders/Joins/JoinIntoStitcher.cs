@@ -198,7 +198,7 @@ internal static class JoinIntoStitcher
             offset += itemCount;
         }
 
-        var properties = ResolveItemProperties(rows);
+        var properties = ResolveItemProperties(projectionType, rows);
         if (properties is not null)
         {
             foreach (var row in rows)
@@ -281,27 +281,52 @@ internal static class JoinIntoStitcher
                 $"The denormalized projection for the JoinInto declaration {specIndex} has no 'Item{offset + itemCount}' property.");
 
     /// <summary>Resolves the 1-based <c>ItemN</c> accessor of the denormalized projection, or <c>null</c> when absent.</summary>
-    private static PropertyInfo? ResolveItemPropertyNumber(Type projectionType, int itemNumber)
-        => projectionType.GetProperty($"Item{itemNumber}");
+    internal static PropertyInfo? ResolveItemPropertyNumber(Type projectionType, int itemNumber)
+    {
+        if (!projectionType.IsGenericType)
+            return null;
+
+        var open = GetOpenProjection(projectionType.GetGenericTypeDefinition());
+        if (open is null)
+            return null;
+
+        // Root the definition's properties and bind the matching metadata to the actual closed type.
+        // The slot number distinguishes positions even when multiple generic arguments are identical.
+        var slot = open.GetProperty($"Item{itemNumber}");
+        return slot is null ? null : (PropertyInfo)projectionType.GetMemberWithSameMetadataDefinitionAs(slot);
+    }
+
+    // The identity checks restrict this to the exact family produced by JoinIntoProjectionFactory.
+    [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+    private static Type? GetOpenProjection(Type definition)
+    {
+        if (definition == typeof(Projection<,>)) return typeof(Projection<,>);
+        if (definition == typeof(Projection<,,>)) return typeof(Projection<,,>);
+        if (definition == typeof(Projection<,,,>)) return typeof(Projection<,,,>);
+        if (definition == typeof(Projection<,,,,>)) return typeof(Projection<,,,,>);
+        if (definition == typeof(Projection<,,,,,>)) return typeof(Projection<,,,,,>);
+        if (definition == typeof(Projection<,,,,,,>)) return typeof(Projection<,,,,,,>);
+        if (definition == typeof(Projection<,,,,,,,>)) return typeof(Projection<,,,,,,,>);
+        return null;
+    }
 
     /// <summary>
-    /// Resolves the <c>ItemN</c> accessors of the denormalized projection from the first non-null row, or
-    /// <c>null</c> when every row is null. Null rows are ignored consistently instead of dereferencing the
-    /// first row.
+    /// Resolves the <c>ItemN</c> accessors of the projection used to construct the pair command, or
+    /// <c>null</c> when every row is null. Uses the same accessor resolver as the link and child slices.
     /// </summary>
-    internal static PropertyInfo[]? ResolveItemProperties(IReadOnlyList<object?> rows)
+    private static PropertyInfo[]? ResolveItemProperties(Type projectionType, IReadOnlyList<object?> rows)
     {
         foreach (var row in rows)
         {
             if (row is null)
                 continue;
 
-            return ItemPropertyCache.GetOrAdd(row.GetType(), static type =>
+            return ItemPropertyCache.GetOrAdd(projectionType, static type =>
             {
                 var count = type.GetGenericArguments().Length;
                 var result = new PropertyInfo[count];
                 for (var i = 0; i < count; i++)
-                    result[i] = type.GetProperty($"Item{i + 1}")!;
+                    result[i] = ResolveItemPropertyNumber(type, i + 1)!;
 
                 return result;
             });

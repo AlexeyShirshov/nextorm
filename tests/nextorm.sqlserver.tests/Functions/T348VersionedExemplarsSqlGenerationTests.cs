@@ -530,7 +530,7 @@ public class T348VersionedExemplarsSqlGenerationTests
         sql.Should().Contain("try_cast(somestring as bigint)");
         sql.Should().Contain("try_cast(somestring as real)");
         sql.Should().Contain("try_cast(somestring as float(53))");
-        sql.Should().Contain("try_cast(somestring as decimal(38,10))");
+        sql.Should().Contain("try_cast(somestring as decimal(38,18))");
         sql.Should().Contain("try_cast(somestring as bit)");
         sql.Should().Contain("try_cast(somestring as uniqueidentifier)");
         sql.Should().Contain("try_cast(somestring as datetime2(7))");
@@ -633,7 +633,7 @@ public class T348VersionedExemplarsSqlGenerationTests
         }));
 
         sql.Should().Contain("try_cast(somestring as int)");
-        sql.Should().Contain("try_convert(decimal(38,10), somestring, 0)");
+        sql.Should().Contain("try_convert(decimal(38,18), somestring, 0)");
     }
 
     [Fact]

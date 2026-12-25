@@ -49,6 +49,55 @@ public sealed class PostgresOrderedUpdateCteFollowUpTests(ITestOutputHelper outp
         output.WriteLine("two_step_results=313,35,525,53; effects=313,525,35,53,17; same_pid=True");
     }
 
+    [Fact]
+    public void NonScopedFollowUpRead_RefusesInVariantBatch()
+    {
+        var endpoint = PostgresContainer.ConnectionString;
+        var settings = new NpgsqlConnectionStringBuilder(endpoint) { Pooling = false };
+        using var connection = new NpgsqlConnection(settings.ConnectionString);
+        connection.Open();
+        connection.PostgreSqlVersion.Major.Should().BeGreaterThanOrEqualTo(17);
+        using var sql = connection.CreateCommand();
+        sql.CommandText = """
+            CREATE TEMP TABLE "FollowUpTarget" ("Id" integer primary key, "Value" integer);
+            CREATE TEMP TABLE "FollowUpDelta" ("Id" integer primary key, "Amount" integer);
+            INSERT INTO "FollowUpTarget" VALUES (3,303), (7,35);
+            INSERT INTO "FollowUpDelta" VALUES (3,10);
+            """;
+        sql.ExecuteNonQuery();
+        using var context = new PostgresDataContext(connection, new DataContextBuilder().UseQuotedIdentifiers(true));
+
+        QueryCommand<int> UpdatedRead(VariantTemporaryBatch scope)
+        {
+            var update = scope.From<FollowUpTarget>()
+                .Join(scope.From<FollowUpDelta>(), (target, delta) => target.Id == delta.Id)
+                .CreateUpdateJoinBuilder()
+                .Where(row => row.Item1.Id == 3)
+                .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
+                .Returning(row => new { row.Item1.Id, row.Item1.Value });
+            return context.With("updated", update).From("updated").Select(row => row.Value);
+        }
+
+        FluentActions.Invoking(() => context.ExecuteVariantBatch([new("3")], scope =>
+            {
+                scope.AddQuery(UpdatedRead(scope));
+                scope.AddQuery(scope.From<FollowUpTarget>()
+                    .Join(scope.From<FollowUpDelta>(), (target, delta) => target.Id == delta.Id)
+                    .Where(row => row.Item1.Id == 7)
+                    .Select(row => row.Item1.Value));
+            }))
+            .Should().Throw<NotSupportedException>().WithMessage("*scoped table read*");
+
+        FluentActions.Invoking(() => context.ExecuteVariantBatch([new("3")], scope =>
+            {
+                scope.AddQuery(UpdatedRead(scope));
+                scope.AddQuery(context.With("again",
+                        scope.From<FollowUpTarget>().Select(row => row))
+                    .From("again").Select(row => row["Value"].AsInt));
+            }))
+            .Should().Throw<NotSupportedException>().WithMessage("*scoped table read*");
+    }
+
     private sealed class FollowUpTarget
     {
         public int Id { get; set; }

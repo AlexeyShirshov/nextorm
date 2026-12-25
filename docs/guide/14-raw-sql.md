@@ -880,6 +880,19 @@ If your application writes to a PostgreSQL 19 primary and reads from an asynchro
 3. Set a positive server `TIMEOUT` to bound the wait; zero or an omitted timeout waits indefinitely on the server. Treat timeout or promotion before reaching the target as an unsuccessful wait, not a signal to read. With `NO_THROW`, check the returned status for `success`, `timeout`, or `not in recovery`; without it, PostgreSQL raises an error for timeout or promotion during the wait. Other errors can still occur.
 4. Read from the selected standby only after success and with a fresh snapshot. If the wait fails or the server role or timeline changes, recheck the destination and whether the target LSN still applies before retrying or choosing a fallback. PostgreSQL compares numeric LSNs, not timelines; your application is responsible for timeline validation when needed.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DCM-001`](../features/index.md#dcm-001) | Parameterized `ExecuteRaw` command |
+| [`DCM-002`](../features/index.md#dcm-002) | Call a stored procedure (`ExecuteProcedure`) |
+| [`DCM-003`](../features/index.md#dcm-003) | Table-valued parameter (`ProcedureParameter.Table`) |
+| [`QSL-001`](../features/index.md#qsl-001) | Raw SQL table source with `FromSql` |
+| [`QSL-002`](../features/index.md#qsl-002) | Replace the SQL of a typed query with `WithSql` |
+| [`QSL-003`](../features/index.md#qsl-003) | SQL parameters in `FromSql` |
+
 ## See also
 
 * [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md) - options for reusing queries.

@@ -69,17 +69,24 @@ internal static class SelectGroupExpressionAnalyzer
     /// <param name="projection">The raw projection lambda.</param>
     /// <param name="having">The raw <c>HAVING</c> lambda, or <c>null</c>.</param>
     /// <param name="sorting">The raw sort keys, or <c>null</c>; ordinal-only keys are skipped.</param>
+    /// <param name="rejectNestedCapturedMembers">
+    /// <see langword="true"/> for the plain <c>SelectGroup</c> form (no <c>SelectGroupHaving</c>
+    /// condition): a grouping key containing a nested captured member is then refused at
+    /// preparation (#505). <see langword="false"/> for <c>SelectGroupHaving</c>, whose
+    /// baseline binding of the same key shape is preserved.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token observed at every collection step.</param>
     /// <returns>The inferred keys, the raw scalar outputs and the resolved mode.</returns>
     /// <exception cref="QueryPreparationException">
     /// The projection is an identity projection, contains an unsupported window/subquery expression, a
-    /// key is not a selectable scalar, or <c>HAVING</c>/<c>ORDER BY</c> references an uncovered row
-    /// expression.
+    /// key is not a selectable scalar, a plain-<c>SelectGroup</c> grouping key contains a nested
+    /// captured member, or <c>HAVING</c>/<c>ORDER BY</c> references an uncovered row expression.
     /// </exception>
     internal static (IReadOnlyList<Expression> Keys, IReadOnlyList<Expression> Outputs, SelectGroupMode Mode) Analyze(
         LambdaExpression projection,
         LambdaExpression? having,
         Sorting[]? sorting,
+        bool rejectNestedCapturedMembers,
         CancellationToken cancellationToken)
     {
         SelectGroupDiagnostics.RecordAnalyzeCall();
@@ -122,6 +129,23 @@ internal static class SelectGroupExpressionAnalyzer
         {
             cancellationToken.ThrowIfCancellationRequested();
             CollectKey(outputs[i], projection.Parameters[0], keys, comparer, cancellationToken);
+        }
+
+        // 3b. A grouping key that contains a nested captured member (`holder.Limit`, as opposed
+        // to a plain captured local) is refused here (#505): the key-rendering path cannot be
+        // relied on to bind the nested value, and the failure otherwise surfaces at execution
+        // as an unbound parameter. Binding the nested value to a local first keeps the form
+        // working. Only inferred keys are checked; aggregate arguments and nested lambdas keep
+        // the ordinary projection binding path. The refusal is scoped to the plain
+        // SelectGroup form (rejectNestedCapturedMembers): SelectGroupHaving binds the same
+        // key shape at baseline and keeps that working behaviour (CHECK 505-COMPAT).
+        if (rejectNestedCapturedMembers)
+        {
+            for (var i = 0; i < keys.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                RejectNestedCapturedMembers(keys[i]);
+            }
         }
 
         // 4. Coverage validation for HAVING and every expression ORDER BY key.
@@ -280,6 +304,41 @@ internal static class SelectGroupExpressionAnalyzer
     {
         cancellationToken.ThrowIfCancellationRequested();
         UnsupportedShapeFinder.ThrowIfFound(expression, clause);
+    }
+
+    private static void RejectNestedCapturedMembers(Expression key)
+        => new NestedCapturedMemberFinder().Visit(key);
+
+    /// <summary>
+    /// Rejects a member chain of two or more accesses rooted at a closure constant
+    /// (<c>holder.Limit</c>) anywhere in a grouping key (#505). A plain captured local is a
+    /// single access rooted at the same kind of constant and stays accepted; a row member
+    /// chain is rooted at the query parameter, also accepted. Nested lambdas are not entered:
+    /// their captures belong to the lambda's own translation, as in a plain projection.
+    /// </summary>
+    private sealed class NestedCapturedMemberFinder : ExpressionVisitor
+    {
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            Expression? root = node;
+            var depth = 0;
+            while (root is MemberExpression member)
+            {
+                depth++;
+                root = member.Expression;
+            }
+
+            if (depth >= 2 && root is ConstantExpression { Value: not null })
+            {
+                throw new QueryPreparationException(
+                    $"SelectGroup grouping key contains a nested captured member '{node.Member.Name}': " +
+                    "bind the nested value to a local variable before using it in a grouping key.");
+            }
+
+            return base.VisitMember(node);
+        }
+
+        protected override Expression VisitLambda<T>(Expression<T> node) => node;
     }
 
     private static bool ContainsAggregate(Expression expression)

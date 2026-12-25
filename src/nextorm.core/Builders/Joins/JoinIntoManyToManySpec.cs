@@ -214,17 +214,22 @@ internal sealed class JoinIntoManyToManySpec<TEntity, TChild> : IJoinIntoSpec<TE
         }
         else
         {
-            LinkEntityType = JunctionLinkSourceFactory.GetLinkType(
+            // GetLinkType's return carries the preservation contract (public properties + parameterless
+            // constructor) its consumers need; keep it on this local for the GetProperty lookups below
+            // instead of reading it back through the unannotated LinkEntityType property, which would
+            // strip the requirement (IL2075).
+            var linkType = JunctionLinkSourceFactory.GetLinkType(
                 JunctionParentForeignKeys[0].PropertyType,
                 JunctionChildForeignKeys[0].PropertyType);
-            LinkParentKeyProperties = [LinkEntityType.GetProperty(nameof(JoinIntoLink<object, object>.ParentKey))!];
-            LinkChildKeyProperties = [LinkEntityType.GetProperty(nameof(JoinIntoLink<object, object>.ChildKey))!];
+            LinkEntityType = linkType;
+            LinkParentKeyProperties = [linkType.GetProperty(nameof(JoinIntoLink<object, object>.ParentKey))!];
+            LinkChildKeyProperties = [linkType.GetProperty(nameof(JoinIntoLink<object, object>.ChildKey))!];
 
             if (isSql)
             {
                 LinkParentKey = BuildGetter(LinkParentKeyProperties[0]);
                 LinkChildKey = BuildGetter(LinkChildKeyProperties[0]);
-                LinkOccurrence = BuildGetter(LinkEntityType.GetProperty(nameof(JoinIntoLink<object, object>.Occurrence))!);
+                LinkOccurrence = BuildGetter(linkType.GetProperty(nameof(JoinIntoLink<object, object>.Occurrence))!);
             }
             else
             {
@@ -691,9 +696,12 @@ internal sealed class JoinIntoManyToManySpec<TEntity, TChild> : IJoinIntoSpec<TE
         // child join's left parameter) and the SQL builder resolves it by projection occurrence. Binding
         // the parent through left.Item1 instead would make the builder treat it as the child join's own
         // joined entity and emit it unqualified ("t3.name = name").
-        var projectionType = typeof(Projection<,>).MakeGenericType(typeof(TEntity), spec.LinkEntityType);
+        var projectionType = JoinIntoProjectionFactory.Create(typeof(TEntity), [[spec.LinkEntityType]]);
         var linkItemParameter = Expression.Parameter(projectionType, "l");
-        var linkItem = Expression.Property(linkItemParameter, nameof(Projection<object, object>.Item2));
+        var linkItem = Expression.Property(
+            linkItemParameter,
+            JoinIntoStitcher.ResolveItemPropertyNumber(projectionType, 2)
+                ?? throw new InvalidOperationException("The denormalized projection type has no 'Item2' property."));
         var childParameter = predicate.Parameters[1];
         Expression? childEquality = null;
         for (var i = 0; i < spec.ChildJoinPairs.Count; i++)
@@ -767,6 +775,9 @@ internal sealed class JoinIntoManyToManySpec<TEntity, TChild> : IJoinIntoSpec<TE
         if (linkType == typeof(CompositeJunctionLink8))
             return Expression.Lambda<Func<TEntity, CompositeJunctionLink8, bool>>(body, parentParameter, linkParameter);
 
-        return Expression.Lambda(body, parentParameter, linkParameter);
+        // Reuse the shared explicit-delegate-type lambda builder: the inferring
+        // Expression.Lambda(body, parameters) overload requires dynamic code, while the closed
+        // Func<,,> type for a runtime-constructed link type is built in one already-declared place.
+        return EntityBuilder<TEntity>.CreateJoinConditionLambda(body, parentParameter, linkParameter);
     }
 }

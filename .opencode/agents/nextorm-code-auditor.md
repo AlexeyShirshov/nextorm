@@ -145,10 +145,11 @@ End with the summary table and the non-determinism disclaimer.
 
 ## Boundaries
 
-- **C# symbols — `roslyn` only, in V2 inside `execute`:**
-  `const r = await tools.roslyn({ action: "refs", target: "NextORM.Core.X.Y" }); return r`;
-  never symbol-grep (`rg`/`grep`/`sed`); batch calls in one `execute`; if it is not in the
-  Code Mode catalog, `search({ query: "roslyn" })` first.
+- **C# navigation — `codegraph` first (semantics verified), in V2 inside `execute`:**
+  `const r = await tools.codegraph.find_references({ symbol: "NextORM.Core.X.Y" }); return r`;
+  never blind symbol-grep (`rg`/`grep`/`sed`); batch calls in one `execute`; if it is not in the
+  Code Mode catalog, `search({ query: "codegraph" })` first. The graph is name-based: confirm
+  overloads, generics and interface dispatch with the build/tests before editing.
 - **Registers only** — you may edit `docs/specs/design/API-NAMING-REVIEW.md` and
   `docs/specs/design/code-smells-review.md`; every other path is denied. Never
   edit code or config.

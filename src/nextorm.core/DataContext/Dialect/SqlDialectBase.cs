@@ -774,6 +774,10 @@ public abstract class SqlDialectBase : ISqlDialect
         throw new NotSupportedException("Ordinal string comparison is not supported by this provider.");
     /// <inheritdoc/>
     public virtual bool SupportsOrdinalLike => SupportsOrdinalComparison;
+    // The non-LIKE ordinal rendering is opt-in per provider (SQLite); every other dialect keeps the
+    // default refusal, and the translator rejects the call instead of rendering a case-insensitive LIKE.
+    /// <inheritdoc/>
+    public virtual string? MakeOrdinalStringMatch(string value, string substring, OrdinalStringMatchKind kind) => null;
     // Grammar token: the LIKE escape operand goes through the provider policy, which picks a spelling
     // that stays valid in every session mode (PostgreSQL E'…', the MySQL family _utf8mb4 X'…').
     /// <inheritdoc/>
@@ -957,6 +961,10 @@ public abstract class SqlDialectBase : ISqlDialect
     /// <summary>Renders a result-schema column type by unwrapping the nullable CLR type and delegating to <see cref="MakeTypeName"/>.</summary>
     public virtual string MakeResultColumnType(Type clrType, bool nullable)
         => MakeTypeName(Nullable.GetUnderlyingType(clrType) ?? clrType);
+
+    /// <inheritdoc/>
+    public virtual string MakeColumnType(Type type)
+        => MakeTypeName(Nullable.GetUnderlyingType(type) ?? type);
 
     /// <summary>Defaults to the plain table alias; PostgreSQL appends the column-definition list.</summary>
     public virtual string MakeTableFunctionAlias(string tableAlias, string? columnDefinitionList, KeywordCase keywordCase = KeywordCase.Lower)
@@ -1225,6 +1233,7 @@ public abstract class SqlDialectBase : ISqlDialect
     internal bool SupportsTempViews => TemporaryViewSchema is not null;
 
     internal virtual string? TemporaryViewSchema => null;
+    internal virtual bool UsesTableAttributeSchemaInFrom => false;
 
     // A qualified read is independent if the backend keeps batch-created temporary
     // tables and views out of this schema.
@@ -1239,6 +1248,8 @@ public abstract class SqlDialectBase : ISqlDialect
     internal virtual bool SupportsTempTableWithoutRowId => false;
 
     internal virtual bool SupportsBoundedDelete => false;
+
+    internal virtual bool UsesMappedSchemaForDefaultDelete => false;
 
     /// <summary>Defaults to <c>false</c>; SQLite has no <c>TRUNCATE</c>, so it keeps the default and callers use <c>DELETE</c>.</summary>
     public virtual bool SupportsTruncate => false;

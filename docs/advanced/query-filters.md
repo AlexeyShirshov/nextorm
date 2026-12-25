@@ -112,6 +112,26 @@ With a key, the same slot rules apply: repeating the key replaces the earlier fi
 
 `AllowMultiple = true` means several `[QueryFilter]` attributes can be placed on one type; anonymous attributes are combined with `and` just like repeated fluent calls.
 
+## Process-wide startup registration
+
+`EntityMetadataStartup` configures candidate mappings before their first publication, without a
+`DataContext` and without a `From<T>(cfg)` call. Register at application startup:
+
+```csharp
+EntityMetadataStartup.Register<Document>(mapping =>
+    mapping.HasQueryFilter(document => !document.IsDeleted));
+```
+
+The delegate receives the actual candidate mapping through a restricted builder: it can add or
+replace global query filters and set the table name/schema; every other mapping detail — properties,
+relationships, dynamic-columns store and provider metadata — is preserved. The delegate runs exactly
+once per entity mapping's first publication — normal first resolution, EF Core import, the
+generated-mapping registration route, mapping variants and rebuilds — and never on a cache hit.
+Registration is startup-only: it must happen before the first metadata resolution in the process, and
+a later registration throws `InvalidOperationException` with the reason. Multiple delegates run in
+registration order; registering the same scope again replaces the earlier delegate. Without any
+registration, metadata resolution behaves exactly as before.
+
 ## Reading the executing context
 
 A filter whose lambda takes `IDataContext` reads the value from the context at execution time:
@@ -351,7 +371,7 @@ On the supported full-`MERGE` form the source-value validation covers **every br
 
 For a materialised entity the filter is evaluated directly against it. For the column/value forms only the written columns carry a value, so validation is **fail-closed**: if an active filter reads a column the statement does **not** write, the write is **rejected** with a [`QueryFilterException`](xref:NextORM.Core.QueryFilterException) rather than let through — a database default could satisfy or violate the filter, and nextorm does not guess. Write the column explicitly, or disable the filter for the statement with `IgnoreFilters`.
 
-The **expression INSERT** form (`WhenNotMatchedInsert(assignments)` and the full-`MERGE` `ThenInsert(assignments)`, each taking an initializer whose right-hand sides are translated expressions) is validated differently: the row about to be written is built from expressions, so it cannot be checked against the target filters before the statement runs. Under an active target filter this form therefore **fails closed** with `NotSupportedException` — `MERGE expression INSERT with active target filters is not supported. Use IgnoreFilters() explicitly.` The refusal is a metadata decision: no command is executed, and a materialised source costs no round-trip (a query source may run its pre-check read first, as above). Opt out with `IgnoreFilters()` — or with a scope that covers the target entity's filter — when the write should proceed.
+The **expression INSERT** form (`WhenNotMatchedInsert(assignments)` and the full-`MERGE` `ThenInsert(assignments)`, each taking an initializer whose right-hand sides are translated expressions) is validated differently: the row about to be written is built from expressions, so it cannot in general be checked against the target filters before the statement runs. Under an active target filter this form therefore **fails closed** with `NotSupportedException` — `MERGE expression INSERT with active target filters is not supported. Use IgnoreFilters() explicitly.` — with one exception: a full-`MERGE` `ThenInsert(assignments)` that assigns every column an active predicate filter reads as a direct same-name source read (for example `TenantId = source.TenantId`) is allowed, because the written value is then the source value already validated against the filter before the statement runs, and the filter stays in the `MERGE` `ON`. A constant or computed value for a filter-read column, a projection that omits such a column, a builder-function filter, and the key-upsert expression form keep the fail-closed refusal. The refusal is a metadata decision: no command is executed, and a materialised source costs no round-trip (a query source may run its pre-check read first, as above). Opt out with `IgnoreFilters()` — or with a scope that covers the target entity's filter — when the write should proceed.
 
 `INSERT … SELECT` and a query-sourced `MERGE` are pre-checked with a separate existence query over the source (looking for a row the target filter rejects). This is a **TOCTOU** guard, not a transactional one: between the check and the write a concurrent writer can still change the rows, and validation does **not** make the write atomic. Put both in the same transaction when the race matters.
 

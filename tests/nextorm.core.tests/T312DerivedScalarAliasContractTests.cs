@@ -65,7 +65,7 @@ public class T312DerivedScalarAliasContractTests
     }
 
     private static SelectExpression Predict(SelectExpression source)
-        => (SelectExpression)Predictor().Invoke(null, [source])!;
+        => (SelectExpression)Predictor().Invoke(null, [source, Type.Missing])!;
 
     [Fact]
     public void D1_BoundaryBit_ShouldBeDeclared()

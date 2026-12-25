@@ -49,6 +49,8 @@ public partial class QueryCommand
             preparedTarget.GroupingList = prepared.GroupingList;
             preparedTarget.LimitByColumns = prepared.LimitByColumns;
             preparedTarget.DistinctOnColumns = prepared.DistinctOnColumns;
+            preparedTarget.SetKeyColumns = prepared.SetKeyColumns;
+            preparedTarget.SetRightKeyColumns = prepared.SetRightKeyColumns;
             preparedTarget.PerParentPartitionColumns = prepared.PerParentPartitionColumns;
             preparedTarget.PreparedArrayJoin = prepared.PreparedArrayJoin;
             preparedTarget.PreparedCondition = prepared.PreparedCondition;
@@ -124,6 +126,10 @@ public partial class QueryCommand
         // (PreparedPlanComparer reads OuterReferences, never the binding side table).
 
         dst.ResultType = ResultType;
+        // The type selection is shape: a clone that dropped it would materialize the source type under
+        // the target result type and silently lose the cast/skip semantics.
+        dst.TypeSelectionKind = TypeSelectionKind;
+        dst.TypeSelectionSourceType = TypeSelectionSourceType;
         dst.Paging = Paging;
         // The terminal flags participate in the plan key (PreparedPlanComparer), so the cached
         // clone must carry them like the outer references; otherwise GetCacheVersion's Debug.Assert
@@ -136,6 +142,10 @@ public partial class QueryCommand
         dst.GroupingType = GroupingType;
         dst.GroupingSets = GroupingSets;
         dst.GroupByWithTotals = GroupByWithTotals;
+        // The inferred SelectGroup state is derived at preparation, but `_isPrepared` travels with the
+        dst.LimitBy = LimitBy;
+        dst.DistinctOn = DistinctOn;
+        dst.DerivedOutputColumn = DerivedOutputColumn;
         // #368: component state is stored flat; share the immutable component/prepared lists and views,
         // and drop the render-scoped shape on the clone (it belongs to the source instance).
         dst._components = _components;
@@ -166,6 +176,8 @@ public partial class QueryCommand
         // ReferencedQueries is null (DEF-T327-05 NullReferenceException in VisitIndex). Every command
         // creates its own from the lazy getters.
         dst._unionType = _unionType;
+        dst._setKeySelector = _setKeySelector;
+        dst._setRightKeySelector = _setRightKeySelector;
 
         if (_preparedState is { } preparedReferences && preparedReferences.ReferencedQueries is not null)
             dst.Prepared.ReferencedQueries = preparedReferences.ReferencedQueries;
@@ -231,6 +243,8 @@ public partial class QueryCommand
             prepared.GroupingList = CopyColumns(prepared.GroupingList);
             prepared.LimitByColumns = CopyColumns(prepared.LimitByColumns);
             prepared.DistinctOnColumns = CopyColumns(prepared.DistinctOnColumns);
+            prepared.SetKeyColumns = CopyColumns(prepared.SetKeyColumns);
+            prepared.SetRightKeyColumns = CopyColumns(prepared.SetRightKeyColumns);
             prepared.PerParentPartitionColumns = CopyColumns(prepared.PerParentPartitionColumns);
         }
 
@@ -542,6 +556,10 @@ public partial class QueryCommand
             if (!ReferenceEquals(selector, distinctOn.Expression))
                 DistinctOn = distinctOn with { Expression = selector };
         }
+        if (_setKeySelector is not null)
+            _setKeySelector = (LambdaExpression)rewriter.Visit(_setKeySelector);
+        if (_setRightKeySelector is not null)
+            _setRightKeySelector = (LambdaExpression)rewriter.Visit(_setRightKeySelector);
         PerParentPartition = (LambdaExpression?)rewriter.Visit(PerParentPartition);
         if (_arrayJoins is { Length: > 0 } arrayJoins)
             _arrayJoins = Array.ConvertAll(arrayJoins, expression => (LambdaExpression)rewriter.Visit(expression));
@@ -569,6 +587,8 @@ public partial class QueryCommand
             RewriteColumns(prepared.GroupingList);
             RewriteColumns(prepared.LimitByColumns);
             RewriteColumns(prepared.DistinctOnColumns);
+            RewriteColumns(prepared.SetKeyColumns);
+            RewriteColumns(prepared.SetRightKeyColumns);
             RewriteColumns(prepared.PerParentPartitionColumns);
             if (prepared.PreparedComponents is { Count: > 0 } descriptors)
             {
@@ -691,7 +711,7 @@ public partial class QueryCommand
             for (var o = 0; o < orders.Length; o++)
             {
                 var key = window.OrderBy[o];
-                orders[o] = new NamedWindowOrderKey((LambdaExpression?)rewriter?.Visit(key.Expression) ?? key.Expression, key.Direction);
+                orders[o] = new NamedWindowOrderKey((LambdaExpression?)rewriter?.Visit(key.Expression) ?? key.Expression, key.Direction, key.Comparison);
             }
 
             result[i] = new WindowDefinition(window.Name, partitions, orders, window.Frame);

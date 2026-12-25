@@ -98,12 +98,15 @@ features and provider limits:
   4-table join, CTE, recursive CTE and IN-list (inline as well as captured), and its allocations stay
   above the prepared path; closing that gap is ongoing (see [Benchmarks](benchmarks.md)).
 - **EF Core integration**: `ToNextOrm` doesn't translate `Select`, `Include`/navigations, `Join`,
-  `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, raw-SQL roots, or subqueries. The bridge
+  `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, or raw-SQL roots; nested `DbSet` subqueries
+  are supported only in bounded forms inside `Where`/ordering selectors. The bridge
   doesn't recognize a ClickHouse EF Core provider. See [EF Core integration](../advanced/integration-efcore.md).
 - **Eager loading**: `SingleQuery` can't load a nested graph below a reference or many-to-many
   navigation. See [Eager loading](../relationships/eager-loading.md).
-- **Deeper query forms**: `SelectMany`/`GroupJoin` are not translated on the SQL providers, `APPLY`/`LATERAL`
-  cannot take a join projection, and in-memory correlation stops at depth one.
+- **Deeper query forms**: `SelectMany`/`GroupJoin` provider forms carry dialect conditions (a
+  captured-query collection selector for `SelectMany`; a window-capable dialect for buffered
+  `GroupJoin`), `APPLY`/`LATERAL` cannot take a join projection, and in-memory correlation stops
+  at depth one.
 
 ## Scope and provider limits
 
@@ -112,7 +115,9 @@ features and provider limits:
 - **Provider breadth**: fewer providers than linq2db and EF Core (no Oracle, Firebird, DB2, SAP HANA,
   Informix, Sybase or SQL CE).
 
-Nextorm doesn't provide change tracking or migrations. Database-first code
+Nextorm doesn't provide change tracking or a migration runner. It generates
+[schema migrations from C# models](../migrations/index.md) offline as goose SQL files with
+snapshots, and you review and apply them with goose. Database-first code
 generation is available through a separate tool. See [Database-first workflows](capabilities.md#database-first-workflows)
 for the supported inputs and generated code. For runtime boundaries, see
 [Limitations and out-of-scope features](../advanced/limitations.md).
@@ -135,5 +140,5 @@ workload.
 Within the verified NativeAOT surface, Nextorm requires only `PublishAot=true`; EF Core requires a
 compiled model and query precompilation, while Dapper requires the `Dapper.AOT` package and an
 interceptor opt-in. Dapper remains the lightest option for hand-written SQL with object mapping.
-Choose EF Core if your application needs change tracking or integrated migrations. For an existing
+Choose EF Core if your application needs change tracking or ORM-applied migrations. For an existing
 schema, compare which providers and database objects each scaffolder can turn into C#.

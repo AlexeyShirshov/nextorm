@@ -131,7 +131,7 @@ internal static class RelationshipKeySelectorParser
         return current;
     }
 
-    private static bool IsAnonymousType(Type type)
+    internal static bool IsAnonymousType(Type type)
         => type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false)
            && type.Name.Contains("AnonymousType", StringComparison.Ordinal)
            && (type.Name.StartsWith("<>", StringComparison.Ordinal) || type.Name.StartsWith("VB$", StringComparison.Ordinal));

@@ -14,9 +14,16 @@ namespace NextORM.EntityFrameworkCore;
 /// </summary>
 /// <remarks>
 /// Translation is deliberately bounded: only the operators nextorm can express without a client-side
-/// fallback are accepted. Every other operator (projection, eager loading, grouping, joins, subqueries,
+/// fallback are accepted. Every other operator (projection, eager loading, grouping, joins,
 /// raw SQL and client evaluation) fails with <see cref="NotSupportedException"/> rather than being
-/// silently evaluated in memory. <c>IgnoreQueryFilters()</c> and <c>IgnoreQueryFilters(keys)</c> are
+/// silently evaluated in memory. Nested <see cref="DbSet{TEntity}"/> queries inside a
+/// <c>Where</c> predicate or an ordering selector are converted to the nextorm subquery shapes
+/// they correspond to (exists for <c>Any</c>, negated exists for <c>All</c>, membership over an
+/// inner projection for <c>Contains</c>, and correlated scalar/aggregate terminals), with outer
+/// references preserved; a captured collection tested with <c>Enumerable.Contains</c> is passed
+/// through as the value-list membership the regular translator already renders. Nested shapes
+/// outside that set fail closed instead of being evaluated in memory.
+/// <c>IgnoreQueryFilters()</c> and <c>IgnoreQueryFilters(keys)</c> are
 /// translated into the nextorm query-local filter scope: the parameterless form disables every filter
 /// (including anonymous ones), the named form disables only the listed keys (anonymous filters are
 /// preserved).
@@ -82,9 +89,10 @@ public static class NextOrmQueryableExtensions
 
         var dataContext = dbContext.GetNextOrmContext();
         var builder = dataContext.From<T>();
+        var converter = new EfNestedQueryConverter(dataContext, dbContext);
 
         for (var i = operators.Count - 1; i >= 0; i--)
-            builder = Apply(builder, operators[i]);
+            builder = Apply(builder, operators[i], converter);
 
         return builder;
     }
@@ -144,7 +152,7 @@ public static class NextOrmQueryableExtensions
                         throw new NotSupportedException(
                             "The LINQ operator 'Where' is not supported by ToNextOrm after 'Skip' or 'Take': " +
                             "filtering after paging cannot be expressed without a client-side fallback.");
-                    GuardLambda(StripQuote(call.Arguments[1]), nameof(Queryable.Where));
+                    // The predicate lambda is guarded and converted when it is applied below.
                     break;
 
                 case nameof(Queryable.OrderBy):
@@ -157,7 +165,7 @@ public static class NextOrmQueryableExtensions
                         throw new NotSupportedException(
                             $"The LINQ operator '{call.Method.Name}' is not supported by ToNextOrm after 'Skip' or 'Take'.");
                     primarySort = true;
-                    GuardLambda(StripQuote(call.Arguments[1]), call.Method.Name);
+                    // The key-selector lambda is guarded and converted when it is applied below.
                     break;
 
                 case nameof(Queryable.ThenBy):
@@ -168,7 +176,7 @@ public static class NextOrmQueryableExtensions
                     if (pagingStarted)
                         throw new NotSupportedException(
                             $"The LINQ operator '{call.Method.Name}' is not supported by ToNextOrm after 'Skip' or 'Take'.");
-                    GuardLambda(StripQuote(call.Arguments[1]), call.Method.Name);
+                    // The key-selector lambda is guarded and converted when it is applied below.
                     break;
 
                 case nameof(Queryable.Skip):
@@ -206,7 +214,7 @@ public static class NextOrmQueryableExtensions
         }
     }
 
-    private static EntityBuilder<T> Apply<T>(EntityBuilder<T> builder, MethodCallExpression call) where T : class
+    private static EntityBuilder<T> Apply<T>(EntityBuilder<T> builder, MethodCallExpression call, EfNestedQueryConverter converter) where T : class
     {
         if (call.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions))
         {
@@ -235,13 +243,13 @@ public static class NextOrmQueryableExtensions
         switch (call.Method.Name)
         {
             case nameof(Queryable.Where):
-                return builder.Where(BuildPredicate<T>(call));
+                return builder.Where(BuildPredicate<T>(call, converter));
             case nameof(Queryable.OrderBy):
             case nameof(Queryable.ThenBy):
-                return builder.OrderBy(BuildKeySelector<T>(call));
+                return builder.OrderBy(BuildKeySelector<T>(call, converter));
             case nameof(Queryable.OrderByDescending):
             case nameof(Queryable.ThenByDescending):
-                return builder.OrderByDescending(BuildKeySelector<T>(call));
+                return builder.OrderByDescending(BuildKeySelector<T>(call, converter));
             case nameof(Queryable.Skip):
                 return builder.Offset(EvaluateCount(call, "Skip"));
             case nameof(Queryable.Take):
@@ -253,11 +261,12 @@ public static class NextOrmQueryableExtensions
         }
     }
 
-    private static Expression<Func<T, bool>> BuildPredicate<T>(MethodCallExpression call)
+    private static Expression<Func<T, bool>> BuildPredicate<T>(MethodCallExpression call, EfNestedQueryConverter converter)
     {
         var lambda = StripQuote(call.Arguments[1]);
+        var converted = converter.ConvertLambda(lambda, nameof(Queryable.Where));
 
-        return Expression.Lambda<Func<T, bool>>(lambda.Body, lambda.Parameters);
+        return (Expression<Func<T, bool>>)converted;
     }
 
     // Reads the filter-key collection of IgnoreQueryFilters(keys) as an immutable snapshot, so the
@@ -303,12 +312,13 @@ public static class NextOrmQueryableExtensions
         return (IEnumerable<string>?)normalized ?? Array.Empty<string>();
     }
 
-    private static Expression<Func<T, object?>> BuildKeySelector<T>(MethodCallExpression call)
+    private static Expression<Func<T, object?>> BuildKeySelector<T>(MethodCallExpression call, EfNestedQueryConverter converter)
     {
         var lambda = StripQuote(call.Arguments[1]);
-        var body = Expression.Convert(lambda.Body, typeof(object));
+        var converted = converter.ConvertLambda(lambda, call.Method.Name);
+        var body = Expression.Convert(converted.Body, typeof(object));
 
-        return Expression.Lambda<Func<T, object?>>(body, lambda.Parameters);
+        return Expression.Lambda<Func<T, object?>>(body, converted.Parameters);
     }
 
     private static int EvaluateCount(MethodCallExpression call, string operatorName)
@@ -333,7 +343,7 @@ public static class NextOrmQueryableExtensions
         return evaluator();
     }
 
-    private static LambdaExpression StripQuote(Expression expression)
+    internal static LambdaExpression StripQuote(Expression expression)
     {
         if (expression is UnaryExpression { NodeType: ExpressionType.Quote, Operand: LambdaExpression quoted })
             return quoted;
@@ -346,138 +356,9 @@ public static class NextOrmQueryableExtensions
             "a quoted lambda expression is required.");
     }
 
-    private static void GuardLambda(LambdaExpression lambda, string operatorName)
-        => LambdaBodyGuard.Validate(lambda, operatorName);
-
     private static NotSupportedException UnknownOperator(string name)
         => new(
             $"The LINQ operator '{name}' is not supported by ToNextOrm. Supported operators are Where, " +
             "OrderBy, OrderByDescending, ThenBy, ThenByDescending, Skip, Take, Distinct and IgnoreQueryFilters.");
 
-    private sealed class LambdaBodyGuard : ExpressionVisitor
-    {
-        private readonly ParameterExpression _parameter;
-        private readonly string _operatorName;
-
-        private LambdaBodyGuard(ParameterExpression parameter, string operatorName)
-        {
-            _parameter = parameter;
-            _operatorName = operatorName;
-        }
-
-        internal static void Validate(LambdaExpression lambda, string operatorName)
-            => new LambdaBodyGuard(lambda.Parameters[0], operatorName).Visit(lambda.Body);
-
-        protected override Expression VisitMethodCall(MethodCallExpression node)
-        {
-            var declaringType = node.Method.DeclaringType;
-
-            if (declaringType == typeof(Queryable) || declaringType == typeof(Enumerable))
-                throw Unsupported("a nested query, subquery or client-side enumeration");
-
-            if (declaringType == typeof(EF))
-                throw Unsupported("EF.Property");
-
-            if (declaringType == typeof(DbFunctions) || (declaringType is not null && typeof(DbFunctions).IsAssignableFrom(declaringType)))
-                throw Unsupported("EF.Functions");
-
-            if (IsDbFunctionsExtension(node.Method))
-                throw Unsupported("EF.Functions");
-
-            if (node.Object is MemberExpression { Member.DeclaringType: var owner } && owner == typeof(EF))
-                throw Unsupported("EF.Functions");
-
-            return base.VisitMethodCall(node);
-        }
-
-        // EF.Functions itself is the formal receiver of the static extension methods declared on
-        // DbFunctionsExtensions and its relational/SQLite/provider variants. Such a call carries no
-        // Object node and its declaring type is the extension class, so it is recognised structurally
-        // from the first (receiver) parameter instead of from the receiver expression.
-        private static bool IsDbFunctionsExtension(MethodInfo method)
-        {
-            if (!method.IsStatic)
-                return false;
-
-            var parameters = method.GetParameters();
-
-            return parameters.Length > 0
-                && typeof(DbFunctions).IsAssignableFrom(parameters[0].ParameterType);
-        }
-
-        protected override Expression VisitMember(MemberExpression node)
-        {
-            if (IsRootedInParameter(node.Expression) && IsUnsupportedMemberType(node.Type))
-                throw Unsupported($"a member access through '{node.Member.Name}'");
-
-            return base.VisitMember(node);
-        }
-
-        private bool IsRootedInParameter(Expression? expression)
-            => expression switch
-            {
-                null => false,
-                ParameterExpression parameter => parameter == _parameter,
-                MemberExpression member => IsRootedInParameter(member.Expression),
-                UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary
-                    => IsRootedInParameter(unary.Operand),
-                ConditionalExpression conditional
-                    => IsRootedInParameter(conditional.IfTrue) && IsRootedInParameter(conditional.IfFalse),
-                _ => false,
-            };
-
-        private static bool IsUnsupportedMemberType(Type type)
-        {
-            var t = Nullable.GetUnderlyingType(type) ?? type;
-
-            if (t.IsPrimitive || t.IsEnum)
-                return false;
-
-            if (t == typeof(string) || t == typeof(decimal) || t == typeof(DateTime)
-                || t == typeof(Guid) || t == typeof(TimeSpan) || t == typeof(DateTimeOffset))
-                return false;
-
-            if (t == typeof(byte[]))
-                return false;
-
-            if (t.IsValueType)
-                return false;
-
-            if (t.IsArray)
-            {
-                var element = t.GetElementType();
-
-                return element is null || (!element.IsPrimitive && !element.IsEnum);
-            }
-
-            if (typeof(System.Collections.IEnumerable).IsAssignableFrom(t))
-                return true;
-
-            return !IsSystemType(t);
-        }
-
-        private static bool IsSystemType(Type type)
-        {
-            var @namespace = type.Namespace;
-
-            return @namespace == "System"
-                || (@namespace is not null && @namespace.StartsWith("System.", StringComparison.Ordinal));
-        }
-
-        protected override Expression VisitInvocation(InvocationExpression node)
-            => throw Unsupported("an invocation expression");
-
-        protected override Expression VisitExtension(Expression node)
-        {
-            if (node is QueryRootExpression)
-                throw Unsupported("a nested query root");
-
-            return base.VisitExtension(node);
-        }
-
-        private NotSupportedException Unsupported(string description)
-            => new(
-                $"The LINQ operator '{_operatorName}' is not supported by ToNextOrm: its lambda contains " +
-                $"{description}, which nextorm cannot translate without a client-side fallback.");
-    }
 }

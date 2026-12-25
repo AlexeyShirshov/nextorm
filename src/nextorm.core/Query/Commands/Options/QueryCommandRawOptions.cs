@@ -39,6 +39,8 @@ internal sealed class QueryCommandRawOptions
     public LimitByClause? LimitBy;
     /// <summary>The <c>DISTINCT ON</c> clause.</summary>
     public DistinctOnClause? DistinctOn;
+    /// <summary>Extra SQL output on an intermediate derived query, excluded from the final result.</summary>
+    public (string Name, Expression Expression)? DerivedOutputColumn;
     /// <summary>The member paths the in-memory navigation expansion materializes.</summary>
     public IReadOnlyDictionary<ParameterExpression, string>? NavigationPaths;
     /// <summary>The child filter of an in-memory junction expansion.</summary>

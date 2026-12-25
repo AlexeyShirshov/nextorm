@@ -24,8 +24,8 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
     private static readonly MethodInfo IsDBNullMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.IsDBNull))!;
     private static readonly MethodInfo GetDataTypeNameMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetDataTypeName))!;
     private static readonly MethodInfo ReadIntervalMI = typeof(PostgresIntervalReader).GetMethod(nameof(PostgresIntervalReader.Read), BindingFlags.Static | BindingFlags.NonPublic)!;
-    private static readonly MethodInfo ToRangeMI = typeof(PostgresRange).GetMethod(nameof(PostgresRange.ToRange), BindingFlags.Static | BindingFlags.Public)!;
-    private static readonly MethodInfo ToRangesMI = typeof(PostgresRange).GetMethod(nameof(PostgresRange.ToRanges), BindingFlags.Static | BindingFlags.Public)!;
+    private static readonly MethodInfo ReadRangeDefinitionMI = typeof(PostgresDataContext).GetMethod(nameof(ReadRange), BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo ReadMultirangeDefinitionMI = typeof(PostgresDataContext).GetMethod(nameof(ReadMultirange), BindingFlags.Static | BindingFlags.NonPublic)!;
 
     // One immutable server version per concrete context type, so two instances of the same type can
     // never render different SQL and silently reuse each other's cached plans (the plan-cache key is
@@ -404,14 +404,31 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
 
     private static Expression MapMultirangeColumn(SelectExpression column, Expression param, Type boundType)
     {
-        var driverType = typeof(NpgsqlRange<>).MakeGenericType(boundType).MakeArrayType();
         var index = Expression.Constant(column.Index);
 
-        var getter = Expression.Call(
-            Expression.Convert(param, typeof(NpgsqlDataReader)),
-            GetFieldValueMI.MakeGenericMethod(driverType),
-            index);
-        var converted = Expression.Call(ToRangesMI.MakeGenericMethod(boundType), getter);
+        // The bound types are exactly the PostgreSQL multirange types enumerated in
+        // PostgresRangeTypes (int4multirange, int8multirange, nummultirange, tsmultirange,
+        // tstzmultirange, datemultirange). Each enumerated form takes a statically closed
+        // route: the closed MethodInfo is read from a typed delegate over ReadMultirange<T>,
+        // whose native code (including the matching GetFieldValue<NpgsqlRange<T>[]> and
+        // ToRanges<T> instantiations) exists in every image that references the dispatch, so
+        // no generic type or method is constructed at run time for those shapes.
+        // Bound types outside the enumerated table keep the previous reflective route, but
+        // through the single ReadMultirange<T> dispatch: in JIT that preserves the prior
+        // observable preparation result and the driver read refusal (including for
+        // user-defined multiranges read under the driver's unmapped-types opt-in), and in
+        // Native AOT it fails at preparation exactly as the previous reflective dispatch did.
+        var method = boundType switch
+        {
+            _ when boundType == typeof(int) => ReadMultirangeMI<int>(),
+            _ when boundType == typeof(long) => ReadMultirangeMI<long>(),
+            _ when boundType == typeof(decimal) => ReadMultirangeMI<decimal>(),
+            _ when boundType == typeof(DateTime) => ReadMultirangeMI<DateTime>(),
+            _ when boundType == typeof(DateTimeOffset) => ReadMultirangeMI<DateTimeOffset>(),
+            _ when boundType == typeof(DateOnly) => ReadMultirangeMI<DateOnly>(),
+            _ => ReadMultirangeDefinitionMI.MakeGenericMethod(boundType)
+        };
+        var converted = Expression.Call(method, Expression.Convert(param, typeof(NpgsqlDataReader)), index);
 
         if (column.Nullable)
         {
@@ -435,18 +452,44 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
 
         return converted;
     }
+
+    private static Range<T>[] ReadMultirange<T>(NpgsqlDataReader reader, int index)
+        where T : struct, IComparable<T>
+        => PostgresRange.ToRanges(reader.GetFieldValue<NpgsqlRange<T>[]>(index));
+
+    private static MethodInfo ReadMultirangeMI<T>()
+        where T : struct, IComparable<T>
+        => ((Func<NpgsqlDataReader, int, Range<T>[]>)ReadMultirange<T>).Method;
 
     private static Expression MapRangeColumn(SelectExpression column, Expression param, Type realType)
     {
         var boundType = realType.GetGenericArguments()[0];
-        var driverType = typeof(NpgsqlRange<>).MakeGenericType(boundType);
         var index = Expression.Constant(column.Index);
 
-        var getter = Expression.Call(
-            Expression.Convert(param, typeof(NpgsqlDataReader)),
-            GetFieldValueMI.MakeGenericMethod(driverType),
-            index);
-        var converted = Expression.Call(ToRangeMI.MakeGenericMethod(boundType), getter);
+        // The bound types are exactly the PostgreSQL range types enumerated in
+        // PostgresRangeTypes (int4range, int8range, numrange, tsrange, tstzrange,
+        // daterange). Each enumerated form takes a statically closed route: the
+        // closed MethodInfo is read from a typed delegate over ReadRange<T>, whose
+        // native code (including the matching GetFieldValue<NpgsqlRange<T>> and
+        // ToRange<T> instantiations) exists in every image that references the
+        // dispatch, so no generic type or method is constructed at run time for
+        // those shapes. Bound types outside the enumerated table keep the previous
+        // reflective route, but through the single ReadRange<T> dispatch: in JIT
+        // that preserves the prior observable preparation result and the driver
+        // read refusal (including for user-defined ranges read under the driver's
+        // unmapped-types opt-in), and in Native AOT it fails at preparation exactly
+        // as the previous reflective dispatch did.
+        var method = boundType switch
+        {
+            _ when boundType == typeof(int) => ReadRangeMI<int>(),
+            _ when boundType == typeof(long) => ReadRangeMI<long>(),
+            _ when boundType == typeof(decimal) => ReadRangeMI<decimal>(),
+            _ when boundType == typeof(DateTime) => ReadRangeMI<DateTime>(),
+            _ when boundType == typeof(DateTimeOffset) => ReadRangeMI<DateTimeOffset>(),
+            _ when boundType == typeof(DateOnly) => ReadRangeMI<DateOnly>(),
+            _ => ReadRangeDefinitionMI.MakeGenericMethod(boundType)
+        };
+        var converted = Expression.Call(method, Expression.Convert(param, typeof(NpgsqlDataReader)), index);
 
         if (column.Nullable)
         {
@@ -470,6 +513,14 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
 
         return converted;
     }
+
+    private static Range<T> ReadRange<T>(NpgsqlDataReader reader, int index)
+        where T : struct, IComparable<T>
+        => PostgresRange.ToRange(reader.GetFieldValue<NpgsqlRange<T>>(index));
+
+    private static MethodInfo ReadRangeMI<T>()
+        where T : struct, IComparable<T>
+        => ((Func<NpgsqlDataReader, int, Range<T>>)ReadRange<T>).Method;
 
     /// <summary>
     /// One binary <c>COPY ... FROM STDIN</c> importer, abstracted so the unit tests can observe the

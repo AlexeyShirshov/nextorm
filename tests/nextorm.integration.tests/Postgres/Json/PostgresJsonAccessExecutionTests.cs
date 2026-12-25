@@ -954,6 +954,65 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
             .Where(x => x.Id == 1)
             .Select(x => SqlFunctions.Postgres.json_get("{\"a\":1}", "a")));
 
+    [Fact]
+    public void JsonGet_WithCapturedKey_ShouldExecute()
+    {
+        var key = "a";
+
+        var result = _sut.SimpleEntity
+            .Where(x => x.Id == 1)
+            .Select(x => SqlFunctions.Postgres.json_get("{\"a\":42}", key))
+            .First();
+
+        result.Should().Be("42");
+    }
+
+    [Fact]
+    public void JsonbArray_WithCapturedArgument_ShouldExecute()
+    {
+        var item = 7;
+
+        var result = _sut.SimpleEntity
+            .Where(x => x.Id == 1)
+            .Select(x => SqlFunctions.Postgres.jsonb_array(item, 8))
+            .First();
+
+        using var document = JsonDocument.Parse(result!);
+        document.RootElement.GetArrayLength().Should().Be(2);
+        document.RootElement[0].GetInt32().Should().Be(7);
+        document.RootElement[1].GetInt32().Should().Be(8);
+    }
+
+    [Fact]
+    public void JsonbSetLax_WithCapturedPath_ShouldExecute()
+    {
+        string?[] path = { "a" };
+
+        var result = _sut.SimpleEntity
+            .Where(x => x.Id == 1)
+            .Select(x => SqlFunctions.Postgres.jsonb_set_lax("{\"a\":1,\"b\":2}", path, "42", true, "return_target"))
+            .First();
+
+        using var document = JsonDocument.Parse(result!);
+        document.RootElement.GetProperty("a").GetInt32().Should().Be(42);
+        document.RootElement.GetProperty("b").GetInt32().Should().Be(2);
+    }
+
+    [Fact]
+    public void JsonbPathExistsTz_WithCapturedArguments_ShouldExecute()
+    {
+        var path = "$.a";
+        var vars = "{}";
+        var silent = true;
+
+        var result = _sut.SimpleEntity
+            .Where(x => x.Id == 1)
+            .Select(x => SqlFunctions.Postgres.jsonb_path_exists_tz("{\"a\":1}", path, vars, silent))
+            .First();
+
+        result.Should().BeTrue();
+    }
+
     private string GeneratedSql<T>(QueryCommand<T> command)
     {
         var prepared = (DbPreparedQueryCommand<T>)_sut.DataProvider

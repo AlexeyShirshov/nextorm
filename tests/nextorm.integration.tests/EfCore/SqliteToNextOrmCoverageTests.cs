@@ -216,7 +216,7 @@ public sealed class SqliteToNextOrmCoverageTests
     }
 
     [Fact]
-    public void OrderingKeysWithClientEnumeration_ShouldBeRejected()
+    public void OrderingKeysWithClientEnumeration_ShouldMatchEfQuery()
     {
         using var fixture = new SqliteFixture();
         var db = fixture.Db;
@@ -224,13 +224,22 @@ public sealed class SqliteToNextOrmCoverageTests
 
         var plays = new[] { 10, 20, 30 };
 
-        // Both the primary and the secondary ordering key run the same lambda guard; a client-side
-        // enumeration inside either key cannot be translated.
-        FluentActions.Invoking(() => db.Tracks.OrderBy(x => Enumerable.Contains(plays, x.Plays)).ToNextOrm(db))
-            .Should().Throw<NotSupportedException>().WithMessage("*'OrderBy'*nested query, subquery*");
+        // A captured-collection Contains is a supported ordering key (EF bridge #572): rows whose
+        // Plays is captured sort after those that are not, in both the primary and secondary key.
+        var expectedPrimary = db.Tracks.OrderBy(x => Enumerable.Contains(plays, x.Plays)).ThenBy(x => x.Id)
+            .Select(x => x.Id).ToList();
+        var actualPrimary = db.Tracks.OrderBy(x => Enumerable.Contains(plays, x.Plays)).ThenBy(x => x.Id)
+            .ToNextOrm(db).Select(x => x.Id).ToList();
 
-        FluentActions.Invoking(() => db.Tracks.OrderBy(x => x.Id).ThenBy(x => Enumerable.Contains(plays, x.Plays)).ToNextOrm(db))
-            .Should().Throw<NotSupportedException>().WithMessage("*'ThenBy'*nested query, subquery*");
+        actualPrimary.Should().Equal(expectedPrimary);
+        actualPrimary.Should().Equal(1L, 4L, 2L, 3L, 5L);
+
+        var expectedSecondary = db.Tracks.OrderBy(x => x.Id).ThenBy(x => Enumerable.Contains(plays, x.Plays))
+            .Select(x => x.Id).ToList();
+        var actualSecondary = db.Tracks.OrderBy(x => x.Id).ThenBy(x => Enumerable.Contains(plays, x.Plays))
+            .ToNextOrm(db).Select(x => x.Id).ToList();
+
+        actualSecondary.Should().Equal(expectedSecondary);
     }
 
     [Fact]
@@ -356,17 +365,11 @@ public sealed class SqliteToNextOrmCoverageTests
     }
 
     [Fact]
-    public void LambdaControlFlow_ShouldBeRejected()
+    public void EfPropertyAndFunctions_ShouldBeRejected()
     {
         using var fixture = new SqliteFixture();
         var db = fixture.Db;
         AssertLive(db);
-
-        FluentActions.Invoking(() => db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id)).ToNextOrm(db))
-            .Should().Throw<NotSupportedException>().WithMessage("*nested query, subquery*");
-
-        FluentActions.Invoking(() => db.Tracks.Where(x => Enumerable.Contains(new[] { 1, 2, 3 }, x.Plays)).ToNextOrm(db))
-            .Should().Throw<NotSupportedException>().WithMessage("*nested query, subquery*");
 
         FluentActions.Invoking(() => db.Tracks.Where(x => EF.Property<int>(x, "Plays") > 10).ToNextOrm(db))
             .Should().Throw<NotSupportedException>().WithMessage("*EF.Property*");

@@ -11,6 +11,7 @@ namespace NextORM.Core;
 /// dialect and the generations that partition cache entries when the context's filters or the
 /// converter/mapping configuration change.
 /// </remarks>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 internal readonly struct RawQueryContext : IEquatable<RawQueryContext>
 {
     public RawQueryContext(

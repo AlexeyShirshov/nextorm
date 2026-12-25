@@ -28,6 +28,11 @@ internal abstract class CollectionSlotCarrier<TResult> : CollectionSlotCarrier
     internal abstract List<TResult> ToList(ReadOnlySpan<object?> @params);
 }
 
+internal interface IAsyncCollectionSlotCarrier<TResult>
+{
+    Task<List<TResult>> ToListAsync(CancellationToken cancellationToken, object[] args);
+}
+
 /// <summary>
 /// Binds the recognized collection slots of a projection to an entity carrier (#249 / T353): each slot becomes an
 /// eager-load declaration on an internal entity query (so split/single, ordering, paging and the assignment

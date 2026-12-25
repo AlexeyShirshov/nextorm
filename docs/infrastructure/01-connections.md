@@ -176,6 +176,14 @@ The following table summarizes the connection type and provider-specific behavio
 | ClickHouse | `ClickHouseConnection` | Parameters are sent as HTTP query parameters; a null value cannot have its ClickHouse type inferred, so set an explicit driver-level parameter type. |
 | In-memory | none | [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) implements [`IDataContext`](xref:NextORM.Core.IDataContext) only and does not expose [`GetConnection`](xref:NextORM.Core.DataContext.GetConnection)/[`IConnectionManager`](xref:NextORM.Core.IConnectionManager). |
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`DCX-001`](../features/index.md#dcx-001) | `IDataContext` and resource disposal |
+
 ## See also
 
 * [Logging](04-logging.md)

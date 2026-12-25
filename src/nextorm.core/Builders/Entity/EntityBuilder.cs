@@ -802,6 +802,37 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         return SelectCore(exp);
     }
     /// <summary>
+    /// Builds the command for this builder and applies the engine <c>OfType</c> type selection:
+    /// exactly the non-NULL elements assignable to <typeparamref name="TSelect"/> are kept. See
+    /// <see cref="QueryCommand{TResult}.OfType{TSelect}"/> for the expressible shapes and the typed
+    /// refusal a narrowing derived target receives.
+    /// </summary>
+    /// <typeparam name="TSelect">The type an element must be assignable to in order to be kept.</typeparam>
+    /// <returns>The command producing <typeparamref name="TSelect"/> rows.</returns>
+    public QueryCommand<TSelect> OfType<TSelect>()
+    {
+        EnsureNoJoinIntos(nameof(OfType));
+        EnsureNoEagerLoadState(nameof(OfType));
+
+        return ToCommand().OfType<TSelect>();
+    }
+    /// <summary>
+    /// Builds the command for this builder and applies the engine <c>Cast</c> type selection: every
+    /// element is converted to <typeparamref name="TSelect"/>, and an incompatible element (or a NULL
+    /// the target cannot represent) fails the enumeration. See
+    /// <see cref="QueryCommand{TResult}.Cast{TSelect}"/> for the expressible shapes and the typed
+    /// refusal a narrowing derived target receives.
+    /// </summary>
+    /// <typeparam name="TSelect">The type every element is converted to.</typeparam>
+    /// <returns>The command producing <typeparamref name="TSelect"/> rows.</returns>
+    public QueryCommand<TSelect> Cast<TSelect>()
+    {
+        EnsureNoJoinIntos(nameof(Cast));
+        EnsureNoEagerLoadState(nameof(Cast));
+
+        return ToCommand().Cast<TSelect>();
+    }
+    /// <summary>
     /// Builds the projection command without the public composition guards.
     /// </summary>
     /// <typeparam name="TResult">The projection type.</typeparam>
@@ -1026,6 +1057,16 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
 
         cmd.From = ResolveSource();
 
+        // Composing over a derived source that carries a type selection keeps that selection: the
+        // produced command materializes the selection's source rows and converts them, so a Where (or
+        // other builder composition) over Cast<int>() still fails exactly where the plain cast does.
+        if (_query is { TypeSelectionKind: not TypeSelectionKind.None } selection
+            && selection.ResultType == typeof(TEntity))
+        {
+            cmd.TypeSelectionKind = selection.TypeSelectionKind;
+            cmd.TypeSelectionSourceType = selection.TypeSelectionSourceType;
+        }
+
         if (Ctes is not null)
             cmd.Ctes = Ctes;
 
@@ -1042,6 +1083,28 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
 
     // }
 
+    private static Expression<Func<TEntity, bool>> WithCastNullPassThrough(Expression<Func<TEntity, bool>> condition)
+    {
+        var parameter = condition.Parameters[0];
+        Expression nullTest;
+        if (typeof(TEntity).IsValueType)
+        {
+            if (Nullable.GetUnderlyingType(typeof(TEntity)) is not null)
+                return condition;
+
+            var nullableType = typeof(Nullable<>).MakeGenericType(typeof(TEntity));
+            nullTest = Expression.Equal(
+                Expression.Convert(parameter, nullableType),
+                Expression.Constant(null, nullableType));
+        }
+        else
+        {
+            nullTest = Expression.Equal(parameter, Expression.Constant(null, typeof(TEntity)));
+        }
+
+        return Expression.Lambda<Func<TEntity, bool>>(Expression.OrElse(condition.Body, nullTest), parameter);
+    }
+
     /// <summary>
     /// Adds <paramref name="condition"/> to the WHERE clause. A repeated call combines the predicates
     /// with <c>and</c>. Returns a new builder; the current one is unchanged.
@@ -1051,6 +1114,12 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     public EntityBuilder<TEntity> Where(Expression<Func<TEntity, bool>> condition)
     {
         var b = Clone();
+        // A predicate over a Cast selection that fails on NULL elements must not discard those rows in
+        // SQL: the row passes through (predicate OR element IS NULL) so the cast failure still surfaces
+        // from the materializer, exactly as it does without the predicate.
+        if (_query is { } derived && derived.CastCanFailOnNullElements && condition is not null)
+            condition = WithCastNullPassThrough(condition);
+
         if (_condition is not null && condition is not null)
         {
             var replVisitor = new ReplaceParameterExpressionVisitor(_condition.Parameters[0]);
@@ -2902,12 +2971,15 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (!isSql)
         {
             var projectionParameter = Expression.Parameter(projectionType, "p");
-            var parentItem = Expression.Property(projectionParameter, "Item1");
+            var parentItem = Expression.Property(
+                projectionParameter,
+                JoinIntoStitcher.ResolveItemPropertyNumber(projectionType, 1)
+                    ?? throw new InvalidOperationException("The denormalized projection type has no 'Item1' property."));
 
             if (condition is not null)
             {
                 var body = new ReplaceTargetParameterVisitor(condition.Parameters[0], parentItem).Visit(condition.Body);
-                condition = Expression.Lambda(body, projectionParameter);
+                condition = CreateProjectionLambda(body, projectionParameter);
             }
 
             if (sorting is not null)
@@ -2918,20 +2990,20 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
                         continue;
 
                     var body = new ReplaceTargetParameterVisitor(sort.Parameters[0], parentItem).Visit(sort.Body);
-                    sorting[i] = new Sorting(Expression.Lambda(body, projectionParameter)) { Direction = sorting[i].Direction };
+                    sorting[i] = new Sorting(in sorting[i], CreateProjectionLambda(body, projectionParameter), null);
                 }
             }
 
             if (group is not null)
             {
                 var body = new ReplaceTargetParameterVisitor(group.Parameters[0], parentItem).Visit(group.Body);
-                group = Expression.Lambda(body, projectionParameter);
+                group = CreateProjectionLambda(body, projectionParameter);
             }
 
             if (having is not null)
             {
                 var body = new ReplaceTargetParameterVisitor(having.Parameters[0], parentItem).Visit(having.Body);
-                having = Expression.Lambda(body, projectionParameter);
+                having = CreateProjectionLambda(body, projectionParameter);
             }
         }
 
@@ -3025,6 +3097,43 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     }
 
     /// <summary>
+    /// Creates the in-memory pair-command lambda over the projection parameter with the given
+    /// <paramref name="body"/>. The inferring <c>Expression.Lambda(body, parameters)</c> overload is
+    /// marked <c>RequiresDynamicCode</c>; the explicit-delegate-type overload is not, so the delegate
+    /// type <c>Func&lt;projection, body&gt;</c> is closed here instead. Closing <c>Func&lt;,&gt;</c> stays a
+    /// single runtime <c>MakeGenericType</c> because the projection type is constructed at runtime by
+    /// <see cref="JoinIntoProjectionFactory.Create"/> and cannot be named statically.
+    /// </summary>
+    /// <param name="body">The re-rooted lambda body; its type is the delegate return type.</param>
+    /// <param name="projectionParameter">The single projection parameter the lambda binds.</param>
+    /// <returns>The lambda binding <paramref name="projectionParameter"/> to <paramref name="body"/>.</returns>
+    private static LambdaExpression CreateProjectionLambda(Expression body, ParameterExpression projectionParameter)
+    {
+        var delegateType = typeof(Func<,>).MakeGenericType(projectionParameter.Type, body.Type);
+        return Expression.Lambda(delegateType, body, projectionParameter);
+    }
+
+    /// <summary>
+    /// Creates a two-parameter in-memory join-condition lambda over <paramref name="left"/> and
+    /// <paramref name="right"/> with the given <paramref name="body"/>. The inferring
+    /// <c>Expression.Lambda(body, parameters)</c> overload is marked <c>RequiresDynamicCode</c>; the
+    /// explicit-delegate-type overload is not, so the delegate type <c>Func&lt;left, right, body&gt;</c> is
+    /// closed here instead. The in-memory join engine casts the condition to
+    /// <c>Expression&lt;Func&lt;TLeft, TRight, bool&gt;&gt;</c> before compiling it, so the closed delegate
+    /// type must be exactly that <c>Func</c> over the condition's two parameter types.
+    /// </summary>
+    /// <param name="body">The join-condition body; its type is the delegate return type.</param>
+    /// <param name="left">The left (accumulated projection) parameter the lambda binds.</param>
+    /// <param name="right">The right (joined entity) parameter the lambda binds.</param>
+    /// <returns>The lambda binding <paramref name="left"/> and <paramref name="right"/> to <paramref name="body"/>.</returns>
+    internal static LambdaExpression CreateJoinConditionLambda(
+        Expression body, ParameterExpression left, ParameterExpression right)
+    {
+        var delegateType = typeof(Func<,,>).MakeGenericType(left.Type, right.Type, body.Type);
+        return Expression.Lambda(delegateType, body, left, right);
+    }
+
+    /// <summary>
     /// Appends each embedded per-parent paging child join's own ordered keys to the pair command's
     /// parent ordering, so the stitched children of every parent keep the child query's <c>ORDER BY</c>.
     /// The embedded ranked derived source cannot carry a statement-level <c>ORDER BY</c> (a nested
@@ -3051,7 +3160,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             for (var s = 0; s < childOrdering.Length; s++)
             {
                 if (childOrdering[s].SortExpression is { } key)
-                    combined.Add(new Sorting(key) { Direction = childOrdering[s].Direction });
+                    combined.Add(new Sorting(in childOrdering[s], key, null));
             }
         }
 
@@ -3142,7 +3251,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             spec.ParentPrincipalKeys,
             junctionParameter,
             spec.JunctionParentForeignKeys);
-        LambdaExpression condition = Expression.Lambda(equality, parentParameter, junctionParameter);
+        LambdaExpression condition = CreateJoinConditionLambda(equality, parentParameter, junctionParameter);
 
         if (precedingTypes.Count > 0)
         {
@@ -3191,14 +3300,23 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         // projection whose junction item is null. The junction accessor must be guarded before it is
         // dereferenced, exactly as SQL's NULL-propagating ON predicate would be (a null junction matches
         // no child, it does not throw).
-        var junctionItem = Expression.Property(leftParameter, $"Item{precedingTypes.Count + 1}");
+        var junctionItem = Expression.Property(
+            leftParameter,
+            JoinIntoStitcher.ResolveItemPropertyNumber(leftType, precedingTypes.Count + 1)
+                ?? throw new InvalidOperationException(
+                    $"The denormalized projection type has no 'Item{precedingTypes.Count + 1}' property."));
         var equality = BuildPairedKeyEquality(
             childParameter,
             manyToMany.ChildKeys,
             junctionItem,
             manyToMany.JunctionChildForeignKeys);
         var predicateBody = JoinIntoSpecHelpers.ReplaceParameter(
-            predicate.Body, predicate.Parameters[0], Expression.Property(leftParameter, "Item1"));
+            predicate.Body,
+            predicate.Parameters[0],
+            Expression.Property(
+                leftParameter,
+                JoinIntoStitcher.ResolveItemPropertyNumber(leftType, 1)
+                    ?? throw new InvalidOperationException("The denormalized projection type has no 'Item1' property.")));
         var body = Expression.AndAlso(equality, predicateBody);
         if (!manyToMany.JunctionEntityType.IsValueType)
         {
@@ -3207,7 +3325,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             body = Expression.AndAlso(junctionGuard, body);
         }
 
-        var condition = Expression.Lambda(body, leftParameter, childParameter);
+        var condition = CreateJoinConditionLambda(body, leftParameter, childParameter);
 
         return new JoinExpression(condition, stored.JoinType)
         {
@@ -3340,7 +3458,9 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// </summary>
     private static LambdaExpression ReRootJoinConditionAt(LambdaExpression condition, ParameterExpression leftParameter, int itemNumber)
     {
-        var itemExpression = Expression.Property(leftParameter, "Item" + itemNumber);
+        var itemProperty = JoinIntoStitcher.ResolveItemPropertyNumber(leftParameter.Type, itemNumber)
+            ?? throw new InvalidOperationException($"The join's left projection has no 'Item{itemNumber}' property.");
+        var itemExpression = Expression.Property(leftParameter, itemProperty);
         var body = new ReplaceTargetParameterVisitor(condition.Parameters[0], itemExpression).Visit(condition.Body);
 
         // A level-2+ nested join reads its parent from an earlier LEFT JOIN item, which is null when that
@@ -3353,7 +3473,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             body = Expression.AndAlso(guard, body);
         }
 
-        return Expression.Lambda(body, leftParameter, condition.Parameters[1]);
+        return CreateJoinConditionLambda(body, leftParameter, condition.Parameters[1]);
     }
 
     /// <summary>
@@ -3388,7 +3508,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// </summary>
     /// <param name="name">The window name (a simple SQL identifier).</param>
     /// <param name="partitionBy">Optional <c>PARTITION BY</c> key expressions.</param>
-    /// <param name="orderBy">Optional <c>ORDER BY</c> keys, built with <see cref="Asc"/> or <see cref="Desc"/>.</param>
+    /// <param name="orderBy">Optional <c>ORDER BY</c> keys, built with <c>Asc(...)</c> or <c>Desc(...)</c> (each also has a <see cref="SortComparison"/> overload).</param>
     /// <param name="frame">Optional frame.</param>
     public EntityBuilder<TEntity> Window(
         string name,
@@ -3430,11 +3550,33 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         return new NamedWindowOrderKey(expression, OrderDirection.Asc);
     }
 
+    /// <summary>Ascending <c>ORDER BY</c> key of a named window declared with <see cref="Window"/>, with an explicit string comparison.</summary>
+    /// <param name="expression">The key expression.</param>
+    /// <param name="comparison">The string comparison this key sorts by.</param>
+    /// <returns>The window ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public NamedWindowOrderKey Asc(Expression<Func<TEntity, object?>> expression, SortComparison comparison)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        return new NamedWindowOrderKey(expression, OrderDirection.Asc, comparison);
+    }
+
     /// <summary>Descending <c>ORDER BY</c> key of a named window declared with <see cref="Window"/>.</summary>
     public NamedWindowOrderKey Desc(Expression<Func<TEntity, object?>> expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
         return new NamedWindowOrderKey(expression, OrderDirection.Desc);
+    }
+
+    /// <summary>Descending <c>ORDER BY</c> key of a named window declared with <see cref="Window"/>, with an explicit string comparison.</summary>
+    /// <param name="expression">The key expression.</param>
+    /// <param name="comparison">The string comparison this key sorts by.</param>
+    /// <returns>The window ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public NamedWindowOrderKey Desc(Expression<Func<TEntity, object?>> expression, SortComparison comparison)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        return new NamedWindowOrderKey(expression, OrderDirection.Desc, comparison);
     }
     /// <summary>
     /// Adds a <c>FOR SYSTEM_TIME</c> clause to the primary table, querying a system-versioned (temporal)
@@ -4767,7 +4909,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
                 if (key.SortExpression is LambdaExpression { Parameters.Count: 1 } sort)
                 {
                     var (param, body) = Rebase(sort);
-                    sorting.Add(new Sorting(Expression.Lambda(body, param)) { Direction = key.Direction });
+                    sorting.Add(new Sorting(in key, Expression.Lambda(body, param), null));
                 }
                 else
                 {
@@ -4914,7 +5056,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
                     if (key.SortExpression is LambdaExpression { Parameters.Count: 1 } sort)
                     {
                         var (param, body) = Rebind(sort);
-                        sorting.Add(new Sorting(Expression.Lambda(body, param)) { Direction = key.Direction });
+                        sorting.Add(new Sorting(in key, Expression.Lambda(body, param), null));
                     }
                     else
                     {
@@ -5490,7 +5632,8 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             return;
 
         var param = Expression.Parameter(typeof(Projection<TEntity, TJoinEntity>), _condition.Parameters[0].Name);
-        var item1 = Expression.Property(param, nameof(Projection<TEntity, TJoinEntity>.Item1));
+        var item1Property = typeof(Projection<TEntity, TJoinEntity>).GetProperty(nameof(Projection<TEntity, TJoinEntity>.Item1))!;
+        var item1 = Expression.Property(param, item1Property);
         var body = new ReplaceTargetParameterVisitor(_condition.Parameters[0], item1).Visit(_condition.Body);
         joined.Condition = Expression.Lambda<Func<Projection<TEntity, TJoinEntity>, bool>>(body, param);
     }
@@ -5894,7 +6037,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         // Expand composite selectors (anonymous type / ValueTuple / Tuple / MemberInit) into one
         // Sorting per member in declaration/binding order before any clone or state change, so a
         // non-expandable composite shape fails closed with a NotSupportedException before SQL.
-        var keys = BuildSortKeys(orderExp, direction, NullsPosition.Default);
+        var keys = BuildSortKeys(orderExp, direction, NullsPosition.Default, SortComparison.Default);
         var b = Clone();
         // _sorting is shared with the parent/siblings after a clone; detach with a new list before
         // appending so a fork never grows the parent's ordering.
@@ -5956,7 +6099,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <returns>A builder with the added ordering key.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
     public EntityBuilder<TEntity> OrderBy(Expression<Func<TEntity, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition)
-        => AppendOrdering(orderExp ?? throw new ArgumentNullException(nameof(orderExp)), null, direction, nullsPosition);
+        => AppendOrdering(orderExp ?? throw new ArgumentNullException(nameof(orderExp)), null, direction, nullsPosition, SortComparison.Default);
     /// <summary>
     /// Adds a descending ordering key by <paramref name="orderExp"/> with the requested NULL placement.
     /// </summary>
@@ -5988,7 +6131,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     {
         if (columnIdx < 1) throw new ArgumentException("Column index must be greater than zero", nameof(columnIdx));
 
-        return AppendOrdering(expression: null, columnIdx, direction, nullsPosition);
+        return AppendOrdering(expression: null, columnIdx, direction, nullsPosition, SortComparison.Default);
     }
     /// <summary>
     /// Adds a descending ordering key by 1-based output column index with the requested NULL placement.
@@ -6113,15 +6256,192 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     public EntityBuilder<TEntity> ThenByDescending(int columnIdx, NullsPosition nullsPosition)
         => OrderByDescending(columnIdx, nullsPosition);
     /// <summary>
+    /// Adds an ascending ordering key by <paramref name="orderExp"/> with the requested string comparison.
+    /// Repeated calls append keys, so the existing order is preserved.
+    /// </summary>
+    /// <param name="orderExp">The key selector.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the added ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public EntityBuilder<TEntity> OrderBy(Expression<Func<TEntity, object?>> orderExp, SortComparison comparison)
+        => OrderBy(orderExp, OrderDirection.Asc, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Adds an ordering key by <paramref name="orderExp"/> with the given direction and string comparison.
+    /// Repeated calls append keys, so the existing order is preserved.
+    /// </summary>
+    /// <param name="orderExp">The key selector.</param>
+    /// <param name="direction">Ascending or descending.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the added ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public EntityBuilder<TEntity> OrderBy(Expression<Func<TEntity, object?>> orderExp, OrderDirection direction, SortComparison comparison)
+        => AppendOrdering(orderExp ?? throw new ArgumentNullException(nameof(orderExp)), null, direction, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Adds an ordering key by <paramref name="orderExp"/> with the given direction, NULL placement and string comparison.
+    /// Repeated calls append keys, so the existing order is preserved.
+    /// </summary>
+    /// <param name="orderExp">The key selector.</param>
+    /// <param name="direction">Ascending or descending.</param>
+    /// <param name="nullsPosition">Where SQL <c>NULL</c> values are placed for this key.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the added ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member, or <paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
+    public EntityBuilder<TEntity> OrderBy(Expression<Func<TEntity, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
+        => AppendOrdering(orderExp ?? throw new ArgumentNullException(nameof(orderExp)), null, direction, nullsPosition, comparison);
+    /// <summary>
+    /// Adds a descending ordering key by <paramref name="orderExp"/> with the requested string comparison.
+    /// </summary>
+    /// <param name="orderExp">The key selector.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the added ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public EntityBuilder<TEntity> OrderByDescending(Expression<Func<TEntity, object?>> orderExp, SortComparison comparison)
+        => OrderBy(orderExp, OrderDirection.Desc, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Adds an ascending ordering key by 1-based output column index with the requested string comparison.
+    /// </summary>
+    /// <param name="columnIdx">The 1-based result column index; must be greater than zero.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the added ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public EntityBuilder<TEntity> OrderBy(int columnIdx, SortComparison comparison)
+        => OrderBy(columnIdx, OrderDirection.Asc, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Adds an ordering key by 1-based output column index with the given direction and string comparison.
+    /// </summary>
+    /// <param name="columnIdx">The 1-based result column index; must be greater than zero.</param>
+    /// <param name="direction">Ascending or descending.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the added ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public EntityBuilder<TEntity> OrderBy(int columnIdx, OrderDirection direction, SortComparison comparison)
+    {
+        if (columnIdx < 1) throw new ArgumentException("Column index must be greater than zero", nameof(columnIdx));
+
+        return AppendOrdering(expression: null, columnIdx, direction, NullsPosition.Default, comparison);
+    }
+    /// <summary>
+    /// Adds an ordering key by 1-based output column index with the given direction, NULL placement and string comparison.
+    /// </summary>
+    /// <param name="columnIdx">The 1-based result column index; must be greater than zero.</param>
+    /// <param name="direction">Ascending or descending.</param>
+    /// <param name="nullsPosition">Where SQL <c>NULL</c> values are placed for this key.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the added ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member, or <paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
+    public EntityBuilder<TEntity> OrderBy(int columnIdx, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
+    {
+        if (columnIdx < 1) throw new ArgumentException("Column index must be greater than zero", nameof(columnIdx));
+
+        return AppendOrdering(expression: null, columnIdx, direction, nullsPosition, comparison);
+    }
+    /// <summary>
+    /// Adds a descending ordering key by 1-based output column index with the requested string comparison.
+    /// </summary>
+    /// <param name="columnIdx">The 1-based result column index; must be greater than zero.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the added ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public EntityBuilder<TEntity> OrderByDescending(int columnIdx, SortComparison comparison)
+        => OrderBy(columnIdx, OrderDirection.Desc, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Adds an ascending secondary ordering key by <paramref name="orderExp"/> with the requested string comparison.
+    /// The key is appended after every existing key; it never replaces one.
+    /// </summary>
+    /// <param name="orderExp">The key selector.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the appended ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public EntityBuilder<TEntity> ThenBy(Expression<Func<TEntity, object?>> orderExp, SortComparison comparison)
+        => OrderBy(orderExp, comparison);
+    /// <summary>
+    /// Adds a secondary ordering key by <paramref name="orderExp"/> with the given direction and string comparison.
+    /// The key is appended after every existing key; it never replaces one.
+    /// </summary>
+    /// <param name="orderExp">The key selector.</param>
+    /// <param name="direction">Ascending or descending.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the appended ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public EntityBuilder<TEntity> ThenBy(Expression<Func<TEntity, object?>> orderExp, OrderDirection direction, SortComparison comparison)
+        => OrderBy(orderExp, direction, comparison);
+    /// <summary>
+    /// Adds a secondary ordering key by <paramref name="orderExp"/> with the given direction, NULL placement and string comparison.
+    /// The key is appended after every existing key; it never replaces one.
+    /// </summary>
+    /// <param name="orderExp">The key selector.</param>
+    /// <param name="direction">Ascending or descending.</param>
+    /// <param name="nullsPosition">Where SQL <c>NULL</c> values are placed for this key.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the appended ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member, or <paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
+    public EntityBuilder<TEntity> ThenBy(Expression<Func<TEntity, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
+        => OrderBy(orderExp, direction, nullsPosition, comparison);
+    /// <summary>
+    /// Adds a descending secondary ordering key by <paramref name="orderExp"/> with the requested string comparison.
+    /// The key is appended after every existing key; it never replaces one.
+    /// </summary>
+    /// <param name="orderExp">The key selector.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the appended ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public EntityBuilder<TEntity> ThenByDescending(Expression<Func<TEntity, object?>> orderExp, SortComparison comparison)
+        => OrderByDescending(orderExp, comparison);
+    /// <summary>
+    /// Adds an ascending secondary ordering key by 1-based output column index with the requested string comparison.
+    /// The key is appended after every existing key; it never replaces one.
+    /// </summary>
+    /// <param name="columnIdx">The 1-based result column index; must be greater than zero.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the appended ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public EntityBuilder<TEntity> ThenBy(int columnIdx, SortComparison comparison) => OrderBy(columnIdx, comparison);
+    /// <summary>
+    /// Adds a secondary ordering key by 1-based output column index with the given direction and string comparison.
+    /// The key is appended after every existing key; it never replaces one.
+    /// </summary>
+    /// <param name="columnIdx">The 1-based result column index; must be greater than zero.</param>
+    /// <param name="direction">Ascending or descending.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the appended ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public EntityBuilder<TEntity> ThenBy(int columnIdx, OrderDirection direction, SortComparison comparison) => OrderBy(columnIdx, direction, comparison);
+    /// <summary>
+    /// Adds a secondary ordering key by 1-based output column index with the given direction, NULL placement and string comparison.
+    /// The key is appended after every existing key; it never replaces one.
+    /// </summary>
+    /// <param name="columnIdx">The 1-based result column index; must be greater than zero.</param>
+    /// <param name="direction">Ascending or descending.</param>
+    /// <param name="nullsPosition">Where SQL <c>NULL</c> values are placed for this key.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the appended ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member, or <paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
+    public EntityBuilder<TEntity> ThenBy(int columnIdx, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
+        => OrderBy(columnIdx, direction, nullsPosition, comparison);
+    /// <summary>
+    /// Adds a descending secondary ordering key by 1-based output column index with the requested string comparison.
+    /// The key is appended after every existing key; it never replaces one.
+    /// </summary>
+    /// <param name="columnIdx">The 1-based result column index; must be greater than zero.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A builder with the appended ordering key.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public EntityBuilder<TEntity> ThenByDescending(int columnIdx, SortComparison comparison)
+        => OrderByDescending(columnIdx, comparison);
+    /// <summary>
     /// Appends one sort key and returns the forked builder. Shared by the additive placement overloads and
     /// the <c>ThenBy</c> family; the existing <c>OrderBy</c> overloads keep their own bodies so their
     /// behavior is unchanged.
     /// </summary>
-    private EntityBuilder<TEntity> AppendOrdering(Expression? expression, int? columnIdx, OrderDirection direction, NullsPosition nullsPosition)
+    private EntityBuilder<TEntity> AppendOrdering(Expression? expression, int? columnIdx, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
     {
         if (columnIdx.HasValue)
         {
-            var key = new Sorting(columnIdx.Value, nullsPosition) { Direction = direction };
+            var key = new Sorting(columnIdx.Value, nullsPosition, comparison) { Direction = direction };
 
             var b = Clone();
             // _sorting is shared with the parent/siblings after a clone; detach with a new list before
@@ -6133,7 +6453,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (expression is null) throw new ArgumentNullException(nameof(expression));
         var orderExp = (Expression<Func<TEntity, object?>>)expression;
         // Expand composite selectors before any clone or state change.
-        var keys = BuildSortKeys(orderExp, direction, nullsPosition);
+        var keys = BuildSortKeys(orderExp, direction, nullsPosition, comparison);
 
         var bb = Clone();
         var existing = bb._sorting;
@@ -6141,7 +6461,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         return bb;
     }
 
-    private static List<Sorting> BuildSortKeys(Expression<Func<TEntity, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition)
+    private static List<Sorting> BuildSortKeys(Expression<Func<TEntity, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
     {
         var bodies = ExpandSortKey(orderExp.Body);
         var list = new List<Sorting>(bodies.Count);
@@ -6149,7 +6469,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         {
             Expression body = e.Type.IsValueType ? Expression.Convert(e, typeof(object)) : e;
             var lambda = Expression.Lambda<Func<TEntity, object?>>(body, orderExp.Parameters[0]);
-            list.Add(new Sorting(lambda, nullsPosition) { Direction = direction });
+            list.Add(new Sorting(lambda, nullsPosition, comparison) { Direction = direction });
         }
         return list;
     }

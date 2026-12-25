@@ -235,6 +235,27 @@ public partial class InMemoryDataContext : IDataContext
         QueryCommand queryCommand,
         CancellationToken cancellationToken)
         => InMemoryOrdering.OrderAsyncEnumerable(this, source, queryCommand, cancellationToken, _sortingSelectorCache);
+
+#if !PARAM_CONDITION
+    private Func<TEntity, bool>? GetCondition<TEntity>(Expression? condition, object[] @params)
+    {
+        if (condition is not null && @params is not null && @params.Length > 0)
+        {
+            var replaceParam = new ParamExpressionVisitor(@params);
+            var lambda = (Expression<Func<TEntity, bool>>)replaceParam.Visit(condition);
+            var expKey = new ExpressionKey(lambda);
+            if (!_expCache.TryGetValue(expKey, out var del))
+            {
+                del = lambda.Compile();
+                _expCache[expKey] = del;
+            }
+
+            return (Func<TEntity, bool>)del;
+        }
+
+        return null;
+    }
+#endif
     IEnumerable<TResult> LoopJoin<TLeft, TRight, TResult>(QueryCommand queryCommand, IEnumerable<TLeft>? leftData, JoinExpression join, int dim)
         => InMemoryJoin.LoopJoin<TLeft, TRight, TResult>(this, queryCommand, leftData, join, dim);
 
@@ -247,8 +268,8 @@ public partial class InMemoryDataContext : IDataContext
         => InMemoryProjectionFactory.CreateProjectionType(firstType, secondType, dim);
     private static IProjection CreateProjection<TLeft, TRight>(TLeft left, TRight right, int dim)
         => InMemoryProjectionFactory.CreateProjection(left, right, dim);
-    private IAsyncEnumerator<TResult> CreateEnumeratorAdapter<TResult, TEntity>(QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, IAsyncEnumerator<TEntity> enumerator)
-        => InMemoryQueryBuilder.CreateEnumeratorAdapter<TResult, TEntity>(this, queryCommand, cacheEntry, enumerator);
+    private IAsyncEnumerator<TResult> CreateEnumeratorAdapter<TResult, TEntity>(QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, IAsyncEnumerator<TEntity> enumerator, object[]? @params)
+        => InMemoryQueryBuilder.CreateEnumeratorAdapter<TResult, TEntity>(this, queryCommand, cacheEntry, enumerator, @params);
     /// <summary>Returns a FROM expression for <paramref name="srcType"/>; the in-memory context does not need the command's source.</summary>
     /// <param name="srcType">The entity or source type to wrap.</param>
     /// <param name="queryCommand">Unused; present for interface compatibility.</param>

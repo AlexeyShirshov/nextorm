@@ -343,7 +343,13 @@ internal static class InMemoryQueryBuilder
         if (queryCommand.From?.LinqSource is { } linqSource)
             return InMemoryLinqSource.BuildLinqSourceDelegate<TResult>(linqSource, context, InMemoryDataContext.miApplySelectMany, InMemoryDataContext.miApplyGroupJoin, InMemoryDataContext.miCreateEnumeratorAdapter);
 
-        if (queryCommand.From?.SubQuery is not null)
+        // A set operation over a derived source must take the generic factory below, whose
+        // CreateEnumerator routes on UnionQuery first, only when a keyed set operation (#510) is
+        // involved — in this command's own chain or inside the derived source: the derived-source
+        // delegate would execute only the left operand and silently drop the keyed operation. A
+        // purely unkeyed operation over a derived source keeps the pre-existing derived-source
+        // behaviour unchanged.
+        if (queryCommand.From?.SubQuery is not null && !InvolvesKeyedSetOperation(queryCommand))
         {
             if (!string.IsNullOrEmpty(queryCommand.From.Table))
                 throw new DataContextException("Cannot use table as source for in-memory provider");
@@ -396,10 +402,32 @@ internal static class InMemoryQueryBuilder
         }
     }
 
+    /// <summary>
+    /// Whether routing <paramref name="queryCommand"/> through the generic set-operation factory
+    /// is required by a keyed set operation (#510): the command carries a set operation and a
+    /// keyed node appears in its own union chain or inside its derived source's chain.
+    /// </summary>
+    private static bool InvolvesKeyedSetOperation(QueryCommand queryCommand)
+        => queryCommand.UnionQuery is not null
+            && (ContainsKeyedSetOperation(queryCommand) || ContainsKeyedSetOperation(queryCommand.From?.SubQuery));
+
+    private static bool ContainsKeyedSetOperation(QueryCommand? command)
+    {
+        for (var current = command; current is not null; current = current.UnionQuery)
+        {
+            if (current.UnionQuery is not null
+                && current.UnionType is UnionType.UnionBy or UnionType.IntersectBy or UnionType.ExceptBy)
+                return true;
+        }
+
+        return false;
+    }
+
     public static IAsyncEnumerator<TResult> CreateAsyncEnumerator<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
     {
         var cacheEntry = GetCacheEntry(context, queryCommand, cancellationToken);
-        return cacheEntry.CreateEnumerator(cacheEntry.QueryCommand, cacheEntry, @params, cancellationToken)!;
+        var enumerator = cacheEntry.CreateEnumerator(cacheEntry.QueryCommand, cacheEntry, @params, cancellationToken)!;
+        return InMemoryPaging.Apply(enumerator, cacheEntry.QueryCommand.Paging);
     }
 
     public static IAsyncEnumerator<TResult> CreateEnumerator<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, object[] @params, CancellationToken cancellationToken)
@@ -429,15 +457,7 @@ internal static class InMemoryQueryBuilder
             throw new NotSupportedException($"Aggregate '{asyncAggregateName}' over an async source is not supported by the in-memory provider.");
         if (queryCommand.GroupBy is not null)
             throw new NotSupportedException("GroupBy over an async source is not supported by the in-memory provider.");
-        if (queryCommand.Sorting is not null)
-        {
-            // An async source cannot be sorted lazily without buffering; wrap it in an iterator that
-            // materialises once and then serves the ordered rows. The raw source is cached above so a
-            // repeat call does not wrap an already-wrapped sequence.
-            var ordered = InMemoryOrdering.OrderAsyncEnumerable(context, asyncData, queryCommand, cancellationToken, context.SortingSelectorCache);
-            return CreateEnumeratorAdapter(context, queryCommand, cacheEntry, ordered.GetAsyncEnumerator(cancellationToken));
-        }
-        return CreateEnumeratorAdapter(context, queryCommand, cacheEntry, asyncData.GetAsyncEnumerator(cancellationToken));
+        return CreateEnumeratorAdapter(context, queryCommand, cacheEntry, asyncData.GetAsyncEnumerator(cancellationToken), @params);
 
     next:
         {
@@ -605,7 +625,7 @@ internal static class InMemoryQueryBuilder
         }
     }
 
-    public static IAsyncEnumerator<TResult> CreateEnumeratorAdapter<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, IAsyncEnumerator<TEntity> enumerator)
+    public static IAsyncEnumerator<TResult> CreateEnumeratorAdapter<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, IAsyncEnumerator<TEntity> enumerator, object[]? @params)
     {
         if (queryCommand.Joins is { Length: > 0 } && !typeof(TEntity).IsAssignableTo(typeof(IProjection)))
             throw new NotSupportedException($"The {queryCommand.Joins[0].JoinType} join is not supported by the in-memory provider.");
@@ -659,6 +679,13 @@ internal static class InMemoryQueryBuilder
             cacheEntry.CompiledQuery = compiledQuery;
         }
 
+        if (queryCommand.GroupBy is not null)
+        {
+            var rows = new List<TEntity>();
+            InMemoryLinqSource.Materialize(enumerator, rows);
+            return InMemoryGrouping.CreateGroupedEnumerator(context, queryCommand, cacheEntry, rows, @params);
+        }
+
         // An aggregate over a subquery (for example ctx.From(cmd).Count()) is not a per-row map: fold
         // the buffered subquery rows instead. Only a buffered subquery can be folded synchronously.
         if (InMemoryGrouping.TryGetAggregate(queryCommand, out var aggregateName, out var aggregateParam, out var aggregateBody))
@@ -685,6 +712,9 @@ internal static class InMemoryQueryBuilder
 
             return new InMemoryScalarEnumerator<TResult>((TResult)aggregateValue!);
         }
+
+        if (queryCommand.Sorting is { Length: > 0 })
+            enumerator = InMemoryOrdering.OrderEnumerator(context, enumerator, queryCommand);
 
         return new InMemoryEnumeratorAdapter<TResult, TEntity>(compiledQuery, enumerator, queryCommand.IsDistinct);
     }
@@ -918,7 +948,7 @@ internal static class InMemoryQueryBuilder
     {
         var subQuery = (QueryCommand<TSub>)(object)queryCommand.FromQuery!;
         var enumerator = context.CreateAsyncEnumeratorForBuilder(subQuery, @params, cancellationToken);
-        return CreateEnumeratorAdapter(context, queryCommand, prepared, enumerator);
+        return CreateEnumeratorAdapter(context, queryCommand, prepared, enumerator, @params);
     }
 
     private static IEnumerable<TEntity> ApplyJunctionChildFilter<TEntity>(InMemoryDataContext context, IEnumerable<TEntity> data, JunctionChildFilter filter)

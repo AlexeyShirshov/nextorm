@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
 
@@ -24,6 +23,14 @@ internal static class InMemoryOrdering
             var sorting = sortings[sortingIndex];
             var del = GetSortingSelector<TEntity>(context, sorting, queryCommand, sortingSelectorCache, sortingIndex);
             var nullsPosition = NullsOrderingRenderer.Validate(sorting.NullsPosition);
+            var comparison = Sorting.ValidateComparison(sorting.Comparison);
+            IComparer<object>? comparer = null;
+            if (comparison != SortComparison.Default)
+            {
+                EnsureOrdinalStringKey(sorting);
+                comparer = new OrdinalStringKeyComparer(comparison == SortComparison.OrdinalIgnoreCase);
+            }
+
             if (nullsPosition == NullsPosition.Default)
             {
                 // A second key must extend the previous ordering instead of replacing it: Enumerable.OrderBy
@@ -31,9 +38,9 @@ internal static class InMemoryOrdering
                 // the earlier keys (including an explicit placement) disappear. The single-key path is
                 // unchanged.
                 if (intData is null)
-                    intData = sorting.Direction == OrderDirection.Asc ? data.OrderBy(del) : data.OrderByDescending(del);
+                    intData = sorting.Direction == OrderDirection.Asc ? data.OrderBy(del, comparer) : data.OrderByDescending(del, comparer);
                 else
-                    intData = sorting.Direction == OrderDirection.Asc ? intData.ThenBy(del) : intData.ThenByDescending(del);
+                    intData = sorting.Direction == OrderDirection.Asc ? intData.ThenBy(del, comparer) : intData.ThenByDescending(del, comparer);
             }
             else
             {
@@ -43,10 +50,52 @@ internal static class InMemoryOrdering
                 var nullsFirst = nullsPosition == NullsPosition.First;
                 Func<TEntity, int> rank = row => del(row) is null ? (nullsFirst ? 0 : 1) : (nullsFirst ? 1 : 0);
                 var ranked = intData is null ? data.OrderBy(rank) : intData.ThenBy(rank);
-                intData = sorting.Direction == OrderDirection.Asc ? ranked.ThenBy(del) : ranked.ThenByDescending(del);
+                intData = sorting.Direction == OrderDirection.Asc ? ranked.ThenBy(del, comparer) : ranked.ThenByDescending(del, comparer);
             }
         }
         return intData ?? data;
+    }
+
+    /// <summary>
+    /// Refuses an explicit ordinal comparison on a statically non-string key before any row is
+    /// compared, so the refusal does not depend on the data (an empty or single-row source included).
+    /// A key whose static type is <see cref="string"/> (or an opaque <see cref="object"/> the runtime
+    /// comparer then checks per value) passes; every other static type is rejected by name.
+    /// </summary>
+    private static void EnsureOrdinalStringKey(Sorting sorting)
+    {
+        if (sorting.PreparedExpression is LambdaExpression lambda)
+        {
+            Expression body = lambda.Body;
+            while (body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert
+                   && convert.Type == typeof(object))
+            {
+                body = convert.Operand;
+            }
+
+            if (body.Type != typeof(string) && body.Type != typeof(object))
+                throw OrdinalStringKeyRefusal(body.Type);
+        }
+    }
+
+    private static NotSupportedException OrdinalStringKeyRefusal(Type keyType)
+        => new($"Ordinal sort comparison requires a string key; the key '{keyType.Name}' is not a string. " +
+               "Use SortComparison.Default for non-string keys.");
+
+    /// <summary>Compares in-memory string keys by code point, case-folded for the ignore-case form.</summary>
+    private sealed class OrdinalStringKeyComparer(bool ignoreCase) : IComparer<object>
+    {
+        public int Compare(object? x, object? y)
+        {
+            if (ReferenceEquals(x, y)) return 0;
+            if (x is null) return y is null ? 0 : -1;
+            if (y is null) return 1;
+
+            if (x is string left && y is string right)
+                return ignoreCase ? string.Compare(left, right, StringComparison.OrdinalIgnoreCase) : string.CompareOrdinal(left, right);
+
+            throw OrdinalStringKeyRefusal(x.GetType());
+        }
     }
 
     /// <summary>
@@ -111,23 +160,67 @@ internal static class InMemoryOrdering
         return compiled;
     }
 
-    /// <summary>
-    /// Orders an async source by buffering it: ordering needs the whole set before the first row can
-    /// be yielded, and an <see cref="IAsyncEnumerable{T}"/> cannot be re-sorted lazily.
-    /// </summary>
-    public static async IAsyncEnumerable<TEntity> OrderAsyncEnumerable<TEntity>(
-        InMemoryDataContext context,
-        IAsyncEnumerable<TEntity> source,
-        QueryCommand queryCommand,
-        [EnumeratorCancellation] CancellationToken cancellationToken,
-        IDictionary<ExpressionKey, Delegate> sortingSelectorCache)
-    {
-        var data = new List<TEntity>();
-        await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
-            data.Add(item);
+    public static IAsyncEnumerator<TEntity> OrderEnumerator<TEntity>(InMemoryDataContext context,
+        IAsyncEnumerator<TEntity> source, QueryCommand command) => new OrderedEnumerator<TEntity>(context, source, command);
 
-        foreach (var item in ApplyOrdering(context, data, queryCommand, sortingSelectorCache))
-            yield return item;
+    private sealed class OrderedEnumerator<TEntity>(InMemoryDataContext context,
+        IAsyncEnumerator<TEntity> source, QueryCommand command) : IAsyncEnumerator<TEntity>, IEnumerator<TEntity>
+    {
+        private IEnumerator<TEntity>? _ordered;
+        private bool _sourceConsumed;
+
+        public TEntity Current => _ordered!.Current;
+        object? System.Collections.IEnumerator.Current => Current;
+
+        public bool MoveNext()
+        {
+            if (_ordered is null)
+            {
+                if (source is not IEnumerator<TEntity>)
+                    throw new NotSupportedException("Synchronous enumeration over an async in-memory source is not supported.");
+
+                var rows = new List<TEntity>();
+                _sourceConsumed = true;
+                InMemoryLinqSource.Materialize(source, rows);
+                StartOrdering(rows);
+            }
+
+            return _ordered!.MoveNext();
+        }
+
+        public ValueTask<bool> MoveNextAsync() =>
+            _ordered is not null ? ValueTask.FromResult(_ordered.MoveNext()) : BufferAsync();
+
+        private async ValueTask<bool> BufferAsync()
+        {
+            var rows = new List<TEntity>();
+            _sourceConsumed = true;
+            await using (source.ConfigureAwait(false))
+            {
+                while (await source.MoveNextAsync().ConfigureAwait(false))
+                    rows.Add(source.Current);
+            }
+
+            StartOrdering(rows);
+            return _ordered!.MoveNext();
+        }
+
+        private void StartOrdering(List<TEntity> rows) =>
+            _ordered = ApplyOrdering(context, rows, command, context.SortingSelectorCache).GetEnumerator();
+
+        public void Reset() => throw new NotSupportedException();
+
+        public void Dispose() => _ordered?.Dispose();
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            if (_sourceConsumed)
+                return ValueTask.CompletedTask;
+
+            _sourceConsumed = true;
+            return source.DisposeAsync();
+        }
     }
 
     /// <summary>
@@ -150,24 +243,54 @@ internal static class InMemoryOrdering
             var property = typeof(TResult).GetProperty(propertyName)
                 ?? throw new NotSupportedException($"Grouped result type '{typeof(TResult).Name}' has no property '{propertyName}'.");
 
-            object? Key(TResult row) => property.GetValue(row);
+            object Key(TResult row) => property.GetValue(row)!;
+
+            var comparison = Sorting.ValidateComparison(sorting.Comparison);
+            IComparer<object>? comparer = null;
+            if (comparison != SortComparison.Default)
+            {
+                if (property.PropertyType != typeof(string) && property.PropertyType != typeof(object))
+                    throw OrdinalStringKeyRefusal(property.PropertyType);
+
+                comparer = new OrdinalStringKeyComparer(comparison == SortComparison.OrdinalIgnoreCase);
+            }
 
             var nullsPosition = NullsOrderingRenderer.Validate(sorting.NullsPosition);
             if (nullsPosition == NullsPosition.Default)
             {
                 ordered = sorting.Direction == OrderDirection.Asc
-                    ? (ordered is null ? results.OrderBy(Key) : ordered.ThenBy(Key))
-                    : (ordered is null ? results.OrderByDescending(Key) : ordered.ThenByDescending(Key));
+                    ? (ordered is null ? results.OrderBy(Key, comparer) : ordered.ThenBy(Key, comparer))
+                    : (ordered is null ? results.OrderByDescending(Key, comparer) : ordered.ThenByDescending(Key, comparer));
             }
             else
             {
                 var nullsFirst = nullsPosition == NullsPosition.First;
                 Func<TResult, int> rank = row => Key(row) is null ? (nullsFirst ? 0 : 1) : (nullsFirst ? 1 : 0);
                 var ranked = ordered is null ? results.OrderBy(rank) : ordered.ThenBy(rank);
-                ordered = sorting.Direction == OrderDirection.Asc ? ranked.ThenBy(Key) : ranked.ThenByDescending(Key);
+                ordered = sorting.Direction == OrderDirection.Asc ? ranked.ThenBy(Key, comparer) : ranked.ThenByDescending(Key, comparer);
             }
         }
 
         return ordered?.ToList() ?? results;
+    }
+
+    /// <summary>
+    /// Orders an async source by buffering it: ordering needs the whole set before the first row can
+    /// be yielded, and an <see cref="IAsyncEnumerable{T}"/> cannot be re-sorted lazily.
+    /// (Ported from HEAD, where the method lived in this class before main's version replaced it.)
+    /// </summary>
+    public static async IAsyncEnumerable<TEntity> OrderAsyncEnumerable<TEntity>(
+        InMemoryDataContext context,
+        IAsyncEnumerable<TEntity> source,
+        QueryCommand queryCommand,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken,
+        IDictionary<ExpressionKey, Delegate> sortingSelectorCache)
+    {
+        var data = new List<TEntity>();
+        await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+            data.Add(item);
+
+        foreach (var item in ApplyOrdering(context, data, queryCommand, sortingSelectorCache))
+            yield return item;
     }
 }

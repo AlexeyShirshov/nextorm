@@ -209,6 +209,15 @@ Memory use is O(buffer): only the chunk you request is materialised, never the w
 
 On the in-memory provider the value is materialised before the terminal wraps it, so memory is O(value), not O(buffer), and `ReadAsync` on the returned `MemoryStream`/`StringReader` is the ordinary BCL async surface with no provider round-trip.
 
+## Features in this guide
+
+Follow a code for the feature description and provider support.
+
+| Code | Feature |
+| --- | --- |
+| [`QEX-006`](../features/index.md#qex-006) | Binary stream for one column with `ToStream` |
+| [`QEX-007`](../features/index.md#qex-007) | `ToDataReader` for multiple columns |
+
 ## See also
 
 * [Projections](../guide/02-projections.md)

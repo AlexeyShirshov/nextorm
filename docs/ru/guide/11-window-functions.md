@@ -345,9 +345,9 @@ select id, row_number() over w as 'rn', sum(id) over w as 'total'
 ```
 
 Имя должно быть обычным SQL-идентификатором. Повтор имени на одном запросе, недопустимое имя или
-`Window` перед последующим `Join` отклоняются. Именованные окна поддерживают PostgreSQL, MySQL,
-MariaDB, ClickHouse и SQLite ([`SupportsNamedWindows`](xref:NextORM.Core.ISqlDialect.SupportsNamedWindows));
-в SQL Server нет `WINDOW`-клаузы, поэтому запрос отклоняется через `NotSupportedException`.
+`Window` перед последующим `Join` отклоняются. NextORM включает именованные окна для PostgreSQL,
+MySQL, MariaDB, ClickHouse и SQLite ([`SupportsNamedWindows`](xref:NextORM.Core.ISqlDialect.SupportsNamedWindows)).
+Провайдеры SQL Server и libSQL отклоняют именованные окна с `NotSupportedException`.
 
 ## Обработка NULL в оконных функциях PostgreSQL 19
 
@@ -382,7 +382,7 @@ var named = e.Window("w", orderBy: [e.Asc(x => x.Id)]).Select(x =>
 Новые возможности гейтятся по отдельности:
 
 - **Именованные окна** ([`SupportsNamedWindows`](xref:NextORM.Core.ISqlDialect.SupportsNamedWindows)) —
-  PostgreSQL, MySQL, MariaDB, ClickHouse и SQLite; в SQL Server нет `WINDOW`-клаузы.
+  см. [`QCC-017` в матрице фичей](../features/feature-matrix.md#qcc-017).
 - **Единица рамки `GROUPS`** ([`SupportsWindowFrameGroups`](xref:NextORM.Core.ISqlDialect.SupportsWindowFrameGroups)) —
   PostgreSQL (11+), ClickHouse и SQLite (3.28+); SQL Server, MySQL и MariaDB её отклоняют.
 - **`EXCLUDE` рамки** ([`SupportsWindowFrameExclusion`](xref:NextORM.Core.ISqlDialect.SupportsWindowFrameExclusion)) —
@@ -418,6 +418,63 @@ MySQL, SQLite и ClickHouse отклоняют оконную форму чер�
 | MariaDB | Поддержка `OVER` и именованных окон; нет `GROUPS`, нет `EXCLUDE`; псевдонимы в обратных кавычках. |
 | ClickHouse | Поддержка `OVER`, именованных окон и `GROUPS`; нет `EXCLUDE`; псевдонимы в обратных кавычках. |
 | In-memory | Не применимо: оконные функции рендерятся SQL-диалектами и не являются частью провайдера in-memory. |
+
+## Позиционная нумерация
+
+`Index()` превращает упорядоченный источник в нумерованную последовательность: каждая строка
+получает свою 1-based позицию в итоговом порядке источника. `SelectIndexed`/`WhereIndexed` отдают
+эту позицию в проекцию или предикат; движок рендерит её как `row_number() over (order by ...)` по
+производному источнику.
+
+```csharp
+var numbered = ctx.From<Invoice>().OrderBy(i => i.DueDate).Index().ToList();
+// numbered[0].Item — первый счёт; numbered[0].Index == 1
+
+// Пагинация до нумерации: страница и есть логическая последовательность, поэтому она
+// перенумеровывается с 1.
+var pageFirst = ctx.From<Invoice>().OrderBy(i => i.DueDate).Page(3, 2)
+    .SelectIndexed((i, position) => new { i.Id, Position = position }).ToList();
+// ids 3,4,5 -> позиции 1,2,3
+
+// Пагинация после нумерации: позиции остаются позициями полной упорядоченной последовательности.
+var pageLast = ctx.From<Invoice>().OrderBy(i => i.DueDate).Index().Page(3, 2).ToList();
+// ids 3,4,5 -> позиции 3,4,5
+```
+
+Точка нумерации — место оператора в логической последовательности, которую написал вызывающий:
+`OrderBy` должен быть уже применён, а `Skip`/`Take` или операция над множествами, применённые до
+нумерации, входят в нумерованную последовательность, поэтому пагинация перед `Index()` нумерует
+страницу с 1. Пагинация после нумерации сохраняет назначенные позиции.
+
+Операции над множествами подчиняются тому же правилу размещения: результат whole-element
+операции над множествами, упорядоченный до шага нумерации, является нумерованной
+последовательностью и нумеруется целиком; проверенный случай —
+`left.Union(right).OrderBy(...).Index()`. Движок нумерации не добавляет собственной поддержки
+операций над множествами: форма команды, всё ещё несущая операцию над множествами на границе
+команды нумерации, отклоняется типизированным `NotSupportedException` с причиной, как и остальные
+неподдерживаемые формы ниже. Не выводите произвольную композицию операций над множествами из
+случая union.
+
+Пустой источник не даёт строк; первая строка непустого источника всегда имеет позицию 1.
+Неупорядоченный источник отклоняется с `NotSupportedException`: без `ORDER BY` у строки нет
+определённой позиции. Шаг
+доступен на fluent-билдере и на сущностном `QueryCommand`. Провайдер in-memory не поддерживается, а
+формы, которые производный источник не может выразить (группировка, соединения, `DISTINCT`, явное
+размещение NULL или строковое сравнение в ключе сортировки), отклоняются с причиной.
+
+Нативный LINQ-провайдер отображает индексированные `Queryable.Select`, `Queryable.Where` и
+`Queryable.Index()` на шаг движка. Операторы CLR 0-based, поэтому провайдер сообщает
+`enginePosition - 1`: `Index()` возвращает кортеж `(int Index, T Item)` с 0-based индексом, а
+индексированные перегрузки получают 0-based `i`.
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`QCC-016`](../features/index.md#qcc-016) | `ROW_NUMBER()` с условием окна в `OVER` |
+| [`QCC-017`](../features/index.md#qcc-017) | Именованные окна (`WINDOW`) |
 
 ## См. также
 

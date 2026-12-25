@@ -14,7 +14,7 @@ public sealed class PostgresCasefoldLiveTests
         Assert.SkipUnless(PostgresContainer.IsExternallyConfigured, "Requires an external PostgreSQL 18 endpoint.");
         using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
         connection.Open();
-        Assert.SkipUnless(connection.PostgreSqlVersion.Major == 18, "Requires PostgreSQL 18.");
+        Assert.SkipUnless(connection.PostgreSqlVersion.Major >= 18, "Requires PostgreSQL 18 or later.");
         using var context = new Pg18CasefoldContext(connection);
         var input = "NeXtORM 403";
         string? nullInput = null;

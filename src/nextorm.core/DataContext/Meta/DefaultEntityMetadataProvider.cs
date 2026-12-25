@@ -9,27 +9,40 @@ public sealed class DefaultEntityMetadataProvider : IEntityMetadataProvider
     public IEntityMetadata GetMetadata(Type entityType, in MappingVariant variant)
     {
         ArgumentNullException.ThrowIfNull(entityType);
+        EntityMetadataStartup.NoteResolution(entityType);
 
         if (variant == MappingVariant.Default)
         {
-            lock (DataContextCache.MetadataRegistrationGate)
+            // The per-entity publication lock serializes the check-build-configure-publish sequence
+            // for this entity, so competing first resolutions configure the candidate exactly once
+            // and a cache hit returns the already configured mapping without rerunning delegates.
+            using (EntityMetadataStartup.AcquirePublicationLock(entityType, "metadata", variant))
             {
-                if (DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
-                    return metadata;
-            }
+                lock (DataContextCache.MetadataRegistrationGate)
+                {
+                    if (DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+                        return metadata;
+                }
 
-            var built = BuildMetadata(entityType);
-            lock (DataContextCache.MetadataRegistrationGate)
-            {
-                if (DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
-                    return metadata;
-                DataContextCache.Metadata[entityType] = built;
-                return built;
+                var built = EntityMetadataStartup.ApplyToCandidate(BuildMetadata(entityType), entityType);
+                lock (DataContextCache.MetadataRegistrationGate)
+                {
+                    if (DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+                        return metadata;
+                    DataContextCache.Metadata[entityType] = built;
+                    return built;
+                }
             }
         }
 
-        return DataContextCache.ScopedMetadata.GetOrAdd(
-            (entityType, variant), key => BuildMetadata(key.Type));
+        using (EntityMetadataStartup.AcquirePublicationLock(entityType, "scoped", variant))
+        {
+            if (DataContextCache.ScopedMetadata.TryGetValue((entityType, variant), out var scoped))
+                return scoped;
+
+            var built = EntityMetadataStartup.ApplyToCandidate(BuildMetadata(entityType), entityType);
+            return DataContextCache.ScopedMetadata.GetOrAdd((entityType, variant), built);
+        }
     }
 
     /// <inheritdoc />

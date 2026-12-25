@@ -24,10 +24,12 @@
           href: guide/38-valkey-reader.md
         - name: Запросы к локальным файлам CSV и Excel
           href: guide/39-file-queries.md
-        - name: Запросы к сервису OData
-          href: guide/40-odata-queries.md
+        - name: OData
+          href: guide/40-odata.md
         - name: Репозитории и контекст приложения
           href: guide/37-repositories.md
+        - name: LINQ-провайдер (`IQueryable`-запросы)
+          href: guide/41-linq-provider.md
         - name: Проекции
           href: guide/02-projections.md
         - name: Фильтрация (WHERE)
@@ -122,6 +124,14 @@
               href: guide/provider-specific-sql/mysql.md
             - name: SQLite
               href: guide/provider-specific-sql/sqlite.md
+- name: Фичи
+  items:
+    - name: Каталог фичей
+      href: features/index.md
+    - name: Матрица фичей
+      href: features/feature-matrix.md
+    - name: Реестр фич по провайдерам
+      href: features/provider-registry.md
 - name: Настройка провайдеров
   items:
     - name: Обзор провайдеров
@@ -148,8 +158,8 @@
       href: connecting-providers/valkey.md
     - name: Файлы CSV и XLSX
       href: connecting-providers/file.md
-    - name: Веб-провайдер (OData)
-      href: connecting-providers/web.md
+    - name: OData
+      href: connecting-providers/odata.md
 - name: Связи
   items:
     - name: Связи и однозапросная загрузка
@@ -204,6 +214,24 @@
   href: string-format-invariant-provider.md
 - name: Сравнения
   href: comparisons/
+- name: Схема и миграции
+  items:
+    - name: Обзор
+      href: migrations/index.md
+    - name: Быстрый старт
+      href: migrations/quickstart.md
+    - name: Повседневная разработка
+      href: migrations/daily.md
+    - name: Существующая база
+      href: migrations/existing.md
+    - name: Сложные сценарии миграций
+      href: migrations/model-migrations.md
+    - name: Командная работа и CI/CD
+      href: migrations/deployment.md
+    - name: Провайдеры и шардинг
+      href: migrations/providers.md
+    - name: Устранение ошибок
+      href: migrations/reference.md
 - name: Дополнительные темы
   items:
     - name: Глобальные фильтры запросов
@@ -214,12 +242,16 @@
       href: advanced/integration-efcore.md
     - name: Ограничения и что вне области
       href: advanced/limitations.md
-    - name: Провайдеры и параметры генерации
-      href: advanced/schema-scaffolding.md
     - name: "Расширяемость"
       href: advanced/extensibility.md
     - name: Пакет расширений (`nextorm.extensions`)
       href: advanced/extensions-package.md
+    - name: Пакет метаданных EDM (`nextorm.edm`)
+      href: advanced/edm-metadata-package.md
+    - name: Работа с Nextorm в LINQPad
+      href: advanced/linqpad-driver.md
+    - name: Провайдеры и параметры генерации
+      href: advanced/schema-scaffolding.md
     - name: Сгенерированный код и навигация в IDE
       href: advanced/generated-code.md
     - name: Краткий справочник API

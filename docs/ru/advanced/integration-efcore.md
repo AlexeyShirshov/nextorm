@@ -16,8 +16,8 @@
 
 ## Требования
 
-- EF Core **Relational** (`Microsoft.EntityFrameworkCore.Relational`) и один поддерживаемый провайдер: `Npgsql.EntityFrameworkCore.PostgreSQL`, `Microsoft.EntityFrameworkCore.SqlServer`, `Pomelo.EntityFrameworkCore.MySql` (MySQL и MariaDB), Oracle `MySql.EntityFrameworkCore` (MySQL) или `Microsoft.EntityFrameworkCore.Sqlite`.
-- Мост распознаёт оба MySQL-провайдера. Поскольку у Pomelo нет релиза под EF Core 10, совместную транзакцию проверяют через Oracle `MySql.EntityFrameworkCore` 10.x и его ADO.NET-драйвер `MySql.Data`. См. [Общее соединение и транзакция](#общее-соединение-и-транзакция).
+- EF Core **Relational** (`Microsoft.EntityFrameworkCore.Relational`) и один поддерживаемый провайдер: `Npgsql.EntityFrameworkCore.PostgreSQL`, `Microsoft.EntityFrameworkCore.SqlServer`, `Pomelo.EntityFrameworkCore.MySql` (MySQL), Oracle `MySql.EntityFrameworkCore` (MySQL и MariaDB) или `Microsoft.EntityFrameworkCore.Sqlite`.
+- Мост распознаёт оба MySQL-провайдера. Поскольку у Pomelo нет релиза под EF Core 10, совместную транзакцию проверяют через Oracle `MySql.EntityFrameworkCore` 10.x и его ADO.NET-драйвер `MySql.Data`. Путь моста MariaDB аналогично верифицирован в этом репозитории с Oracle `MySql.EntityFrameworkCore` 10.0.9 через диалект MySQL NextORM (`nextorm.mysql`) на живом сервере MariaDB `12.2.2-MariaDB-ubu2404` (probe-доказательство, не утверждение о container-backed suite). См. [Общее соединение и транзакция](#общее-соединение-и-транзакция).
 - Пакет `nextorm.entityframeworkcore`; он ссылается на `nextorm.core` и четыре провайдерных пакета, поэтому отдельная ссылка на nextorm-провайдер для маппинга не нужна.
 - Нереляционный провайдер EF `InMemory` не поддерживается (см. [Ограничения](#ограничения)).
 
@@ -145,8 +145,38 @@ var top = db.Orders
 | `Take(n)` | `Limit(n)` |
 | `Distinct()` | `Distinct()` |
 | `AsNoTracking()` / `AsTracking()` / `TagWith(...)` | игнорируются |
+| вложенный запрос `DbSet` в предикате `Where` или селекторе сортировки | конвертируется (см. [Вложенные запросы `DbSet`](#вложенные-запросы-dbset-в-предикатах-и-сортировке)) |
 
 **`Select` в nextorm терминальный.** `ToNextOrm` возвращает `EntityBuilder<T>`, поэтому проецируйте **после** него средствами nextorm (`Select`/проекция); `Select`, поставленный перед `ToNextOrm(...)`, распознаётся как неподдерживаемый оператор.
+
+### Вложенные запросы `DbSet` в предикатах и сортировке
+
+`ToNextOrm` переводит перечисленные здесь вложенные формы в предикатах `Where` и селекторах `OrderBy`, `OrderByDescending`, `ThenBy` и `ThenByDescending` с указанными ограничениями. Ссылка на внешнюю строку остаётся привязанной к этой строке: в `Any` и `All` она может находиться во внутреннем предикате, а в `Select(...).Contains(...)` — во внутреннем фильтре или в значении, которое проверяется на принадлежность результату подзапроса. Если внутренний запрос не ссылается на внешнюю строку, он остаётся некоррелированным. Таблица описывает формы трансляции, но не гарантирует, что каждое сочетание проверено на каждом провайдере.
+
+| Вложенная форма | Рендерится как |
+|---|---|
+| `db.Other.Any(predicate)`, `db.Other.Any()` | `exists(select ...)` |
+| `db.Other.All(predicate)` | `not (exists(select ... where (case when predicate then 0 else 1 end) = 1))` |
+| `db.Other.Where(...).Select(y => y.Id).Contains(x.Id)` | `x_id in (select ...)` |
+| `db.Other.Where(...).Select(y => y.Plays).First()` (также `FirstOrDefault`/`Single`/`SingleOrDefault`) | скалярный подзапрос `(select ... limit 1)` |
+| `db.Other.Count(predicate)`, `LongCount(predicate)` | скалярный агрегатный подзапрос |
+| `db.Other.Sum(y => y.Plays)`, `Min`/`Max` и проекционные формы `...Select(...).Sum()`/`Min()`/`Max()` | скалярный агрегатный подзапрос |
+| `Average(selector)` по вложенному источнику без проекции, только в ключе сортировки и только с селектором типа `int` (он может содержать вложенный `Count`) | скалярный подзапрос `AVG` |
+
+```csharp
+var related = db.Tracks
+    .Where(x => db.Tracks.Any(y => y.Id == x.Id + 1))
+    .OrderBy(x => db.Tracks.Where(y => y.Id == x.Id).Select(y => y.Plays).First())
+    .ToNextOrm(db)
+    .Select(x => x.Id)
+    .ToList();
+```
+
+Внутренним источником может быть член `DbSet` (`db.Tracks`), вызов `Set<T>()` или захваченная переменная `IQueryable<T>` EF, построенная из того же `DbContext`; внутренняя цепочка может использовать `Where`, `OrderBy`/`ThenBy` (в обоих направлениях), `Skip`, `Take` и `Distinct` перед проекцией или терминалом. `All(predicate)` понижается до отрицания `exists` по строкам, где предикат не истинен, с проверкой контрпримера через `case when predicate then 0 else 1 end`, поэтому в трёхзначной логике строка со значением предиката `UNKNOWN` (например, сравнение с `NULL`) считается контрпримером, как в EF Core.
+
+Для проверки принадлежности захваченной коллекции скалярных значений используйте `seq.Contains(x.Plays)` без объекта сравнения. Непустой захваченный массив, `List<int>` или массив, доступный через `IEnumerable<int>`, даёт параметризованный список SQL `IN`, а не фильтрацию строк на клиенте. Пустой захваченный массив — исключение: он не даёт совпадений и в проверенной форме на SQL Server выражается ложным SQL-предикатом (`1 = 0`) без параметров списка, а не пустым списком `IN`. В протестированных двухаргументных формах с nullable-массивом проверка устойчива к `NULL` с учётом содержимого захвата: когда захват содержит `NULL`, значение `NULL` даёт совпадение (например, рендерится как `... IN ... OR ... IS NULL`), а отрицание проверки обращает принадлежность — значение `NULL` тогда не проходит отрицательную проверку, а не-член её проходит; когда захват не содержит `NULL`, значение `NULL` не даёт совпадения в положительной проверке (и потому проходит отрицательную, как в проверенном случае `[7,8]`). Мост бросает `NotSupportedException` при конвертации, если передать объект сравнения в `Enumerable.Contains` или использовать `Enumerable.Contains` для перечисления источника запроса на клиенте. Чтобы проверить принадлежность результату вложенного запроса `DbSet`, оставьте источник в форме `IQueryable` и используйте `Select(...).Contains(...)`: проекция значения ненуляемого типа даёт `IN (SELECT ...)`, как в таблице выше, а проекция значения nullable-типа рендерится как устойчивая к `NULL` проверка принадлежности через `exists(...)` (значение `NULL` совпадает только с проекционным `NULL`), что сохраняет семантику принадлежности EF в трёхзначной SQL-логике.
+
+Всё остальное внутри вложенного запроса отказывает на этапе конвертации с `NotSupportedException` — навигации, `EF.Property`/`EF.Functions`, терминалы со значением сущности без `Select` (например, `First()`, возвращающий сущность), операторы после внутренней проекции, анонимные/составные внутренние проекции, неподдерживаемые терминалы (`Last`, `ElementAt`, `SequenceEqual`, ...), а также вложенный `DbSet`, принадлежащий другому `DbContext`. Внешние исключения не меняются: навигации/`Include` и операторы формы до `ToNextOrm` (`Select` внешнего запроса, `GroupBy`, `GroupJoin`, `SelectMany`, `Join`) остаются неподдерживаемыми.
 
 ## Общее соединение и транзакция
 
@@ -175,7 +205,7 @@ next.From<Row>().Where(r => r.Name == "pending").ToList(); // пусто
 
 Тесты SQLite проверяют видимость незакоммиченных строк EF и их удаление при откате EF. Для тестов PostgreSQL, SQL Server и MySQL нужны контейнеры Testcontainers; тесты SQLite запускаются без контейнера.
 
-> **MySQL проверен через провайдер Oracle.** Поскольку у `Pomelo.EntityFrameworkCore.MySql` нет релиза под EF Core 10 (последний 9.0.0 нацелен на EF Core 9), container-backed тесты MySQL выполняются на EF Core 10 с Oracle `MySql.EntityFrameworkCore` 10.0.9 и его ADO.NET-драйвером `MySql.Data`. Мост распознаёт оба имени провайдера — `Pomelo.EntityFrameworkCore.MySql` и `MySql.EntityFrameworkCore`; чтобы обслужить второй драйвер, `nextorm.mysql` создаёт параметры через выполняемую команду (`command.CreateParameter()`), а обычный путь `MySqlConnector` остаётся без изменений. Совместная работа в транзакции EF на MySQL, таким образом, проверена, а не отложена. MariaDB обслуживается только провайдером Pomelo.
+> **MySQL проверен через провайдер Oracle.** Поскольку у `Pomelo.EntityFrameworkCore.MySql` нет релиза под EF Core 10 (последний 9.0.0 нацелен на EF Core 9), container-backed тесты MySQL выполняются на EF Core 10 с Oracle `MySql.EntityFrameworkCore` 10.0.9 и его ADO.NET-драйвером `MySql.Data`. Мост распознаёт оба имени провайдера — `Pomelo.EntityFrameworkCore.MySql` и `MySql.EntityFrameworkCore`; чтобы обслужить второй драйвер, `nextorm.mysql` создаёт параметры через выполняемую команду (`command.CreateParameter()`), а обычный путь `MySqlConnector` остаётся без изменений. Совместная работа в транзакции EF на MySQL, таким образом, проверена, а не отложена. Тот же путь провайдера Oracle проверен и на живом сервере MariaDB `12.2.2-MariaDB-ubu2404` через `nextorm.mysql`: мост направляет имя провайдера `MySql.EntityFrameworkCore` в диалект MySQL NextORM независимо от разновидности сервера за соединением. `Pomelo.EntityFrameworkCore.MySql` на MariaDB не верифицирован в этом репозитории (пакет Pomelo в репозитории не референсится, релиза Pomelo под EF Core 10 в верифицированной матрице нет); этот репозиторий не утверждает, что Pomelo на MariaDB сломан.
 
 Правила встраивания в существующую транзакцию ADO.NET см. в разделе [«Транзакции»](../guide/23-transactions.md).
 
@@ -369,9 +399,9 @@ var active = db.Documents
 | `Microsoft.EntityFrameworkCore.Sqlite` | `nextorm.sqlite` |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `nextorm.postgres` |
 | `Microsoft.EntityFrameworkCore.SqlServer` | `nextorm.sqlserver` |
-| `Pomelo.EntityFrameworkCore.MySql` / `MySql.EntityFrameworkCore` (MySQL) | `nextorm.mysql` |
+| `Pomelo.EntityFrameworkCore.MySql` / `MySql.EntityFrameworkCore` (MySQL и MariaDB) | `nextorm.mysql` |
 
-Нереляционный провайдер `Microsoft.EntityFrameworkCore.InMemory` **не** поддерживается (у него нет `DbConnection`), поэтому через него нельзя импортировать ни один фильтр. У ClickHouse нет EF Core-провайдера, который распознавал бы мост, а путь общего соединения MariaDB обслуживается только MySQL-провайдером Pomelo.
+Нереляционный провайдер `Microsoft.EntityFrameworkCore.InMemory` **не** поддерживается (у него нет `DbConnection`), поэтому через него нельзя импортировать ни один фильтр. У ClickHouse нет EF Core-провайдера, который распознавал бы мост, а путь общего соединения MariaDB обслуживается тем же путём `nextorm.mysql`, что и MySQL (проверено на живом сервере с провайдером Oracle; см. выше).
 
 Остальные ограничения наследуются от моста и подсистемы фильтров:
 
@@ -392,16 +422,24 @@ var active = db.Documents
 | `MySql.EntityFrameworkCore` | `nextorm.mysql` ([`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext)) |
 | `Microsoft.EntityFrameworkCore.Sqlite` | `nextorm.sqlite` ([`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext)) |
 
-Имена провайдеров сопоставляются точно (ordinal), поэтому похожее имя отклоняется. Всё остальное — включая `Microsoft.EntityFrameworkCore.InMemory`, отсутствующее имя провайдера или EF-провайдер базы, которую nextorm не связывает (например ClickHouse или Oracle) — бросает `InvalidOperationException` до создания контекста. Оба имени MySQL-провайдера направляются в один и тот же контекст `nextorm.mysql`; MariaDB обслуживается только MySQL-провайдером Pomelo. Колбэк `configure` не может добавить провайдера; постройте контекст nextorm сами поверх EF-соединения, если вам нужен другой провайдер nextorm.
+Имена провайдеров сопоставляются точно (ordinal), поэтому похожее имя отклоняется. Всё остальное — включая `Microsoft.EntityFrameworkCore.InMemory`, отсутствующее имя провайдера или EF-провайдер базы, которую nextorm не связывает (например ClickHouse или Oracle) — бросает `InvalidOperationException` до создания контекста. Оба имени MySQL-провайдера направляются в один и тот же контекст `nextorm.mysql`, который также обслуживает соединения MariaDB (проверено на живом сервере MariaDB `12.2.2-MariaDB-ubu2404` с Oracle `MySql.EntityFrameworkCore` 10.0.9). Колбэк `configure` не может добавить провайдера; постройте контекст nextorm сами поверх EF-соединения, если вам нужен другой провайдер nextorm.
 
 ## Ограничения
 
 - **Нет моста отслеживания изменений и `SaveChanges`.** Мост работает на соединении EF Core и, если EF открыл транзакцию, внутри неё: чтения и запись nextorm, выполненные там, участвуют в этой транзакции, поэтому `CreateInsertBuilder` nextorm внутри открытой транзакции EF виден EF и коммитится или откатывается вместе с ней (проверено на PostgreSQL, SQL Server и MySQL). Это по-прежнему не мост `SaveChanges` — DML nextorm идёт в обход трекера изменений EF, поэтому записанные им строки трекеру неизвестны. Пишите через EF Core, когда нужно отслеживание; возвращённый [`IDataContext`](xref:NextORM.Core.IDataContext) используйте для запросов и для DML, который должен встраиваться в ту же транзакцию.
-- **`ToNextOrm` транслирует ограниченное подмножество операторов.** Любой оператор вне [поддерживаемого набора](#поддерживаемые-операторы) — `Select`/`SelectMany`, `Include`/навигации, `Join`/`GroupJoin`, `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, корни с сырым SQL, подзапросы, второй primary `OrderBy` после начала сортировки, `ThenBy` без primary и неверный порядок сортировки/`Distinct`/пагинации — бросает `NotSupportedException`. Неподдерживаемые вызовы `EF.Functions` в проверяемых лямбдах — предикате `Where` и селекторах сортировки (`OrderBy`/`OrderByDescending`/`ThenBy`/`ThenByDescending`) — отклоняются детерминированно во время конвертации самим `ToNextOrm`, а не проявляются позже как ошибка провайдера. Ничего не вычисляется в памяти молча; в отличие от `Select`, который в nextorm терминальный и должен применяться после `ToNextOrm(...)`. `IgnoreQueryFilters`/`IgnoreQueryFilters(keys)` **принимаются** и пробрасываются в query-local область фильтров nextorm (см. [Глобальные фильтры запросов из EF-модели](#глобальные-фильтры-запросов-из-ef-модели)).
+- **`ToNextOrm` транслирует ограниченное подмножество операторов.** Любой оператор вне [поддерживаемого набора](#поддерживаемые-операторы) — `Select`/`SelectMany`, `Include`/навигации, `Join`/`GroupJoin`, `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, корни с сырым SQL, второй primary `OrderBy` после начала сортировки, `ThenBy` без primary и неверный порядок сортировки/`Distinct`/пагинации — бросает `NotSupportedException`. Вложенные подзапросы `DbSet` поддерживаются только в ограниченных формах из раздела [Вложенные запросы `DbSet`](#вложенные-запросы-dbset-в-предикатах-и-сортировке); любая другая вложенная форма отказывает на этапе конвертации. Неподдерживаемые вызовы `EF.Functions` в проверяемых лямбдах — предикате `Where` и селекторах сортировки (`OrderBy`/`OrderByDescending`/`ThenBy`/`ThenByDescending`) — отклоняются детерминированно во время конвертации самим `ToNextOrm`, а не проявляются позже как ошибка провайдера. Ничего не вычисляется в памяти молча; в отличие от `Select`, который в nextorm терминальный и должен применяться после `ToNextOrm(...)`. `IgnoreQueryFilters`/`IgnoreQueryFilters(keys)` **принимаются** и пробрасываются в query-local область фильтров nextorm (см. [Глобальные фильтры запросов из EF-модели](#глобальные-фильтры-запросов-из-ef-модели)).
 - **Один маппинг CLR на процесс.** Маппинг живёт в процесс-глобальном кэше метаданных nextorm с ключом по `Type`; повторная регистрация идентичного маппинга допустима, но второй `DbContext`, отображающий уже отображённый CLR-тип по-другому, бросает `InvalidOperationException` (очистите `DataContextCache.Metadata`, чтобы сбросить).
 - **EF InMemory не поддерживается.** У `Microsoft.EntityFrameworkCore.InMemory` нет `DbConnection`, и его имя провайдера отклоняется как неподдерживаемое до обращения к соединению. Связываются только реляционные EF-провайдеры.
 - **Неподдерживаемые формы модели отклоняются, а не отображаются молча.** Таблицы со схемой и наследование (TPH/TPT/TPC) бросают `NotSupportedException`, потому что в nextorm нет поддержки схем или дискриминаторов и иначе генерировался бы неверный SQL. Глобальные фильтры запросов не отклоняются: они импортируются и применяются (см. [Глобальные фильтры запросов из EF-модели](#глобальные-фильтры-запросов-из-ef-модели)). Owned-типы, table splitting, shadow-свойства, конвертеры значений и temporal-таблицы также не проецируются.
 - **Импортированные фильтры и жизненный цикл моста.** Импорт отказоустойчив (failure-atomic): отклонённая регистрация сохраняет ранее опубликованные метаданные (атомарность снимка для параллельных читателей не гарантируется). Контекст, привязанный к мосту, чьи импортированные метаданные фильтров позже удалены — через `DataContextCache.Clear()` или скользящее вытеснение, — отказывает безопасно документированным `InvalidOperationException` на следующем запросе или сборке DML вместо выполнения без фильтра; восстановление — свежий или пере-привязанный контекст моста. Импортированный фильтр — это процесс-глобальные метаданные, поэтому на контексте, созданном не через мост, поиск владельца отказывает безопасно с `InvalidOperationException`, а не просто отбрасывает фильтр. Некорректная подпись лямбды, несовместимый тип контекста и дублирующийся именованный ключ — это защитные предохранители транслятора, а не обещанные случаи воспроизведения через публичный EF: EF может перезаписать повторную регистрацию именованного ключа до импорта, поэтому проверка дубликата применяется только к дубликатам, наблюдаемым во входных данных после импорта/нормализации.
+
+## Фичи в этом гайде
+
+Коды ведут к описаниям и отметкам поддержки для каждого провайдера.
+
+| Код | Фича |
+| --- | --- |
+| [`PIN-001`](../features/index.md#pin-001) | Мост EF Core `CreateNextOrmContext` |
 
 ## См. также
 

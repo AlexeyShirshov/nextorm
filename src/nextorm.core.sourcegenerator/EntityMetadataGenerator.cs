@@ -42,6 +42,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
     private const string TimestampAttribute = "System.ComponentModel.DataAnnotations.TimestampAttribute";
     private const string DecimalPrecisionAttribute = CoreNamespace + ".DecimalPrecisionAttribute";
     private const string CollationAttribute = CoreNamespace + ".CollationAttribute";
+    private const string ColumnDefaultAttribute = CoreNamespace + ".ColumnDefaultAttribute";
     private const string DurationAttribute = CoreNamespace + ".DurationAttribute";
     private const string RangeColumnsAttribute = CoreNamespace + ".RangeColumnsAttribute";
     private const string QueryFilterAttribute = CoreNamespace + ".QueryFilterAttribute";
@@ -141,17 +142,21 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         source.AppendLine("    {");
 
         for (var i = 0; i < covered.Count; i++)
-            EmitEntity(source, covered[i], i, handles);
+            source.Append("        global::NextORM.Core.GeneratedEntityMetadata.Register(Entity").Append(i)
+                .Append(", BuildEntity").Append(i).AppendLine(");");
 
         source.AppendLine("    }");
+        for (var i = 0; i < covered.Count; i++)
+            EmitEntity(source, covered[i], i, handles);
         source.AppendLine("}");
         context.AddSource("__NextOrmEntityMetadata.g.cs", source.ToString());
     }
 
     private static void EmitEntity(StringBuilder source, CoveredEntity entity, int index, Dictionary<string, string> handles)
     {
-        source.Append("        global::NextORM.Core.GeneratedEntityMetadata.Register(typeof(global::")
-            .Append(entity.FullName).Append("), static () =>").AppendLine();
+        if (entity.Schema is not null)
+            source.AppendLine("    [global::System.CodeDom.Compiler.GeneratedCode(\"NextORM.TableAttributeSchema\", \"1\")]");
+        source.Append("    private static global::NextORM.Core.IEntityMetadata BuildEntity").Append(index).AppendLine("() =>");
         source.AppendLine("            new global::NextORM.Core.EntityMetadataDescriptor");
         source.AppendLine("            {");
         source.Append("                TableName = ").Append(Literal(entity.TableName)).AppendLine(",");
@@ -183,6 +188,8 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
                 source.Append("                        DecimalScale = ").Append(scale).AppendLine(",");
             if (property.Collation is not null)
                 source.Append("                        Collation = ").Append(Literal(property.Collation)).AppendLine(",");
+            if (property.DefaultExpression is not null)
+                source.Append("                        DefaultExpression = ").Append(Literal(property.DefaultExpression)).AppendLine(",");
             if (property.DurationUnit is { } durationUnit)
                 source.Append("                        DurationUnit = (global::NextORM.Core.DurationUnit)").Append(durationUnit).AppendLine(",");
             if (property.DurationPrecision != 0)
@@ -255,7 +262,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             source.AppendLine("                },");
         }
 
-        source.AppendLine("            }.Build());");
+        source.AppendLine("            }.Build();");
     }
 
     private static string Boolean(bool value) => value ? "true" : "false";
@@ -350,6 +357,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         }
 
         string? tableName = null;
+        string? schema = null;
         var tableNameAuto = true;
         var hasMappingAttribute = false;
         var filters = new List<CoveredFilter>();
@@ -369,6 +377,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         else if (table.Found)
         {
             tableName = table.Name;
+            schema = table.Schema;
             tableNameAuto = false;
             hasMappingAttribute = true;
         }
@@ -401,6 +410,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         if (symbol.TypeKind == TypeKind.Class)
         {
             string? interfaceTableName = null;
+            string? interfaceSchema = null;
             var interfaceCandidates = 0;
             foreach (var implemented in symbol.AllInterfaces)
             {
@@ -413,6 +423,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
                         return null;
                     interfaceCandidates++;
                     interfaceTableName = declared;
+                    interfaceSchema = name == TableAttribute ? NamedString(attribute, "Schema") : null;
                 }
             }
 
@@ -421,6 +432,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             if (interfaceTableName is not null)
             {
                 tableName = interfaceTableName;
+                schema = interfaceSchema;
                 tableNameAuto = false;
                 hasMappingAttribute = true;
             }
@@ -526,6 +538,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
                 DecimalPrecision: declared.DecimalPrecision,
                 DecimalScale: declared.DecimalScale,
                 Collation: declared.Collation,
+                DefaultExpression: declared.DefaultExpression,
                 DurationUnit: declared.DurationUnit,
                 DurationPrecision: declared.DurationPrecision,
                 Range: declared.Range,
@@ -539,7 +552,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             return null;
 
         var fullName = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", string.Empty);
-        return new CoveredEntity(fullName, tableName ?? symbol.Name, tableNameAuto, Schema: null, symbol.Name, properties, filters, relationships);
+        return new CoveredEntity(fullName, tableName ?? symbol.Name, tableNameAuto, schema, symbol.Name, properties, filters, relationships);
     }
 
     /// <summary>
@@ -548,8 +561,8 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
     /// </summary>
     /// <param name="levels">The type and its base types, most derived first.</param>
     /// <param name="attributeName">The full name of the table attribute.</param>
-    /// <returns>Whether the declaration exists, and the name it carries (<see langword="null"/> when unreadable).</returns>
-    private static (bool Found, string? Name) FindInheritedTableName(IReadOnlyList<INamedTypeSymbol> levels, string attributeName)
+    /// <returns>Whether the declaration exists, and its name and optional schema.</returns>
+    private static (bool Found, string? Name, string? Schema) FindInheritedTableName(IReadOnlyList<INamedTypeSymbol> levels, string attributeName)
     {
         foreach (var level in levels)
         {
@@ -557,11 +570,12 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             {
                 if (AttributeName(attribute) != attributeName)
                     continue;
-                return (true, DeclaredTableName(attributeName, attribute));
+                return (true, DeclaredTableName(attributeName, attribute),
+                    attributeName == TableAttribute ? NamedString(attribute, "Schema") : null);
             }
         }
 
-        return (false, null);
+        return (false, null, null);
     }
 
     /// <summary>
@@ -675,6 +689,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         int? decimalPrecision = null;
         int? decimalScale = null;
         string? collation = null;
+        string? defaultExpression = null;
         int? durationUnit = null;
         var durationPrecision = 0;
         RangeDescriptor? range = null;
@@ -713,6 +728,12 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             {
                 collation = StringArgument(attribute, 0, "Name");
                 if (string.IsNullOrEmpty(collation))
+                    return null;
+            }
+            else if (name == ColumnDefaultAttribute)
+            {
+                defaultExpression = StringArgument(attribute, 0, "Expression");
+                if (string.IsNullOrWhiteSpace(defaultExpression))
                     return null;
             }
             else if (name == DurationAttribute)
@@ -768,6 +789,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             decimalPrecision,
             decimalScale,
             collation,
+            defaultExpression,
             durationUnit,
             durationPrecision,
             range,
@@ -1057,14 +1079,14 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
     /// <summary>
     /// Whether an attribute makes the mapping unreproducible. Every <c>NextORM.Core</c> mapping attribute
     /// other than <see cref="SqlTableAttribute"/> is excluded: relationships, query filters, value and JSON
-    /// converters, range pairs, durations, collations, decimal precision, dynamic-columns stores and shard
-    /// keys all change the resulting metadata in ways this generator does not model yet.
+    /// converters, range pairs, durations, collations, column defaults, decimal precision, dynamic-columns
+    /// stores and shard keys all change the resulting metadata in ways this generator does not model yet.
     /// </summary>
     private static bool IsUnreproducible(string attributeFullName)
     {
         if (attributeFullName is SqlTableAttribute or DecimalPrecisionAttribute or CollationAttribute
-            or DurationAttribute or RangeColumnsAttribute or QueryFilterAttribute or ValueConverterAttribute
-            or JsonColumnAttribute)
+            or ColumnDefaultAttribute or DurationAttribute or RangeColumnsAttribute or QueryFilterAttribute
+            or ValueConverterAttribute or JsonColumnAttribute)
             return false;
 
         var namespaceEnd = attributeFullName.LastIndexOf('.');
@@ -1280,6 +1302,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         int? DecimalPrecision,
         int? DecimalScale,
         string? Collation,
+        string? DefaultExpression,
         int? DurationUnit,
         int DurationPrecision,
         RangeDescriptor? Range,
@@ -1294,6 +1317,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         int? DecimalPrecision,
         int? DecimalScale,
         string? Collation,
+        string? DefaultExpression,
         int? DurationUnit,
         int DurationPrecision,
         RangeDescriptor? Range,

@@ -1808,7 +1808,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         var entity = _metadataProvider.GetMetadata(t, variant);
         if (!string.IsNullOrEmpty(entity.TableName))
         {
-            var from = new FromExpression(entity.TableName, entity.Schema, entity.IsTableNameAuto, t.IsInterface);
+            var from = new FromExpression(entity.TableName, entity.Schema, entity.IsTableNameAuto, t.IsInterface)
+            {
+                AttributeSchema = (entity as EntityMetadata)?.AttributeSchema,
+            };
             if (cacheable)
                 _fromCache.TryAdd(t, from);
             return from;

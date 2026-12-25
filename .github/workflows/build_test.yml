@@ -4,14 +4,19 @@
 name: Build & test
 
 on:
-  # Main and tags on push, everything else on pull_request (merge commit). Push-only missed
-  # the benchmarks bot PR: its branch is pushed with GITHUB_TOKEN, and GitHub creates no
-  # workflow run for GITHUB_TOKEN events - the required "Build & test checks" context then
-  # stayed "Expected - waiting for status" forever. The pull_request run is created for
+  # Every push to every branch (and tag): the run is attached to the commit, so it also shows up
+  # in the "Checks" tab of any pull request. The pull_request trigger is kept as well because
+  # push-only missed the benchmarks bot PR: its branch is pushed with GITHUB_TOKEN, and GitHub
+  # creates no workflow run for GITHUB_TOKEN events - the required "Build & test checks" context
+  # then stayed "Expected - waiting for status" forever. The pull_request run is created for
   # github-actions[bot] PRs too (pending approval) and reports the same check names.
+  # The trigger stays unfiltered on purpose: a workflow skipped by a `paths:` filter never
+  # reports the required "Build & test checks" context. Filtering happens inside the `changes`
+  # job instead - when a push/PR touches only derived/docs files (e.g. the benchmarks bot's
+  # table refresh: `benchmarks/BenchmarkDotNet.Artifacts/**`, `docs/**`, `readme.md`), the heavy
+  # jobs below are skipped by their `if:`, and a skipped job still reports Success for the
+  # required check. A failed diff fails open (the heavy jobs still run).
   push:
-    branches: [main]
-    tags: ['*']
   pull_request:
   # Manual (re)publish of an existing tag, e.g. `v1.0.3-alpha`.
   workflow_dispatch:
@@ -33,8 +38,84 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect build-relevant changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.detect.outputs.build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Detect whether there is anything to build and test
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          fail_open() {
+            echo "::notice::$1 - running the heavy jobs anyway (fail open)."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          }
+          case "$EVENT_NAME" in
+            workflow_dispatch)
+              # Manual (re)publish of a tag must always build everything it publishes.
+              fail_open "Event '$EVENT_NAME' has no diff to filter on"
+              exit 0
+              ;;
+            pull_request)
+              range="${PR_BASE_SHA}...${PR_HEAD_SHA}"
+              ;;
+            push)
+              zero_sha="0000000000000000000000000000000000000000"
+              if [ -z "$PUSH_BEFORE_SHA" ] || [ "$PUSH_BEFORE_SHA" = "$zero_sha" ]; then
+                # New branch or a tag push: no 'before' commit to diff against.
+                fail_open "Push has no 'before' commit to diff against"
+                exit 0
+              fi
+              range="${PUSH_BEFORE_SHA}..${GITHUB_SHA}"
+              ;;
+            *)
+              fail_open "Unknown event '$EVENT_NAME'"
+              exit 0
+              ;;
+          esac
+          if ! files="$(git diff --name-only "$range")"; then
+            fail_open "git diff $range failed"
+            exit 0
+          fi
+          relevant=false
+          while IFS= read -r file; do
+            # Derived benchmark reports and documentation cannot break the build or the tests;
+            # this is the benchmarks bot's table-refresh footprint, kept out of the gate.
+            case "$file" in
+              benchmarks/BenchmarkDotNet.Artifacts/*|docs/*|readme.md|.pdca/*|artifacts/*)
+                continue
+                ;;
+            esac
+            case "$file" in
+              src/*|tests/*|benchmarks/*|examples/*|tools/*|.github/workflows/build_test.yml|.config/dotnet-tools.json|.editorconfig|Directory.Build.props|Directory.Packages.props|coverage.settings.xml|coverage.integration.settings.xml|global.json|nextorm.slnx)
+                echo "::notice::Build-relevant change: $file"
+                relevant=true
+                break
+                ;;
+            esac
+          done <<< "$files"
+          echo "build=$relevant" >> "$GITHUB_OUTPUT"
+          if [ "$relevant" = false ]; then
+            echo "::notice::No build-relevant files changed; skipping the heavy jobs."
+          fi
+
   build:
     name: Build & test checks
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -48,12 +129,30 @@ jobs:
       MIN_INTEGRATION_LINE_COVERAGE: 65
       MIN_INTEGRATION_BRANCH_COVERAGE: 75
 
+    services:
+      # PostgreSQL 19 endpoint for the version-gated supplemental collection in the integration
+      # gate below: the PG18 arms execute there through declared-version contexts, and the
+      # PG19-only COPY/JSONPath surfaces exist only on this major.
+      postgres19:
+        image: postgres:19.0
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 11.0.x
+      - name: Exclude Windows-only LINQPad projects from Linux solution
+        run: dotnet sln nextorm.slnx remove src/nextorm.linqpad/nextorm.linqpad.csproj tests/nextorm.linqpad.tests/nextorm.linqpad.tests.csproj
       - name: Restore dependencies
         run: dotnet restore
       - name: Build
@@ -76,16 +175,22 @@ jobs:
           # The two database suites share reused Testcontainers instances and seed the same tables,
           # so they run sequentially. FileContext and WebContext are exercised separately by
           # their file and HTTP integration tests in the core test project.
-          # ReportGenerator unions the three Cobertura reports:
+          # ReportGenerator unions the four Cobertura reports:
           # dotnet-coverage merge cannot be used here — its cobertura output drops branch data
           # (covered/total branches come out as 0/0), which understates the branch gate.
           dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura -o tests/coverage/integration-builtin.cobertura.xml "dotnet test tests/nextorm.integration.tests --no-build --verbosity normal --filter-not-trait Category=Diagnostic"
           dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura -o tests/coverage/integration-extensions.cobertura.xml "dotnet test tests/nextorm.extensions.integration.tests --no-build --verbosity normal --filter-not-trait Category=Diagnostic"
           dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura -o tests/coverage/integration-file-web.cobertura.xml "dotnet test --project tests/nextorm.core.tests --no-build -- --filter-class NextORM.Core.Tests.FileContextTests --filter-class NextORM.Core.Tests.WebProvider.WebContextTests --filter-not-trait Category=Diagnostic"
+          # PG19 supplemental: the version-gated classes (PG18 arms execute here through
+          # declared-version contexts; COPY/JSONPath are PG19-only) against the postgres19
+          # service above. A single --filter carries the class ORs; --filter-not-trait cannot
+          # be combined with --filter (VSTest filter conflict), and none of these classes
+          # carry Diagnostic tests.
+          NEXTORM_POSTGRES_CONNECTION="Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=postgres" dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura -o tests/coverage/integration-pg19.cobertura.xml "dotnet test tests/nextorm.integration.tests --no-build --verbosity normal --filter \"FullyQualifiedName~PostgresNamedCrcLiveTests|FullyQualifiedName~PostgresCasefoldLiveTests|FullyQualifiedName~PostgresArraySortLiveTests|FullyQualifiedName~PostgresUuidV7LiveTests|FullyQualifiedName~PostgresCrcBigintLiveTests|FullyQualifiedName~PostgresInsertRowImagesLiveTests|FullyQualifiedName~PostgresDeleteRowImagesLiveTests|FullyQualifiedName~PostgresUpdateRowImagesLiveTests|FullyQualifiedName~PostgresMergeRowImagesLiveTests|FullyQualifiedName~PostgresCopyRejectLimitLiveTests|FullyQualifiedName~PostgresCopyJsonLiveTests|FullyQualifiedName~PostgresJsonPathParameterLiveTests|FullyQualifiedName~PostgresWindowNullTreatmentLiveTests|FullyQualifiedName~PostgresErrorOnNullLiveTests|FullyQualifiedName~PostgresTidAccessorsLiveTests\""
           # The in-memory provider is unit-only by policy (AGENTS.md "Tests"), so its paths are outside
           # what the live suites can or should cover; excluded from this gate's denominator only.
           dotnet tool run reportgenerator \
-            -reports:"tests/coverage/integration-builtin.cobertura.xml;tests/coverage/integration-extensions.cobertura.xml;tests/coverage/integration-file-web.cobertura.xml" \
+            -reports:"tests/coverage/integration-builtin.cobertura.xml;tests/coverage/integration-extensions.cobertura.xml;tests/coverage/integration-file-web.cobertura.xml;tests/coverage/integration-pg19.cobertura.xml" \
             -targetdir:tests/coverage/integration-report \
             -reporttypes:"Html;TextSummary" \
             -classfilters:"-NextORM.Core.InMemory*" \
@@ -175,8 +280,33 @@ jobs:
           path: tests/coverage/
           if-no-files-found: ignore
 
+  linqpad:
+    name: LINQPad Windows tests
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # The test project multi-targets net10.0-windows and net11.0-windows; building the
+      # net10.0-windows apphost under the .NET 11 SDK alone fails with MSB3030 (apphost.exe
+      # not found), so install the .NET 10 SDK first for its host pack. The 11.0.x step below
+      # stays last so `dotnet` still resolves to the SDK pinned in global.json.
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 11.0.x
+      - name: Test LINQPad driver
+        run: dotnet test --project tests/nextorm.linqpad.tests/nextorm.linqpad.tests.csproj --verbosity normal --filter-not-trait Category=Diagnostic
+
   aot:
     name: Native AOT packages (${{ matrix.framework }})
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     # Exercise the shipped generators and runtime libraries through PackageReference.
     # The representative SQL probes must match JIT. Warning cleanup is tracked in #454.
     runs-on: ubuntu-latest
@@ -251,11 +381,69 @@ jobs:
             ${{ runner.temp }}/nextorm-aot.*/evidence/
           if-no-files-found: ignore
 
+  close-milestone:
+    # Merging a release branch into main closes the corresponding milestone: every open
+    # issue gets the Done planning status and is closed as completed, then the milestone
+    # itself is closed. The release branch is read from the merge commit message
+    # ("Merge pull request #NNN from owner/<branch>"); any other push is a no-op.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Close the merged release branch's milestone
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          first_line="$(printf '%s' "$HEAD_MESSAGE" | head -n 1)"
+          branch="${first_line##*/}"
+          # The milestone title is the version prefix of the branch name, so a
+          # recovery branch like "1.2.3-close-milestone-fix" also resolves to it.
+          # $version is digits/dots only (grep -oE below), safe to inline into jq;
+          # gh api has no --arg flag.
+          version="$(printf '%s' "$branch" | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?' || true)"
+          if [ -z "$version" ]; then
+            echo "Not a release-branch merge ('$first_line'); nothing to close."
+            exit 0
+          fi
+          branch="$version"
+          milestone_number="$(gh api "repos/$REPOSITORY/milestones?state=open&per_page=100" \
+            --jq ".[] | select(.title == \"$branch\") | .number")"
+          if [ -z "$milestone_number" ]; then
+            echo "No open milestone titled '$branch'; nothing to close."
+            exit 0
+          fi
+          owner="${REPOSITORY%%/*}"
+          name="${REPOSITORY##*/}"
+          done_status_id="$(gh api graphql \
+            -f query="query { repository(owner:\"$owner\", name:\"$name\") { planningStatuses(first:50) { nodes { id name } } } }" \
+            --jq '.data.repository.planningStatuses.nodes[] | select(.name == "Done") | .id')"
+          if [ -z "$done_status_id" ]; then
+            echo "::error::Planning status 'Done' not found for $REPOSITORY."
+            exit 1
+          fi
+          gh api "repos/$REPOSITORY/issues?milestone=$milestone_number&state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null) | [.number, .node_id] | @tsv' \
+          | while IFS=$'\t' read -r number node_id; do
+              gh api graphql \
+                -f query="mutation { setIssueStatus(input:{issueId:\"$node_id\", statusId:\"$done_status_id\"}) { issue { number } } }" \
+                --jq '"status Done set for #\(.data.setIssueStatus.issue.number)"'
+              gh issue close "$number" --repo "$REPOSITORY" --reason completed
+            done
+          gh api -X PATCH "repos/$REPOSITORY/milestones/$milestone_number" -f state=closed \
+            --jq '"milestone \(.number) (\(.title)) closed"'
+
   publish:
     # A tag push publishes to nuget.org; a manual run re-publishes an existing tag. Ordinary
     # branch pushes only build and test.
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [build, aot]
+    needs: [build, aot, linqpad]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -276,6 +464,8 @@ jobs:
           set -euo pipefail
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Exclude Windows-only LINQPad projects from Linux solution
+        run: dotnet sln nextorm.slnx remove src/nextorm.linqpad/nextorm.linqpad.csproj tests/nextorm.linqpad.tests/nextorm.linqpad.tests.csproj
       - name: Restore dependencies
         run: dotnet restore
       - name: Verify public API tracking is release-ready
@@ -313,15 +503,19 @@ jobs:
             src/nextorm.libsql/nextorm.libsql.csproj \
             src/nextorm.mongodb/nextorm.mongodb.csproj \
             src/nextorm.file/nextorm.file.csproj \
-            src/nextorm.web/nextorm.web.csproj \
+            src/nextorm.odata/nextorm.odata.csproj \
             src/nextorm.valkey/nextorm.valkey.csproj \
             src/nextorm.sqlserver/nextorm.sqlserver.csproj \
             src/nextorm.postgres/nextorm.postgres.csproj \
             src/nextorm.mysql/nextorm.mysql.csproj \
             src/nextorm.mariadb/nextorm.mariadb.csproj \
             src/nextorm.clickhouse/nextorm.clickhouse.csproj \
+            src/nextorm.linqpad/nextorm.linqpad.csproj \
             src/nextorm.extensions/nextorm.extensions.csproj \
-            src/nextorm.entityframeworkcore/nextorm.entityframeworkcore.csproj
+            src/nextorm.entityframeworkcore/nextorm.entityframeworkcore.csproj \
+            src/nextorm.edm/nextorm.edm.csproj \
+            src/nextorm.migrations.design/nextorm.migrations.design.csproj \
+            src/nextorm.migrations.tool/nextorm.migrations.tool.csproj
           do
             dotnet pack "$project" -c Release -p:Version="$VERSION" -o ./nupkgs
           done

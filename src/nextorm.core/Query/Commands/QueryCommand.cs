@@ -7,6 +7,22 @@ using System.Runtime.CompilerServices;
 namespace NextORM.Core;
 
 /// <summary>
+/// The engine type-selection operator carried by a <see cref="QueryCommand"/>: the
+/// <c>OfType</c>/<c>Cast</c> selection applied through
+/// <see cref="QueryCommand{TResult}.OfType{TSelect}"/> /
+/// <see cref="QueryCommand{TResult}.Cast{TSelect}"/> (and the native LINQ operators mapped onto them).
+/// </summary>
+internal enum TypeSelectionKind
+{
+    /// <summary>No type selection; the command materializes its declared result type.</summary>
+    None = 0,
+    /// <summary><c>OfType</c> semantics: keep exactly the non-NULL elements assignable to the target.</summary>
+    OfType = 1,
+    /// <summary><c>Cast</c> semantics: every element is converted; an incompatible element fails.</summary>
+    Cast = 2,
+}
+
+/// <summary>
 /// A stack-only carrier for the projection-shape fields a fluent builder transfers into a new
 /// <see cref="QueryCommand"/>. It exists so the builder-to-command hot path does not materialise a
 /// <see cref="QueryDefinition"/> record (a heap allocation) just for the constructor to copy it out
@@ -63,6 +79,12 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
 
     private QueryCommand? _union;
     private UnionType _unionType;
+    // The key selectors of a keyed set operation (UnionBy/IntersectBy/ExceptBy, #510): the left
+    // selector is written over this command's element type, the right selector over the second
+    // operand's element type. For IntersectBy/ExceptBy over a key projection the right selector is
+    // null because the right operand already projects the keys.
+    private LambdaExpression? _setKeySelector;
+    private LambdaExpression? _setRightKeySelector;
     private IReadOnlyList<CteDefinition>? _ctes;
     private IReadOnlyList<string>? _hints;
     internal List<QueryCommand>? _referencedQueries
@@ -148,6 +170,71 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// </summary>
     internal Type? RouteEntityType { get; set; }
     internal Type? ResultType;
+    /// <summary>
+    /// The engine type-selection operator applied to this command by
+    /// <see cref="QueryCommand{TResult}.OfType{TSelect}"/> or
+    /// <see cref="QueryCommand{TResult}.Cast{TSelect}"/>, or <see cref="TypeSelectionKind.None"/> for an
+    /// ordinary command. The selection target is <see cref="ResultType"/>; the SQL shape stays the source
+    /// shape (statically decidable filtering is folded into the shape at selection time), and the row
+    /// materializer builds <see cref="TypeSelectionSourceType"/> rows and converts each one, so a widened
+    /// row keeps its source runtime type.
+    /// </summary>
+    internal TypeSelectionKind TypeSelectionKind;
+    /// <summary>
+    /// The element type rows are materialized as before the type selection converts them, or
+    /// <c>null</c> when <see cref="TypeSelectionKind"/> is <see cref="TypeSelectionKind.None"/>.
+    /// </summary>
+    internal Type? TypeSelectionSourceType;
+    /// <summary>
+    /// The cache-key discriminator for the type selection: <c>OfType|SourceFullName</c> or
+    /// <c>Cast|SourceFullName</c>, or <c>null</c> for an ordinary command. Folded into the plan and
+    /// row-mapper keys so a selection never reuses a plain command's cached plan or mapper.
+    /// </summary>
+    internal string? TypeSelectionKey => TypeSelectionKind switch
+    {
+        TypeSelectionKind.OfType => $"OfType|{TypeSelectionSourceType?.AssemblyQualifiedName}",
+        TypeSelectionKind.Cast => $"Cast|{TypeSelectionSourceType?.AssemblyQualifiedName}",
+        _ => null,
+    };
+    /// <summary>
+    /// Returns the cast failure a non-widening
+    /// <see cref="TypeSelectionKind.Cast"/> selection must surface from scalar terminals, or
+    /// <c>null</c> when this command's selection converts every source element by construction
+    /// (same-type or widening). Scalar terminals (count/existence) do not run the row materializer,
+    /// so they surface the failure through this check instead of silently counting rows the cast
+    /// would reject.
+    /// </summary>
+    internal Exception? IncompatibleCastFailure()
+    {
+        if (TypeSelectionKind != TypeSelectionKind.Cast || TypeSelectionSourceType is not { } source || ResultType is not { } target)
+            return null;
+
+        if (target.IsAssignableFrom(source))
+            return null;
+
+        // A cast that can fail on a NULL element surfaces that NULL failure (a NullReferenceException,
+        // as the materializer's conversion does); a statically incompatible cast surfaces the
+        // InvalidCastException instead.
+        return CastCanFailOnNullElements
+            ? new NullReferenceException(
+                $"Cannot cast a null element of type '{source}' to the non-nullable type '{target}'.")
+            : new InvalidCastException(
+                $"Cannot cast elements of type '{source}' to type '{target}': the source element type is incompatible with the cast target.");
+    }
+    /// <summary>
+    /// True when this command's <c>Cast</c> selection fails on a NULL source element: the target is a
+    /// non-nullable value type and the source element type can carry NULLs. A downstream SQL predicate
+    /// must let such rows reach the materializer (an <c>OR element IS NULL</c> pass-through) instead of
+    /// discarding them in SQL, so the CLR cast failure surfaces exactly as it does without the predicate.
+    /// </summary>
+    internal bool CastCanFailOnNullElements =>
+        TypeSelectionKind == TypeSelectionKind.Cast
+        && TypeSelectionSourceType is { } sourceType
+        && ResultType is { } targetType
+        && targetType.IsValueType
+        && Nullable.GetUnderlyingType(targetType) is null
+        && (Nullable.GetUnderlyingType(sourceType) is not null
+            || (!sourceType.IsValueType && RawMapperFactory.IsScalarType(sourceType)));
     /// <summary>
     /// The real projection type carried by a boxed wrapper command. A non-generic command is executed
     /// through a <see cref="QueryCommand{TResult}"/> wrapper closed over <see cref="object"/>; that wrapper's
@@ -389,6 +476,8 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         _joins = forCache ? CloneForCache(source._joins) : CloneJoinArray(source._joins);
         Paging = source.Paging;
         _sorting = forCache ? CloneJoinArray(source._sorting) : source._sorting;
+        TypeSelectionKind = source.TypeSelectionKind;
+        TypeSelectionSourceType = source.TypeSelectionSourceType;
         _groupExp = forCache ? null : source._groupExp;
         _having = source._having;
         Logger = forCache ? null : source.Logger;
@@ -781,6 +870,23 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     }
     /// <summary>The prepared key columns of <see cref="DistinctOn"/>, or <c>null</c> when there is none.</summary>
     internal SelectExpression[]? DistinctOnColumns => Prep?.DistinctOnColumns;
+    /// <summary>The prepared left key columns of a keyed set operation, or <c>null</c> when there is none.</summary>
+    internal SelectExpression[]? SetKeyColumns => Prep?.SetKeyColumns;
+    /// <summary>The prepared right key columns of a keyed set operation, or <c>null</c> when there is none.</summary>
+    internal SelectExpression[]? SetRightKeyColumns => Prep?.SetRightKeyColumns;
+
+    internal (string Name, Expression Expression)? DerivedOutputColumn
+    {
+        get => _rawOptions?.DerivedOutputColumn;
+        set
+        {
+            if (value is not null)
+                (_rawOptions ??= new QueryCommandRawOptions()).DerivedOutputColumn = value;
+            else if (_rawOptions is not null)
+                _rawOptions.DerivedOutputColumn = null;
+        }
+    }
+
     /// <summary>Sets the prepared projection columns. Engine-owned structural primitive for query components.</summary>
     public void SetComponentSelectList(SelectExpression[]? value) => _selectList = value;
 
@@ -1645,6 +1751,10 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     public QueryCommand? UnionQuery { get => _union; }
     /// <summary>The set operation (<c>UNION</c>/<c>INTERSECT</c>/<c>EXCEPT</c> and their <c>ALL</c> variants) applied to the query.</summary>
     public UnionType UnionType { get => _unionType; }
+    /// <summary>The left key selector of a keyed set operation (<c>UnionBy</c>/<c>IntersectBy</c>/<c>ExceptBy</c>), or <c>null</c> for a whole-element operation.</summary>
+    internal LambdaExpression? SetKeySelector => _setKeySelector;
+    /// <summary>The right key selector of a keyed set operation, or <c>null</c> when the right operand already projects the keys (keyed intersect/except over a key projection).</summary>
+    internal LambdaExpression? SetRightKeySelector => _setRightKeySelector;
     /// <summary>The expressions registered as correlated outer references during preparation, or <c>null</c> when there are none.</summary>
     public IReadOnlyList<Expression>? OuterReferences => _outerRefs;
 
@@ -1762,6 +1872,8 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             preparedState.GroupingList = null;
             preparedState.LimitByColumns = null;
             preparedState.DistinctOnColumns = null;
+            preparedState.SetKeyColumns = null;
+            preparedState.SetRightKeyColumns = null;
             preparedState.PerParentPartitionColumns = null;
             preparedState.PreparedArrayJoin = null;
             preparedState.PreparedCondition = null;
@@ -1819,6 +1931,20 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         if (_referencedQueries is null) throw new InvalidOperationException("Referenced queries must be initialized");
 
         _referencedQueries[idx] = cmd;
+
+        // #501: the renderer resolves every outer-reference marker against this (root) command's
+        // lists, so they must describe the replacement, not the subquery this shared command was
+        // created with. A replacement prepared standalone registered its references (and its
+        // #324 occurrence bindings) on itself; adopt that exact state — by reference, so a cached
+        // clone of the previous replacement keeps its own lists — and re-root the replacement
+        // under this registry, exactly as the factory path does when the wrapper first prepares
+        // its subquery. Without this a repeat Any re-rendered the previous subquery's bindings
+        // (slot/owner mismatch) or, after a plain first query, dereferenced a null list.
+        var registryOwner = cmd.RootRegistry as QueryCommand;
+        _outerRefs = registryOwner is not null ? registryOwner._outerRefs : cmd._outerRefs;
+        _outerRefBindings = registryOwner is not null ? registryOwner._outerRefBindings : cmd._outerRefBindings;
+        cmd.OuterRegistry = this;
+
         // The replacement can change which invocation values affect rendering.
         // Recompute cache eligibility for the current referenced graph.
         HasUnkeyedSqlShape = QueryPreparer.ScanUnkeyedSqlShape(this);
@@ -1848,11 +1974,25 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// <param name="queryCommand">The second operand of the set operation.</param>
     /// <param name="unionType">The kind of set operation to apply.</param>
     protected void SetOperation(QueryCommand queryCommand, UnionType unionType)
+        => SetOperation(queryCommand, unionType, null, null);
+
+    /// <summary>
+    /// Attaches a keyed set operation to this command, chaining it onto an existing operation when
+    /// one is present. The key selectors belong to the node that receives the operation: when the
+    /// call chains onto a tail, they are stored on that tail node, exactly like <paramref name="unionType"/>.
+    /// </summary>
+    /// <param name="queryCommand">The second operand of the set operation.</param>
+    /// <param name="unionType">The kind of set operation to apply.</param>
+    /// <param name="keySelector">The key selector over this command's element type, or <c>null</c> for a whole-element operation.</param>
+    /// <param name="rightKeySelector">The key selector over the second operand's element type, or <c>null</c> when the second operand already projects the keys.</param>
+    protected void SetOperation(QueryCommand queryCommand, UnionType unionType, LambdaExpression? keySelector, LambdaExpression? rightKeySelector)
     {
         if (_union is null)
         {
             _union = queryCommand;
             _unionType = unionType;
+            _setKeySelector = keySelector;
+            _setRightKeySelector = rightKeySelector;
         }
         else
         {
@@ -1867,7 +2007,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             // Clone drops the execution-only IgnoreColumns flag; preserve the tail operand's
             // wildcard shape across the chaining clone (#494).
             _union.IgnoreColumns = tail.IgnoreColumns;
-            _union.SetOperation(queryCommand, unionType);
+            _union.SetOperation(queryCommand, unionType, keySelector, rightKeySelector);
         }
     }
 
@@ -1876,6 +2016,8 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     {
         _union = null;
         _unionType = UnionType.None;
+        _setKeySelector = null;
+        _setRightKeySelector = null;
     }
 
     /// <summary>Registers an expression as a correlated outer reference and returns its index.</summary>
