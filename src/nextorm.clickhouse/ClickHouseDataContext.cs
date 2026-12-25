@@ -27,7 +27,9 @@ namespace NextORM.ClickHouse;
 public class ClickHouseDataContext : DataContext, IBulkInsertExecutor, IBulkInsertNativeOptions, IBulkInsertPortableScope
 {
     private static readonly MethodInfo GetFieldValueMI = typeof(DbDataReader).GetMethod(nameof(DbDataReader.GetFieldValue))!;
+    private static readonly MethodInfo GetValueMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetValue))!;
     private static readonly MethodInfo IsDBNullMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.IsDBNull))!;
+    private static readonly MethodInfo ToDoubleMI = typeof(ClickHouseDataContext).GetMethod(nameof(ToDouble), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ToJsonDocumentMI = typeof(ClickHouseDataContext).GetMethod(nameof(ToJsonDocument), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ToJsonElementMI = typeof(ClickHouseDataContext).GetMethod(nameof(ToJsonElement), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ToDateTimeOffsetMI = typeof(ClickHouseDataContext).GetMethod(nameof(ToDateTimeOffset), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -268,6 +270,19 @@ public class ClickHouseDataContext : DataContext, IBulkInsertExecutor, IBulkInse
         if (column.Converter is null && realType == typeof(DateTimeOffset))
             return MapDateTimeOffsetColumn(column, param);
 
+        // A mapped Vector property is stored as a native Array(Float32); the driver reads it as
+        // float[] and the shared Vector value is rebuilt from those coordinates.
+        if (column.Converter is null && realType == typeof(Vector))
+            return MapVectorColumn(column, param);
+
+        // A double projection can be backed by a ClickHouse Float32 column: the bare approximate
+        // vector-distance functions (cosineDistance/L2Distance) return Float32, while the shared
+        // distance contract is double?. The typed GetDouble accessor refuses the narrower driver
+        // value, so the column is read as the boxed driver value and widened on the reader side.
+        // The SQL keeps the bare index-eligible form; only the materialization widens.
+        if (column.Converter is null && realType == typeof(double))
+            return MapDoubleColumn(column, param);
+
         return base.MapColumnExpression(column, param);
     }
 
@@ -330,6 +345,64 @@ public class ClickHouseDataContext : DataContext, IBulkInsertExecutor, IBulkInse
             GetFieldValueMI.MakeGenericMethod(typeof(DateTime)),
             index);
         Expression value = Expression.Call(ToDateTimeOffsetMI, getter);
+
+        if (value.Type != column.PropertyType)
+            value = Expression.Convert(value, column.PropertyType);
+
+        if (column.Nullable)
+            return Expression.Condition(
+                Expression.Call(param, IsDBNullMI, index),
+                Expression.Constant(null, column.PropertyType),
+                value);
+
+        if (column.DefaultOnNull)
+            return Expression.Condition(
+                Expression.Call(param, IsDBNullMI, index),
+                Expression.Default(column.PropertyType),
+                value);
+
+        return value;
+    }
+
+    // Reads a native Array(Float32) column as the shared Vector value, honoring the column's
+    // null policy exactly like the JSON mapping below.
+    private static Expression MapVectorColumn(SelectExpression column, Expression param)
+    {
+        var index = Expression.Constant(column.Index);
+        var getter = Expression.Call(
+            Expression.Convert(param, typeof(DbDataReader)),
+            GetFieldValueMI.MakeGenericMethod(typeof(float[])),
+            index);
+        var toVector = typeof(ClickHouseDataContext).GetMethod(nameof(ToVector), BindingFlags.NonPublic | BindingFlags.Static)!;
+        Expression value = Expression.Call(toVector, getter);
+
+        if (value.Type != column.PropertyType)
+            value = Expression.Convert(value, column.PropertyType);
+
+        if (column.Nullable)
+            return Expression.Condition(
+                Expression.Call(param, IsDBNullMI, index),
+                Expression.Constant(null, column.PropertyType),
+                value);
+
+        if (column.DefaultOnNull)
+            return Expression.Condition(
+                Expression.Call(param, IsDBNullMI, index),
+                Expression.Default(column.PropertyType),
+                value);
+
+        return value;
+    }
+
+    // Reads a double projection whose ClickHouse column may be Float32 (the bare approximate
+    // cosineDistance/L2Distance result) or Float64 (the wrapped exact form): the boxed driver
+    // value is widened through ToDouble, honoring the column's null policy exactly like the
+    // vector mapping above. A non-numeric driver value keeps the typed getter's refusal shape.
+    private static Expression MapDoubleColumn(SelectExpression column, Expression param)
+    {
+        var index = Expression.Constant(column.Index);
+        var getter = Expression.Call(param, GetValueMI, index);
+        Expression value = Expression.Call(ToDoubleMI, getter);
 
         if (value.Type != column.PropertyType)
             value = Expression.Convert(value, column.PropertyType);
@@ -419,6 +492,15 @@ public class ClickHouseDataContext : DataContext, IBulkInsertExecutor, IBulkInse
             Value = value
         };
 
+        // A dense vector value binds as a native Array(Float32), the type the ClickHouse distance
+        // functions (cosineDistance/L2Distance/dotProduct) and vector_similarity indexes consume.
+        if (value is IVectorValue vectorValue)
+        {
+            parameter.ClickHouseType = "Array(Float32)";
+            parameter.Value = VectorCoordinates(name, vectorValue);
+            return parameter;
+        }
+
         // The driver infers JSON from a JsonObject value; the explicit type makes the native JSON
         // binding independent of that inference. Native ClickHouse JSON is object-rooted, so a bare
         // object-root element/document is normalized to a self-contained JsonObject first; any other
@@ -451,6 +533,49 @@ public class ClickHouseDataContext : DataContext, IBulkInsertExecutor, IBulkInse
 
         return parameter;
     }
+
+    // Extracts the dense float coordinates of a vector value. The shared Vector type carries them
+    // directly; any other dense IVectorValue prints in the same bracketed text form, while a sparse
+    // form has no dense Array(Float32) representation and is refused by name.
+    private static float[] VectorCoordinates(string name, IVectorValue vector)
+    {
+        if (vector is Vector coreVector)
+            return coreVector.ToArray();
+
+        try
+        {
+            return Vector.Parse(vector.ToString() ?? string.Empty).ToArray();
+        }
+        catch (FormatException exception)
+        {
+            throw new NotSupportedException(
+                $"The ClickHouse vector parameter '{name}' has no dense float coordinate form: vector values on ClickHouse must be dense " +
+                $"({exception.Message})", exception);
+        }
+    }
+
+    private static Vector ToVector(float[] values) => new(values);
+
+    // Widens a boxed ClickHouse numeric driver value to double. Float32 widens exactly (every
+    // float is representable as a double); Float64 passes through; the integral and decimal
+    // shapes take the same numeric conversion. Any other shape is refused as an invalid cast,
+    // mirroring the typed getter this mapping replaces.
+    private static double ToDouble(object value) => value switch
+    {
+        double doubleValue => doubleValue,
+        float floatValue => floatValue,
+        decimal decimalValue => (double)decimalValue,
+        sbyte sbyteValue => sbyteValue,
+        byte byteValue => byteValue,
+        short shortValue => shortValue,
+        ushort ushortValue => ushortValue,
+        int intValue => intValue,
+        uint uintValue => uintValue,
+        long longValue => longValue,
+        ulong ulongValue => ulongValue,
+        _ => throw new InvalidCastException(
+            $"Cannot materialize a ClickHouse value of type '{value.GetType().Name}' as Double."),
+    };
 
     // The declared element type of a rank-1 CLR array that can hold a null: Nullable<T> or string.
     // Returns the matching Array(Nullable(T)) ClickHouse type name, or null when the shape stays on

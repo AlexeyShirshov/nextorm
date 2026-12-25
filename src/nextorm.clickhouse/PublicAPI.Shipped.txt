@@ -167,6 +167,7 @@ override NextORM.ClickHouse.ClickHouseDialect.SupportsTableValuedParameters.get 
 override NextORM.ClickHouse.ClickHouseDialect.SupportsTemporaryCreateTableAsSelect.get -> bool
 override NextORM.ClickHouse.ClickHouseDialect.SupportsTransactions.get -> bool
 override NextORM.ClickHouse.ClickHouseDialect.SupportsTruncate.get -> bool
+override NextORM.ClickHouse.ClickHouseDialect.SupportsVectorSearch.get -> bool
 override NextORM.ClickHouse.ClickHouseDialect.SupportsWindowFrameGroups.get -> bool
 override NextORM.ClickHouse.ClickHouseDialect.TopKAggregates.get -> NextORM.Core.ITopKAggregateRenderer!
 override NextORM.ClickHouse.ClickHouseDialect.Tuple.get -> NextORM.Core.ITupleRenderer?

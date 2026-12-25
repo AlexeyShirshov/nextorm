@@ -138,7 +138,8 @@ internal static class ExtendedScalarFunctionTranslator
         var name = node.Method.Name;
 
         if (node.Method.DeclaringType == typeof(SqlFunctions)
-            && name is nameof(SqlFunctions.VectorDistance) or nameof(SqlFunctions.VectorSearchDistance))
+            && name is nameof(SqlFunctions.VectorDistance) or nameof(SqlFunctions.VectorSearchDistance)
+                or nameof(SqlFunctions.VectorSearchEuclideanProjection))
         {
             var isSearchDistance = name == nameof(SqlFunctions.VectorSearchDistance);
             if (!visitor.Dialect.SupportsVectorSearch)
@@ -149,6 +150,34 @@ internal static class ExtendedScalarFunctionTranslator
                     ?? $"Vector distance and nearest-neighbor search are not supported by the {visitor.Dialect.GetType().Name} provider.");
             }
 
+            // ClickHouse approximate-Euclidean exact projection (corrective-2): the Float64
+            // arrayMap operand form is never served the index-internal squared distance, so
+            // the projection recomputes true L2 whether or not the ORDER BY index substitutes.
+            if (name == nameof(SqlFunctions.VectorSearchEuclideanProjection))
+            {
+                if (!SqlSourceRenderer.IsClickHouseDialect(visitor.Dialect))
+                    throw new NotSupportedException(
+                        "The exact Euclidean projection form is supported only by the ClickHouse provider.");
+
+                if (!visitor.IsParamMode)
+                {
+                    visitor.NeedAliasForColumn = true;
+                    var builder = visitor.Builder!;
+                    builder.Append("L2Distance(arrayMap(x -> toFloat64(x), ");
+                    AppendVectorOperand(visitor, node.Arguments[0]);
+                    builder.Append("), arrayMap(x -> toFloat64(x), ");
+                    AppendVectorOperand(visitor, node.Arguments[1]);
+                    builder.Append("))");
+                }
+                else
+                {
+                    AppendVectorOperand(visitor, node.Arguments[0]);
+                    AppendVectorOperand(visitor, node.Arguments[1]);
+                }
+
+                return true;
+            }
+
             var metricExpression = TypeFacts.UnwrapConvert(node.Arguments[2]);
             if (metricExpression is not ConstantExpression { Value: VectorDistanceMetric metric })
                 throw new NotSupportedException(
@@ -156,6 +185,7 @@ internal static class ExtendedScalarFunctionTranslator
 
             var exactSearch = false;
             var exactPostgresSearch = false;
+            var searchMode = VectorSearchMode.Exact;
             if (isSearchDistance)
             {
                 var modeExpression = TypeFacts.UnwrapConvert(node.Arguments[3]);
@@ -163,6 +193,7 @@ internal static class ExtendedScalarFunctionTranslator
                     throw new NotSupportedException(
                         "VectorSearch requires a constant VectorSearchMode so the provider can preserve the requested search semantics.");
 
+                searchMode = mode;
                 exactSearch = mode == VectorSearchMode.Exact;
                 exactPostgresSearch = exactSearch && visitor.Dialect.SupportsExtendedScalarFunctions;
             }
@@ -194,6 +225,41 @@ internal static class ExtendedScalarFunctionTranslator
                         ]));
                 }
 
+                return true;
+            }
+
+            if (SqlSourceRenderer.IsClickHouseDialect(visitor.Dialect))
+            {
+                if (isSearchDistance && searchMode == VectorSearchMode.Approximate && metric == VectorDistanceMetric.DotProduct)
+                    throw new NotSupportedException(
+                        $"ClickHouse vector search metric '{metric}' with mode '{searchMode}' is not supported: " +
+                        "the ClickHouse 25.8 vector_similarity index supports only cosineDistance and L2Distance, " +
+                        "so a dotProduct index search has no eligible ANN form on the pinned baseline. Use mode 'Exact' for DotProduct.");
+
+                var clickHouseFunction = metric switch
+                {
+                    VectorDistanceMetric.Cosine => "cosineDistance",
+                    VectorDistanceMetric.Euclidean => "L2Distance",
+                    VectorDistanceMetric.DotProduct => "dotProduct",
+                    _ => throw new ArgumentOutOfRangeException(nameof(metric), metric, "The vector distance metric is not supported.")
+                };
+                // Exact search wraps the native call in toFloat64(...): the wrapped ORDER BY
+                // expression does not match the bare distance-function template ClickHouse uses to
+                // engage a vector_similarity index, so an exact topK stays a true filtered topK even
+                // when an ANN index is present. Approximate search keeps the bare call, which is the
+                // index-eligible form. DotProduct is negated in both forms because the shared
+                // distance contract is the negative inner product (lower is nearer).
+                var wrapExact = isSearchDistance && exactSearch;
+                if (!visitor.IsParamMode)
+                {
+                    if (wrapExact)
+                        visitor.Builder!.Append("toFloat64(");
+                    if (metric == VectorDistanceMetric.DotProduct)
+                        visitor.Builder!.Append('-');
+                }
+                EmitVectorFunction(visitor, clickHouseFunction, [node.Arguments[0], node.Arguments[1]]);
+                if (!visitor.IsParamMode && wrapExact)
+                    visitor.Builder!.Append(')');
                 return true;
             }
 

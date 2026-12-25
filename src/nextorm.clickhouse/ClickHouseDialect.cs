@@ -210,6 +210,16 @@ public class ClickHouseDialect : SqlDialectBase
     /// <summary>ClickHouse implements <c>arrayJoin(array)</c>, which expands one row per element.</summary>
     public override bool SupportsArrayJoin => true;
 
+    /// <summary>
+    /// ClickHouse translates the unified vector distance to its native <c>cosineDistance</c>,
+    /// <c>L2Distance</c> and negated <c>dotProduct</c> functions. The undeclared dialect keeps the
+    /// pinned 25.8 baseline surface, so it supports vector search; a dialect that declares an older
+    /// server version opts out, because the <c>vector_similarity</c> index form behind approximate
+    /// search is available only from 25.8.
+    /// </summary>
+    public override bool SupportsVectorSearch =>
+        _serverVersion is null || ClickHouseVersionFacts.Supports(_serverVersion, 25, 8);
+
     /// <summary>ClickHouse renders <c>string.Split</c> as <c>splitByChar(separator, value)</c>.</summary>
     public override IStringSplitRenderer StringSplit => ClickHouseStringSplitRenderer.Instance;
 
@@ -1170,6 +1180,7 @@ public class ClickHouseDialect : SqlDialectBase
         _ when type == typeof(decimal) => "Decimal(38, 10)",
         _ when type == typeof(TimeSpan) => "Int64",
         _ when type == typeof(DateTimeOffset) => "DateTime64(6)",
+        _ when type == typeof(Vector) => "Array(Float32)",
         _ => base.MakeTypeName(type)
     };
 

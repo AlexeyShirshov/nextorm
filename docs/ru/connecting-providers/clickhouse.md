@@ -249,6 +249,42 @@ builder.Factory = b => new Declared25Context(connectionString, b);   // путь
 любого запроса. Конструкторы с клиентом и источником данных неверсионированные: они всегда создают
 диалект закреплённой базовой версии.
 
+## Поиск по векторам
+
+Общий API `VectorSearch` (`QCC-018-CH`) сопоставляет общее значение `Vector` с нативной колонкой
+`Array(Float32)`: параметры привязываются как `Array(Float32)`, а сохранённые значения читаются
+обратно как `Vector`. Метрики используют нативные `cosineDistance` (Cosine), `L2Distance`
+(Euclidean) и инвертированный `dotProduct` (DotProduct, поэтому выдаваемое расстояние — это
+отрицательное скалярное произведение, и меньшее значение означает более близкий вектор, как у всех
+провайдеров). `SqlFunctions.VectorDistance` использует те же нативные формы.
+
+Режим `Exact` оборачивает нативный вызов в `toFloat64(...)`, поэтому его сортировка не может
+задействовать индекс `vector_similarity`: точный поиск всегда возвращает настоящий topK среди
+отфильтрованных строк, даже при наличии ANN-индекса. Режим `Approximate` сохраняет непокрытый
+вызов `cosineDistance`/`L2Distance` — форму, которую может обслужить подходящий индекс
+`vector_similarity('hnsw', ...)`, — и поддерживается только для прямого запроса к таблице без
+фильтра. Запрос с фильтром в приближённом режиме и приближённый запрос `DotProduct` отклоняются с
+именами метрики и режима (ClickHouse применил бы постфильтрацию или полное сканирование с
+префильтрацией, а индекс 25.8 поддерживает только `cosineDistance` и `L2Distance`); в этих случаях
+используйте `Exact`. DDL таблицы и индекса управляется приложением:
+
+```sql
+CREATE TABLE documents
+(
+    id Int32,
+    embedding Array(Float32),
+    INDEX idx_embedding embedding TYPE vector_similarity('hnsw', 'cosineDistance', 3)
+)
+ENGINE = MergeTree
+ORDER BY id;
+```
+
+Поддержка векторного поиска ограничена ClickHouse 25.8: необъявленный диалект сохраняет закреплённый
+базис 25.8 и поддерживает векторный поиск; диалект с объявленной версией сервера старше 25.8 его отклоняет. Участие индекса проверяйте через
+`EXPLAIN indexes = 1` (запись `Skip` с именем индекса `vector_similarity`). Требования и
+ограничения режимов см. в разделе
+[точный и приближённый поиск по провайдерам](../guide/36-ai-and-vector-search.md#точный-и-приближённый-поиск-по-провайдерам).
+
 ## Табличные параметры
 
 ClickHouse эмулирует табличный параметр нативным массивом, связываемым через `ProcedureParameter.Table<T>` ([`SupportsTableValuedParameters`](xref:NextORM.Core.ISqlDialect.SupportsTableValuedParameters) равно `true`): скалярный тип строки связывается как `Array(T)`, а тип-сущность — как `Array(Tuple(col1, col2, ...))`, и сервер разворачивает массив через `arrayJoin`. Провайдер задаёт драйверу явный `ClickHouseType` (оборачивая nullable-колонку в `Nullable(...)`), потому что драйвер выводит non-nullable тип из CLR-значения и иначе не смог бы сериализовать null-элемент или пустой массив. Столбец `decimal` связывается как объявленный `Decimal(p, s)` (из `[DecimalPrecision(p, s)]` или fluent-отображения) либо как `Decimal(38, 10)`, если ничего не объявлено.
@@ -444,6 +480,7 @@ select `Id` as `Id`
 | <a id="qcc-015-ch"></a>[`QCC-015-CH`](#qcc-015-ch) | [`INTERSECT ALL` / `EXCEPT ALL`](../features/index.md#qcc-015) | [IntersectAll и ExceptAll](../guide/08-set-operations.md#intersectall-и-exceptall) |
 | <a id="qcc-016-ch"></a>[`QCC-016-CH`](#qcc-016-ch) | [`ROW_NUMBER()` с условием окна в `OVER`](../features/index.md#qcc-016) | [Номер строки по секции](../guide/11-window-functions.md#номер-строки-по-секции) |
 | <a id="qcc-017-ch"></a>[`QCC-017-CH`](#qcc-017-ch) | [Именованные окна (`WINDOW`)](../features/index.md#qcc-017) | [Именованные окна](../guide/11-window-functions.md#именованные-окна) |
+| <a id="qcc-018-ch"></a>[`QCC-018-CH`](#qcc-018-ch) | [Поиск ближайших векторов через `VectorSearch`](../features/index.md#qcc-018) | [Общий API векторов и поиска](../guide/36-ai-and-vector-search.md#общий-api-векторов-и-поиска) |
 | <a id="qcc-019-ch"></a>[`QCC-019-CH`](#qcc-019-ch) | [`UnionAll`](../features/index.md#qcc-019) | [Union и UnionAll](../guide/08-set-operations.md#union-и-unionall) |
 | <a id="qcc-020-ch"></a>[`QCC-020-CH`](#qcc-020-ch) | [`Intersect`](../features/index.md#qcc-020) | [Intersect и Except](../guide/08-set-operations.md#intersect-и-except) |
 | <a id="qcc-021-ch"></a>[`QCC-021-CH`](#qcc-021-ch) | [`Except`](../features/index.md#qcc-021) | [Intersect и Except](../guide/08-set-operations.md#intersect-и-except) |
