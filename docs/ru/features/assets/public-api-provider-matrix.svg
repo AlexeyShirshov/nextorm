@@ -860,14 +860,14 @@
             <text x="1159.0" y="1793.0" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="ClickHouse">✓</text>
             <rect x="1200" y="1775" width="78" height="24" fill="#e8f4ed" />
             <text x="1239.0" y="1793.0" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="MongoDB">✓</text>
-            <rect x="1280" y="1775" width="78" height="24" fill="#f1f3f6" />
-            <text x="1319.0" y="1793.0" text-anchor="middle" font-size="16" font-weight="700" fill="#566279" data-provider="Valkey Search">—</text>
+            <rect x="1280" y="1775" width="78" height="24" fill="#e8f4ed" />
+            <text x="1319.0" y="1793.0" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="Valkey Search">✓</text>
             <rect x="1360" y="1775" width="78" height="24" fill="#e8f4ed" />
             <text x="1399.0" y="1793.0" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="OData">✓</text>
             <rect x="1440" y="1775" width="78" height="24" fill="#e8f4ed" />
             <text x="1479.0" y="1793.0" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="CSV/XLSX">✓</text>
-            <rect x="1520" y="1775" width="78" height="24" fill="#f1f3f6" />
-            <text x="1559.0" y="1793.0" text-anchor="middle" font-size="16" font-weight="700" fill="#566279" data-provider="In-memory">—</text>
+            <rect x="1520" y="1775" width="78" height="24" fill="#e8f4ed" />
+            <text x="1559.0" y="1793.0" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="In-memory">✓</text>
           </g>
         </g>
         <g data-category="data.mapping" data-family-core="data.mapping.rdbms.core">

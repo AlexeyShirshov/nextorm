@@ -51,6 +51,9 @@
 Каждый пакет SQL-провайдера добавляет методы расширения `UseXxx` для [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder).
 SQLite, PostgreSQL, SQL Server, MySQL, MariaDB и ClickHouse также принимают существующий
 `DbConnection`. Для [libSQL](libsql.md#регистрация-провайдера) передайте строку подключения в `UseLibSql`.
+Для [Valkey](valkey.md#регистрация-провайдера) передайте подключённый клиент GLIDE и признак владения
+им в `UseValkey`; для [in-memory провайдера](in-memory.md#регистрация-и-использование) вызовите
+`UseInMemoryContext`.
 
 Например, настройте контекст SQLite через построитель:
 

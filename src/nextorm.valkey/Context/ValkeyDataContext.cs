@@ -18,14 +18,64 @@ public sealed partial class ValkeyDataContext : IDataContext, IEagerLoadingCapab
     /// <param name="client">The connected standalone client.</param>
     /// <param name="ownsClient">Whether disposing this context also disposes the client.</param>
     public ValkeyDataContext(GlideClient client, bool ownsClient)
+        : this(client, ownsClient, options: null)
     {
-        ArgumentNullException.ThrowIfNull(client);
-        _client = client;
-        _ownsClient = ownsClient;
-        _transport = new GlideTransport(client);
     }
 
-    internal ValkeyDataContext(IValkeyTransport transport) => _transport = transport;
+    /// <summary>
+    /// Creates a query context over an existing standalone GLIDE client from builder options (the
+    /// <c>UseValkey</c> registration path). The client identity and ownership flag reach the same
+    /// fields and disposal logic as direct construction; builder options are snapshotted or refused
+    /// exactly as documented on <see cref="ValkeyDataContextOptionsBuilderExtensions.UseValkey(NextORM.Core.DataContextBuilder, GlideClient, bool)"/>.
+    /// </summary>
+    /// <param name="client">The connected standalone client.</param>
+    /// <param name="ownsClient">Whether disposing this context also disposes the client.</param>
+    /// <param name="options">The options collected from <c>DataContextBuilder</c>, or <see langword="null"/>
+    /// for the direct-construction defaults.</param>
+    internal ValkeyDataContext(GlideClient client, bool ownsClient, DataContextBuilder? options)
+        : this(new GlideTransport(client ?? throw new ArgumentNullException(nameof(client))), client, ownsClient, options)
+    {
+    }
+
+    internal ValkeyDataContext(IValkeyTransport transport)
+        : this(transport, client: null, ownsClient: false, options: null)
+    {
+    }
+
+    /// <summary>
+    /// Creates a query context over an explicit transport from builder options. This is the seam the
+    /// <c>UseValkey</c> registration builds its factory on, so a builder-created context executes
+    /// through exactly the transport it was registered with.
+    /// </summary>
+    /// <param name="transport">The transport the context queries through.</param>
+    /// <param name="options">The options collected from <c>DataContextBuilder</c>, or <see langword="null"/>
+    /// for the direct-construction defaults.</param>
+    internal ValkeyDataContext(IValkeyTransport transport, DataContextBuilder? options)
+        : this(transport, client: null, ownsClient: false, options)
+    {
+    }
+
+    private ValkeyDataContext(IValkeyTransport transport, GlideClient? client, bool ownsClient, DataContextBuilder? options)
+    {
+        ArgumentNullException.ThrowIfNull(transport);
+        if (options is not null)
+            DataContextBuilderOptionGuard.ThrowIfUnsupportedOptions(options, "Valkey");
+
+        _client = client;
+        _ownsClient = ownsClient;
+        _transport = transport;
+
+        if (options is not null)
+        {
+            QueryCacheEnabled = options.QueryCacheEnabled;
+            LogSensitiveData = options.ShouldLogSensitiveData;
+            if (options.LoggerFactory is { } loggerFactory)
+            {
+                Logger = loggerFactory.CreateLogger(typeof(ValkeyDataContext));
+                CommandLogger = loggerFactory.CreateLogger(typeof(QueryCommand));
+            }
+        }
+    }
 
     IEntityMetadata? IContextEntityMetadata.FindMetadata(Type entityType) =>
         _mappings.TryGetValue(entityType, out var mapping) ? mapping.Metadata : null;

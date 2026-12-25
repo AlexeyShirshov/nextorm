@@ -11,10 +11,11 @@ namespace NextORM.Valkey.Tests;
 // PEX-001, PEX-002. The PEX scripted cases here verify the FT.AGGREGATE GROUPBY/REDUCE/FILTER
 // stages; the same pairs run live against a real Valkey Search server in
 // tests/nextorm.valkey.integration.tests (SelectGroup*, Dcx002_*). DCX-002-VALKEY has no
-// scripted test here: GlideClient cannot be constructed without a server, the provider has
-// no DataContextBuilder extension, and generic AddNextOrmContext<ValkeyDataContext>() cannot
-// construct its (GlideClient, bool) ctor; the live test registers that public ctor as a
-// scoped IDataContext factory over a live GlideClient instead.
+// scripted test here: GlideClient cannot be constructed without a server, and generic
+// AddNextOrmContext<ValkeyDataContext>() cannot construct its (GlideClient, bool) ctor; the
+// live test registers that public ctor as a scoped IDataContext factory over a live
+// GlideClient instead. The DataContextBuilder registration (DCX-003-VALKEY, UseValkey) is
+// covered scripted in ValkeyBuilderRegistrationTests through the internal transport seam.
 // The scripted transport mirrors ValkeyQueryTests: one stored row (body = "hello").
 public sealed class ValkeyFeaturePairTests
 {

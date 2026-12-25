@@ -51,6 +51,9 @@ see the [detailed support matrix](#support-matrix).
 Each SQL provider package adds `UseXxx` extension methods on [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder).
 SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, and ClickHouse also accept an existing
 `DbConnection`. For [libSQL](libsql.md#register-the-provider), pass a connection string to `UseLibSql`.
+For [Valkey](valkey.md#register-the-provider), pass the connected GLIDE client and its ownership
+flag to `UseValkey`; for the [in-memory provider](in-memory.md#registration-and-usage), call
+`UseInMemoryContext`.
 
 For example, configure a SQLite context with the builder:
 
