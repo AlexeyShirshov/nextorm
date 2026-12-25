@@ -2,7 +2,7 @@
 
 Choose the provider in the design-time factory. Keep a separate SQL and snapshot history per provider and independent migration set: the same C# property can have a different physical storage type in another database.
 
-All six migration providers support the ordinary CLI and the three sharded modes below. For runtime topology and the shard key, see [Sharding and horizontal partitioning](../guide/35-sharding-and-horizontal-partitioning.md).
+Six migration providers support the ordinary CLI and the three sharded modes below. libSQL supports the ordinary CLI (including `--snapshot-only`) only; sharded generation refuses the libSQL provider. For runtime topology and the shard key, see [Sharding and horizontal partitioning](../guide/35-sharding-and-horizontal-partitioning.md).
 
 ## Choose a sharded migration workflow
 
@@ -140,8 +140,9 @@ For shared Initial the corresponding setting is `Bucket = new MigrationBucketSet
 | MySQL / MariaDB | `SchemaPerBucket`: database bucket_52 | Connection database |
 | ClickHouse | `SchemaPerBucket`: database bucket_52 | Connection database |
 | SQLite | `TableSuffix`: ledger_entries_52 in main | main |
+| libSQL | Not supported (ordinary mode only) | — |
 
-SQLite does not support schema-per-bucket migration generation. Sharded CLI generation does not emit foreign keys. Disabling `RemoveObjects` is required for shared-initial and mixed-upgrade. Changing a bucket owner, placement mode or bucket count is not an automatic data migration.
+libSQL does not support sharded migration generation: select `MigrationProviderKind.LibSql` only for ordinary mode (including `--snapshot-only`), and the CLI refuses `--bucket` generation for libSQL. SQLite does not support schema-per-bucket migration generation. Sharded CLI generation does not emit foreign keys. Disabling `RemoveObjects` is required for shared-initial and mixed-upgrade. Changing a bucket owner, placement mode or bucket count is not an automatic data migration.
 
 - `--dry-run` works in all three modes without creating output directories or artifacts: 0 unchanged, 2 pending, 1 error.
 - `--snapshot-only` works only in variant mode for an empty-history baseline or the unique unpaired top SQL migration. It may be combined with `--dry-run` to evaluate the pending snapshot without writing it (exit 2 when a snapshot would be written, 1 on error; an already paired target is an error).

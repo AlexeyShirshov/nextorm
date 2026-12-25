@@ -214,6 +214,12 @@ await replica.Push();
 | <a id="dwr-010-libsql"></a>[`DWR-010-LIBSQL`](#dwr-010-libsql) | [Возврат строк после удаления (`Returning`)](../features/index.md#dwr-010) | [Возврат удалённых строк](../guide/18-delete-statement.md#возврат-удалённых-строк) |
 | <a id="dwr-012-libsql"></a>[`DWR-012-LIBSQL`](#dwr-012-libsql) | [Массовая вставка `Portable`](../features/index.md#dwr-012) | [Режимы выполнения](../guide/22-bulk-insert.md#режимы-выполнения) |
 
+### Схема и миграции
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dsc-006-libsql"></a>[`DSC-006-LIBSQL`](#dsc-006-libsql) | [История модельных миграций средствами NextORM](../features/index.md#dsc-006) | [Провайдеры и шардинг](../migrations/providers.md) |
+
 ### Команды и пакеты
 
 | Код фичи провайдера | Фича | Гайд |
@@ -246,6 +252,7 @@ await replica.Push();
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
+| <a id="pin-004-libsql"></a>[`PIN-004-LIBSQL`](#pin-004-libsql) | [CLI модельных миграций `nextorm-migrate`](../features/index.md#pin-004) | [Сгенерируйте миграцию](../migrations/quickstart.md#сгенерируйте-миграцию) |
 | <a id="pin-005-libsql"></a>[`PIN-005-LIBSQL`](#pin-005-libsql) | [Экспорт EDM из CLR-модели без подключения к источнику](../features/index.md#pin-005) | [Генерация EDM-документа по типам сущностей](../advanced/edm-metadata-package.md#генерация-edm-документа-по-типам-сущностей) |
 
 ## См. также

@@ -66,6 +66,9 @@ public enum MigrationProviderKind
 
     /// <summary>ClickHouse migrations from <c>ClickHouseMigrationHistory</c>.</summary>
     ClickHouse,
+
+    /// <summary>libSQL migrations from <c>LibSqlMigrationHistory</c>.</summary>
+    LibSql,
 }
 
 /// <summary>Settings for one migration set: its provider, artifact directories, and removal opt-in.</summary>

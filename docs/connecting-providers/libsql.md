@@ -214,6 +214,12 @@ For version and mode restrictions, see the [support requirements](../features/fe
 | <a id="dwr-010-libsql"></a>[`DWR-010-LIBSQL`](#dwr-010-libsql) | [Return rows after delete (`Returning`)](../features/index.md#dwr-010) | [Returning the removed rows](../guide/18-delete-statement.md#returning-the-removed-rows) |
 | <a id="dwr-012-libsql"></a>[`DWR-012-LIBSQL`](#dwr-012-libsql) | [`Portable` bulk insert](../features/index.md#dwr-012) | [Execution modes](../guide/22-bulk-insert.md#execution-modes) |
 
+### Schema and migrations
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dsc-006-libsql"></a>[`DSC-006-LIBSQL`](#dsc-006-libsql) | [NextORM model migration history](../features/index.md#dsc-006) | [Providers and sharding](../migrations/providers.md) |
+
 ### Commands and batches
 
 | Provider feature code | Feature | Guide |
@@ -246,6 +252,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
+| <a id="pin-004-libsql"></a>[`PIN-004-LIBSQL`](#pin-004-libsql) | [Model migrations CLI (`nextorm-migrate`)](../features/index.md#pin-004) | [Generate the migration](../migrations/quickstart.md#generate-the-migration) |
 | <a id="pin-005-libsql"></a>[`PIN-005-LIBSQL`](#pin-005-libsql) | [Export EDM from a CLR model without a connection](../features/index.md#pin-005) | [Generate an EDM document from entity types](../advanced/edm-metadata-package.md#generate-an-edm-document-from-entity-types) |
 
 ## See also

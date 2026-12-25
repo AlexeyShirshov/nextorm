@@ -105,6 +105,7 @@ The tool writes files; goose applies them. Run the command for your provider fro
 | MariaDB | `goose -dir migrations/mariadb mysql "$GOOSE_DBSTRING" up` |
 | SQL Server | `goose -dir migrations/sqlserver mssql "$GOOSE_DBSTRING" up` |
 | ClickHouse | `goose -dir migrations/clickhouse clickhouse "$GOOSE_DBSTRING" up` |
+| libSQL | Apply the reviewed SQL externally against a direct libSQL endpoint (for example with Goose and your endpoint's driver and DSN); generation itself stays offline. See [Providers and sharding](providers.md). |
 
 For SQL Server, set `GOOSE_DBSTRING` to a `sqlserver://…?database=…` DSN with the TLS settings your
 server requires; for ClickHouse, to `clickhouse://host:9000/database`, and create the database
