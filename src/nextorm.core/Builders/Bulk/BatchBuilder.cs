@@ -264,7 +264,8 @@ public sealed partial class BatchBuilder
     /// cover, such as SQL Server <c>INSERT ... EXEC</c> or scripts touching a session-scoped
     /// <c>#temp</c> table. It must be added before the result-bearing queries. The text is executed
     /// verbatim and binds no parameters, so pass only trusted SQL — never concatenate untrusted user
-    /// input into a raw statement.
+    /// input into a raw statement. This overload binds no parameters and does not validate
+    /// placeholder-like tokens in the text; use the parameterized overload to bind values by name.
     /// </summary>
     /// <param name="sql">The statement text; it runs before the result-bearing queries.</param>
     /// <returns>This builder, for chaining.</returns>
@@ -278,6 +279,50 @@ public sealed partial class BatchBuilder
             throw new InvalidOperationException("A result-bearing query has already been added; add raw statements before Query()/AddQuery().");
 
         _steps.Add(BatchStepSpec.ForRaw(sql));
+        return this;
+    }
+
+    /// <summary>
+    /// Adds a verbatim, side-effecting raw SQL statement to the batch and binds
+    /// <paramref name="parameters"/> by name, exactly as <c>ExecuteRaw</c> does for the provider:
+    /// the caller writes the named placeholders in <paramref name="sql"/> (for example <c>@p</c> on
+    /// SQL Server, PostgreSQL and SQLite) and passes each value separately. The SQL text is rendered
+    /// exactly as given — placeholders are not rewritten, parsed or substituted — so use the named
+    /// form the provider driver accepts; positional placeholders are outside this binding contract.
+    /// Only <see cref="ParameterDirection.Input"/> parameters are accepted (the usual default input
+    /// direction included); <see cref="ParameterDirection.Output"/>,
+    /// <see cref="ParameterDirection.InputOutput"/> and <see cref="ParameterDirection.ReturnValue"/>
+    /// are rejected. Parameter names must be unique within one physical batch under the provider's
+    /// binding rules (SQL Server and PostgreSQL compare case-insensitively after stripping one
+    /// leading prefix character, so <c>p</c>, <c>@p</c> and <c>@P</c> are the same effective name
+    /// there; SQLite keeps a written prefix and case as part of the binding, so name a descriptor
+    /// with the explicit form matching its placeholder — <c>@p</c>, <c>$p</c> and <c>@P</c> are
+    /// distinct bindings, while an unprefixed name matches any prefixed form of the same name.
+    /// Generated typed names render with the <c>$</c> prefix on SQLite: a raw <c>$b{i}_…</c> name,
+    /// or an unprefixed one, collides with the typed binding, while a raw name of the same bare
+    /// name under another explicit prefix binds beside it): a name already bound by another step
+    /// of this batch (including a generated
+    /// typed <c>b{i}_…</c> name) or by another parameterized raw step makes the batch fail before any
+    /// SQL is sent, while the same name in a different batch is fine. A batch containing a raw step —
+    /// with or without parameters — never uses or stores a cached executable, and raw parameter
+    /// values never take part in any cache key. It must be added before the result-bearing queries,
+    /// and the batch must still end with at least one result-bearing query.
+    /// </summary>
+    /// <param name="sql">The statement text with named placeholders; it runs before the result-bearing queries.</param>
+    /// <param name="parameters">The input parameters referenced by name in <paramref name="sql"/>.</param>
+    /// <returns>This builder, for chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="parameters"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="sql"/> is <see langword="null"/>, empty or whitespace; a parameter name is empty, reserved or duplicated in the list; or a parameter direction other than <see cref="ParameterDirection.Input"/> is supplied.</exception>
+    /// <exception cref="InvalidOperationException">A result-bearing query has already been added; add raw statements before <see cref="Query{TResult}(QueryCommand{TResult})"/>/<see cref="AddQuery{TResult}"/>.</exception>
+    /// <remarks>The batch must still end with at least one result-bearing query.</remarks>
+    public BatchBuilder Raw(string sql, params IReadOnlyList<ProcedureParameter> parameters)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        ArgumentNullException.ThrowIfNull(parameters);
+        if (_hasResult)
+            throw new InvalidOperationException("A result-bearing query has already been added; add raw statements before Query()/AddQuery().");
+
+        _steps.Add(BatchStepSpec.ForRaw(sql, parameters, (_context as DataContext)?.Dialect));
         return this;
     }
 

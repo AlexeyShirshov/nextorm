@@ -202,6 +202,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         _createParam = CreateParam;
         _createParamSimple = CreateParam;
         _createProcedureParam = CreateProcedureParameter;
+        _createProcedureParamSimple = CreateProcedureParameter;
 
         // The execution axis receives everything through its constructor (connection role, parameter
         // factory, logging config, disposal state) so it never sees the concrete context.
@@ -212,6 +213,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             _createParam,
             _createParamSimple,
             _createProcedureParam,
+            _createProcedureParamSimple,
             new LoggingOptions(_environment.Logger, LogSensitiveData: _environment.LogSensitiveData, LogParams: _environment.LogParams),
             () => _disposed,
             manager => manager is DbConnectionManager dbConnectionManager ? dbConnectionManager.CurrentTransaction : _connectionManager.CurrentTransaction,
@@ -250,6 +252,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private readonly Func<DbCommand, string, object?, DbParameter> _createParam;
     private readonly Func<string, object?, DbParameter> _createParamSimple;
     private readonly Func<DbCommand, ProcedureParameter, DbParameter> _createProcedureParam;
+    private readonly Func<ProcedureParameter, DbParameter> _createProcedureParamSimple;
 
     /// <summary>
     /// Whether prepared plans may be stored in and reused from the plan cache. Initialized from
@@ -3022,6 +3025,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             steps = PrependTemporarySourceSteps(steps, firstResult, sources);
 
         var kind = BatchKind(steps);
+        var hasRawParameters = steps.Any(static step => step.RawParameters is { Count: > 0 });
         var route = resolvedManager is null ? ResolveBatchRoute(steps, kind) : BatchRoute.OnContext(kind);
 
         var provider = new DefaultParameterProvider();
@@ -3045,6 +3049,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             if (cacheExecutable && !CanCacheBatchExecutable(step))
                 cacheExecutable = false;
             var start = accumulator.Count;
+            IReadOnlyList<ProcedureParameter>? statementRawParameters = null;
             string sql;
 
             if (step.DeferredTableDrop is { } deferredTableDrop)
@@ -3059,7 +3064,30 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             }
             else if (step.RawSql is { } rawSql)
             {
+                // Verbatim: the caller's text (and its placeholder names) is emitted unchanged. The
+                // descriptors ride along on the statement and bind through the provider's
+                // procedure-parameter hook at execution (the ExecuteRaw path), while their converted
+                // Parameter entries keep parameter counting and the final-value guards fed.
                 sql = rawSql;
+                if (step.RawParameters is { } rawParameters)
+                {
+                    statementRawParameters = rawParameters;
+                    for (var p = 0; p < rawParameters.Count; p++)
+                    {
+                        var descriptor = rawParameters[p];
+                        if (descriptor.Direction != ParameterDirection.Input)
+                            throw new ArgumentException(
+                                $"Raw parameter '{descriptor.Name}' has direction {descriptor.Direction}; parameterized batch Raw steps accept Input parameters only.",
+                                nameof(steps));
+                        accumulator.Add(new Parameter(descriptor.Name, descriptor.Value)
+                        {
+                            DbType = descriptor.DbType,
+                            Size = descriptor.Size,
+                            IsBatchProcedureInput = true,
+                            IsBatchRawParameter = true,
+                        });
+                    }
+                }
             }
             else if (step.TableVariableStatement is { } tableVariable)
             {
@@ -3241,7 +3269,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             }
 
             var count = accumulator.Count - start;
-            statements.Add(new BatchStatement(sql, SliceStatementParameters(accumulator, start, count)));
+            statements.Add(new BatchStatement(sql, SliceStatementParameters(accumulator, start, count), statementRawParameters));
         }
 
         if (tableVariableDeclarations is not null)
@@ -3251,6 +3279,12 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 if (tableVariableDeclarations.Contains(name))
                     throw new InvalidOperationException($"The batch table variable '{name}' conflicts with a bound batch parameter.");
             }
+
+        // One physical batch, one effective name per binding — but only a parameterized Raw binding
+        // makes a reuse a caller-visible conflict. Typed-only repeats (a prepared batch's shared
+        // runtime placeholders) keep their existing meaning.
+        if (hasRawParameters)
+            ValidateRawParameterNameCollisions(statements);
 
         // Drop dependants first, after all reads and before releasing the session to a pooler.
         if (cleanup is not null)
@@ -3549,7 +3583,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private static bool CanCacheBatchExecutable(BatchStepSpec step)
     {
         // Verbatim SQL can change session settings or command semantics outside this renderer.
-        if (step.RawSql is not null || step.TableVariableStatement is not null || step.Capture is { HasPlainColumnDefinitions: false }
+        if (step.RawSql is not null || step.RawParameters is { Count: > 0 } || step.TableVariableStatement is not null || step.Capture is { HasPlainColumnDefinitions: false }
             || step.Query is { Cache: false } || step.CreateTableAs?.Source is { Cache: false })
             return false;
 
@@ -3659,6 +3693,91 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private static string ScopeName(in MappingVariant variant)
         => string.IsNullOrEmpty(variant.Key) ? "default" : variant.Key;
+
+    // Rejects one physical batch in which two separate bindings share one effective parameter name
+    // and at least one of them comes from a parameterized Raw step. For prefix-normalizing
+    // dialects, effective names strip one prefix character (the batch binding normalization)
+    // and compare under the dialect's comparer
+    // (SqlDialectBase.BatchParameterNameComparer: case-insensitive). For prefix-preserving
+    // dialects (SQLite), written prefixes and case are part of the binding identity, judged
+    // pairwise by BatchStepSpec.SqliteRawNamesAlias plus the typed-binding rule below. The check
+    // runs over the rendered statements of this one batch only, so the same name in a different
+    // physical batch is allowed, and reusing one placeholder with one binding (a single
+    // parameter entry) is not a collision.
+    private void ValidateRawParameterNameCollisions(IReadOnlyList<BatchStatement> statements)
+    {
+        if (Dialect is SqlDialectBase { BatchRawPreservesParameterPrefix: true } preservingDialect)
+        {
+            // MakeParam("") is the dialect's bare rendered placeholder prefix ($ on SQLite).
+            ValidateSqliteRawParameterNameCollisions(statements, preservingDialect.MakeParam(string.Empty)[0]);
+            return;
+        }
+
+        var comparer = Dialect is SqlDialectBase baseDialect ? baseDialect.BatchParameterNameComparer : StringComparer.OrdinalIgnoreCase;
+        var seen = new Dictionary<string, bool>(comparer);
+        foreach (var statement in statements)
+        {
+            foreach (var parameter in statement.Parameters)
+            {
+                var key = BatchStepSpec.NormalizeRawParameterName(parameter.Name);
+                if (seen.TryGetValue(key, out var seenRaw))
+                {
+                    if (seenRaw || parameter.IsBatchRawParameter)
+                        throw new InvalidOperationException(
+                            $"The batch parameter '{key}' conflicts with another binding of the same effective name in this physical batch; " +
+                            "parameter names must be unique within one physical batch when at least one binding comes from a parameterized Raw step.");
+                    continue;
+                }
+
+                seen[key] = parameter.IsBatchRawParameter;
+            }
+        }
+    }
+
+    // SQLite aliasing (probed): prefixed descriptors bind only their own prefix form and are
+    // case-sensitive; an unprefixed raw descriptor matches any one prefix form of its bare name
+    // (driver-ambiguous across forms), so raw-vs-raw follows SqliteRawNamesAlias. Typed
+    // generated parameters are stored unprefixed but render — and, in a batch that mixes typed
+    // and parameterized raw steps, bind — under the dialect's rendered prefix ($ on SQLite), so
+    // a raw binding aliases a typed one when it is unprefixed or carries exactly that rendered
+    // prefix (the same full name); a raw binding with any other explicit prefix (@, :) is a
+    // distinct binding and binds its own placeholder.
+    private static void ValidateSqliteRawParameterNameCollisions(IReadOnlyList<BatchStatement> statements, char renderedPrefix)
+    {
+        char? EffectivePrefix(Parameter parameter)
+            => parameter.IsBatchRawParameter
+                ? BatchStepSpec.SplitRawParameterName(parameter.Name).Prefix
+                : renderedPrefix;
+
+        List<Parameter>? seen = null;
+        foreach (var statement in statements)
+        {
+            foreach (var parameter in statement.Parameters)
+            {
+                seen ??= [];
+                var bare = BatchStepSpec.SplitRawParameterName(parameter.Name).Bare;
+                var effectivePrefix = EffectivePrefix(parameter);
+                foreach (var prior in seen)
+                {
+                    if (!prior.IsBatchRawParameter && !parameter.IsBatchRawParameter)
+                        continue;
+                    if (!string.Equals(bare, BatchStepSpec.SplitRawParameterName(prior.Name).Bare, StringComparison.Ordinal))
+                        continue;
+                    var priorEffectivePrefix = EffectivePrefix(prior);
+                    var alias = prior.IsBatchRawParameter && parameter.IsBatchRawParameter
+                        ? BatchStepSpec.SqliteRawNamesAlias(prior.Name, parameter.Name)
+                        : (parameter.IsBatchRawParameter ? effectivePrefix : priorEffectivePrefix) is null
+                            || effectivePrefix == priorEffectivePrefix;
+                    if (alias)
+                        throw new InvalidOperationException(
+                            $"The batch parameter '{parameter.Name}' conflicts with another binding of the same effective name in this physical batch; " +
+                            "parameter names must be unique within one physical batch when at least one binding comes from a parameterized Raw step.");
+                }
+
+                seen.Add(parameter);
+            }
+        }
+    }
 
     // A statement's parameters are the accumulator slice it produced. A captured member referenced more
     // than once in the same statement is visited once per reference, so its (member-named) parameter is

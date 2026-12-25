@@ -268,4 +268,35 @@ public class BatchSqlGenerationTests
         sql.Should().NotContain("; ");
         sql.Split(";\n").Should().HaveCount(2);
     }
+
+    [Fact]
+    public void Batch_RawWithParameters_ShouldRenderVerbatimWithOriginalPlaceholderNames()
+    {
+        using var ctx = PostgresTestContext.Create();
+
+        // The parameterized form binds by name but never rewrites the text: `@p` stays `@p`
+        // instead of being renumbered into the batch's generated `b{i}_…`/`p{i}` scheme.
+        var sql = ctx.CreateBatchBuilder()
+            .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("p", 42)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }))
+            .ToSql();
+
+        sql.Should().Be("insert into archive (id) values (@p); select id\n from simple_entity");
+    }
+
+    [Fact]
+    public void Batch_RawWithParameters_CaseVariantNames_ShouldThrowAsOneEffectiveName()
+    {
+        using var ctx = PostgresTestContext.Create();
+
+        // Npgsql binds @P and @p to one parameter (case-insensitive), so they collide.
+        var batch = ctx.CreateBatchBuilder()
+            .Raw("insert into archive (id) values (@P)", [new ProcedureParameter("P", 1)])
+            .Raw("insert into archive (id) values (@p)", [new ProcedureParameter("p", 2)])
+            .Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }));
+
+        var act = () => batch.ToSql();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*conflicts*");
+    }
 }

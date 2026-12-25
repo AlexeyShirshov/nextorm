@@ -59,6 +59,7 @@ NextORM.Core.BatchBuilder.Prepare() -> NextORM.Core.PreparedBatch!
 NextORM.Core.BatchBuilder.Query<TResult>(NextORM.Core.QueryCommand<TResult>! query) -> NextORM.Core.BatchQuery<TResult>!
 NextORM.Core.BatchBuilder.Query<TResult>(System.Func<NextORM.Core.IDataContext!, NextORM.Core.QueryCommand<TResult>!>! buildQuery) -> NextORM.Core.BatchQuery<TResult>!
 NextORM.Core.BatchBuilder.Raw(string! sql) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchBuilder.Raw(string! sql, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> NextORM.Core.BatchBuilder!
 NextORM.Core.BatchBuilder.ToSql() -> string!
 NextORM.Core.BatchBuilder.Truncate<TEntity>(NextORM.Core.TruncateBuilder<TEntity>! truncate) -> NextORM.Core.BatchBuilder!
 NextORM.Core.BatchBuilder.Update<T, TValue>(NextORM.Core.BatchTableVariable<T>! variable, System.Linq.Expressions.Expression<System.Func<T, TValue>!>! column, TValue value, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate) -> NextORM.Core.BatchBuilder!
@@ -6134,6 +6135,7 @@ NextORM.Core.VariantTemporaryBatch.CreateView<TEntity>(string! logicalName, Next
 NextORM.Core.VariantTemporaryBatch.Drop(string! logicalName) -> void
 NextORM.Core.VariantTemporaryBatch.From<TEntity>() -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.VariantTemporaryBatch.Raw(string! sql) -> void
+NextORM.Core.VariantTemporaryBatch.Raw(string! sql, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> void
 NextORM.Core.VariantTemporaryBatch.Read<TEntity, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection) -> void
 NextORM.Core.VariantTemporaryBatch.ReadNested<TEntity, TIntermediate, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TIntermediate>!>! innerProjection, System.Linq.Expressions.Expression<System.Func<TIntermediate, TResult>!>! outerProjection) -> void
 NextORM.Core.VariantTemporaryBatch.Update<TEntity, TValue>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, TValue value, System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>! predicate) -> void
