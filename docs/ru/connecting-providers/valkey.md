@@ -43,6 +43,37 @@ GLIDE до 16 на клиент, включая команды, ожидание
 Примеры маппинга и поиска, правила работы с числами и ограничения
 постраничной выборки см. в разделе [Запросы к индексу Valkey](../guide/38-valkey-reader.md).
 
+## Регистрация провайдера
+
+Зарегистрируйте провайдер на `DataContextBuilder` через `UseValkey`: передайте подключённый
+клиент GLIDE для одного узла и признак владения им. Это та же пара «клиент + владение», которую
+принимает прямой конструктор `ValkeyDataContext(client, ownsClient)`:
+
+```csharp
+using NextORM.Core;
+using NextORM.Valkey;
+using Valkey.Glide;
+
+var builder = new DataContextBuilder().UseValkey(client, ownsClient: false);
+using var ctx = builder.CreateDataContext();   // ValkeyDataContext поверх зарегистрированного клиента
+```
+
+При внедрении зависимостей зарегистрируйте `services.AddNextOrmContext(builder => builder.UseValkey(client, ownsClient: false))`
+и получайте `IDataContext` из области видимости. Прямое создание контекста остаётся доступно и не изменяется.
+
+Параметры построителя для контекста Valkey:
+
+| Параметр | Поведение |
+| --- | --- |
+| Фабрика логгеров (`UseLoggerFactory`), логирование чувствительных данных (`LogSensitiveData`), кэш запросов (`UseQueryCache`) | **Применяется** — снимок попадает в созданный контекст. |
+| Перехватчики и политики доступа к сущностям (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Отклоняется** — создание завершается `InvalidOperationException`; у read-only провайдера Search нет SQL-конвейера и жизненного цикла соединения, которые можно перехватывать. |
+| Тайм-аут команды (`UseCommandTimeout`) | **Отклоняется** — задайте тайм-ауты запросов и на стороне сервера в клиенте GLIDE. |
+| Соглашение об именовании, кавычки идентификаторов, регистр ключевых слов SQL, многострочный батч-SQL (`UseNamingConvention`, `UseQuotedIdentifiers`, `UseKeywordCase`, `UseMultilineBatchSql`) | **Отклоняется** — маппинги Valkey явно называют поля индекса; SQL не рендерится. |
+| Нестандартный режим eager-load, собственные провайдеры метаданных/вариантов, топологии маршрутизации, шардинг | **Отклоняется** — не поддерживается этим контекстом. |
+
+Никакой настроенный параметр не теряется молча: отклонённый параметр завершает создание контекста
+и называет параметр. Параметры, оставленные по умолчанию, никогда не блокируют регистрацию.
+
 ## Поддерживаемые фичи
 
 В [реестре фич по провайдерам](../features/provider-registry.md) суффикс `VALKEY`
@@ -88,6 +119,7 @@ GLIDE до 16 на клиент, включая команды, ожидание
 | --- | --- | --- |
 | <a id="dcx-001-valkey"></a>[`DCX-001-VALKEY`](#dcx-001-valkey) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
 | <a id="dcx-002-valkey"></a>[`DCX-002-VALKEY`](#dcx-002-valkey) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-valkey"></a>[`DCX-003-VALKEY`](#dcx-003-valkey) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](#регистрация-провайдера) |
 
 ### Сопоставление данных
 

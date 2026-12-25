@@ -14,6 +14,30 @@ using NextORM.Core;
 services.AddNextOrmContext<InMemoryDataContext>();
 ```
 
+Или зарегистрируйте провайдер на `DataContextBuilder` (`DCX-003-MEM`):
+
+```csharp
+using NextORM.Core;
+
+var builder = new DataContextBuilder().UseInMemoryContext();
+using var ctx = (InMemoryDataContext)builder.CreateDataContext();
+```
+
+Прямое создание контекста через `new InMemoryDataContext()` остаётся доступно и не изменяется.
+
+Параметры построителя для контекста in-memory:
+
+| Параметр | Поведение |
+| --- | --- |
+| Фабрика логгеров (`UseLoggerFactory`), логирование чувствительных данных (`LogSensitiveData`), кэш запросов (`UseQueryCache`) | **Применяется** — снимок попадает в созданный контекст. |
+| Перехватчики и политики доступа к сущностям (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Отклоняется** — создание завершается `InvalidOperationException`; контекст in-memory вычисляет деревья выражений внутри процесса и не открывает жизненный цикл команды или соединения, который можно перехватывать. |
+| Тайм-аут команды (`UseCommandTimeout`) | **Отклоняется** — команды для тайм-аута нет. |
+| Соглашение об именовании, кавычки идентификаторов, регистр ключевых слов SQL, многострочный батч-SQL (`UseNamingConvention`, `UseQuotedIdentifiers`, `UseKeywordCase`, `UseMultilineBatchSql`) | **Отклоняется** — SQL не рендерится; данные адресуются типом CLR-сущности. |
+| Нестандартный режим eager-load, собственные провайдеры метаданных/вариантов, топологии маршрутизации, шардинг | **Отклоняется** — не поддерживается этим контекстом. |
+
+Никакой настроенный параметр не теряется молча: отклонённый параметр завершает создание контекста
+и называет параметр. Параметры, оставленные по умолчанию, никогда не блокируют регистрацию.
+
 Чтобы выполнить запрос, добавьте данные в контекст:
 
 ```csharp
@@ -229,6 +253,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 | --- | --- | --- |
 | <a id="dcx-001-mem"></a>[`DCX-001-MEM`](#dcx-001-mem) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
 | <a id="dcx-002-mem"></a>[`DCX-002-MEM`](#dcx-002-mem) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-mem"></a>[`DCX-003-MEM`](#dcx-003-mem) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация и использование](#регистрация-и-использование) |
 
 ### Сопоставление данных
 

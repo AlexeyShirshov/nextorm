@@ -42,6 +42,38 @@ Use process memory limits if the endpoint or its data isn't under your control.
 See [Query a Valkey index](../guide/38-valkey-reader.md) for mapping and search
 examples, numeric semantics, and paging restrictions.
 
+## Register the provider
+
+<a id="dcx-003-valkey-registration"></a>
+Register the provider on a `DataContextBuilder` with `UseValkey`, passing the connected
+standalone GLIDE client and whether the created context owns it. This is the same client and
+ownership pair the direct `ValkeyDataContext(client, ownsClient)` constructor takes:
+
+```csharp
+using NextORM.Core;
+using NextORM.Valkey;
+using Valkey.Glide;
+
+var builder = new DataContextBuilder().UseValkey(client, ownsClient: false);
+using var ctx = builder.CreateDataContext();   // ValkeyDataContext over the registered client
+```
+
+With dependency injection, register `services.AddNextOrmContext(builder => builder.UseValkey(client, ownsClient: false))`
+and resolve `IDataContext` from the scope. Direct construction remains available and unchanged.
+
+Builder options for the Valkey context:
+
+| Option | Behavior |
+| --- | --- |
+| Logger factory (`UseLoggerFactory`), sensitive-data logging (`LogSensitiveData`), query cache (`UseQueryCache`) | **Applied** — snapshotted onto the created context. |
+| Interceptors and entity access policies (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Refused** — creation throws `InvalidOperationException`; the read-only Search provider has no SQL or connection pipeline to intercept. |
+| Command timeout (`UseCommandTimeout`) | **Refused** — set request and server-side query timeouts on the GLIDE client instead. |
+| Naming convention, identifier quoting, SQL keyword case, multiline batch SQL (`UseNamingConvention`, `UseQuotedIdentifiers`, `UseKeywordCase`, `UseMultilineBatchSql`) | **Refused** — Valkey mappings name index fields explicitly; no SQL is rendered. |
+| Non-default eager-load mode, custom metadata/variant providers, routing topologies, sharding | **Refused** — not supported by this context. |
+
+No configured option is silently ignored: a refused option fails context creation and names the
+option. Options left at their defaults never block registration.
+
 ## Supported features
 
 In the [provider feature registry](../features/provider-registry.md), `VALKEY` identifies this provider.
@@ -87,6 +119,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 | --- | --- | --- |
 | <a id="dcx-001-valkey"></a>[`DCX-001-VALKEY`](#dcx-001-valkey) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
 | <a id="dcx-002-valkey"></a>[`DCX-002-VALKEY`](#dcx-002-valkey) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-valkey"></a>[`DCX-003-VALKEY`](#dcx-003-valkey) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Register the provider](#register-the-provider) |
 
 ### Data mapping
 
