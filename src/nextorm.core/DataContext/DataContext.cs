@@ -3726,7 +3726,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             throw new InvalidOperationException(
                 $"The result set at index {resultIndex} projects '{spec.Query.ResultType?.Name ?? "unknown"}', not '{typeof(TResult).Name}'.");
 
-        return RowMapperFactory.GetOrBuild<TResult>(query, spec.Sql, GetType(), Logger, MapColumnExpression);
+        var inner = RowMapperFactory.GetOrBuild<TResult>(query, spec.Sql, GetType(), Logger, MapColumnExpression);
+        // #558 observability, same wrapper the planner installs (QueryPlanner.BuildMap): a batch
+        // result set is materialized through this delegate during Execute, and the invocation
+        // counter binds that consumption to the delegate instead of to equal values alone.
+        return RowMaterializerCounters.WrapCounted(inner);
     }
 
     List<TResult> IBatchExecutor.ExecuteBatch<TResult>(BatchPlan plan, Func<IDataRecord, TResult> mapper)

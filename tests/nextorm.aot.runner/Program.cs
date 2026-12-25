@@ -8,8 +8,13 @@ using Microsoft.Data.Sqlite;
 using NextORM.AotScenarios;
 using NextORM.Core;
 using NextORM.Extensions;
+using NextORM.ClickHouse;
+using NextORM.MariaDb;
+using NextORM.MySql;
 using NextORM.Postgres;
 using NextORM.Sqlite;
+using NextORM.SqlServer;
+using Npgsql;
 
 if (args.Length != 1)
 {
@@ -299,6 +304,292 @@ Run("materializer-hit-reuse", () =>
     context.PurgeQueryCache();
     var rows = RunOnce();
     return $"rows=[{rows}];builds={Read("Builds") - builds0};firstBuilds={builds1 - builds0};hits={Read("Hits") - hits0}";
+});
+Run("scalar558-delegate", () =>
+{
+    // #558 B2 C06: addressable NativeAOT scenario for the changed scalar path. The marker counts
+    // planner-delegate invocations (RowMaterializerCounters.Invocations via the same reflection
+    // the materializer-hit-reuse scenario uses) per scalar terminal: under the #558 fix each
+    // non-empty scalar read invokes the plan delegate exactly once, in JIT and NativeAOT alike.
+    long Invocations() => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Invocations", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    var before = Invocations();
+    var scalar = context.From<SimpleEntity>().Where(x => x.Id == 1).Select(x => x.Id).ExecuteScalar();
+    var afterScalar = Invocations();
+    var first = context.From<SimpleEntity>().OrderBy(x => x.Id).Select(x => x.Id).FirstOrDefault();
+    var afterFirst = Invocations();
+    var count = context.From<SimpleEntity>().Where(x => x.Id >= 1).Count();
+    var afterCount = Invocations();
+    var any = context.From<SimpleEntity>().Where(x => x.Id == 1).Any();
+    var afterAny = Invocations();
+    return $"scalar={scalar};scalarInv={afterScalar - before};first={first};firstInv={afterFirst - afterScalar};count={count};countInv={afterCount - afterFirst};any={any};anyInv={afterAny - afterCount}";
+});
+Run("scalar558-async-delegate", () =>
+{
+    // #558 B2 round-1 C06: the async scalar path (ExecuteScalarAsync / FirstOrDefaultAsync)
+    // through the plan delegate, invocation-counted per terminal.
+    long Invocations() => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Invocations", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    var before = Invocations();
+    var scalar = ((QueryCommand<int>)context.From<SimpleEntity>().Where(x => x.Id == 1).Select(x => x.Id))
+        .ExecuteScalarAsync(CancellationToken.None).GetAwaiter().GetResult();
+    var afterScalar = Invocations();
+    var first = ((QueryCommand<int>)context.From<SimpleEntity>().OrderBy(x => x.Id).Select(x => x.Id))
+        .FirstOrDefaultAsync(CancellationToken.None).GetAwaiter().GetResult();
+    var afterFirst = Invocations();
+    var count = context.From<SimpleEntity>().Where(x => x.Id >= 1).CountAsync().GetAwaiter().GetResult();
+    var afterCount = Invocations();
+    return $"scalar={scalar};scalarInv={afterScalar - before};first={first};firstInv={afterFirst - afterScalar};count={count};countInv={afterCount - afterFirst}";
+});
+Run("batch558-mapper", () =>
+{
+    // #558 B2 round-1 C06: batch consumption through the plan delegate (BuildBatchMapper),
+    // prepared and fluent, invocation-counted during Execute/ToList.
+    long Invocations() => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Invocations", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    var prepared = context.CreateBatchBuilder()
+        .Query(db => db.From<SimpleEntity>().Where(x => x.Id >= SqlFunctions.Parameter<int>(0)).OrderBy(x => x.Id).Select(x => x.Id))
+        .Prepare();
+    var beforePrepared = Invocations();
+    var preparedRows = prepared.ToList(3);
+    var afterPrepared = Invocations();
+    var beforeFluent = Invocations();
+    var fluentResult = context.CreateBatchBuilder()
+        .AddQuery(context.From<SimpleEntity>().Where(x => x.Id >= 3).OrderBy(x => x.Id).Select(x => x.Id))
+        .Execute();
+    var afterFluent = Invocations();
+    return $"prepared=[{string.Join(",", preparedRows)}];preparedInv={afterPrepared - beforePrepared};fluent=[{string.Join(",", fluentResult.Read<int>())}];fluentInv={afterFluent - beforeFluent}";
+});
+Run("raw558-scalar-entity", () =>
+{
+    // #558 B3 C13: addressable NativeAOT scenario for the changed raw path. The marker counts
+    // raw mapper builds (reflection over RowMaterializerCounters, same seam as
+    // materializer-hit-reuse): the first scalar and the first entity raw reads each compile
+    // their program in typed preparation, before any row is read.
+    long Builds() => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Builds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!
+        + (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Rebuilds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    var beforeScalar = Builds();
+    int[] ids;
+    using (var scalarResult = context.ExecuteRaw("select id from simple_entity order by id"))
+        ids = scalarResult.Read<int>().ToArray();
+    var afterScalar = Builds();
+    var beforeEntity = Builds();
+    SimpleEntity[] rows;
+    using (var entityResult = context.ExecuteRaw("select id from simple_entity order by id"))
+        rows = entityResult.Read<SimpleEntity>().ToArray();
+    var afterEntity = Builds();
+    return $"ids={string.Join(",", ids)};scalarBuilds={afterScalar - beforeScalar};rows={rows.Length};entityBuilds={afterEntity - beforeEntity}";
+});
+Run("raw558-pg-record", () =>
+{
+    // #558 B3 round-1 C13: PG anonymous ROW + named composite on the changed raw path.
+    var route = Environment.GetEnvironmentVariable("NEXTORM_POSTGRES_CONNECTION");
+    if (string.IsNullOrWhiteSpace(route))
+        return "skipped-no-route";
+    long Builds() => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Builds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!
+        + (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Rebuilds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    using var pg = new PostgresDataContext(route, new DataContextBuilder());
+    var beforeRow = Builds();
+    Tuple<int, string> row;
+    using (var result = pg.ExecuteRaw("select row(7::integer, 'x'::text) as v"))
+        row = result.Read<Tuple<int, string>>()[0];
+    var afterRow = Builds();
+    var beforeRow3 = Builds();
+    Tuple<int, string, int> row3;
+    using (var result = pg.ExecuteRaw("select row(7::integer, 'x'::text, 3::integer) as v"))
+        row3 = result.Read<Tuple<int, string, int>>()[0];
+    var afterRow3 = Builds();
+    var beforeRow4 = Builds();
+    Tuple<int, string, int, bool> row4;
+    using (var result = pg.ExecuteRaw("select row(7::integer, 'x'::text, 3::integer, true::boolean) as v"))
+        row4 = result.Read<Tuple<int, string, int, bool>>()[0];
+    var afterRow4 = Builds();
+    var beforeRow5 = Builds();
+    Tuple<int, string, int, bool, long> row5;
+    using (var result = pg.ExecuteRaw("select row(7::integer, 'x'::text, 3::integer, true::boolean, 4000000000::bigint) as v"))
+        row5 = result.Read<Tuple<int, string, int, bool, long>>()[0];
+    var afterRow5 = Builds();
+    var beforeRow6 = Builds();
+    Tuple<int, string, int, bool, long, decimal> row6;
+    using (var result = pg.ExecuteRaw("select row(7::integer, 'x'::text, 3::integer, true::boolean, 4000000000::bigint, 2.5::numeric) as v"))
+        row6 = result.Read<Tuple<int, string, int, bool, long, decimal>>()[0];
+    var afterRow6 = Builds();
+    var beforeRow7 = Builds();
+    Tuple<int, string, int, bool, long, decimal, Guid> row7;
+    using (var result = pg.ExecuteRaw("select row(7::integer, 'x'::text, 3::integer, true::boolean, 4000000000::bigint, 2.5::numeric, '11111111-2222-3333-4444-555555555555'::uuid) as v"))
+        row7 = result.Read<Tuple<int, string, int, bool, long, decimal, Guid>>()[0];
+    var afterRow7 = Builds();
+    var beforeRow1 = Builds();
+    Tuple<int> row1;
+    using (var result = pg.ExecuteRaw("select row(7::integer) as v"))
+        row1 = result.Read<Tuple<int>>()[0];
+    var afterRow1 = Builds();
+    // Named composite registration (NpgsqlDataSourceBuilder.MapComposite) is
+    // RequiresDynamicCode (IL3050 error at publish) and therefore not reachable in a
+    // NativeAOT binary by construction; that configuration is N/A native (see handoff).
+    return $"row={row.Item1},{row.Item2};rowBuilds={afterRow - beforeRow};row3={row3.Item1},{row3.Item2},{row3.Item3};row3Builds={afterRow3 - beforeRow3};row4={row4.Item1},{row4.Item2},{row4.Item3},{row4.Item4};row4Builds={afterRow4 - beforeRow4};row5={row5.Item1},{row5.Item2},{row5.Item3},{row5.Item4},{row5.Item5};row5Builds={afterRow5 - beforeRow5};row6={row6.Item1},{row6.Item2},{row6.Item3},{row6.Item4},{row6.Item5},{row6.Item6.ToString(System.Globalization.CultureInfo.InvariantCulture)};row6Builds={afterRow6 - beforeRow6};row7={row7.Item1},{row7.Item2},{row7.Item3},{row7.Item4},{row7.Item5},{row7.Item6.ToString(System.Globalization.CultureInfo.InvariantCulture)},{row7.Item7};row7Builds={afterRow7 - beforeRow7};row1={row1.Item1};row1Builds={afterRow1 - beforeRow1}";
+});
+Run("raw558-lazy-cursor", () =>
+{
+    // #558 B3 round-1 C13: lazy ReadAsync and async cursor consumption on the changed raw path.
+    long Builds() => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Builds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!
+        + (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Rebuilds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    var beforeLazy = Builds();
+    var lazyIds = new List<int>();
+    using (var result = context.ExecuteRaw("select id from simple_entity order by id"))
+    {
+        var lazyEnumerator = result.ReadAsync<int>().GetAsyncEnumerator();
+        try
+        {
+            while (lazyEnumerator.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+                lazyIds.Add(lazyEnumerator.Current);
+        }
+        finally
+        {
+            lazyEnumerator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+    var afterLazy = Builds();
+    var beforeCursor = Builds();
+    var cursorIds = new List<int>();
+    using (var result = context.ExecuteRaw("select id from simple_entity order by id"))
+    {
+        foreach (var set in result)
+        {
+            var cursorEnumerator = set.ReadAsync<int>().GetAsyncEnumerator();
+            try
+            {
+                while (cursorEnumerator.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+                    cursorIds.Add(cursorEnumerator.Current);
+            }
+            finally
+            {
+                cursorEnumerator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+        }
+    }
+    var afterCursor = Builds();
+    return $"lazy=[{string.Join(",", lazyIds)}];lazyBuilds={afterLazy - beforeLazy};cursor=[{string.Join(",", cursorIds)}];cursorBuilds={afterCursor - beforeCursor}";
+});
+Run("raw558-char-scalar", () =>
+{
+    // Round 12: char scalar through the compiled program (SQLite runner context).
+    long Invocations() => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Invocations", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    using (var s1 = context.ExecuteRaw("drop table if exists b558rawn_char")) { }
+    using (var s2 = context.ExecuteRaw("create table b558rawn_char (id integer primary key, code text)")) { }
+    using (var s3 = context.ExecuteRaw("insert into b558rawn_char (id, code) values (1, 'x'), (2, 'y')")) { }
+    var before = Invocations();
+    var first = context.From<Raw558CharRow>().OrderBy(x => x.Id).Select(x => x.Code).First();
+    var after = Invocations();
+    return $"char={first};invocations={after - before}";
+});
+Run("raw558-mssql", () =>
+{
+    // Round-8 task 2: env-gated native probe of the changed raw path on SQL Server.
+    var route = Environment.GetEnvironmentVariable("NEXTORM_SQLSERVER_CONNECTION");
+    if (string.IsNullOrWhiteSpace(route))
+        return "skipped-no-route";
+    long Builds() => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Builds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!
+        + (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Rebuilds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    using var ms = new SqlServerDataContext(route, new DataContextBuilder());
+    using (var s1 = ms.ExecuteRaw("if object_id('b558rawn_ms') is not null drop table b558rawn_ms")) { }
+    using (var s2 = ms.ExecuteRaw("create table b558rawn_ms (id int primary key, value int, name nvarchar(100))")) { }
+    using (var s3 = ms.ExecuteRaw("insert into b558rawn_ms (id, value, name) values (1, 10, 'a'), (2, 20, null), (3, 30, 'c')")) { }
+    var beforeScalar = Builds();
+    int[] ids;
+    using (var result = ms.ExecuteRaw("select id from b558rawn_ms order by id"))
+        ids = result.Read<int>().ToArray();
+    var afterScalar = Builds();
+    var beforeEntity = Builds();
+    Raw558MsRow[] rows;
+    using (var result = ms.ExecuteRaw("select id, name from b558rawn_ms order by id"))
+        rows = result.Read<Raw558MsRow>().ToArray();
+    var afterEntity = Builds();
+    return $"ids={string.Join(",", ids)};scalarBuilds={afterScalar - beforeScalar};rows={rows.Length};entityBuilds={afterEntity - beforeEntity}";
+});
+Run("raw558-mysql", () =>
+{
+    var route = Environment.GetEnvironmentVariable("NEXTORM_MYSQL_CONNECTION");
+    if (string.IsNullOrWhiteSpace(route))
+        return "skipped-no-route";
+    long Builds() => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Builds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!
+        + (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Rebuilds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    using var my = new MySqlDataContext(route, new DataContextBuilder());
+    using (var s1 = my.ExecuteRaw("drop table if exists b558rawn_my")) { }
+    using (var s2 = my.ExecuteRaw("create table b558rawn_my (id int primary key, value int, name text)")) { }
+    using (var s3 = my.ExecuteRaw("insert into b558rawn_my (id, value, name) values (1, 10, 'a'), (2, 20, null), (3, 30, 'c')")) { }
+    var beforeScalar = Builds();
+    int[] ids;
+    using (var result = my.ExecuteRaw("select id from b558rawn_my order by id"))
+        ids = result.Read<int>().ToArray();
+    var afterScalar = Builds();
+    var beforeEntity = Builds();
+    Raw558MyRow[] rows;
+    using (var result = my.ExecuteRaw("select id, name from b558rawn_my order by id"))
+        rows = result.Read<Raw558MyRow>().ToArray();
+    var afterEntity = Builds();
+    return $"ids={string.Join(",", ids)};scalarBuilds={afterScalar - beforeScalar};rows={rows.Length};entityBuilds={afterEntity - beforeEntity}";
+});
+Run("raw558-mariadb", () =>
+{
+    var route = Environment.GetEnvironmentVariable("NEXTORM_MARIADB_CONNECTION");
+    if (string.IsNullOrWhiteSpace(route))
+        return "skipped-no-route";
+    long Builds() => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Builds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!
+        + (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Rebuilds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    using var maria = new MariaDbDataContext(route, new DataContextBuilder());
+    using (var s1 = maria.ExecuteRaw("drop table if exists b558rawn_maria")) { }
+    using (var s2 = maria.ExecuteRaw("create table b558rawn_maria (id int primary key, value int, name text)")) { }
+    using (var s3 = maria.ExecuteRaw("insert into b558rawn_maria (id, value, name) values (1, 10, 'a'), (2, 20, null), (3, 30, 'c')")) { }
+    var beforeScalar = Builds();
+    int[] ids;
+    using (var result = maria.ExecuteRaw("select id from b558rawn_maria order by id"))
+        ids = result.Read<int>().ToArray();
+    var afterScalar = Builds();
+    var beforeEntity = Builds();
+    Raw558MariaRow[] rows;
+    using (var result = maria.ExecuteRaw("select id, name from b558rawn_maria order by id"))
+        rows = result.Read<Raw558MariaRow>().ToArray();
+    var afterEntity = Builds();
+    return $"ids={string.Join(",", ids)};scalarBuilds={afterScalar - beforeScalar};rows={rows.Length};entityBuilds={afterEntity - beforeEntity}";
+});
+Run("raw558-clickhouse", () =>
+{
+    var route = Environment.GetEnvironmentVariable("NEXTORM_CLICKHOUSE_CONNECTION");
+    if (string.IsNullOrWhiteSpace(route))
+        return "skipped-no-route";
+    long Builds() => (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Builds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!
+        + (long)typeof(Parameter).Assembly.GetType("NextORM.Core.RowMaterializerCounters")!
+        .GetField("Rebuilds", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+    using var ch = new ClickHouseDataContext(route, new DataContextBuilder());
+    using (var s1 = ch.ExecuteRaw("drop table if exists b558rawn_ch")) { }
+    using (var s2 = ch.ExecuteRaw("create table b558rawn_ch (id Int32, value Int32, name Nullable(String)) engine = Memory")) { }
+    using (var s3 = ch.ExecuteRaw("insert into b558rawn_ch (id, value, name) values (1, 10, 'a'), (2, 20, null), (3, 30, 'c')")) { }
+    var beforeScalar = Builds();
+    int[] ids;
+    using (var result = ch.ExecuteRaw("select id from b558rawn_ch order by id"))
+        ids = result.Read<int>().ToArray();
+    var afterScalar = Builds();
+    var beforeEntity = Builds();
+    Raw558ChRow[] rows;
+    using (var result = ch.ExecuteRaw("select id, name from b558rawn_ch order by id"))
+        rows = result.Read<Raw558ChRow>().ToArray();
+    var afterEntity = Builds();
+    return $"ids={string.Join(",", ids)};scalarBuilds={afterScalar - beforeScalar};rows={rows.Length};entityBuilds={afterEntity - beforeEntity}";
 });
 try
 {
@@ -1233,6 +1524,67 @@ public sealed class SimpleEntity
     [Key]
     [Column("id")]
     public int Id { get; set; }
+}
+
+public sealed class Raw558Pt
+{
+    public int A { get; set; }
+    public string? B { get; set; }
+}
+
+[Table("b558rawn_char")]
+public sealed class Raw558CharRow
+{
+    [Key]
+    [Column("id")]
+    public int Id { get; set; }
+
+    [Column("code")]
+    public char Code { get; set; }
+}
+
+[Table("b558rawn_ms")]
+public sealed class Raw558MsRow
+{
+    [Key]
+    [Column("id")]
+    public int Id { get; set; }
+
+    [Column("name")]
+    public string? Name { get; set; }
+}
+
+[Table("b558rawn_my")]
+public sealed class Raw558MyRow
+{
+    [Key]
+    [Column("id")]
+    public int Id { get; set; }
+
+    [Column("name")]
+    public string? Name { get; set; }
+}
+
+[Table("b558rawn_maria")]
+public sealed class Raw558MariaRow
+{
+    [Key]
+    [Column("id")]
+    public int Id { get; set; }
+
+    [Column("name")]
+    public string? Name { get; set; }
+}
+
+[Table("b558rawn_ch")]
+public sealed class Raw558ChRow
+{
+    [Key]
+    [Column("id")]
+    public int Id { get; set; }
+
+    [Column("name")]
+    public string? Name { get; set; }
 }
 
 [Table("b557_aot_row")]

@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Data;
+using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
 
@@ -17,6 +19,34 @@ internal static class RowMaterializerCounters
     internal static long Builds;
     internal static long Hits;
     internal static long Rebuilds;
+
+    /// <summary>
+    /// Number of times a plan row materializer delegate built through the planner was invoked
+    /// (#558): incremented by the counting wrapper the planner installs around every delegate it
+    /// hands to a prepared command, so a read slice can be bound to the delegate actually being
+    /// called per row rather than to its compilation alone.
+    /// </summary>
+    internal static long Invocations;
+
+    internal static void RecordInvocation() => Interlocked.Increment(ref Invocations);
+
+    private static readonly ConditionalWeakTable<Delegate, Delegate> CountedWrappers = new();
+
+    /// <summary>
+    /// Returns the invocation-counting wrapper for <paramref name="inner"/>, memoized per inner
+    /// delegate instance so a cache hit that re-resolves the same compiled delegate yields the
+    /// same wrapper instance (delegate identity on hits is part of the existing contract).
+    /// </summary>
+    internal static Func<IDataRecord, TResult> WrapCounted<TResult>(Func<IDataRecord, TResult> inner)
+        => (Func<IDataRecord, TResult>)CountedWrappers.GetValue(inner, static key =>
+        {
+            var typed = (Func<IDataRecord, TResult>)key;
+            return new Func<IDataRecord, TResult>(record =>
+            {
+                RecordInvocation();
+                return typed(record);
+            });
+        });
 
     internal static void RecordBuild(object key)
     {

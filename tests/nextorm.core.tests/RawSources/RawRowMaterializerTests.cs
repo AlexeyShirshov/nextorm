@@ -214,13 +214,13 @@ public class RawRowMaterializerTests
         // the PostgreSQL path reports the unregistered-composite guard rather than silently mapping a
         // wrong shape. The fact — not the probe exception shape — is what classifies the column.
         var probeFailure = RecordReader.MetadataFailure();
-        var actProbe = () => RawMapperFactory.GetOrBuild<NamedComposite>(ctx, probeFailure);
+        var actProbe = () => Build<NamedComposite>(ctx, probeFailure);
         actProbe.Should().Throw<NotSupportedException>()
             .Which.Message.Should().StartWith("PostgreSQL raw-row materialization is not supported: ");
 
         // A real driver/connection error from the same probe is not swallowed.
         var driverError = RecordReader.MetadataDriverError();
-        var actDriver = () => RawMapperFactory.GetOrBuild<NamedComposite>(ctx, driverError);
+        var actDriver = () => Build<NamedComposite>(ctx, driverError);
         actDriver.Should().Throw<TestDbException>();
     }
 
@@ -233,7 +233,7 @@ public class RawRowMaterializerTests
         var reader = RecordReader.MetadataInvalidOperation();
         using var ctx = new TestContext();
 
-        var act = () => RawMapperFactory.GetOrBuild<NamedComposite>(ctx, reader);
+        var act = () => Build<NamedComposite>(ctx, reader);
 
         act.Should().Throw<InvalidOperationException>()
             .Which.Should().NotBeOfType<ObjectDisposedException>();
@@ -381,7 +381,7 @@ public class RawRowMaterializerTests
         var reader = RecordReader.Composite(throwOnFieldType: true);
         using var ctx = new NonPostgresContext();
 
-        var act = () => RawMapperFactory.GetOrBuild<NamedComposite>(ctx, reader);
+        var act = () => Build<NamedComposite>(ctx, reader);
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("None of the result-set columns*",
@@ -429,7 +429,7 @@ public class RawRowMaterializerTests
             ["app.custom_enumerable"], [typeof(CustomEnumerableComposite)], [composite], composites: [true]);
         using var ctx = new TestContext();
 
-        var mapper = RawMapperFactory.GetOrBuild<CustomEnumerableComposite>(ctx, reader);
+        var mapper = Build<CustomEnumerableComposite>(ctx, reader);
 
         mapper(reader).Should().BeSameAs(composite, "an IEnumerable composite is a genuine named composite");
     }
@@ -445,7 +445,7 @@ public class RawRowMaterializerTests
         var reader = RecordReader.UnresolvableNonCompositeAndScalar();
         using var ctx = new TestContext();
 
-        var act = () => RawMapperFactory.GetOrBuild<NamedComposite>(ctx, reader);
+        var act = () => Build<NamedComposite>(ctx, reader);
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("None of the result-set columns*")
@@ -461,7 +461,7 @@ public class RawRowMaterializerTests
         var reader = RecordReader.Multi(["app.named_composite"], [null], [42]);
         using var ctx = new TestContext();
 
-        var act = () => RawMapperFactory.GetOrBuild<NamedComposite>(ctx, reader);
+        var act = () => Build<NamedComposite>(ctx, reader);
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("None of the result-set columns*")
@@ -477,7 +477,7 @@ public class RawRowMaterializerTests
         var reader = new RecordReader(["app.named_composite"], [null], [42]) { ThrowOnDataTypeName = true };
         using var ctx = new TestContext();
 
-        var act = () => RawMapperFactory.GetOrBuild<NamedComposite>(ctx, reader);
+        var act = () => Build<NamedComposite>(ctx, reader);
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("None of the result-set columns*")
@@ -496,7 +496,7 @@ public class RawRowMaterializerTests
             composites: [false, false]);
         using var ctx = new TestContext();
 
-        var act = () => RawMapperFactory.GetOrBuild<NamedComposite>(ctx, reader);
+        var act = () => Build<NamedComposite>(ctx, reader);
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("None of the result-set columns*")
@@ -511,7 +511,7 @@ public class RawRowMaterializerTests
             ["-.-", "int4"], [null, typeof(int)], [new object(), 5], composites: [false, false]);
         using var ctx = new TestContext();
 
-        var act = () => RawMapperFactory.GetOrBuild<NamedComposite>(ctx, reader);
+        var act = () => Build<NamedComposite>(ctx, reader);
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("None of the result-set columns*")
@@ -530,7 +530,7 @@ public class RawRowMaterializerTests
             composites: [true, false]);
         using var ctx = new TestContext();
 
-        var act = () => RawMapperFactory.GetOrBuild<NamedComposite>(ctx, reader);
+        var act = () => Build<NamedComposite>(ctx, reader);
 
         act.Should().Throw<NotSupportedException>()
             .Which.Message.Should().StartWith("PostgreSQL raw-row materialization is not supported: ")
@@ -548,7 +548,7 @@ public class RawRowMaterializerTests
             composites: [false, true]);
         using var ctx = new TestContext();
 
-        var act = () => RawMapperFactory.GetOrBuild<NamedComposite>(ctx, reader);
+        var act = () => Build<NamedComposite>(ctx, reader);
 
         act.Should().Throw<NotSupportedException>()
             .Which.Message.Should().StartWith("PostgreSQL raw-row materialization is not supported: ")
@@ -565,7 +565,7 @@ public class RawRowMaterializerTests
             composites: [true]) { ReadCount = 3 };
         using var ctx = new TestContext();
 
-        var mapper = RawMapperFactory.GetOrBuild<Tuple<int, string>>(ctx, reader);
+        var mapper = Build<Tuple<int, string>>(ctx, reader);
         var classificationsAfterBuild = ctx.CompositeProbeCount;
         classificationsAfterBuild.Should().BeGreaterThan(0, "mapper preparation must consult the predicate");
 
@@ -593,7 +593,7 @@ public class RawRowMaterializerTests
         var reader = new RecordReader(["record"], [typeof(object[])], [new object?[] { 1, "a" }]) { ReadCount = 0 };
         using var ctx = new TestContext();
 
-        var mapper = RawMapperFactory.GetOrBuild<Tuple<int, string>>(ctx, reader);
+        var mapper = Build<Tuple<int, string>>(ctx, reader);
 
         var rows = new List<Tuple<int, string>>();
         while (reader.Read())
@@ -612,7 +612,7 @@ public class RawRowMaterializerTests
         var reader = RecordReader.Multi(["app.struct_composite"], [typeof(StructComposite)], [composite], composites: [true]);
         using var ctx = new TestContext();
 
-        var mapper = RawMapperFactory.GetOrBuild<StructComposite?>(ctx, reader);
+        var mapper = Build<StructComposite?>(ctx, reader);
 
         mapper(reader).Should().Be(composite);
     }
@@ -640,7 +640,7 @@ public class RawRowMaterializerTests
         var reader = RecordReader.MetadataDisposed();
         using var ctx = new TestContext();
 
-        var act = () => RawMapperFactory.GetOrBuild<NamedComposite>(ctx, reader);
+        var act = () => Build<NamedComposite>(ctx, reader);
 
         act.Should().Throw<ObjectDisposedException>();
     }
@@ -652,7 +652,7 @@ public class RawRowMaterializerTests
         // read must let it propagate unwrapped, consistent with the metadata probes.
         var reader = RecordReader.NamedCompositeDisposed();
         using var ctx = new TestContext();
-        var mapper = RawMapperFactory.GetOrBuild<NamedComposite>(ctx, reader);
+        var mapper = Build<NamedComposite>(ctx, reader);
 
         var act = () => mapper(reader);
 
@@ -694,9 +694,9 @@ public class RawRowMaterializerTests
         // Actual cache separation through the real key construction: the same result type read as an
         // anonymous record and as a caller-registered named composite must not alias.
         using var ctx = new TestContext();
-        var anonymous = RawMapperFactory.GetOrBuild<Tuple<int, string>>(
+        var anonymous = Build<Tuple<int, string>>(
             ctx, RecordReader.Record(values: [new object?[] { 1, "a" }]));
-        var composite = RawMapperFactory.GetOrBuild<Tuple<int, string>>(
+        var composite = Build<Tuple<int, string>>(
             ctx, RecordReader.Multi(["app.pt_composite"], [typeof(Tuple<int, string>)], [Tuple.Create(1, "a")], composites: [true]));
 
         composite.Should().NotBeSameAs(
@@ -709,8 +709,8 @@ public class RawRowMaterializerTests
         var reader = RecordReader.Record(values: [new object?[] { 1, "a" }]);
         using var ctx = new TestContext();
 
-        var first = RawMapperFactory.GetOrBuild<Tuple<int, string>>(ctx, reader);
-        var second = RawMapperFactory.GetOrBuild<Tuple<int, string>>(ctx, reader);
+        var first = Build<Tuple<int, string>>(ctx, reader);
+        var second = Build<Tuple<int, string>>(ctx, reader);
 
         second.Should().BeSameAs(first, "the raw record mapper is cached by record shape, not rebuilt");
     }
@@ -727,10 +727,10 @@ public class RawRowMaterializerTests
         var readerLong = RecordReader.Record(values: [new object?[] { 1L, "a" }]);
         var readerArity3 = RecordReader.Record(values: [new object?[] { 1, "a", 2 }]);
 
-        var mapperInt = RawMapperFactory.GetOrBuild<Tuple<int, string>>(ctx, readerInt);
-        var mapperIntAgain = RawMapperFactory.GetOrBuild<Tuple<int, string>>(ctx, readerIntAgain);
-        var mapperLong = RawMapperFactory.GetOrBuild<Tuple<long, string>>(ctx, readerLong);
-        var mapperArity3 = RawMapperFactory.GetOrBuild<Tuple<int, string, int>>(ctx, readerArity3);
+        var mapperInt = Build<Tuple<int, string>>(ctx, readerInt);
+        var mapperIntAgain = Build<Tuple<int, string>>(ctx, readerIntAgain);
+        var mapperLong = Build<Tuple<long, string>>(ctx, readerLong);
+        var mapperArity3 = Build<Tuple<int, string, int>>(ctx, readerArity3);
 
         mapperIntAgain.Should().BeSameAs(mapperInt, "the same record shape reuses one cache entry");
         mapperLong.Should().NotBeSameAs(mapperInt, "a distinct item type is a distinct cache entry");
@@ -739,10 +739,15 @@ public class RawRowMaterializerTests
 
     // ---------------------------------------------------------------- helpers
 
+    // B3: capture the untyped shape at the fake reader's positioning, then prepare from it —
+    // the same call sequence the product now uses (shape first, typed preparation, then read).
+    private static Func<System.Data.IDataRecord, T> Build<T>(DataContext ctx, System.Data.Common.DbDataReader reader)
+        => RawMapperFactory.GetOrBuild<T>(ctx, RawMapperFactory.CaptureShape(reader, ctx.RawRowColumnsSupported), reader, false);
+
     private static T Map<T>(RecordReader reader)
     {
         using var ctx = new TestContext();
-        return RawMapperFactory.GetOrBuild<T>(ctx, reader)(reader);
+        return Build<T>(ctx, reader)(reader);
     }
 
     private static void AssertAnonymousTuple<T>(object?[] values, T expected)
@@ -766,7 +771,8 @@ public class RawRowMaterializerTests
             .MakeGenericMethod(resultType);
         try
         {
-            method.Invoke(null, [ctx, reader]);
+            var shape = RawMapperFactory.CaptureShape(reader, ctx.RawRowColumnsSupported);
+            method.Invoke(null, [ctx, shape, reader, false]);
             return null;
         }
         catch (TargetInvocationException ex)

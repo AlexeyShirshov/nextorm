@@ -1108,9 +1108,107 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     /// warm execution path allocates nothing for the choice between the typed and boxed mapper.
     /// </summary>
     private Func<IDataRecord, TRow> BuildMap<TRow>(QueryCommand queryCommand, string? sql, bool streaming, bool boxed, Type? boxedResultType)
-        => boxed
+    {
+        var inner = boxed
             ? (Func<IDataRecord, TRow>)(object)RowMapperFactory.GetOrBuildBoxed(queryCommand, boxedResultType!, sql, _contextType, _logger, _mapColumn, streaming)
             : GetMapCached<TRow>(queryCommand, sql, streaming);
+        // #558 observability: every delegate the planner publishes is wrapped (memoized per inner
+        // delegate, so hit identity is preserved) so a read can be bound to this delegate being
+        // invoked per row (RowMaterializerCounters.Invocations), which is what distinguishes
+        // "the plan program materialized the result" from a bypass that merely reuses the same
+        // values. The wrapper changes no result.
+        return RowMaterializerCounters.WrapCounted(inner);
+    }
+
+    private static readonly System.Reflection.MethodInfo CharScalarMI =
+        typeof(QueryPlanner).GetMethod(nameof(ConvertCharScalar), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    private static readonly System.Reflection.MethodInfo CharGetValueMI =
+        typeof(System.Data.IDataRecord).GetMethod(nameof(System.Data.IDataRecord.GetValue))!;
+
+    private Func<IDataRecord, TRow>? BuildScalarMap<TRow>(QueryCommand queryCommand, string? sql, bool boxed, Type? boxedResultType, bool allowCharFallback)
+    {
+        try
+        {
+            return BuildMap<TRow>(queryCommand, sql, false, boxed, boxedResultType);
+        }
+        catch (NotSupportedException) when (allowCharFallback && IsCharScalar<TRow>(boxed, boxedResultType)
+            && queryCommand.OneColumn && queryCommand.SelectList is { Length: 1 } selectList)
+        {
+            // #558 corrective: a char scalar terminal must produce its value through the
+            // compiled program, not the map-less scalar fallback. Only the scalar route
+            // (SingleRow && OneColumn) is widened; list/entity char shapes keep refusing
+            // at preparation exactly as before.
+            var inner = boxed
+                ? (Func<IDataRecord, TRow>)(object)RowMapperFactory.GetOrBuildBoxed(
+                    queryCommand, boxedResultType!, sql, _contextType, _logger, BuildCharColumnExpression, streaming: false)
+                : RowMapperFactory.GetOrBuild<TRow>(sql ?? string.Empty, _contextType, selectList, oneColumn: true, BuildCharColumnExpression);
+            return RowMaterializerCounters.WrapCounted(inner);
+        }
+        catch (NotSupportedException)
+        {
+            // Only SingleRow scalar shapes keep the legacy map-less path; every other
+            // shape (list/stream preparations) keeps refusing at preparation.
+            if (!queryCommand.SingleRow || !queryCommand.OneColumn)
+                throw;
+
+            return null;
+        }
+    }
+
+    private static bool IsCharScalar<TRow>(bool boxed, Type? boxedResultType)
+    {
+        var effective = boxed ? boxedResultType : typeof(TRow);
+        return effective == typeof(char) || effective == typeof(char?);
+    }
+
+    private static readonly System.Reflection.MethodInfo CharIsDBNullMI =
+        typeof(System.Data.IDataRecord).GetMethod(nameof(System.Data.IDataRecord.IsDBNull))!;
+
+    private static Expression BuildCharColumnExpression(SelectExpression column, Expression record)
+    {
+        // Mirror MapColumn's null handling (RowMapperFactory): nullable columns yield null,
+        // DefaultOnNull scalar terminals (*OrDefault) yield default, otherwise the raw
+        // getter throws InvalidOperationException on DBNull — exactly what the map-less
+        // scalar fallback produced for First/FirstOrDefault over a NULL char.
+        var targetType = column.PropertyType;
+        var underlying = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        Expression value = Expression.Convert(
+            Expression.Call(
+                CharScalarMI,
+                Expression.Call(record, CharGetValueMI, Expression.Constant(column.Index))),
+            underlying);
+        if (column.Nullable)
+        {
+            return Expression.Condition(
+                Expression.Call(record, CharIsDBNullMI, Expression.Constant(column.Index)),
+                Expression.Constant(null, targetType),
+                value.Type == targetType ? value : Expression.Convert(value, targetType));
+        }
+
+        if (column.DefaultOnNull)
+        {
+            return Expression.Condition(
+                Expression.Call(record, CharIsDBNullMI, Expression.Constant(column.Index)),
+                Expression.Default(targetType),
+                value);
+        }
+
+        return value;
+    }
+
+    // Scalar-only char conversion with fallback-identical semantics: a NULL reaching
+    // here (unguarded non-nullable column) throws InvalidOperationException like the
+    // reader getters do; every other value goes through Convert.ChangeType exactly as
+    // the map-less ConvertScalar fallthrough did, so empty/multi-character strings
+    // keep their FormatException unwrapped.
+    private static object? ConvertCharScalar(object? value)
+    {
+        if (value is null or DBNull)
+            throw new InvalidOperationException();
+
+        return value is char c ? c : Convert.ChangeType(value, typeof(char));
+    }
 
     private IPreparedQueryCommand<TRow> GetPreparedQueryCommandCore<TRow>(
         QueryCommand queryCommand,
@@ -1346,11 +1444,21 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
             // A streaming row projection needs a compiled mapper (it materializes the row, including
             // the streaming column); the single-column LOB terminals keep the map-less path below.
+            // #558: a SingleRow one-column plan also carries its compiled materializer, so the
+            // scalar terminals (ExecuteScalar, cardinality terminals, Count/Any aggregates) read
+            // their result through the plan program instead of the map-less scalar conversion.
+            // DocumentMode and sequential-access (single-column LOB) plans keep the map-less path.
+            // A SingleRow shape whose single column the reader accessor cannot materialize (for
+            // example a refused TimeOnly) keeps the map-less path: the scalar branch then owns
+            // the conversion/refusal exactly as before this change. Char scalar shapes are the
+            // exception handled inside BuildScalarMap (program-built), #558 corrective.
             Func<IDataRecord, TRow>? map = streamingRows
                 ? BuildMap<TRow>(queryCommand, sql, true, boxed, boxedResultType)
-                : queryCommand.DocumentMode || sequentialAccess || (queryCommand.SingleRow && queryCommand.OneColumn)
+                : queryCommand.DocumentMode || sequentialAccess
                     ? null
-                    : BuildMap<TRow>(queryCommand, sql, false, boxed, boxedResultType);
+                    : BuildScalarMap<TRow>(queryCommand, sql, boxed, boxedResultType,
+                        allowCharFallback: queryCommand.SingleRow
+                            || (!terminalOwnsPreparation && !createEnumerator && !streamingRowsRequested));
 
             var publish = storeInCache && queryCommand.Cache;
             var convertedProjection = publish && queryCommand.SelectList is { } columns

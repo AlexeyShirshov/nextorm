@@ -1210,38 +1210,94 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         ThrowIfTimeOnlyProjectionRefused<TResult>();
 
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
-        return ExecuteScalarCompiled(compiledQuery, @params, boundValues, throwIfNull, allowDatabaseNull, accessGrant);
+        return ExecuteScalarCompiled(compiledQuery, GetInvocationMapper(preparedQueryCommand, compiledQuery), @params, boundValues, throwIfNull, allowDatabaseNull, accessGrant);
     }
 
     private TResult? ExecuteScalarCompiled<TResult>(DbPreparedQueryCommand<TResult> compiledQuery,
+        Func<IDataRecord, TResult>? mapper,
         ReadOnlySpan<object?> @params, object?[]? boundValues, bool throwIfNull, bool allowDatabaseNull,
         EntityAccessRequirements.Grant? accessGrant = null)
     {
         ThrowIfTimeOnlyProjectionRefused<TResult>();
-        object? r;
-        if (compiledQuery.PendingBatch is { } batch)
+        if (compiledQuery.PendingBatch is not { } pendingBatch)
         {
-            r = _batchRunner.RunScalar(batch, BatchManager(batch, accessGrant));
+            // #558: a scalar read whose plan carries its compiled materializer forms its result
+            // through that delegate; the map-less conversion below remains only for plans that
+            // legitimately carry no mapper (DocumentMode / sequential-access single-column).
+            if (mapper is not null)
+                return ExecuteScalarWithMapper(compiledQuery, mapper, @params, boundValues, throwIfNull, allowDatabaseNull, accessGrant);
         }
         else
         {
-            var lease = AcquireLease(compiledQuery, @params, boundValues, accessGrant);
-            try
-            {
-                r = RunScalar(lease.Command);
-            }
-            catch
-            {
-                lease.Fail();
-                throw;
-            }
-            finally
-            {
-                lease.Dispose();
-            }
+            return ResolveScalar<TResult>(_batchRunner.RunScalar(pendingBatch, BatchManager(pendingBatch, accessGrant)), throwIfNull, allowDatabaseNull);
+        }
+
+        object? r;
+        var lease = AcquireLease(compiledQuery, @params, boundValues, accessGrant);
+        try
+        {
+            r = RunScalar(lease.Command);
+        }
+        catch
+        {
+            lease.Fail();
+            throw;
+        }
+        finally
+        {
+            lease.Dispose();
         }
 
         return ResolveScalar<TResult>(r, throwIfNull, allowDatabaseNull);
+    }
+
+    // Reads the single scalar value through the plan's compiled materializer (#558). The terminal
+    // null policy stays at this boundary: a missing row is throw/default by throwIfNull, and a
+    // SQL NULL the delegate cannot read (a non-nullable column without a default-on-null guard)
+    // resolves through the same policy ResolveScalar applied to a raw DBNull.
+    private TResult? ExecuteScalarWithMapper<TResult>(DbPreparedQueryCommand<TResult> compiledQuery,
+        Func<IDataRecord, TResult> mapper, ReadOnlySpan<object?> @params, object?[]? boundValues,
+        bool throwIfNull, bool allowDatabaseNull, EntityAccessRequirements.Grant? accessGrant)
+    {
+        var lease = AcquireLease(compiledQuery, @params, boundValues, accessGrant);
+        try
+        {
+            var reader = RunReader(lease.Command, compiledQuery.Behavior);
+            using (reader)
+            {
+                if (!reader.Read())
+                    return ResolveScalarNull<TResult>(throwIfNull);
+
+                try
+                {
+                    return mapper(reader);
+                }
+                catch (InvalidOperationException) when (reader.IsDBNull(0))
+                {
+                    return ResolveScalarNull<TResult>(throwIfNull, allowDatabaseNull);
+                }
+            }
+        }
+        catch
+        {
+            lease.Fail();
+            throw;
+        }
+        finally
+        {
+            lease.Dispose();
+        }
+    }
+
+    private static TResult? ResolveScalarNull<TResult>(bool throwIfNull, bool allowDatabaseNull = false)
+    {
+        if (allowDatabaseNull && default(TResult) is null)
+            return default;
+
+        if (throwIfNull)
+            throw new InvalidOperationException();
+
+        return default;
     }
 
     public Task<TResult?> ExecuteScalar<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, bool throwIfNull, CancellationToken cancellationToken)
@@ -1258,42 +1314,83 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         CheckDisposed();
         ThrowIfTimeOnlyProjectionRefused<TResult>();
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
-        return await ExecuteScalarCompiledAsync(compiledQuery, @params, boundValues, throwIfNull, allowDatabaseNull, cancellationToken).ConfigureAwait(false);
+        return await ExecuteScalarCompiledAsync(compiledQuery, GetInvocationMapper(preparedQueryCommand, compiledQuery), @params, boundValues, throwIfNull, allowDatabaseNull, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<TResult?> ExecuteScalarCompiledAsync<TResult>(DbPreparedQueryCommand<TResult> compiledQuery,
+        Func<IDataRecord, TResult>? mapper,
         object[]? @params, object?[]? boundValues, bool throwIfNull, bool allowDatabaseNull,
         CancellationToken cancellationToken)
     {
         ThrowIfTimeOnlyProjectionRefused<TResult>();
-        object? r;
         if (compiledQuery.PendingBatch is { } batch)
         {
-            r = await _batchRunner.RunScalarAsync(batch, cancellationToken, BatchManager(batch)).ConfigureAwait(false);
+            var batchValue = await _batchRunner.RunScalarAsync(batch, cancellationToken, BatchManager(batch)).ConfigureAwait(false);
+            return ResolveScalar<TResult>(batchValue, throwIfNull, allowDatabaseNull);
         }
-        else
+
+        if (mapper is not null)
+            return await ExecuteScalarWithMapperAsync(compiledQuery, mapper, @params, boundValues, throwIfNull, allowDatabaseNull, cancellationToken).ConfigureAwait(false);
+
+        object? r;
+        var lease = await AcquireLeaseAsync(compiledQuery, @params, cancellationToken, boundValues).ConfigureAwait(false);
+        try
         {
-            var lease = await AcquireLeaseAsync(compiledQuery, @params, cancellationToken, boundValues).ConfigureAwait(false);
-            try
-            {
-                r = await RunScalarAsync(lease.Command, cancellationToken).ConfigureAwait(false);
-                // A scalar value read from an already-buffered provider response can complete
-                // synchronously without observing a cancellation requested while the call was
-                // in flight; surface it instead of returning the value.
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-            catch
-            {
-                lease.Fail();
-                throw;
-            }
-            finally
-            {
-                lease.Dispose();
-            }
+            r = await RunScalarAsync(lease.Command, cancellationToken).ConfigureAwait(false);
+            // A scalar value read from an already-buffered provider response can complete
+            // synchronously without observing a cancellation requested while the call was
+            // in flight; surface it instead of returning the value.
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch
+        {
+            lease.Fail();
+            throw;
+        }
+        finally
+        {
+            lease.Dispose();
         }
 
         return ResolveScalar<TResult>(r, throwIfNull, allowDatabaseNull);
+    }
+
+    // Async twin of ExecuteScalarWithMapper: the result is formed by the plan's compiled
+    // materializer, and a cancellation requested while the call was in flight is surfaced
+    // instead of returning the buffered value (the #557 started-cancellation scalar rule).
+    private async Task<TResult?> ExecuteScalarWithMapperAsync<TResult>(DbPreparedQueryCommand<TResult> compiledQuery,
+        Func<IDataRecord, TResult> mapper, object[]? @params, object?[]? boundValues,
+        bool throwIfNull, bool allowDatabaseNull, CancellationToken cancellationToken)
+    {
+        var lease = await AcquireLeaseAsync(compiledQuery, @params, cancellationToken, boundValues).ConfigureAwait(false);
+        try
+        {
+            var reader = await RunReaderAsync(lease.Command, compiledQuery.Behavior, cancellationToken).ConfigureAwait(false);
+            using (reader)
+            {
+                if (!reader.Read())
+                    return ResolveScalarNull<TResult>(throwIfNull);
+
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    return mapper(reader);
+                }
+                catch (InvalidOperationException) when (reader.IsDBNull(0))
+                {
+                    return ResolveScalarNull<TResult>(throwIfNull, allowDatabaseNull);
+                }
+            }
+        }
+        catch
+        {
+            lease.Fail();
+            throw;
+        }
+        finally
+        {
+            lease.Dispose();
+        }
     }
 
     [Conditional("DEBUG")]
@@ -1315,7 +1412,19 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             using (reader)
             {
                 if (reader.Read())
-                    return mapper(reader);
+                {
+                    try
+                    {
+                        return mapper(reader);
+                    }
+                    catch (InvalidOperationException) when (!throwWhenEmpty
+                        && typeof(TResult) == typeof(char) && reader.IsDBNull(0))
+                    {
+                        // #558 corrective: preserve the char scalar fallback's
+                        // FirstOrDefault-on-NULL outcome (default) on the program path.
+                        return default!;
+                    }
+                }
 
                 if (throwWhenEmpty)
                     throw new InvalidOperationException();
@@ -1344,7 +1453,17 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             using (reader)
             {
                 if (reader.Read())
-                    return mapper(reader);
+                {
+                    try
+                    {
+                        return mapper(reader);
+                    }
+                    catch (InvalidOperationException) when (!throwWhenEmpty
+                        && typeof(TResult) == typeof(char) && reader.IsDBNull(0))
+                    {
+                        return default!;
+                    }
+                }
 
                 if (throwWhenEmpty)
                     throw new InvalidOperationException();
@@ -1379,7 +1498,16 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
                     if (hasResult)
                         throw new InvalidOperationException();
 
-                    result = mapper(reader);
+                    try
+                    {
+                        result = mapper(reader);
+                    }
+                    catch (InvalidOperationException) when (!throwWhenEmpty
+                        && typeof(TResult) == typeof(char) && reader.IsDBNull(0))
+                    {
+                        result = default;
+                    }
+
                     hasResult = true;
                 }
 
@@ -1416,7 +1544,16 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
                     if (hasResult)
                         throw new InvalidOperationException();
 
-                    result = mapper(reader);
+                    try
+                    {
+                        result = mapper(reader);
+                    }
+                    catch (InvalidOperationException) when (!throwWhenEmpty
+                        && typeof(TResult) == typeof(char) && reader.IsDBNull(0))
+                    {
+                        result = default;
+                    }
+
                     hasResult = true;
                 }
 
@@ -1470,7 +1607,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         // Scalar mode: no row mapper was compiled, read the value directly.
         var mapper = GetInvocationMapper(preparedQueryCommand, compiledQuery);
         if (mapper is null)
-            return ExecuteScalarCompiled(compiledQuery, @params, boundValues, throwIfNull: true, allowDatabaseNull: true, accessGrant)!;
+            return ExecuteScalarCompiled(compiledQuery, mapper: null, @params, boundValues, throwIfNull: true, allowDatabaseNull: true, accessGrant)!;
 
         if (compiledQuery.PendingBatch is { } batch)
         {
@@ -1493,7 +1630,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         // Scalar mode: no row mapper was compiled, read the value directly.
         var mapper = GetInvocationMapper(preparedQueryCommand, compiledQuery);
         if (mapper is null)
-            return (await ExecuteScalarCompiledAsync(compiledQuery, @params, boundValues, throwIfNull: true, allowDatabaseNull: true, cancellationToken).ConfigureAwait(false))!;
+            return (await ExecuteScalarCompiledAsync(compiledQuery, mapper: null, @params, boundValues, throwIfNull: true, allowDatabaseNull: true, cancellationToken).ConfigureAwait(false))!;
 
         if (compiledQuery.PendingBatch is { } batch)
         {
@@ -1516,7 +1653,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         // Scalar mode: no row mapper was compiled, read the value directly.
         var mapper = GetInvocationMapper(preparedQueryCommand, compiledQuery);
         if (mapper is null)
-            return ExecuteScalarCompiled(compiledQuery, @params, boundValues, throwIfNull: false, allowDatabaseNull: false);
+            return ExecuteScalarCompiled(compiledQuery, mapper: null, @params, boundValues, throwIfNull: false, allowDatabaseNull: false);
 
         if (compiledQuery.PendingBatch is { } batch)
         {
@@ -1536,7 +1673,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         // Scalar mode: no row mapper was compiled, read the value directly.
         var mapper = GetInvocationMapper(preparedQueryCommand, compiledQuery);
         if (mapper is null)
-            return await ExecuteScalarCompiledAsync(compiledQuery, @params, boundValues, throwIfNull: false, allowDatabaseNull: false, cancellationToken).ConfigureAwait(false);
+            return await ExecuteScalarCompiledAsync(compiledQuery, mapper: null, @params, boundValues, throwIfNull: false, allowDatabaseNull: false, cancellationToken).ConfigureAwait(false);
 
         if (compiledQuery.PendingBatch is { } batch)
         {

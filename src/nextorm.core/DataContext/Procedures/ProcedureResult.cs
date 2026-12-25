@@ -34,12 +34,23 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
     private bool _currentCursorConsumed;
     private IReadOnlyList<ProcedureOutputParameter>? _outputs;
     private object? _returnValue;
+    private RawResultSetShape? _currentShape;
+
+    /// <summary>
+    /// Internal uncached state for typed preparation (#558 B3): when set, the typed program is
+    /// prepared without reading from or publishing to the reusable raw mapper cache.
+    /// </summary>
+    internal bool BypassRawMapperCache { get; set; }
 
     internal ProcedureResult(DataContext context, CommandReaderOwner owner)
     {
         _context = context;
         _owner = owner;
+        _currentShape = CaptureCurrentShape(owner.Reader);
     }
+
+    private RawResultSetShape? CaptureCurrentShape(DbDataReader reader)
+        => reader.FieldCount == 0 ? null : RawMapperFactory.CaptureShape(reader, _context.RawRowColumnsSupported);
 
     /// <summary>
     /// The output and input/output parameters of the command, snapshotted when first accessed
@@ -144,7 +155,7 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
         // Advance the cursor before mapping/building the mapper: a mapping failure must not make the
         // next Read re-read this set (the reader is already positioned past it).
         _resultSetIndex++;
-        var mapper = RawMapperFactory.GetOrBuild<T>(_context, reader);
+        var mapper = RawMapperFactory.GetOrBuild<T>(_context, _currentShape!, reader, BypassRawMapperCache);
 
         var list = new List<T>();
         while (reader.Read())
@@ -178,7 +189,7 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
         var reader = await MoveToNextResultSetAsync(cancellationToken).ConfigureAwait(false);
         // See Read<T>: advance the cursor before mapping so a mapping failure cannot re-read this set.
         _resultSetIndex++;
-        var mapper = RawMapperFactory.GetOrBuild<T>(_context, reader);
+        var mapper = RawMapperFactory.GetOrBuild<T>(_context, _currentShape!, reader, BypassRawMapperCache);
 
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             yield return mapper(reader);
@@ -214,6 +225,12 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
         if (_resultSetIndex < 0)
         {
             ResultSetNavigator.AdvanceToResultSet(reader);
+            if (reader.FieldCount == 0)
+                throw NoMoreResultSets();
+
+            // The opening already positioned (and captured) the first column-bearing set;
+            // capture here only when that opening shape was absent (zero-field first set).
+            _currentShape ??= CaptureCurrentShape(reader);
         }
         else
         {
@@ -221,10 +238,11 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
                 throw NoMoreResultSets();
 
             ResultSetNavigator.AdvanceToResultSet(reader);
-        }
+            if (reader.FieldCount == 0)
+                throw NoMoreResultSets();
 
-        if (reader.FieldCount == 0)
-            throw NoMoreResultSets();
+            _currentShape = CaptureCurrentShape(reader);
+        }
 
         return reader;
     }
@@ -236,6 +254,10 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
         if (_resultSetIndex < 0)
         {
             await ResultSetNavigator.AdvanceToResultSetAsync(reader, cancellationToken).ConfigureAwait(false);
+            if (reader.FieldCount == 0)
+                throw NoMoreResultSets();
+
+            _currentShape ??= CaptureCurrentShape(reader);
         }
         else
         {
@@ -243,10 +265,11 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
                 throw NoMoreResultSets();
 
             await ResultSetNavigator.AdvanceToResultSetAsync(reader, cancellationToken).ConfigureAwait(false);
-        }
+            if (reader.FieldCount == 0)
+                throw NoMoreResultSets();
 
-        if (reader.FieldCount == 0)
-            throw NoMoreResultSets();
+            _currentShape = CaptureCurrentShape(reader);
+        }
 
         return reader;
     }
@@ -305,17 +328,19 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
             if (reader.FieldCount == 0)
                 yield break;
 
+            _currentShape ??= CaptureCurrentShape(reader);
             var index = 0;
             while (true)
             {
                 _resultSetIndex = index;
                 _currentCursorConsumed = false;
-                yield return new ResultSet(this, index, SnapshotColumns(reader));
+                yield return new ResultSet(this, index, _currentShape!.Names);
 
                 InvalidateCurrentCursor();
                 if (!ResultSetNavigator.MoveToNextResultSet(reader))
                     yield break;
 
+                _currentShape = CaptureCurrentShape(reader);
                 index++;
             }
         }
@@ -344,17 +369,19 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
             if (reader.FieldCount == 0)
                 yield break;
 
+            _currentShape ??= CaptureCurrentShape(reader);
             var index = 0;
             while (true)
             {
                 _resultSetIndex = index;
                 _currentCursorConsumed = false;
-                yield return new ResultSet(this, index, SnapshotColumns(reader));
+                yield return new ResultSet(this, index, _currentShape!.Names);
 
                 InvalidateCurrentCursor();
                 if (!await ResultSetNavigator.MoveToNextResultSetAsync(reader, cancellationToken).ConfigureAwait(false))
                     yield break;
 
+                _currentShape = CaptureCurrentShape(reader);
                 index++;
             }
         }
@@ -370,7 +397,7 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
         var reader = BeginCursorRead(cursor);
         // Advance the cursor before mapping/building the mapper, mirroring Read<T>: a mapping failure
         // must not make the set re-readable.
-        var mapper = RawMapperFactory.GetOrBuild<T>(_context, reader);
+        var mapper = RawMapperFactory.GetOrBuild<T>(_context, _currentShape!, reader, BypassRawMapperCache);
 
         var list = new List<T>();
         while (reader.Read())
@@ -383,7 +410,7 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
     {
         var reader = BeginCursorRead(cursor);
         // See ReadCurrentSet<T>: consume the set before building the mapper.
-        var mapper = RawMapperFactory.GetOrBuild<T>(_context, reader);
+        var mapper = RawMapperFactory.GetOrBuild<T>(_context, _currentShape!, reader, BypassRawMapperCache);
 
         // The cursor is spent from BeginCursorRead on (the consumed flag stays set until the outer
         // traversal advances), so a stale copy cannot re-read the set. Deliberately do NOT invalidate
@@ -416,15 +443,6 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
 
         _currentCursorConsumed = true;
         return _owner.Reader;
-    }
-
-    private static string[] SnapshotColumns(DbDataReader reader)
-    {
-        var names = new string[reader.FieldCount];
-        for (var i = 0; i < names.Length; i++)
-            names[i] = reader.GetName(i);
-
-        return names;
     }
 
     private void InvalidateCurrentCursor()

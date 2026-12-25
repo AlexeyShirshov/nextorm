@@ -41,15 +41,46 @@ namespace NextORM.Core;
 /// snapshotted. Do not mutate a mapping or use a stateful convention while raw mappers are cached.
 /// </para>
 /// </remarks>
+/// <summary>
+/// The untyped shape of one raw result set, captured at opening/positioning (#558 B3): ordered
+/// column names plus, when record detection may run, the captured data-type names and CLR field
+/// types. Metadata-rejection exceptions from the probes are stored as null verdicts (exactly the
+/// classification the live probes applied); any other exception is stored and rethrown at typed
+/// preparation, preserving the baseline error timing relative to the first row read.
+/// </summary>
+internal sealed class RawResultSetShape
+{
+    public required string[] Names { get; init; }
+    public string?[] DataTypeNames { get; init; } = [];
+    public Exception?[] DataTypeNameFaults { get; init; } = [];
+    public Type?[] FieldTypes { get; init; } = [];
+    public Exception?[] FieldTypeFaults { get; init; } = [];
+}
+
 internal static class RawMapperFactory
 {
     private static readonly MethodInfo IsDBNullMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.IsDBNull))!;
     private static readonly MethodInfo GetValueMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetValue))!;
     private static readonly MethodInfo ConvertToMI = typeof(RawValueConverter)
         .GetMethod(nameof(RawValueConverter.ConvertTo), BindingFlags.NonPublic | BindingFlags.Static)!;
-    private static readonly MethodInfo ConvertFieldMI = typeof(RawRowValue).GetMethod(nameof(RawRowValue.ConvertField))!;
+    private static readonly MethodInfo ConvertFieldUntypedMI = typeof(RawRowValue).GetMethod(nameof(RawRowValue.ConvertFieldUntyped))!;
     private static readonly MethodInfo ValidateRecordMI = typeof(RawRowValue).GetMethod(nameof(RawRowValue.ValidateRecord))!;
     private static readonly MethodInfo ReadNamedCompositeMI = typeof(RawRowValue).GetMethod(nameof(RawRowValue.ReadNamedComposite))!;
+
+    // Round-9 rooting probes: statically known open tuple definitions (arities 1-7 are the
+    // supported anonymous ROW shapes). Enumerating their constructors here roots the open
+    // constructor metadata in trimming/NativeAOT publishing so the closed lookup in
+    // MapAnonymousTupleColumn also succeeds for instantiations the caller never constructs.
+    private static readonly ConstructorInfo[][] TupleCtorProbes =
+    [
+        typeof(Tuple<>).GetConstructors(),
+        typeof(Tuple<,>).GetConstructors(),
+        typeof(Tuple<,,>).GetConstructors(),
+        typeof(Tuple<,,,>).GetConstructors(),
+        typeof(Tuple<,,,,>).GetConstructors(),
+        typeof(Tuple<,,,,,>).GetConstructors(),
+        typeof(Tuple<,,,,,,>).GetConstructors(),
+    ];
 
     // Raw projections start from the entity metadata, not from the shared DataContextCache.SelectListCache:
     // that cache is reserved for LINQ/plan-cached projections, whose entries carry the prepared aliases
@@ -61,15 +92,73 @@ internal static class RawMapperFactory
     internal static void Clear() => RawSelectListCache.Clear();
 
     /// <summary>
+    /// Captures the untyped shape of the reader's current result set at opening/positioning:
+    /// ordered column names always; data-type names and field types only when record detection
+    /// may run (<paramref name="captureRecordMetadata"/> mirrors the provider predicate gate).
+    /// Metadata-rejection probe failures become null verdicts; every other exception is stored
+    /// and rethrown by the typed preparation, preserving baseline error timing.
+    /// </summary>
+    internal static RawResultSetShape CaptureShape(DbDataReader reader, bool captureRecordMetadata)
+    {
+        var count = reader.FieldCount;
+        var names = new string[count];
+        for (var i = 0; i < count; i++)
+            names[i] = reader.GetName(i);
+
+        var shape = new RawResultSetShape
+        {
+            Names = names,
+            DataTypeNames = new string?[count],
+            DataTypeNameFaults = new Exception?[count],
+            FieldTypes = new Type?[count],
+            FieldTypeFaults = new Exception?[count],
+        };
+        if (!captureRecordMetadata)
+            return shape;
+
+        for (var i = 0; i < count; i++)
+        {
+            try
+            {
+                shape.DataTypeNames[i] = reader.GetDataTypeName(i);
+            }
+            catch (Exception ex) when (IsMetadataRejection(ex))
+            {
+            }
+            catch (Exception ex)
+            {
+                shape.DataTypeNameFaults[i] = ex;
+            }
+
+            try
+            {
+                shape.FieldTypes[i] = reader.GetFieldType(i);
+            }
+            catch (Exception ex) when (IsMetadataRejection(ex))
+            {
+            }
+            catch (Exception ex)
+            {
+                shape.FieldTypeFaults[i] = ex;
+            }
+        }
+
+        return shape;
+    }
+
+    /// <summary>
     /// Returns the compiled mapper for the current result set of <paramref name="reader"/>. Mappers are
     /// cached by result shape (reader column names + type), never by SQL text, so arbitrary raw statements
     /// do not grow the cache. See <see cref="RowMapperFactory.GetOrBuildRaw{TResult}"/>.
     /// </summary>
     /// <typeparam name="T">The scalar or mapped-entity result type.</typeparam>
     /// <param name="context">The context supplying the provider type, naming convention and column mapping.</param>
-    /// <param name="reader">The reader positioned on the result set whose columns drive the shape.</param>
+    /// <param name="shape">The untyped shape captured at opening/positioning of the current set.</param>
+    /// <param name="reader">The reader positioned on the result set (provider predicates only).</param>
+    /// <param name="bypassCache">When true, neither reads from nor publishes to the raw mapper cache.</param>
     /// <returns>A compiled mapper from a data record to <typeparamref name="T"/>.</returns>
-    internal static Func<IDataRecord, T> GetOrBuild<T>(DataContext context, DbDataReader reader)
+    internal static Func<IDataRecord, T> GetOrBuild<T>(
+        DataContext context, RawResultSetShape shape, DbDataReader reader, bool bypassCache)
     {
         var resultType = typeof(T);
         var providerType = context.GetType();
@@ -83,11 +172,12 @@ internal static class RawMapperFactory
                 columns: string.Empty,
                 namingConventionType: null,
                 buildSelectList: () => [new SelectExpression(resultType) { Index = 0 }],
-                mapColumn: MapScalarColumn);
+                mapColumn: MapScalarColumn,
+                bypassCache: bypassCache);
         }
 
         if (context.RawRowColumnsSupported
-            && TryGetRawRowShape(context, reader, resultType, out var rawRowKind, out var guardReason))
+            && TryGetRawRowShape(context, shape, reader, resultType, out var rawRowKind, out var guardReason))
         {
             if (guardReason is not null)
                 throw UnsupportedRawRow(guardReason);
@@ -103,7 +193,8 @@ internal static class RawMapperFactory
                     recordKind: rawRowKind,
                     recordSignature: BuildRecordSignature(resultType),
                     buildSelectList: () => [new SelectExpression(resultType) { Index = 0 }],
-                    mapColumn: MapAnonymousTupleColumn),
+                    mapColumn: MapAnonymousTupleColumn,
+                    bypassCache: bypassCache),
                 RawRowKind.NamedComposite => RowMapperFactory.GetOrBuildRaw<T>(
                     providerType,
                     resultType,
@@ -113,7 +204,8 @@ internal static class RawMapperFactory
                     recordKind: rawRowKind,
                     recordSignature: null,
                     buildSelectList: () => [new SelectExpression(resultType) { Index = 0 }],
-                    mapColumn: MapNamedCompositeColumn),
+                    mapColumn: MapNamedCompositeColumn,
+                    bypassCache: bypassCache),
                 _ => throw UnsupportedRawRow("unknown raw-row shape"),
             };
         }
@@ -129,10 +221,11 @@ internal static class RawMapperFactory
             providerType,
             resultType,
             oneColumn: false,
-            columns: BuildColumnsKey(reader),
+            columns: BuildColumnsKey(shape),
             namingConventionType: context.NamingConvention?.GetType(),
-            buildSelectList: () => BuildEntitySelectList(context, reader, resultType, entityMeta),
-            mapColumn: context.MapColumnExpression);
+            buildSelectList: () => BuildEntitySelectList(context, shape, reader, resultType, entityMeta),
+            mapColumn: context.MapColumnExpression,
+            bypassCache: bypassCache);
     }
 
     // The single-record-column key discriminator; the record shape itself is carried by ResultType
@@ -147,24 +240,24 @@ internal static class RawMapperFactory
     /// <see cref="NotSupportedException"/>. Returns <see langword="false"/> for every ordinary
     /// scalar/entity result set, whose behaviour is unchanged.
     /// </summary>
-    private static bool TryGetRawRowShape(DataContext context, DbDataReader reader, Type resultType, out RawRowKind kind, out string? guardReason)
+    private static bool TryGetRawRowShape(DataContext context, RawResultSetShape shape, DbDataReader reader, Type resultType, out RawRowKind kind, out string? guardReason)
     {
         kind = RawRowKind.None;
         guardReason = null;
 
-        if (reader.FieldCount == 0)
+        if (shape.Names.Length == 0)
             return false;
 
         // Only PostgreSQL surfaces an anonymous record column under the data type name "record"; a
         // ClickHouse Tuple(...) column keeps its own data type name and is left to the existing route.
         var recordColumns = 0;
-        for (var i = 0; i < reader.FieldCount; i++)
+        for (var i = 0; i < shape.Names.Length; i++)
         {
-            if (IsAnonymousRecordColumn(reader, i))
+            if (IsAnonymousRecordColumn(shape, i))
                 recordColumns++;
         }
 
-        if (recordColumns > 0 && (recordColumns != 1 || reader.FieldCount != 1))
+        if (recordColumns > 0 && (recordColumns != 1 || shape.Names.Length != 1))
         {
             guardReason = "multiple record columns or a record column mixed with scalar columns are not supported";
             return true;
@@ -179,7 +272,7 @@ internal static class RawMapperFactory
         // Nullable when building the accessor).
         var effectiveResultType = Nullable.GetUnderlyingType(resultType) ?? resultType;
 
-        if (reader.FieldCount == 1 && recordColumns == 1)
+        if (shape.Names.Length == 1 && recordColumns == 1)
         {
             if (isTuple)
             {
@@ -208,7 +301,7 @@ internal static class RawMapperFactory
             return false;
         }
 
-        if (reader.FieldCount != 1)
+        if (shape.Names.Length != 1)
         {
             // A named composite column is not reported under the anonymous "record" data type, so it is
             // not counted above. A composite mixed with scalar columns (S12) must guard, not fall through
@@ -217,9 +310,9 @@ internal static class RawMapperFactory
             // columns are scalar or provider structs such as ranges) from being affected.
             if (!IsScalarType(resultType))
             {
-                for (var i = 0; i < reader.FieldCount; i++)
+                for (var i = 0; i < shape.Names.Length; i++)
                 {
-                    if (TryGetFieldType(reader, i, out var columnType) && columnType == effectiveResultType)
+                    if (TryGetFieldType(shape, i, out var columnType) && columnType == effectiveResultType)
                     {
                         guardReason = "multiple record columns or a record column mixed with scalar columns are not supported";
                         return true;
@@ -236,7 +329,7 @@ internal static class RawMapperFactory
         // enough: array covariance lets a text[]/int[] column satisfy a declared array type, and a
         // provider struct/dictionary can share the declared type, so those would be routed to the typed
         // composite accessor and silently accepted instead of taking the ordinary scalar/entity path.
-        if (TryGetFieldType(reader, 0, out var fieldType))
+        if (TryGetFieldType(shape, 0, out var fieldType))
         {
             if (fieldType == effectiveResultType && IsGenuineNamedComposite(context, reader, 0, effectiveResultType))
             {
@@ -266,38 +359,35 @@ internal static class RawMapperFactory
         return false;
     }
 
-    private static bool IsAnonymousRecordColumn(DbDataReader reader, int index)
+    private static bool IsAnonymousRecordColumn(RawResultSetShape shape, int index)
     {
-        try
-        {
-            return string.Equals(reader.GetDataTypeName(index), "record", StringComparison.Ordinal);
-        }
-        catch (Exception ex) when (IsMetadataRejection(ex))
-        {
-            // A provider whose reader rejects the metadata probe is not a record-column producer. A real
-            // driver/connection error (DbException), cancellation or a disposed reader is not a metadata
-            // verdict and is not swallowed here.
-            return false;
-        }
+        if (shape.DataTypeNameFaults[index] is { } fault)
+            throw fault;
+
+        // A provider whose reader rejects the metadata probe is not a record-column producer. A real
+        // driver/connection error (DbException), cancellation or a disposed reader is not a metadata
+        // verdict and is not swallowed here (it was stored at capture and rethrown above).
+        return string.Equals(shape.DataTypeNames[index], "record", StringComparison.Ordinal);
     }
 
-    private static bool TryGetFieldType(DbDataReader reader, int index, out Type fieldType)
+    private static bool TryGetFieldType(RawResultSetShape shape, int index, out Type fieldType)
     {
-        try
+        if (shape.FieldTypeFaults[index] is { } fault)
+            throw fault;
+
+        if (shape.FieldTypes[index] is { } resolved)
         {
-            fieldType = reader.GetFieldType(index);
+            fieldType = resolved;
             return true;
         }
-        catch (Exception ex) when (IsMetadataRejection(ex))
-        {
-            // The probe could not resolve a CLR type; the caller falls back to the ordinary path and,
-            // where classification is needed, consults the provider's authoritative predicate. The
-            // rejection exception type is deliberately not surfaced: an exception shape is not a
-            // composite signal. A real driver/connection error (DbException), cancellation or a disposed
-            // reader propagates instead of being masked.
-            fieldType = typeof(object);
-            return false;
-        }
+
+        // The probe could not resolve a CLR type; the caller falls back to the ordinary path and,
+        // where classification is needed, consults the provider's authoritative predicate. The
+        // rejection exception type is deliberately not surfaced: an exception shape is not a
+        // composite signal. A real driver/connection error (DbException), cancellation or a disposed
+        // reader propagates instead of being masked (stored fault rethrown above).
+        fieldType = typeof(object);
+        return false;
     }
 
     /// <summary>
@@ -342,12 +432,12 @@ internal static class RawMapperFactory
     /// no-match behaviour. The data type name is used only for the diagnostic. Only consulted when the
     /// entity path already matched no column, so a resolvable-but-unmapped column is still ignored.
     /// </summary>
-    private static bool TryGetUnresolvableCompositeColumn(DataContext context, DbDataReader reader, out string? dataTypeName)
+    private static bool TryGetUnresolvableCompositeColumn(DataContext context, RawResultSetShape shape, DbDataReader reader, out string? dataTypeName)
     {
         dataTypeName = null;
-        for (var i = 0; i < reader.FieldCount; i++)
+        for (var i = 0; i < shape.Names.Length; i++)
         {
-            if (TryGetFieldType(reader, i, out _))
+            if (TryGetFieldType(shape, i, out _))
                 continue;
 
             // ONLY the provider's authoritative predicate identifies a composite. The metadata-probe
@@ -355,15 +445,12 @@ internal static class RawMapperFactory
             if (!context.IsGenuineCompositeRawRowColumn(reader, i))
                 continue;
 
-            string name;
-            try
-            {
-                name = reader.GetDataTypeName(i);
-            }
-            catch (Exception ex) when (IsMetadataRejection(ex))
-            {
+            if (shape.DataTypeNameFaults[i] is { } fault)
+                throw fault;
+
+            var name = shape.DataTypeNames[i];
+            if (name is null)
                 continue;
-            }
 
             if (!string.Equals(name, "record", StringComparison.Ordinal))
             {
@@ -446,16 +533,29 @@ internal static class RawMapperFactory
             Expression.Call(record, GetValueMI, index),
             Expression.Constant(args.Length));
 
+        // Rooting probe for the open tuple definition (library-side, statically known type):
+        // enumerating the open generic constructors roots their reflection metadata so the
+        // closed lookup below also succeeds in a trimmed NativeAOT image, where the closed
+        // instantiation alone does not carry constructor metadata.
+        _ = TupleCtorProbes.Length;
+        _ = tupleType.GetGenericTypeDefinition().GetConstructors();
+
         var ctor = tupleType.GetConstructor(args)
             ?? throw UnsupportedRawRow($"{tupleType.Name} has no public constructor matching its arity");
 
         var items = new Expression[args.Length];
         for (var i = 0; i < items.Length; i++)
         {
-            items[i] = Expression.Call(
-                ConvertFieldMI.MakeGenericMethod(args[i]),
-                Expression.ArrayIndex(values, Expression.Constant(i)),
-                Expression.Constant(i));
+            // Non-generic entry point (like MapScalarColumn): the item type is known only at
+            // run time, so closing ConvertField<T> over it would need a generic instantiation
+            // a NativeAOT image does not carry.
+            items[i] = Expression.Convert(
+                Expression.Call(
+                    ConvertFieldUntypedMI,
+                    Expression.ArrayIndex(values, Expression.Constant(i)),
+                    Expression.Constant(i),
+                    Expression.Constant(args[i], typeof(Type))),
+                args[i]);
         }
 
         return Expression.Condition(
@@ -519,7 +619,7 @@ internal static class RawMapperFactory
             : Expression.Condition(isDbNull, Expression.Constant(null, column.PropertyType), value);
     }
 
-    private static SelectExpression[] BuildEntitySelectList(DataContext context, DbDataReader reader, Type resultType, IEntityMetadata entityMeta)
+    private static SelectExpression[] BuildEntitySelectList(DataContext context, RawResultSetShape shape, DbDataReader reader, Type resultType, IEntityMetadata entityMeta)
     {
         var baseList = GetBaseSelectList(resultType, entityMeta);
         var properties = new Dictionary<PropertyInfo, IPropertyMetadata>();
@@ -529,16 +629,16 @@ internal static class RawMapperFactory
         // matched[c] is the clone bound to base projection slot c (null when unmatched); usedReader
         // ensures a reader column binds at most one slot, matched[c] ensures a slot binds at most once.
         var matched = new SelectExpression?[baseList.Length];
-        var usedReader = new bool[reader.FieldCount];
+        var usedReader = new bool[shape.Names.Length];
 
         // Pass 1: the mapped column name (naming convention applied). This is what makes a property X
         // mapped to column "y" win over a property named Y also present in the reader.
-        for (var i = 0; i < reader.FieldCount; i++)
+        for (var i = 0; i < shape.Names.Length; i++)
         {
             if (usedReader[i])
                 continue;
 
-            var readerName = reader.GetName(i);
+            var readerName = shape.Names[i];
             for (var c = 0; c < baseList.Length; c++)
             {
                 if (matched[c] is not null || !MatchesMappedColumn(baseList[c], properties, context.NamingConvention, readerName))
@@ -552,12 +652,12 @@ internal static class RawMapperFactory
 
         // Pass 2: the CLR property name, only for slots still unmatched. Range slots are excluded (they
         // bind through their declared lower/upper column names in pass 1).
-        for (var i = 0; i < reader.FieldCount; i++)
+        for (var i = 0; i < shape.Names.Length; i++)
         {
             if (usedReader[i])
                 continue;
 
-            var readerName = reader.GetName(i);
+            var readerName = shape.Names[i];
             for (var c = 0; c < baseList.Length; c++)
             {
                 if (matched[c] is not null || !MatchesPropertyName(baseList[c], readerName))
@@ -601,13 +701,13 @@ internal static class RawMapperFactory
             // a positional-record composite surfaces the contracted guard rather than the generic
             // "... requires a public parameterless constructor" message. A resolvable unmapped column is
             // still ignored above, so ordinary entity reads are unaffected.
-            if (context.RawRowColumnsSupported && TryGetUnresolvableCompositeColumn(context, reader, out var compositeName))
+            if (context.RawRowColumnsSupported && TryGetUnresolvableCompositeColumn(context, shape, reader, out var compositeName))
                 throw UnsupportedRawRow($"a named composite column ({compositeName}) mixed with scalar columns is not supported");
 
             EnsureNameMappable(resultType);
 
             throw new InvalidOperationException(
-                $"None of the result-set columns ({DescribeColumns(reader)}) matches a mapped property of {resultType.Name}.");
+                $"None of the result-set columns ({DescribeColumns(shape)}) matches a mapped property of {resultType.Name}.");
         }
 
         EnsureNameMappable(resultType);
@@ -670,33 +770,25 @@ internal static class RawMapperFactory
         RangeColumns = source.RangeColumns,
     };
 
-    private static string BuildColumnsKey(DbDataReader reader)
+    private static string BuildColumnsKey(RawResultSetShape shape)
     {
-        if (reader.FieldCount == 0)
+        if (shape.Names.Length == 0)
             return string.Empty;
 
         // The shape key is the exact ordered reader column names; it is cheap to build and lets a
         // cached mapper be reused for the same shape without touching the metadata/property dictionary.
-        var names = new string[reader.FieldCount];
-        for (var i = 0; i < names.Length; i++)
-            names[i] = reader.GetName(i);
-
-        return string.Join("\u001f", names);
+        return string.Join("\u001f", shape.Names);
     }
 
     private static bool NameEquals(string? a, string? b)
         => a is not null && b is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    private static string DescribeColumns(DbDataReader reader)
+    private static string DescribeColumns(RawResultSetShape shape)
     {
-        if (reader.FieldCount == 0)
+        if (shape.Names.Length == 0)
             return string.Empty;
 
-        var names = new string[reader.FieldCount];
-        for (var i = 0; i < names.Length; i++)
-            names[i] = reader.GetName(i);
-
-        return string.Join(", ", names);
+        return string.Join(", ", shape.Names);
     }
 
     internal static bool IsScalarType(Type type)
@@ -879,6 +971,43 @@ internal static class RawRowValue
             // InvalidOperationException with the inner exception preserved (R194-ERROR). Cancellation and
             // resource-exhaustion signals are not data mismatches and propagate unchanged. The unsupported
             // shape guards are raised before this try, so nothing here is a shape rejection.
+            throw RawMapperFactory.FailedRawRow(
+                $"record field {index} value of type {value.GetType().Name} cannot be converted to {target.Name}",
+                ex);
+        }
+    }
+
+    /// <summary>
+    /// Non-generic twin of <see cref="ConvertField{T}"/> for the compiled mapper: the item type is
+    /// known only at run time, and a NativeAOT image carries no <c>ConvertField&lt;T&gt;</c>
+    /// instantiation for it. Semantics (null contract, nested-ROW guard, R194-ERROR wrap) are identical.
+    /// </summary>
+    /// <param name="value">The raw field value from the driver's record <c>object[]</c> (may be <see langword="null"/>).</param>
+    /// <param name="index">The zero-based field ordinal, used in the error message.</param>
+    /// <param name="target">The declared tuple item type.</param>
+    /// <returns>The converted value boxed, or <see langword="null"/> for a nullable/reference item and a NULL field.</returns>
+    public static object? ConvertFieldUntyped(object? value, int index, Type target)
+    {
+        var nullable = !target.IsValueType || Nullable.GetUnderlyingType(target) is not null;
+
+        if (value is null || value is DBNull)
+        {
+            if (nullable)
+                return null;
+
+            throw RawMapperFactory.FailedRawRow(
+                $"record field {index} is NULL but the declared tuple item type {target.Name} is not nullable");
+        }
+
+        if (value.GetType().IsSZArray && value.GetType().GetElementType() == typeof(object))
+            throw RawMapperFactory.UnsupportedRawRow("nested ROW values are not supported");
+
+        try
+        {
+            return RawValueConverter.ConvertTo(value, target);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
             throw RawMapperFactory.FailedRawRow(
                 $"record field {index} value of type {value.GetType().Name} cannot be converted to {target.Name}",
                 ex);

@@ -3,7 +3,7 @@
     <OutputType>Exe</OutputType>
     <PublishAot>true</PublishAot>
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <InvariantGlobalization>false</InvariantGlobalization>
     <WarningsNotAsErrors>IL2*;IL3*</WarningsNotAsErrors>
     <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
     <StackTraceSupport>true</StackTraceSupport>
@@ -22,7 +22,11 @@
                       ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/nextorm.core/nextorm.core.csproj" />
     <ProjectReference Include="../../src/nextorm.sqlite/nextorm.sqlite.csproj" />
+    <ProjectReference Include="../../src/nextorm.clickhouse/nextorm.clickhouse.csproj" />
+    <ProjectReference Include="../../src/nextorm.mariadb/nextorm.mariadb.csproj" />
+    <ProjectReference Include="../../src/nextorm.mysql/nextorm.mysql.csproj" />
     <ProjectReference Include="../../src/nextorm.postgres/nextorm.postgres.csproj" />
+    <ProjectReference Include="../../src/nextorm.sqlserver/nextorm.sqlserver.csproj" />
     <ProjectReference Include="../../src/nextorm.extensions/nextorm.extensions.csproj" />
     <ProjectReference Include="../nextorm.aot.scenarios/nextorm.aot.scenarios.csproj" />
   </ItemGroup>
