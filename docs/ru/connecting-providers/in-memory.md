@@ -162,6 +162,8 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
   вычисляется для буферизованных источников `IEnumerable`.
 - **Агрегаты с фильтром** (`SqlFunctions.Sql.count(e => filter)` и перегрузки `(value, filter)`) и
   **упорядочивание групп по выражению** бросают `NotSupportedException`; упорядочивайте группы по индексу колонки.
+  Исключение — фильтрованная форма [`string_agg`](../scalar-functions/05-aggregates.md): она вычисляется
+  in process, и вклад дают только строки, прошедшие предикат.
 - **Set-операции по источнику `IAsyncEnumerable`** бросают `NotSupportedException`; операнды буферизуются.
 - **[`Last`](xref:NextORM.Core.EntityBuilderExtensions.Last``1(NextORM.Core.EntityBuilder{``0}))/[`LastOrDefault`](xref:NextORM.Core.EntityBuilderExtensions.LastOrDefault``1(NextORM.Core.EntityBuilder{``0})) без `ORDER BY`** бросают `InvalidOperationException`: у запроса без
   упорядочивания нет определённой последней строки.
@@ -238,6 +240,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 | <a id="qfn-002-mem"></a>[`QFN-002-MEM`](#qfn-002-mem) | [`SqlFunctions.Sql.avg(x)` по числовому полю](../features/index.md#qfn-002) | [Типы результата и аргументы AVG](../guide/05-grouping-and-aggregates.md#типы-результата-и-аргументы-avg) |
 | <a id="qfn-003-mem"></a>[`QFN-003-MEM`](#qfn-003-mem) | [Стандартное отклонение `SqlFunctions.Sql.stdev(x)`](../features/index.md#qfn-003) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
 | <a id="qfn-004-mem"></a>[`QFN-004-MEM`](#qfn-004-mem) | [Дисперсия `SqlFunctions.Sql.var(x)`](../features/index.md#qfn-004) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-006-mem"></a>[`QFN-006-MEM`](#qfn-006-mem) | [`SqlFunctions.Sql.string_agg`](../features/index.md#qfn-006) | [Агрегаты строк и массивов](../scalar-functions/05-aggregates.md) |
 
 ### LINQ и репозитории
 

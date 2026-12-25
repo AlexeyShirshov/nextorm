@@ -1,9 +1,13 @@
 # String and array aggregates
 
 `SqlFunctions.Sql.string_agg` is available on PostgreSQL, SQL Server 2017+, ClickHouse, MySQL/MariaDB and SQLite
-([`SupportsStringAgg`](xref:NextORM.Core.ISqlDialect.SupportsStringAgg), which defaults to the umbrella [`SupportsStringArrayAggregates`](xref:NextORM.Core.ISqlDialect.SupportsStringArrayAggregates));
+([`SupportsStringAgg`](xref:NextORM.Core.ISqlDialect.SupportsStringAgg), which defaults to the umbrella [`SupportsStringArrayAggregates`](xref:NextORM.Core.ISqlDialect.SupportsStringArrayAggregates)),
+and in process by the in-memory provider ([`QFN-006-MEM`](../features/provider-registry.md#qfn-006-mem)), which needs no dialect flag.
 ClickHouse renders it as `arrayStringConcat(groupArray(x), delimiter)`, MySQL/MariaDB as
-`group_concat(x separator delimiter)` and SQLite as `group_concat(x, delimiter)`. `SqlFunctions.Postgres.array_agg`
+`group_concat(x separator delimiter)` and SQLite as `group_concat(x, delimiter)`. In the in-memory provider
+`null` values contribute nothing (and no delimiter), an empty or all-`null` input yields `null`, and values
+concatenate in the order the query or group encounters them: an `OrderBy` on an ungrouped aggregate defines
+the concatenation order, while no extra sorting is applied inside a group. `SqlFunctions.Postgres.array_agg`
 ([`SupportsArrayAgg`](xref:NextORM.Core.ISqlDialect.SupportsArrayAgg)) requires an array type and is therefore PostgreSQL-only. An `array_agg`
 result is an array column:
 
@@ -30,7 +34,7 @@ select group_concat(somestring, ',')
 
 | C# | SQL | Providers |
 |---|---|---|
-| `SqlFunctions.Sql.string_agg(x, delimiter)` | `string_agg(x, delimiter)` / `arrayStringConcat(groupArray(x), delimiter)` / `group_concat(x separator delimiter)` / `group_concat(x, delimiter)` | PostgreSQL, SQL Server, ClickHouse, MySQL/MariaDB, SQLite |
+| `SqlFunctions.Sql.string_agg(x, delimiter)` | `string_agg(x, delimiter)` / `arrayStringConcat(groupArray(x), delimiter)` / `group_concat(x separator delimiter)` / `group_concat(x, delimiter)` | PostgreSQL, SQL Server, ClickHouse, MySQL/MariaDB, SQLite, in-memory (in process) |
 | `SqlFunctions.Postgres.array_agg(x)` | `array_agg(x)` | PostgreSQL |
 
 The empty-input and all-NULL descriptions below refer to different cases. An ungrouped aggregate query
@@ -223,7 +227,9 @@ render the ANSI `filter (where ...)` clause, ClickHouse renders its `-If` combin
 (`countIf`/`sumIf`/...) and MySQL/MariaDB and SQL Server reject the call. On PostgreSQL the ANSI clause
 requires server version 9.4 or later; a dialect configured with an older `Version` rejects the call with
 `NotSupportedException`, while an unset version assumes 9.4+ (see
-[PostgreSQL provider](../connecting-providers/postgres.md#server-version)):
+[PostgreSQL provider](../connecting-providers/postgres.md#server-version)). The in-memory provider evaluates
+the filtered `string_agg` form in process: only rows passing the predicate contribute, with the same
+null-skipping and empty-input rules as the unfiltered form:
 
 ```csharp
 var rows = dataContext.From<IComplexEntity>()

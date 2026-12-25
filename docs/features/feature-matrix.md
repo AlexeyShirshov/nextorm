@@ -110,7 +110,7 @@ These query composition, execution, and translation features depend on the provi
 | `query.execute` | <a id="qex-007"></a>[`QEX-007`](index.md#qex-007) — `ToDataReader` for multiple columns | ✓ | — | ✓ | ✓ | — | — | — | — | — | — | — | — | `QEX-007`: [Terminals](../guide/28-large-objects.md#terminals) |
 | `query.functions.statistics` | <a id="qfn-003"></a>[`QFN-003`](index.md#qfn-003) — Standard deviation with `SqlFunctions.Sql.stdev(x)`<br><a id="qfn-004"></a>[`QFN-004`](index.md#qfn-004) — Variance with `SqlFunctions.Sql.var(x)` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ | `QFN-003`, `QFN-004`: [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
 | `query.functions` | <a id="qfn-005"></a>[`QFN-005`](index.md#qfn-005) — Date truncation with `SqlFunctions.Sql.date_trunc` | — | — | ✓ | ✓ | — | — | ✓ | — | — | — | — | — | `QFN-005`: [Date truncation (PostgreSQL, SQL Server, ClickHouse)](../scalar-functions/03-date-and-time.md#date-truncation-postgresql-sql-server-clickhouse) |
-| `query.functions` | <a id="qfn-006"></a>[`QFN-006`](index.md#qfn-006) — `SqlFunctions.Sql.string_agg` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | `QFN-006`: [String and array aggregates](../scalar-functions/05-aggregates.md) |
+| `query.functions` | <a id="qfn-006"></a>[`QFN-006`](index.md#qfn-006) — `SqlFunctions.Sql.string_agg` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ | `QFN-006`: [String and array aggregates](../scalar-functions/05-aggregates.md) |
 
 ### Shared data service differences outside the cores
 

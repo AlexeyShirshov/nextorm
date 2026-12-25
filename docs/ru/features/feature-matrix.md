@@ -112,7 +112,7 @@ Virtual DBMS — группа источников, к которым NextORM п
 | `query.execute` | <a id="qex-007"></a>[`QEX-007`](index.md#qex-007) — `ToDataReader` для нескольких колонок | ✓ | — | ✓ | ✓ | — | — | — | — | — | — | — | — | `QEX-007`: [Терминалы](../guide/28-large-objects.md#терминалы) |
 | `query.functions.statistics` | <a id="qfn-003"></a>[`QFN-003`](index.md#qfn-003) — Стандартное отклонение `SqlFunctions.Sql.stdev(x)`<br><a id="qfn-004"></a>[`QFN-004`](index.md#qfn-004) — Дисперсия `SqlFunctions.Sql.var(x)` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ | `QFN-003`, `QFN-004`: [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
 | `query.functions` | <a id="qfn-005"></a>[`QFN-005`](index.md#qfn-005) — Календарное усечение `SqlFunctions.Sql.date_trunc` | — | — | ✓ | ✓ | — | — | ✓ | — | — | — | — | — | `QFN-005`: [Усечение даты (PostgreSQL, SQL Server, ClickHouse)](../scalar-functions/03-date-and-time.md#усечение-даты-postgresql-sql-server-clickhouse) |
-| `query.functions` | <a id="qfn-006"></a>[`QFN-006`](index.md#qfn-006) — `SqlFunctions.Sql.string_agg` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | `QFN-006`: [Агрегаты строк и массивов](../scalar-functions/05-aggregates.md) |
+| `query.functions` | <a id="qfn-006"></a>[`QFN-006`](index.md#qfn-006) — `SqlFunctions.Sql.string_agg` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ | `QFN-006`: [Агрегаты строк и массивов](../scalar-functions/05-aggregates.md) |
 
 ### Различия в общих сервисах Data вне ядер
 

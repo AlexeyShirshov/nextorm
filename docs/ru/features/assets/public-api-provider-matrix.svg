@@ -1510,8 +1510,8 @@
             <text x="1399.0" y="2762.0" text-anchor="middle" font-size="16" font-weight="700" fill="#566279" data-provider="OData">—</text>
             <rect x="1440" y="2744" width="78" height="24" fill="#f1f3f6" />
             <text x="1479.0" y="2762.0" text-anchor="middle" font-size="16" font-weight="700" fill="#566279" data-provider="CSV/XLSX">—</text>
-            <rect x="1520" y="2744" width="78" height="24" fill="#f1f3f6" />
-            <text x="1559.0" y="2762.0" text-anchor="middle" font-size="16" font-weight="700" fill="#566279" data-provider="In-memory">—</text>
+            <rect x="1520" y="2744" width="78" height="24" fill="#e8f4ed" />
+            <text x="1559.0" y="2762.0" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="In-memory">✓</text>
           </g>
         </g>
       </g>
