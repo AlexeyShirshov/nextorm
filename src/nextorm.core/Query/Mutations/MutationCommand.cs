@@ -179,27 +179,34 @@ internal sealed class InsertColumn
 
 /// <summary>
 /// A single value written by an insert: a captured CLR constant (bound as a parameter), a reference to
-/// another mapped column of the same entity, or the column's database <c>DEFAULT</c>.
+/// another mapped column of the same entity, the column's database <c>DEFAULT</c>, or a server-side
+/// expression rendered inline by the shared expression pipeline (the insert analogue of
+/// <see cref="UpdateAssignment.FromExpression"/>).
 /// </summary>
 internal sealed class InsertValue
 {
-    private InsertValue(object? constant, IPropertyMetadata? column, bool isDefault)
+    private InsertValue(object? constant, IPropertyMetadata? column, bool isDefault, System.Linq.Expressions.Expression? expression)
     {
         Constant = constant;
         Column = column;
         IsDefault = isDefault;
+        Expression = expression;
     }
 
     /// <summary>Creates a value bound as a query parameter.</summary>
     /// <param name="value">The captured CLR value, or <see langword="null"/> for SQL <c>NULL</c>.</param>
-    public static InsertValue FromConstant(object? value) => new(value, null, false);
+    public static InsertValue FromConstant(object? value) => new(value, null, false, null);
 
     /// <summary>Creates a value that references another mapped column of the entity.</summary>
     /// <param name="column">The referenced column.</param>
-    public static InsertValue FromColumn(IPropertyMetadata column) => new(null, column, false);
+    public static InsertValue FromColumn(IPropertyMetadata column) => new(null, column, false, null);
 
     /// <summary>Creates a value that writes the column's database <c>DEFAULT</c>.</summary>
-    public static InsertValue FromDefault() => new(null, null, true);
+    public static InsertValue FromDefault() => new(null, null, true, null);
+
+    /// <summary>Creates a value written from a server-side expression, rendered inline at build time.</summary>
+    /// <param name="expression">The value expression, rendered by the shared expression pipeline.</param>
+    public static InsertValue FromExpression(System.Linq.Expressions.Expression expression) => new(null, null, false, expression);
 
     /// <summary>The captured CLR value when this is a parameter value; otherwise <see langword="null"/>.</summary>
     public object? Constant { get; }
@@ -212,6 +219,12 @@ internal sealed class InsertValue
 
     /// <summary>Whether this value writes the column's database <c>DEFAULT</c>.</summary>
     public bool IsDefault { get; }
+
+    /// <summary>The value expression when this is a server-expression value; otherwise <see langword="null"/>.</summary>
+    public System.Linq.Expressions.Expression? Expression { get; }
+
+    /// <summary>Whether this value is a server-side expression rather than a parameter, column or default.</summary>
+    public bool IsExpression => Expression is not null;
 }
 
 /// <summary>
@@ -266,6 +279,19 @@ internal sealed class InsertCommand : MutationCommand
     public string? TableSchema { get; }
     /// <summary>The written columns.</summary>
     public IReadOnlyList<InsertColumn> Columns { get; }
+
+    /// <summary>Whether any written value is a server-side expression that must be rendered inline.</summary>
+    internal bool HasExpressionValues
+    {
+        get
+        {
+            foreach (var column in Columns)
+                foreach (var value in column.Values)
+                    if (value.IsExpression)
+                        return true;
+            return false;
+        }
+    }
     /// <summary>The number of inserted rows.</summary>
     public int RowCount { get; }
     /// <summary>The identity column to return, or <see langword="null"/> for a plain insert.</summary>

@@ -21,7 +21,7 @@ internal static class MongoMutationShape
             foreach (var column in command.Columns)
             {
                 var value = column.Values[row];
-                if (value.IsDefault || value.IsColumn)
+                if (value.IsDefault || value.IsColumn || value.IsExpression)
                     throw Unsupported();
                 document.Add(field(column.Property), encode(column.Property, value.Constant));
             }

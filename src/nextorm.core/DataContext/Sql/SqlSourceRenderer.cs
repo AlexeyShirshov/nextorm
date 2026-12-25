@@ -183,6 +183,41 @@ internal static class SqlSourceRenderer
             }
         }
 
+        // Server-expression values (#653) of a VALUES insert body are preflighted and rendered here,
+        // through a context scoped to the insert entity, before the mutation builder runs.
+        IReadOnlyDictionary<(int Column, int Row), string>? expressionSql = null;
+        List<Parameter>? expressionParameters = null;
+        if (insert.Source is null && insert.HasExpressionValues)
+        {
+            foreach (var column in insert.Columns)
+                foreach (var value in column.Values)
+                    if (value.Expression is { } refused)
+                        SqlServerFunctionRefusals.ValidateExpression(refused);
+
+            expressionParameters = [];
+            var columnsProvider = new DefaultColumnsProvider();
+            columnsProvider.Add(insert.EntityType!, false);
+            var expressionCtx = ctx with
+            {
+                ColumnsProvider = columnsProvider,
+                Params = expressionParameters,
+                QueryProvider = PreparedInsertSource(ctx, insert),
+                MappingVariant = insert.MappingVariant,
+            };
+            var fragments = new Dictionary<(int, int), string>();
+            for (var c = 0; c < insert.Columns.Count; c++)
+            {
+                var values = insert.Columns[c].Values;
+                for (var r = 0; r < values.Count; r++)
+                {
+                    if (values[r].Expression is { } expression)
+                        fragments[(c, r)] = QueryPlanner.RenderScalarFragment(in expressionCtx, insert.EntityType!, expression);
+                }
+            }
+
+            expressionSql = fragments;
+        }
+
         var (sql, parameters) = SqlMutationBuilder.MakeInsert(
             ctx.Dialect,
             ctx.QuoteIdentifiers,
@@ -193,10 +228,27 @@ internal static class SqlSourceRenderer
             sourceSql is null ? null : [],
             parameterProvider: ctx.ParameterProvider,
             metadataProvider: ctx.MetadataProvider,
-            returningAliases: mutation.InsertReturningAliases);
+            returningAliases: mutation.InsertReturningAliases,
+            expressionSql: expressionSql,
+            expressionParameters: expressionParameters);
 
         ctx.Params.AddRange(parameters);
         return sql;
+    }
+
+    // The prepared entity command that drives server-expression rendering inside a data-modifying
+    // CTE insert body, mirroring the standalone insert path; without an execution context the
+    // enclosing statement's registry is the fallback.
+    private static IQueryRegistry PreparedInsertSource(in SqlBuildContext ctx, InsertCommand insert)
+    {
+        if (ctx.ExecutionContext is not { } context)
+            return ctx.QueryProvider;
+
+        var source = context.CreateCommand(insert.EntityType, new QueryDefinition { SrcType = insert.EntityType });
+        source.MappingVariant = insert.MappingVariant;
+        if (!source.IsPrepared)
+            source.PrepareCommand(false, CancellationToken.None);
+        return source;
     }
 
     /// <summary>

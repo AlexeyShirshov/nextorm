@@ -266,6 +266,39 @@ insert into product (name, price) values (@p0, @p1), (@p2, @p3)
 Writing to a `Computed` column always throws `NotSupportedException`; an `Identity` column may be set
 explicitly (its value is then taken from the input, not generated).
 
+**A server-computed value.** The expression overload of `Value(column, expression)` distinguishes
+cases deterministically:
+
+- a member read off the lambda parameter (`x => x.Description`) copies that mapped column;
+- an expression that calls `SqlFunctions.*` and does not read the lambda parameter — for example
+  `SqlFunctions.SqlServer.spid()` — is rendered inline as a server expression in the same statement,
+  with the same type conversions as an update assignment: no client fold and no extra round trip to
+  compute the value first. Two members are excluded from this server-expression discrimination and do
+  not by themselves make an expression a server expression: `SqlFunctions.Parameter<T>` is the
+  runtime placeholder that references a positional command parameter, and `SqlFunctions.Column<T>` is
+  a column-by-name reference; both are only valid inside a query expression (`Column<T>` throws when
+  evaluated on the client). An expression built only from them follows the remaining rules instead of
+  being inlined as a server expression;
+- any other parameter-free expression (`x => DateTime.Now`, `x => holder.Name`) is evaluated on the
+  client and folded into a bound parameter, exactly as before.
+
+An expression that reads the lambda parameter any other way is rejected with `NotSupportedException`,
+because a `VALUES` row cannot reference the target table's columns. A refused SQL Server function
+(see the scalar-function restrictions) in such a value is likewise rejected with
+`NotSupportedException` before anything is rendered. Inside a batch the server expression is
+evaluated by the server in the batch session, between the batch steps:
+
+```csharp
+ctx.CreateInsertBuilder<AuditRow>()
+    .Value(x => x.SessionId, x => SqlFunctions.SqlServer.spid())
+    .Insert();
+```
+
+```sql
+-- SQL Server
+insert into audit_row (session_id) values (@@SPID)
+```
+
 **Defaults.** A single value can be the column's database `DEFAULT`, and an entity whose every column
 is generated (`Identity`/`Computed`) needs no values at all - it inserts a single all-defaults row:
 

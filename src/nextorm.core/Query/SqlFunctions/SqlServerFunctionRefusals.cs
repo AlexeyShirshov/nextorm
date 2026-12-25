@@ -153,6 +153,15 @@ internal static class SqlServerFunctionRefusals
         }
     }
 
+    /// <summary>
+    /// Preflight for a standalone value expression (an <c>INSERT</c> server-expression value, #653):
+    /// walks the expression and throws the refused member's diagnostic before anything is rendered,
+    /// with the same nested-lambda boundary as <see cref="ValidateCommand"/>.
+    /// </summary>
+    /// <param name="expression">The value expression to inspect.</param>
+    internal static void ValidateExpression(Expression expression)
+        => new RefusedCallCollector().Visit(expression);
+
     private static string Format(in Refusal refusal)
         => $"SqlFunctions.SqlServer.{refusal.Name} ({refusal.Token}) is refused: {refusal.Reason}";
 

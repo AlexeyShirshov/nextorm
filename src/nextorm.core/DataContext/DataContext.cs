@@ -2319,6 +2319,25 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private (string Sql, List<Parameter> Parameters) BuildInsertSql(InsertCommand command, IParameterProvider parameterProvider, string parameterNamePrefix, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null)
     {
+        // Server-expression values (#653) are rendered by the planner before the mutation builder
+        // runs, through the same effective provider (variant prefix included) the builder will use,
+        // so their captured parameters continue the statement's naming and lowering. The refusal
+        // preflight inside the planner runs before any fragment — or the statement — is rendered.
+        IReadOnlyDictionary<(int Column, int Row), string>? expressionSql = null;
+        List<Parameter>? expressionParameters = null;
+        MutationParameterLowering? lowering = null;
+        IParameterProvider effectiveProvider = parameterProvider;
+        if (command.Source is null && command.HasExpressionValues)
+        {
+            lowering = MutationParameterLowering.For(Dialect, renderKind);
+            if (command.MappingVariant != MappingVariant.Default && parameterProvider is not PrefixedParameterProvider)
+                effectiveProvider = new PrefixedParameterProvider(parameterProvider, command.MappingVariant.ParameterPrefix);
+            expressionParameters = [];
+            var source = this.CreateCommand(command.EntityType, new QueryDefinition { SrcType = command.EntityType });
+            source.MappingVariant = command.MappingVariant;
+            expressionSql = _planner.RenderInsertValueExpressions(command, source, effectiveProvider, expressionParameters, parameterNamePrefix, lowering);
+        }
+
         if (command.ConflictSelect is { Predicate: { } condition })
         {
             if (command.Source is not null || renderKind != MutationRenderKind.AdHoc)
@@ -2332,12 +2351,14 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             predicate.MappingVariant = command.MappingVariant;
             var (predicateSql, predicateParameters) = _planner.RenderPredicate(predicate, parameterProvider, null, qualifyTarget: true);
             return SqlMutationBuilder.MakeInsert(Dialect, QuoteIdentifiers, NamingConvention, command, KeywordCase,
-                parameterProvider: parameterProvider, renderKind: renderKind, metadataProvider: EntityMetadataProvider,
-                conflictPredicateSql: predicateSql, conflictParameters: predicateParameters);
+                parameterProvider: effectiveProvider, renderKind: renderKind, metadataProvider: EntityMetadataProvider,
+                conflictPredicateSql: predicateSql, conflictParameters: predicateParameters,
+                expressionSql: expressionSql, expressionParameters: expressionParameters, sharedLowering: lowering);
         }
 
         if (command.Source is null)
-            return SqlMutationBuilder.MakeInsert(Dialect, QuoteIdentifiers, NamingConvention, command, KeywordCase, parameterProvider: parameterProvider, renderKind: renderKind, captureInto: captureInto, metadataProvider: EntityMetadataProvider);
+            return SqlMutationBuilder.MakeInsert(Dialect, QuoteIdentifiers, NamingConvention, command, KeywordCase, parameterProvider: effectiveProvider, renderKind: renderKind, captureInto: captureInto, metadataProvider: EntityMetadataProvider,
+                expressionSql: expressionSql, expressionParameters: expressionParameters, sharedLowering: lowering);
 
         var (withSql, sourceSql, sourceParameters, maxRecursionStmt) = _planner.RenderSource(command.Source, parameterProvider, null, null, parameterNamePrefix);
         var (insertSql, parameters) = SqlMutationBuilder.MakeInsert(Dialect, QuoteIdentifiers, NamingConvention, command, KeywordCase, sourceSql, sourceParameters, parameterProvider, renderKind, captureInto, EntityMetadataProvider);

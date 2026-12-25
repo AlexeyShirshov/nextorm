@@ -755,6 +755,78 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         return (recorder is null ? sql : capture!.RegisterFragment(sql, recorder), parameters);
     }
 
+    // Renders the server-expression values of an INSERT ... VALUES command (#653) to SQL fragments,
+    // keyed by (column, row), allocating their captured-value parameters into <paramref name="parameters"/>
+    // through the shared <paramref name="parameterProvider"/> — the insert analogue of the expression
+    // branch of RenderAssignments. The refused SQL Server members are preflighted over every value
+    // expression before the first visitor runs, so a refusal wins before any fragment is rendered.
+    // Returns <see langword="null"/> when the command carries no expression value.
+    internal IReadOnlyDictionary<(int Column, int Row), string>? RenderInsertValueExpressions(
+        InsertCommand command,
+        QueryCommand source,
+        IParameterProvider parameterProvider,
+        List<Parameter> parameters,
+        string parameterNamePrefix = "",
+        MutationParameterLowering? lowering = null)
+    {
+        if (!command.HasExpressionValues)
+            return null;
+
+        foreach (var column in command.Columns)
+            foreach (var value in column.Values)
+                if (value.Expression is { } expression)
+                    SqlServerFunctionRefusals.ValidateExpression(expression);
+
+        if (!source.IsPrepared)
+            source.PrepareCommand(false, CancellationToken.None);
+
+        var mappingVariant = source.MappingVariant;
+        var ctx = new SqlBuildContext
+        {
+            Dialect = _dialect(),
+            ParamMode = false,
+            Params = parameters,
+            ColumnsProvider = new DefaultColumnsProvider(),
+            QueryProvider = source,
+            ParameterProvider = parameterProvider,
+            AliasProvider = new DefaultAliasProvider(),
+            Logger = _logger!,
+            QuoteIdentifiers = source.ResolvedQuoteIdentifiers,
+            NamingConvention = source.ResolvedNamingConvention,
+            KeywordCase = source.ResolvedKeywordCase,
+            ParameterNamePrefix = string.IsNullOrEmpty(parameterNamePrefix) ? mappingVariant.ParameterPrefix : parameterNamePrefix,
+            MappingVariant = mappingVariant,
+            MetadataProvider = _metadataProvider,
+            MutationLowering = lowering,
+        };
+        ctx.ColumnsProvider.Add(command.EntityType!, false);
+
+        var fragments = new Dictionary<(int, int), string>();
+        for (var c = 0; c < command.Columns.Count; c++)
+        {
+            var values = command.Columns[c].Values;
+            for (var r = 0; r < values.Count; r++)
+            {
+                if (values[r].Expression is { } expression)
+                    fragments[(c, r)] = RenderScalarFragment(in ctx, command.EntityType!, expression);
+            }
+        }
+
+        return fragments;
+    }
+
+    // Renders one scalar value expression through the column visitor of <paramref name="ctx"/>, exactly
+    // as an update assignment's expression branch does. Shared with the data-modifying CTE insert
+    // renderer, which derives its own context around the enclosing statement.
+    internal static string RenderScalarFragment(in SqlBuildContext ctx, Type entityType, Expression expression)
+    {
+        using var visitor = ctx.CreateColumnVisitor(entityType, 0, dontNeedAlias: true);
+        visitor.Visit(expression);
+        var builder = new StringBuilder();
+        visitor.WriteTo(builder, null);
+        return builder.ToString();
+    }
+
     // Renders a multi-table DELETE: the target is the first table of the prepared joined command, whose
     // joins and condition are rendered through the same source/condition pipeline as a SELECT, so aliases
     // and parameters match the equivalent read query.
