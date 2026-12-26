@@ -37,6 +37,49 @@ public sealed class StandaloneProviderTests
         }
     }
 
+    [Fact]
+    public void StandaloneProvider_ShouldCompareMappedTextAndBinaryArrays()
+    {
+        var directory = Directory.CreateTempSubdirectory("nextorm-pginline-arrays-");
+        try
+        {
+            using var context = (PgInlineDataContext)new DataContextBuilder()
+                .UsePgInline(directory.FullName)
+                .CreateDataContext();
+            context.Engine.Execute("""
+                create table standalone_arrays (id integer primary key, labels text[], blobs bytea[]);
+                """);
+            context.Engine.Execute("""
+                insert into standalone_arrays values
+                    (1, array['a,b', chr(34), chr(92), '', 'NULL'], array[decode('00ff', 'hex'), decode('', 'hex')]),
+                    (2, array['a', 'b'], array[decode('ff00', 'hex')])
+                """);
+            string[] labels = ["a,b", "\"", "\\", "", "NULL"];
+            byte[][] blobs = [[0, 255], []];
+
+            context.From<ArrayItem>().Where(x => x.Labels == labels && x.Blobs == blobs)
+                .Select(x => x.Id).ToList().Should().Equal(1);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [SqlTable("standalone_arrays")]
+    private sealed class ArrayItem
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("labels")]
+        public string[] Labels { get; set; } = [];
+
+        [Column("blobs")]
+        public byte[][] Blobs { get; set; } = [];
+    }
+
     [SqlTable("standalone_items")]
     private sealed class Item
     {

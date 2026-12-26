@@ -76,4 +76,51 @@ public class PgInlineSqlTranslatorTests
 
         parameter.IsNull.Should().BeTrue();
     }
+
+    [Fact]
+    public void ToPgParameter_ShouldBindPgInlineArraysWithElementTypesAndValues()
+    {
+        Check(new long[] { long.MinValue }, 1016, "{\"-9223372036854775808\"}");
+        Check(new short[] { short.MinValue }, 1005, "{\"-32768\"}");
+        Check(new string?[] { "a,b", "\"", "\\", "", "NULL", null }, 1009,
+            "{\"a,b\",\"\\\"\",\"\\\\\",\"\",\"NULL\",NULL}");
+        Check(new[] { Guid.Parse("12345678-1234-5678-9abc-123456789abc") }, 2951,
+            "{\"12345678-1234-5678-9abc-123456789abc\"}");
+        Check(new[] { true, false }, 1000, "{\"t\",\"f\"}");
+        Check(new[] { 1.25f }, 1021, "{\"1.25\"}");
+        Check(new[] { -2.5d }, 1022, "{\"-2.5\"}");
+        Check(new[] { 123.45m }, 1231, "{\"123.45\"}");
+        Check(new[] { uint.MaxValue }, 1028, "{\"4294967295\"}");
+        Check(new[] { new DateTime(2024, 3, 2, 1, 2, 3) }, 1115, "{\"2024-03-02 01:02:03.000000\"}");
+        Check(new[] { new DateOnly(2024, 3, 2) }, 1182, "{\"2024-03-02\"}");
+        Check(new[] { new TimeOnly(1, 2, 3) }, 1183, "{\"01:02:03.000000\"}");
+        Check(new[] { new DateTimeOffset(2024, 3, 2, 1, 2, 3, TimeSpan.FromHours(2)) }, 1185,
+            "{\"2024-03-01 23:02:03.000000+00:00\"}");
+        Check(new byte[][] { [0, 255], [] }, 1001, "{\"\\\\x00FF\",\"\\\\x\"}");
+        Check(Array.Empty<string>(), 1009, "{}");
+        Check(new[] { 1, -2 }, 0, "{1,-2}");
+        PgInlineSqlTranslator.ToPgParameter(new byte[] { 0, 255 }).TypeOid.Should().Be(17u);
+    }
+
+    [Fact]
+    public void ToPgParameter_ShouldRejectArrayWithUnsupportedElementType()
+    {
+        var act = () => PgInlineSqlTranslator.ToPgParameter(new[] { TimeSpan.FromSeconds(1) });
+        act.Should().Throw<NotSupportedException>().WithMessage("*System.TimeSpan[]*");
+
+        var unsigned = () => PgInlineSqlTranslator.ToPgParameter(new ulong[] { ulong.MaxValue });
+        unsigned.Should().Throw<NotSupportedException>().WithMessage("*System.UInt64[]*");
+    }
+
+    private static void Check(object value, uint oid, string text)
+    {
+        var parameter = PgInlineSqlTranslator.ToPgParameter(value);
+        parameter.TypeOid.Should().Be(oid);
+        parameter.Format.ToString().Should().Be("Text");
+        // The pinned package exposes the wire format and OID but not the payload publicly.
+        var payload = (byte[])parameter.GetType()
+            .GetProperty("Payload", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(parameter)!;
+        System.Text.Encoding.UTF8.GetString(payload).Should().Be(text);
+    }
 }
