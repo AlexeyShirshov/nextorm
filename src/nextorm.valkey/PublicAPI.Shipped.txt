@@ -13,6 +13,7 @@ NextORM.Valkey.ValkeyDataContext.PurgeQueryCache() -> void
 NextORM.Valkey.ValkeyDataContext.QueryCacheEnabled.get -> bool
 NextORM.Valkey.ValkeyDataContext.QueryCacheEnabled.set -> void
 NextORM.Valkey.ValkeyDataContext.ValkeyDataContext(Valkey.Glide.GlideClient! client, bool ownsClient) -> void
+NextORM.Valkey.ValkeyDataContextOptionsBuilderExtensions
 NextORM.Valkey.ValkeyFieldKind
 NextORM.Valkey.ValkeyFieldKind.Numeric = 0 -> NextORM.Valkey.ValkeyFieldKind
 NextORM.Valkey.ValkeyFieldKind.Tag = 1 -> NextORM.Valkey.ValkeyFieldKind
@@ -92,6 +93,7 @@ override NextORM.Valkey.ValkeyTagOptions.ToString() -> string!
 override NextORM.Valkey.ValkeyVectorOptions.Equals(object? obj) -> bool
 override NextORM.Valkey.ValkeyVectorOptions.GetHashCode() -> int
 override NextORM.Valkey.ValkeyVectorOptions.ToString() -> string!
+static NextORM.Valkey.ValkeyDataContextOptionsBuilderExtensions.UseValkey(this NextORM.Core.DataContextBuilder! builder, Valkey.Glide.GlideClient! client, bool ownsClient) -> NextORM.Core.DataContextBuilder!
 static NextORM.Valkey.ValkeyFieldMapping.operator !=(NextORM.Valkey.ValkeyFieldMapping? left, NextORM.Valkey.ValkeyFieldMapping? right) -> bool
 static NextORM.Valkey.ValkeyFieldMapping.operator ==(NextORM.Valkey.ValkeyFieldMapping? left, NextORM.Valkey.ValkeyFieldMapping? right) -> bool
 static NextORM.Valkey.ValkeyMetadataExtensions.HasValkeyField<TEntity>(this NextORM.Core.EntityPropertyBuilder<TEntity>! builder, string! alias, string! storagePath, NextORM.Valkey.ValkeyFieldKind kind, bool loadable = true, bool sortable = false, NextORM.Valkey.ValkeyNullSemantics nullSemantics = NextORM.Valkey.ValkeyNullSemantics.Required, NextORM.Valkey.ValkeyTagOptions? tagOptions = null, NextORM.Valkey.ValkeyVectorOptions? vector = null) -> NextORM.Core.EntityPropertyBuilder<TEntity>!

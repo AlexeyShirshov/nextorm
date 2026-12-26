@@ -6,11 +6,20 @@ NextORM.MariaDb.MariaDbDataContext.MariaDbDataContext(System.Data.Common.DbConne
 NextORM.MariaDb.MariaDbDataContext.MariaDbDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.MariaDb.MariaDbDataContext.MariaDbDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
 NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions
+NextORM.MariaDb.MariaDbDataSession
+NextORM.MariaDb.MariaDbDataSession.MariaDbDataSession(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.MariaDb.MariaDbDataSession.MariaDbDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.MariaDb.MariaDbDataSession.MariaDbDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
+NextORM.MariaDb.MariaDbDataSession.MariaDbDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.MariaDb.MariaDbDataSession.MariaDbDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
 NextORM.MariaDb.MariaDbDialect
 NextORM.MariaDb.MariaDbDialect.MariaDbDialect() -> void
 NextORM.MariaDb.MariaDbDialect.MariaDbDialect(System.Version? serverVersion) -> void
 NextORM.MariaDb.MariaDbMigrationHistory
+override NextORM.MariaDb.MariaDbDataContext.CreateParam(System.Data.Common.DbCommand! command, string! name, object? value) -> System.Data.Common.DbParameter!
+override NextORM.MariaDb.MariaDbDataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
 override NextORM.MariaDb.MariaDbDataContext.Dialect.get -> NextORM.Core.ISqlDialect!
+override NextORM.MariaDb.MariaDbDataContext.MapColumnExpression(NextORM.Core.SelectExpression! column, System.Linq.Expressions.Expression! param) -> System.Linq.Expressions.Expression!
 override NextORM.MariaDb.MariaDbDataContext.TimeOnlyProjectionRefusal.get -> string?
 override NextORM.MariaDb.MariaDbDialect.Lock.get -> NextORM.Core.ILockRenderer!
 override NextORM.MariaDb.MariaDbDialect.MakeRegexMatch(string! value, string! pattern, bool ignoreCase) -> string!
@@ -27,10 +36,15 @@ override NextORM.MariaDb.MariaDbDialect.SupportsSelectWhereMinMax.get -> bool
 override NextORM.MariaDb.MariaDbDialect.SupportsTemporalKind(NextORM.Core.TemporalKind kind) -> bool
 override NextORM.MariaDb.MariaDbDialect.SupportsTemporalTable.get -> bool
 override NextORM.MariaDb.MariaDbDialect.SupportsUpdateReturning.get -> bool
+override NextORM.MariaDb.MariaDbDialect.SupportsVectorSearch.get -> bool
 override NextORM.MariaDb.MariaDbDialect.UuidGenerators.get -> NextORM.Core.IUuidGenerators!
+override NextORM.MariaDb.MariaDbDialect.VectorSearchUnsupportedReason.get -> string?
 static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDb(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDb(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
 static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDb(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
+static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDbSession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDbSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDbSession(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
 static NextORM.MariaDb.MariaDbMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
 static NextORM.MariaDb.MariaDbMigrationHistory.GenerateBucketInitial(NextORM.Core.DataContextBuilder! options, int bucketId, string! migrationDirectory, string! snapshotDirectory, System.Type! model) -> (long Version, string! Sql, string! Snapshot)?
 static NextORM.MariaDb.MariaDbMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?

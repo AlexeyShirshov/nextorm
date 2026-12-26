@@ -1,3 +1,1 @@
 #nullable enable
-NextORM.Valkey.ValkeyDataContextOptionsBuilderExtensions
-static NextORM.Valkey.ValkeyDataContextOptionsBuilderExtensions.UseValkey(this NextORM.Core.DataContextBuilder! builder, Valkey.Glide.GlideClient! client, bool ownsClient) -> NextORM.Core.DataContextBuilder!

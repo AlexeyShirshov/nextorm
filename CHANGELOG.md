@@ -2,13 +2,73 @@
 
 ## Unreleased
 
+## 1.3.0
+
+Nextorm 1.3.0 unifies SQL batches, adds a provider Session API and async
+LINQ terminals, and expands libSQL, OData, and vector search support.
+Packages target .NET 10 and .NET 11.
+
+### Breaking changes
+
+- **Variant batches use `BatchBuilder`.** `VariantTemporaryBatch` and
+  `DataContext.ExecuteVariantBatch(...)` are removed. Build the steps once
+  with `CreateBatchBuilder()`, then call `AcrossBuckets(variants).Execute()`
+  for a flat result or `AcrossBuckets(variants).AsAsyncEnumerable()` for
+  one result per variant. Pass the `BatchBuilder` to
+  `SqlServerVariantVariables.For(...)` if you use SQL Server batch
+  variables. See [Run one declaration for several mapping variants](docs/guide/25-sql-batch.md#run-one-declaration-for-several-mapping-variants)
+  ([#655](https://github.com/AlexeyShirshov/nextorm/issues/655)).
+
 ### Added
 
 - **Provider Session API.** Use session types and registration alongside the
   retained data-context API. Application contexts and repositories expose the
   borrowed session without taking ownership. See
   [Migrate to the Session API](docs/getting-started/06-data-session-migration.md)
-  for registration, compatibility, and MongoDB and Valkey usage.
+  for registration, compatibility, and MongoDB and Valkey usage
+  ([#658](https://github.com/AlexeyShirshov/nextorm/issues/658)).
+- **Async LINQ terminals.** Import `NextORM.Linq` to use async materializers
+  and row terminals on Nextorm `IQueryable<T>` queries. The extensions
+  reject foreign query providers. See
+  [Async terminals](docs/guide/38-linq-provider.md#async-terminals)
+  ([#656](https://github.com/AlexeyShirshov/nextorm/issues/656)).
+- **Server-computed insert values.** In `Value(column, expression)`, use a
+  supported `SqlFunctions` call that doesn't read the lambda parameter to
+  compute the value inside the `INSERT`, including within a batch. For
+  example, `SqlFunctions.SqlServer.spid()` renders as `@@SPID`.
+  See [Writing values](docs/guide/17-insert-statement.md#writing-values)
+  ([#653](https://github.com/AlexeyShirshov/nextorm/issues/653),
+  [#654](https://github.com/AlexeyShirshov/nextorm/issues/654)).
+- **More SQL batch steps.** Pass parameters to `BatchBuilder.Raw(...)` in
+  ordinary and variant batches. On PostgreSQL, use `BatchBuilder.Merge(...)`
+  to run a typed upsert in the same batch as the read that follows it.
+  See [Raw steps](docs/guide/25-sql-batch.md#raw-steps) and
+  [Merge as a batch step](docs/guide/21-merge-statement.md#merge-as-a-batch-step)
+  ([#649](https://github.com/AlexeyShirshov/nextorm/issues/649),
+  [#652](https://github.com/AlexeyShirshov/nextorm/issues/652)).
+- **libSQL migrations, routing, and sharding.** Generate model migrations
+  and snapshots in ordinary CLI mode. Use direct connections for topology
+  routing and shard fan-out. Replica mode and sharded CLI generation have
+  separate restrictions; see the [libSQL provider guide](docs/connecting-providers/libsql.md)
+  and [migration provider guide](docs/migrations/providers.md)
+  ([#628](https://github.com/AlexeyShirshov/nextorm/issues/628),
+  [#629](https://github.com/AlexeyShirshov/nextorm/issues/629)).
+- **Valkey and in-memory registration.** Register an existing Valkey
+  client with `UseValkey(client, ownsClient)` or select the in-memory
+  provider with `UseInMemoryContext()` on `DataContextBuilder`
+  ([#630](https://github.com/AlexeyShirshov/nextorm/issues/630)).
+- **Vector search on ClickHouse and MariaDB.** Use `VectorSearch` for
+  exact and index-eligible approximate search within each provider's
+  supported versions, metrics, and query shapes. See
+  [Exact and approximate search by provider](docs/guide/36-ai-and-vector-search.md#exact-and-approximate-search-by-provider)
+  ([#631](https://github.com/AlexeyShirshov/nextorm/issues/631),
+  [#632](https://github.com/AlexeyShirshov/nextorm/issues/632)).
+- **OData grouping and in-memory string aggregation.** Use `SelectGroup`
+  and `SelectGroupHaving` for supported grouping queries on OData, or
+  `string_agg` to concatenate values in an in-memory group. See
+  [Grouping and aggregates](docs/guide/05-grouping-and-aggregates.md)
+  ([#633](https://github.com/AlexeyShirshov/nextorm/issues/633),
+  [#634](https://github.com/AlexeyShirshov/nextorm/issues/634)).
 
 ## 1.2.3
 

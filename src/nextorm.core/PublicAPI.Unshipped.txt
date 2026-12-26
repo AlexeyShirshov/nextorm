@@ -1,24 +1,5 @@
 #nullable enable
-NextORM.Core.DataContextBuilder.CreateDataSession() -> NextORM.Core.IDataSession!
-NextORM.Core.DataContextBuilder.SessionFactory.get -> System.Func<NextORM.Core.DataContextBuilder!, NextORM.Core.IDataSession!>?
-NextORM.Core.DataContextBuilder.SessionFactory.set -> void
-static NextORM.Core.InMemoryDataContextBuilderExtensions.UseInMemorySession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
-static NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmSession(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<NextORM.Core.DataContextBuilder!>! optionsBuilder, object? serviceKey) -> void
-static NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmSession(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<System.IServiceProvider!, NextORM.Core.DataContextBuilder!>! optionsBuilder, object? serviceKey) -> void
-static NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmSession<T>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, object? serviceKey) -> void
-static NextORM.Core.ServiceCollectionExtensions.AddNextOrmSession(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<NextORM.Core.DataContextBuilder!>! optionsBuilder) -> void
-static NextORM.Core.ServiceCollectionExtensions.AddNextOrmSession(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<System.IServiceProvider!, NextORM.Core.DataContextBuilder!>! optionsBuilder) -> void
-static NextORM.Core.ServiceCollectionExtensions.AddNextOrmSession<T>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
-NextORM.Core.InMemoryDataSession
-NextORM.Core.InMemoryDataSession.InMemoryDataSession() -> void
-NextORM.Core.DataSession
-NextORM.Core.DataSession.DataSession(string? connectionString, System.Data.Common.DbConnection? providedConnection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.Core.DataSessionExtensions
-NextORM.Core.IDataSession
-NextORM.Core.IRepository<TEntity>.Session.get -> NextORM.Core.IDataSession!
-NextORM.Core.Repositories.RepositoryContext.RepositoryContext(NextORM.Core.IDataSession! session) -> void
-NextORM.Core.Repositories.RepositoryContext.Session.get -> NextORM.Core.IDataSession!
-static NextORM.Core.DataSessionExtensions.From<T>(this NextORM.Core.IDataSession! session, System.Action<NextORM.Core.EntityMetadataBuilder<T>!>? configEntity = null) -> NextORM.Core.EntityBuilder<T>!
+*REMOVED*NextORM.Core.DataContext.ExecuteVariantBatch(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants, System.Action<NextORM.Core.VariantTemporaryBatch!>! configure) -> NextORM.Core.BatchResult!
 *REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMaxOld<TValue, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.QueryCommand<TResult>!
 *REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMaxOld<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.EntityBuilder<TEntity>!
 *REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMinOld<TValue, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.QueryCommand<TResult>!
@@ -64,6 +45,18 @@ static NextORM.Core.DataSessionExtensions.From<T>(this NextORM.Core.IDataSession
 *REMOVED*NextORM.Core.PrepareOptions.Streaming.get -> bool
 *REMOVED*NextORM.Core.PrepareOptions.Streaming.init -> void
 *REMOVED*NextORM.Core.QueryCommand<TResult>.Prepare(NextORM.Core.PrepareOptions options = default(NextORM.Core.PrepareOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> NextORM.Core.IPreparedQueryCommand<TResult>!
+*REMOVED*NextORM.Core.VariantTemporaryBatch
+*REMOVED*NextORM.Core.VariantTemporaryBatch.AddQuery<TResult>(NextORM.Core.QueryCommand<TResult>! query) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Create<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.CreateView<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Drop(string! logicalName) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.From<TEntity>() -> NextORM.Core.EntityBuilder<TEntity>!
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Raw(string! sql) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Raw(string! sql, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Read<TEntity, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.ReadNested<TEntity, TIntermediate, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TIntermediate>!>! innerProjection, System.Linq.Expressions.Expression<System.Func<TIntermediate, TResult>!>! outerProjection) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Update<TEntity, TValue>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, TValue value, System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>! predicate) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Variant.get -> NextORM.Core.MappingVariant
 *REMOVED*override NextORM.Core.ExtremeRowDescription.Equals(object? obj) -> bool
 *REMOVED*override NextORM.Core.ExtremeRowDescription.GetHashCode() -> int
 *REMOVED*override NextORM.Core.ExtremeRowDescription.ToString() -> string!
@@ -88,45 +81,3 @@ static NextORM.Core.DataSessionExtensions.From<T>(this NextORM.Core.IDataSession
 *REMOVED*static NextORM.Core.ReplaceConstantsExpressionVisitor.GetOuterRefMarkerCI(System.Type! type) -> System.Reflection.ConstructorInfo!
 *REMOVED*virtual NextORM.Core.SqlDialectBase.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
-NextORM.Core.InMemoryDataContextBuilderExtensions
-static NextORM.Core.InMemoryDataContextBuilderExtensions.UseInMemoryContext(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
-NextORM.Core.ISqlDialect.VectorSearchUnsupportedReason.get -> string?
-virtual NextORM.Core.SqlDialectBase.VectorSearchUnsupportedReason.get -> string?
-NextORM.Core.BatchBuilder.Merge<TEntity>(NextORM.Core.MergeBuilder<TEntity>! merge) -> NextORM.Core.BatchBuilder!
-NextORM.Core.BatchBuilder.Merge<TEntity>(System.Func<NextORM.Core.MergeBuilder<TEntity>!, NextORM.Core.MergeBuilder<TEntity>!>! configure) -> NextORM.Core.BatchBuilder!
-*REMOVED*NextORM.Core.DataContext.ExecuteVariantBatch(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants, System.Action<NextORM.Core.VariantTemporaryBatch!>! configure) -> NextORM.Core.BatchResult!
-*REMOVED*NextORM.Core.VariantTemporaryBatch
-*REMOVED*NextORM.Core.VariantTemporaryBatch.AddQuery<TResult>(NextORM.Core.QueryCommand<TResult>! query) -> void
-*REMOVED*NextORM.Core.VariantTemporaryBatch.Create<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
-*REMOVED*NextORM.Core.VariantTemporaryBatch.CreateView<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
-*REMOVED*NextORM.Core.VariantTemporaryBatch.Drop(string! logicalName) -> void
-*REMOVED*NextORM.Core.VariantTemporaryBatch.From<TEntity>() -> NextORM.Core.EntityBuilder<TEntity>!
-*REMOVED*NextORM.Core.VariantTemporaryBatch.Raw(string! sql) -> void
-*REMOVED*NextORM.Core.VariantTemporaryBatch.Raw(string! sql, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> void
-*REMOVED*NextORM.Core.VariantTemporaryBatch.Read<TEntity, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection) -> void
-*REMOVED*NextORM.Core.VariantTemporaryBatch.ReadNested<TEntity, TIntermediate, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TIntermediate>!>! innerProjection, System.Linq.Expressions.Expression<System.Func<TIntermediate, TResult>!>! outerProjection) -> void
-*REMOVED*NextORM.Core.VariantTemporaryBatch.Update<TEntity, TValue>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, TValue value, System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>! predicate) -> void
-*REMOVED*NextORM.Core.VariantTemporaryBatch.Variant.get -> NextORM.Core.MappingVariant
-NextORM.Core.BatchBuilder.AcrossBuckets(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants) -> NextORM.Core.BatchBuilder!
-NextORM.Core.BatchBuilder.AsAsyncEnumerable(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<NextORM.Core.BatchResult!>!
-NextORM.Linq.NextormQueryableAsyncExtensions
-static NextORM.Linq.NextormQueryableAsyncExtensions.AnyAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.AnyAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.FirstAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.FirstAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.FirstOrDefaultAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.FirstOrDefaultAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.LastAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.LastAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.LastOrDefaultAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.LastOrDefaultAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.SingleAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.SingleAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.SingleOrDefaultAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.SingleOrDefaultAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.ToArrayAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T[]!>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.ToDictionaryAsync<T, TKey>(this System.Linq.IQueryable<T>! source, System.Func<T, TKey>! keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<TKey, T>!>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.ToDictionaryAsync<T, TKey>(this System.Linq.IQueryable<T>! source, System.Func<T, TKey>! keySelector, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<TKey, T>!>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.ToHashSetAsync<T>(this System.Linq.IQueryable<T>! source, System.Collections.Generic.IEqualityComparer<T>? comparer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.HashSet<T>!>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.ToHashSetAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.HashSet<T>!>!
-static NextORM.Linq.NextormQueryableAsyncExtensions.ToListAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<T>!>!

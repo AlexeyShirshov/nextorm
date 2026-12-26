@@ -12,6 +12,18 @@ NextORM.SqlServer.SqlServerDataContext.SqlServerDataContext(System.Version! serv
 NextORM.SqlServer.SqlServerDataContext.SqlServerDataContext(System.Version! serverVersion, string! connectionString, NextORM.SqlServer.SqlServerVectorSearchSyntax vectorSearchSyntax) -> void
 NextORM.SqlServer.SqlServerDataContext.SqlServerDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions
+NextORM.SqlServer.SqlServerDataSession
+NextORM.SqlServer.SqlServerDataSession.SqlServerDataSession(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.SqlServer.SqlServerDataSession.SqlServerDataSession(NextORM.SqlServer.SqlServerEngineEdition engineEdition, System.Data.Common.DbConnection! connection) -> void
+NextORM.SqlServer.SqlServerDataSession.SqlServerDataSession(NextORM.SqlServer.SqlServerEngineEdition engineEdition, string! connectionString) -> void
+NextORM.SqlServer.SqlServerDataSession.SqlServerDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.SqlServer.SqlServerDataSession.SqlServerDataSession(System.Version! serverVersion, NextORM.SqlServer.SqlServerEngineEdition engineEdition, System.Data.Common.DbConnection! connection) -> void
+NextORM.SqlServer.SqlServerDataSession.SqlServerDataSession(System.Version! serverVersion, NextORM.SqlServer.SqlServerEngineEdition engineEdition, string! connectionString) -> void
+NextORM.SqlServer.SqlServerDataSession.SqlServerDataSession(System.Version! serverVersion, System.Data.Common.DbConnection! connection) -> void
+NextORM.SqlServer.SqlServerDataSession.SqlServerDataSession(System.Version! serverVersion, System.Data.Common.DbConnection! connection, NextORM.SqlServer.SqlServerVectorSearchSyntax vectorSearchSyntax) -> void
+NextORM.SqlServer.SqlServerDataSession.SqlServerDataSession(System.Version! serverVersion, string! connectionString) -> void
+NextORM.SqlServer.SqlServerDataSession.SqlServerDataSession(System.Version! serverVersion, string! connectionString, NextORM.SqlServer.SqlServerVectorSearchSyntax vectorSearchSyntax) -> void
+NextORM.SqlServer.SqlServerDataSession.SqlServerDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.SqlServer.SqlServerDialect
 NextORM.SqlServer.SqlServerDialect.SqlServerDialect() -> void
 NextORM.SqlServer.SqlServerEngineEdition
@@ -235,6 +247,13 @@ static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServ
 static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServer(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection, System.Version! serverVersion, NextORM.SqlServer.SqlServerVectorSearchSyntax vectorSearchSyntax) -> NextORM.Core.DataContextBuilder!
 static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServer(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
 static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServer(this NextORM.Core.DataContextBuilder! builder, string! connectionString, System.Version! serverVersion, NextORM.SqlServer.SqlServerVectorSearchSyntax vectorSearchSyntax) -> NextORM.Core.DataContextBuilder!
+static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServerSession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServerSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServerSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection, System.Version! serverVersion, NextORM.SqlServer.SqlServerEngineEdition engineEdition, NextORM.SqlServer.SqlServerVectorSearchSyntax vectorSearchSyntax) -> NextORM.Core.DataContextBuilder!
+static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServerSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection, System.Version! serverVersion, NextORM.SqlServer.SqlServerVectorSearchSyntax vectorSearchSyntax) -> NextORM.Core.DataContextBuilder!
+static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServerSession(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
+static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServerSession(this NextORM.Core.DataContextBuilder! builder, string! connectionString, System.Version! serverVersion, NextORM.SqlServer.SqlServerEngineEdition engineEdition, NextORM.SqlServer.SqlServerVectorSearchSyntax vectorSearchSyntax) -> NextORM.Core.DataContextBuilder!
+static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServerSession(this NextORM.Core.DataContextBuilder! builder, string! connectionString, System.Version! serverVersion, NextORM.SqlServer.SqlServerVectorSearchSyntax vectorSearchSyntax) -> NextORM.Core.DataContextBuilder!
 static NextORM.SqlServer.SqlServerEntityBuilderExtensions.Pivot<TEntity, TShape>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.PivotAggregate aggregate, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! aggregateColumn, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! forColumn, System.Linq.Expressions.Expression<System.Func<TEntity, NextORM.Core.PivotValues!, TShape>!>! projection) -> NextORM.Core.EntityBuilder<TShape>!
 static NextORM.SqlServer.SqlServerEntityBuilderExtensions.Pivot<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.PivotAggregate aggregate, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! aggregateColumn, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! forColumn, params NextORM.Core.PivotValue![]! values) -> NextORM.Core.EntityBuilder<NextORM.Core.TableAlias!>!
 static NextORM.SqlServer.SqlServerEntityBuilderExtensions.Unpivot<TEntity, TShape>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Linq.Expressions.Expression<System.Func<TEntity, NextORM.Core.UnpivotValues!, TShape>!>! projection, params NextORM.Core.UnpivotColumn![]! columns) -> NextORM.Core.EntityBuilder<TShape>!
@@ -261,4 +280,5 @@ static NextORM.SqlServer.SqlServerSpatialFunctions.Intersects(this NextORM.SqlSe
 static NextORM.SqlServer.SqlServerSpatialFunctions.Intersects(this NextORM.SqlServer.SqlServerGeometry? left, NextORM.SqlServer.SqlServerGeometry? right) -> bool?
 static NextORM.SqlServer.SqlServerSpatialFunctions.Within(this NextORM.SqlServer.SqlServerGeography? left, NextORM.SqlServer.SqlServerGeography? right) -> bool?
 static NextORM.SqlServer.SqlServerSpatialFunctions.Within(this NextORM.SqlServer.SqlServerGeometry? left, NextORM.SqlServer.SqlServerGeometry? right) -> bool?
+static NextORM.SqlServer.SqlServerVariantVariables.For(NextORM.Core.BatchBuilder! batch) -> NextORM.SqlServer.SqlServerVariantVariables!
 static readonly NextORM.SqlServer.SqlServerDialect.Instance -> NextORM.SqlServer.SqlServerDialect!

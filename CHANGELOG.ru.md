@@ -2,13 +2,77 @@
 
 ## Unreleased
 
+## 1.3.0
+
+Nextorm 1.3.0 объединяет API SQL-батчей, добавляет Session API провайдеров
+и асинхронные терминалы LINQ, а также расширяет поддержку libSQL, OData
+и векторного поиска. Пакеты предназначены для .NET 10 и .NET 11.
+
+### Несовместимые изменения
+
+- **Вариантные батчи используют `BatchBuilder`.** Тип
+  `VariantTemporaryBatch` и метод `DataContext.ExecuteVariantBatch(...)`
+  удалены. Опишите шаги один раз через `CreateBatchBuilder()`, затем
+  вызовите `AcrossBuckets(variants).Execute()` для плоского результата
+  или `AcrossBuckets(variants).AsAsyncEnumerable()` для одного
+  результата на вариант. Если вы используете переменные батча SQL
+  Server, передайте `BatchBuilder` в `SqlServerVariantVariables.For(...)`.
+  См. [выполнение одной декларации для нескольких вариантов](docs/ru/guide/25-sql-batch.md#выполните-одну-декларацию-для-нескольких-вариантов-сопоставления)
+  ([#655](https://github.com/AlexeyShirshov/nextorm/issues/655)).
+
 ### Добавлено
 
 - **Session API провайдеров.** Типы и регистрация сессий дополняют сохранённый
   API контекстов. Контекст приложения и репозитории предоставляют заимствованную
   сессию, не принимая владение ей. См.
   [переход на Session API](docs/ru/getting-started/06-data-session-migration.md):
-  регистрация, совместимость и работа с MongoDB и Valkey.
+  регистрация, совместимость и работа с MongoDB и Valkey
+  ([#658](https://github.com/AlexeyShirshov/nextorm/issues/658)).
+- **Асинхронные терминалы LINQ.** Подключите `NextORM.Linq`, чтобы
+  асинхронно получать строки и коллекции из запросов Nextorm
+  `IQueryable<T>`. Методы отклоняют запросы сторонних провайдеров.
+  См. [асинхронные терминалы](docs/ru/guide/38-linq-provider.md#асинхронные-терминалы)
+  ([#656](https://github.com/AlexeyShirshov/nextorm/issues/656)).
+- **Вычисление вставляемых значений на сервере.** В
+  `Value(column, expression)` используйте поддерживаемый вызов
+  `SqlFunctions`, который не читает параметр лямбды, чтобы вычислить
+  значение внутри `INSERT`, в том числе в батче. Например,
+  `SqlFunctions.SqlServer.spid()` преобразуется в `@@SPID`.
+  См. [оператор INSERT](docs/ru/guide/17-insert-statement.md)
+  ([#653](https://github.com/AlexeyShirshov/nextorm/issues/653),
+  [#654](https://github.com/AlexeyShirshov/nextorm/issues/654)).
+- **Новые шаги SQL-батча.** Передавайте параметры в `BatchBuilder.Raw(...)`
+  в обычных и вариантных батчах. На PostgreSQL добавляйте
+  типизированный upsert через `BatchBuilder.Merge(...)`, чтобы выполнить
+  его в одном батче с последующим чтением.
+  См. [сырые шаги](docs/ru/guide/25-sql-batch.md#сырые-шаги) и
+  [оператор MERGE](docs/ru/guide/21-merge-statement.md)
+  ([#649](https://github.com/AlexeyShirshov/nextorm/issues/649),
+  [#652](https://github.com/AlexeyShirshov/nextorm/issues/652)).
+- **Миграции, маршрутизация и шардинг libSQL.** Генерируйте миграции
+  моделей и снимки в обычном режиме CLI. Используйте прямые подключения
+  для маршрутизации по топологии и fan-out по шардам. Ограничения режима
+  реплики и генерации шардированных миграций описаны в
+  [руководстве по libSQL](docs/ru/connecting-providers/libsql.md)
+  и [руководстве по провайдерам миграций](docs/ru/migrations/providers.md)
+  ([#628](https://github.com/AlexeyShirshov/nextorm/issues/628),
+  [#629](https://github.com/AlexeyShirshov/nextorm/issues/629)).
+- **Регистрация Valkey и in-memory.** Зарегистрируйте существующий
+  клиент Valkey через `UseValkey(client, ownsClient)` или выберите
+  in-memory-провайдер вызовом `UseInMemoryContext()` на `DataContextBuilder`
+  ([#630](https://github.com/AlexeyShirshov/nextorm/issues/630)).
+- **Векторный поиск на ClickHouse и MariaDB.** Используйте `VectorSearch`
+  для точного и приближённого поиска с учётом версий, метрик и форм
+  запроса, поддерживаемых каждым провайдером. См.
+  [руководство по векторному поиску](docs/ru/guide/36-ai-and-vector-search.md)
+  ([#631](https://github.com/AlexeyShirshov/nextorm/issues/631),
+  [#632](https://github.com/AlexeyShirshov/nextorm/issues/632)).
+- **Группировка OData и агрегация строк in-memory.** Используйте
+  `SelectGroup` и `SelectGroupHaving` для поддерживаемых запросов
+  группировки в OData или `string_agg` для объединения значений
+  in-memory-группы. См. [группировку и агрегаты](docs/ru/guide/05-grouping-and-aggregates.md)
+  ([#633](https://github.com/AlexeyShirshov/nextorm/issues/633),
+  [#634](https://github.com/AlexeyShirshov/nextorm/issues/634)).
 
 ## 1.2.3
 

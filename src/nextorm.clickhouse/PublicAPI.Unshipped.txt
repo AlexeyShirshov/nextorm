@@ -1,16 +1,3 @@
 #nullable enable
 *REMOVED*override NextORM.ClickHouse.ClickHouseDialect.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*override NextORM.ClickHouse.ClickHouseDialect.SupportsSelectWhereMinMax.get -> bool
-NextORM.ClickHouse.ClickHouseDataSession
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(ClickHouse.Driver.ClickHouseClient! client, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(System.Version! serverVersion, System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(System.Version! serverVersion, string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder, ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder, ClickHouse.Driver.ClickHouseClient! client) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!

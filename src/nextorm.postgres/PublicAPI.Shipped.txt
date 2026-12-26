@@ -44,6 +44,12 @@ NextORM.Postgres.PostgresDataContext.PostgresDataContext(System.Data.Common.DbCo
 NextORM.Postgres.PostgresDataContext.PostgresDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.Postgres.PostgresDataContext.PostgresDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
 NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions
+NextORM.Postgres.PostgresDataSession
+NextORM.Postgres.PostgresDataSession.PostgresDataSession(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Postgres.PostgresDataSession.PostgresDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Postgres.PostgresDataSession.PostgresDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
+NextORM.Postgres.PostgresDataSession.PostgresDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Postgres.PostgresDataSession.PostgresDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
 NextORM.Postgres.PostgresDialect
 NextORM.Postgres.PostgresDialect.PostgresDialect() -> void
 NextORM.Postgres.PostgresDialect.PostgresDialect(System.Version? serverVersion) -> void
@@ -261,6 +267,9 @@ static NextORM.Postgres.PostgresCopyExtensions.CopyJson<TResult>(this NextORM.Co
 static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgres(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgres(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
 static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgres(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
+static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgresSession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgresSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgresSession(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
 static NextORM.Postgres.PostgresEntityBuilderExtensions.DistinctOn<TEntity, TResult>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! exp) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.Postgres.PostgresMigrationForeignKey.operator !=(NextORM.Postgres.PostgresMigrationForeignKey? left, NextORM.Postgres.PostgresMigrationForeignKey? right) -> bool
 static NextORM.Postgres.PostgresMigrationForeignKey.operator ==(NextORM.Postgres.PostgresMigrationForeignKey? left, NextORM.Postgres.PostgresMigrationForeignKey? right) -> bool

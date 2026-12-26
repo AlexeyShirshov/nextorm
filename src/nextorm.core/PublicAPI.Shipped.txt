@@ -27,7 +27,9 @@ NextORM.Core.BaseExpressionVisitor.Dispose() -> void
 NextORM.Core.BaseExpressionVisitor.NeedAliasForColumn.get -> bool
 NextORM.Core.BaseExpressionVisitor.SourceProvider.get -> NextORM.Core.IColumnsProvider!
 NextORM.Core.BatchBuilder
+NextORM.Core.BatchBuilder.AcrossBuckets(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants) -> NextORM.Core.BatchBuilder!
 NextORM.Core.BatchBuilder.AddQuery<TResult>(NextORM.Core.QueryCommand<TResult>! query) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchBuilder.AsAsyncEnumerable(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<NextORM.Core.BatchResult!>!
 NextORM.Core.BatchBuilder.CreateTable(string! name, NextORM.Core.QueryCommand! source, NextORM.Core.CreateTableOptions? options = null) -> NextORM.Core.BatchBuilder!
 NextORM.Core.BatchBuilder.CreateTable(string! name, NextORM.Core.QueryCommand! source, System.Func<NextORM.Core.CreateTableOptionsBuilder!, NextORM.Core.CreateTableOptionsBuilder!>! configure) -> NextORM.Core.BatchBuilder!
 NextORM.Core.BatchBuilder.CreateTempTable(string! name, NextORM.Core.QueryCommand! source, NextORM.Core.CreateTableOptions? options = null) -> NextORM.Core.BatchBuilder!
@@ -48,6 +50,8 @@ NextORM.Core.BatchBuilder.Insert<TEntity>(NextORM.Core.InsertBuilder<TEntity>! i
 NextORM.Core.BatchBuilder.Insert<TEntity>(System.Func<NextORM.Core.InsertBuilder<TEntity>!, NextORM.Core.InsertBuilder<TEntity>!>! configure) -> NextORM.Core.BatchBuilder!
 NextORM.Core.BatchBuilder.InsertInto<T, TColumns>(NextORM.Core.BatchTableVariable<T>! variable, System.Linq.Expressions.Expression<System.Func<T, TColumns>!>! columns) -> NextORM.Core.BatchTableVariableInsert<T>!
 NextORM.Core.BatchBuilder.InsertInto<T, TColumns>(NextORM.Core.BatchTemporaryTable<T>! table, System.Linq.Expressions.Expression<System.Func<T, TColumns>!>! columns) -> NextORM.Core.BatchTableVariableInsert<T>!
+NextORM.Core.BatchBuilder.Merge<TEntity>(NextORM.Core.MergeBuilder<TEntity>! merge) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchBuilder.Merge<TEntity>(System.Func<NextORM.Core.MergeBuilder<TEntity>!, NextORM.Core.MergeBuilder<TEntity>!>! configure) -> NextORM.Core.BatchBuilder!
 NextORM.Core.BatchBuilder.OutputInto(NextORM.Core.OutputIntoBuilder! mutation) -> NextORM.Core.BatchBuilder!
 NextORM.Core.BatchBuilder.OutputIntoTableVariable<TEntity, TResult>(NextORM.Core.DeleteReturningBuilder<TEntity, TResult>! mutation, string! variableName, string! columnDefinitions) -> NextORM.Core.BatchBuilder!
 NextORM.Core.BatchBuilder.OutputIntoTableVariable<TEntity, TResult>(NextORM.Core.InsertReturningBuilder<TEntity, TResult>! mutation, string! variableName, string! columnDefinitions) -> NextORM.Core.BatchBuilder!
@@ -1442,6 +1446,7 @@ NextORM.Core.DataContextBuilder.AddPreparationInterceptor(NextORM.Core.IQueryPre
 NextORM.Core.DataContextBuilder.AddTopology(NextORM.Core.IHostTopology! topology) -> NextORM.Core.DataContextBuilder!
 NextORM.Core.DataContextBuilder.CommandTimeout.get -> int?
 NextORM.Core.DataContextBuilder.CreateDataContext() -> NextORM.Core.IDataContext!
+NextORM.Core.DataContextBuilder.CreateDataSession() -> NextORM.Core.IDataSession!
 NextORM.Core.DataContextBuilder.DataContextBuilder() -> void
 NextORM.Core.DataContextBuilder.DefaultTopologyName.get -> string?
 NextORM.Core.DataContextBuilder.EagerLoadMode.get -> NextORM.Core.EagerLoadMode
@@ -1457,6 +1462,8 @@ NextORM.Core.DataContextBuilder.QueryCacheEnabled.get -> bool
 NextORM.Core.DataContextBuilder.QuoteIdentifiers.get -> bool
 NextORM.Core.DataContextBuilder.RouteAssembly(System.Reflection.Assembly! assembly, string! topology) -> NextORM.Core.DataContextBuilder!
 NextORM.Core.DataContextBuilder.RouteNamespace(string! namespacePrefix, string! topology) -> NextORM.Core.DataContextBuilder!
+NextORM.Core.DataContextBuilder.SessionFactory.get -> System.Func<NextORM.Core.DataContextBuilder!, NextORM.Core.IDataSession!>?
+NextORM.Core.DataContextBuilder.SessionFactory.set -> void
 NextORM.Core.DataContextBuilder.ShouldLogSensitiveData.get -> bool
 NextORM.Core.DataContextBuilder.UseCacheSlidingExpiration(System.TimeSpan ttl) -> NextORM.Core.DataContextBuilder!
 NextORM.Core.DataContextBuilder.UseCommandTimeout(int seconds) -> NextORM.Core.DataContextBuilder!
@@ -1487,6 +1494,9 @@ NextORM.Core.DataRoutingBuilder.UseDefaultTopology(string! topologyName) -> Next
 NextORM.Core.DataRoutingBuilder.UseDefaultTopology(string! topologyName, string! connectionString) -> NextORM.Core.DataRoutingBuilder!
 NextORM.Core.DataRoutingBuilder.UseResolver(NextORM.Core.IEntityRouteResolver! resolver) -> NextORM.Core.DataRoutingBuilder!
 NextORM.Core.DataRoutingBuilderExtensions
+NextORM.Core.DataSession
+NextORM.Core.DataSession.DataSession(string? connectionString, System.Data.Common.DbConnection? providedConnection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Core.DataSessionExtensions
 NextORM.Core.DbPreparedQueryCommand<TResult>
 NextORM.Core.DecimalPrecisionAttribute
 NextORM.Core.DecimalPrecisionAttribute.DecimalPrecisionAttribute(int precision, int scale) -> void
@@ -2148,6 +2158,7 @@ NextORM.Core.IContextEnvironment.QueryFilterLogger.get -> Microsoft.Extensions.L
 NextORM.Core.IContextEnvironment.QuoteIdentifiers.get -> bool
 NextORM.Core.IDataContext
 NextORM.Core.IDataContext.GetPreparedQueryCommand<TResult>(NextORM.Core.QueryCommand<TResult>! queryCommand, bool createEnumerator, bool storeInCache, NextORM.Core.PreparedCommandCache cache, System.Threading.CancellationToken cancellationToken) -> NextORM.Core.IPreparedQueryCommand<TResult>!
+NextORM.Core.IDataSession
 NextORM.Core.IDateConversionRenderer
 NextORM.Core.IDateConversionRenderer.Render(string! name, System.Collections.Generic.IReadOnlyList<string!>! args) -> string!
 NextORM.Core.IDistinctOnRenderer
@@ -2395,6 +2406,7 @@ NextORM.Core.IRelationshipMetadata.RelatedType.get -> System.Type!
 NextORM.Core.IRepository<TEntity>
 NextORM.Core.IRepository<TEntity>.DataContext.get -> NextORM.Core.IDataContext!
 NextORM.Core.IRepository<TEntity>.Query() -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.IRepository<TEntity>.Session.get -> NextORM.Core.IDataSession!
 NextORM.Core.IRoutedTransactionManager
 NextORM.Core.IRoutedTransactionManager.BeginTransaction(NextORM.Core.RouteTarget target, NextORM.Core.MappingVariant variant = default(NextORM.Core.MappingVariant), System.Data.IsolationLevel isolationLevel = System.Data.IsolationLevel.Unspecified) -> System.Data.Common.DbTransaction!
 NextORM.Core.IRoutedTransactionManager.BeginTransactionAsync(NextORM.Core.RouteTarget target, NextORM.Core.MappingVariant variant = default(NextORM.Core.MappingVariant), System.Data.IsolationLevel isolationLevel = System.Data.IsolationLevel.Unspecified, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Data.Common.DbTransaction!>!
@@ -2753,6 +2765,7 @@ NextORM.Core.ISqlDialect.UniqAggregates.get -> NextORM.Core.IUniqAggregateRender
 NextORM.Core.ISqlDialect.UpdateJoinRequiresFrom.get -> bool
 NextORM.Core.ISqlDialect.UpdateRequiresWhere.get -> bool
 NextORM.Core.ISqlDialect.UuidGenerators.get -> NextORM.Core.IUuidGenerators?
+NextORM.Core.ISqlDialect.VectorSearchUnsupportedReason.get -> string?
 NextORM.Core.ISqlDialect.WrapCount(string! countExpression, bool big) -> string!
 NextORM.Core.ISqlDialect.WrapIntegerWindowResult(string! windowExpression) -> string!
 NextORM.Core.ISqlDialect.WrapTableFunction(string! name, string! call) -> string!
@@ -2859,6 +2872,9 @@ NextORM.Core.InMemoryDataContext.SingleOrDefault<TResult>(NextORM.Core.IPrepared
 NextORM.Core.InMemoryDataContext.SingleOrDefaultAsync<TResult>(NextORM.Core.IPreparedQueryCommand<TResult>! preparedQueryCommand, object![]? params, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResult?>!
 NextORM.Core.InMemoryDataContext.ToList<TResult>(NextORM.Core.IPreparedQueryCommand<TResult>! preparedQueryCommand, System.ReadOnlySpan<object?> params) -> System.Collections.Generic.List<TResult>!
 NextORM.Core.InMemoryDataContext.ToListAsync<TResult>(NextORM.Core.IPreparedQueryCommand<TResult>! preparedQueryCommand, object![]? params, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Core.InMemoryDataContextBuilderExtensions
+NextORM.Core.InMemoryDataSession
+NextORM.Core.InMemoryDataSession.InMemoryDataSession() -> void
 NextORM.Core.InMemoryEnumerator<TResult, TEntity>
 NextORM.Core.InMemoryEnumerator<TResult, TEntity>.Current.get -> TResult
 NextORM.Core.InMemoryEnumerator<TResult, TEntity>.Dispose() -> void
@@ -4829,6 +4845,8 @@ NextORM.Core.Repositories.RepositoryContext.From<TResult>(NextORM.Core.Cte<TResu
 NextORM.Core.Repositories.RepositoryContext.Repository<TEntity>() -> NextORM.Core.IRepository<TEntity>!
 NextORM.Core.Repositories.RepositoryContext.Repository<TEntity>(System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>! configure) -> NextORM.Core.IRepository<TEntity>!
 NextORM.Core.Repositories.RepositoryContext.RepositoryContext(NextORM.Core.IDataContext! dataContext) -> void
+NextORM.Core.Repositories.RepositoryContext.RepositoryContext(NextORM.Core.IDataSession! session) -> void
+NextORM.Core.Repositories.RepositoryContext.Session.get -> NextORM.Core.IDataSession!
 NextORM.Core.RepositoryExtensions
 NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!)
 NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!).AcrossBuckets(int? parallelism = null) -> NextORM.Core.ShardQuery<TEntity>!
@@ -6235,6 +6253,7 @@ NextORM.Core.XxHash32.Add<T>(T? value, System.Collections.Generic.IEqualityCompa
 NextORM.Core.XxHash32.AddBytes(System.ReadOnlySpan<byte> value) -> void
 NextORM.Core.XxHash32.ToHashCode() -> int
 NextORM.Core.XxHash32.XxHash32() -> void
+NextORM.Linq.NextormQueryableAsyncExtensions
 abstract NextORM.Core.DataContext.CreateDbConnection(string? connectionString) -> System.Data.Common.DbConnection!
 abstract NextORM.Core.DataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
 abstract NextORM.Core.DataContext.Dialect.get -> NextORM.Core.ISqlDialect!
@@ -6510,6 +6529,7 @@ static NextORM.Core.DataContextExtensions.With<TProjection, TResult>(this NextOR
 static NextORM.Core.DataContextExtensions.With<TProjection, TResult>(this NextORM.Core.IDataContext! dataContext, string! name, NextORM.Core.UpdateJoinReturningBuilder<TProjection, TResult>! update) -> NextORM.Core.MutationCteQuery<TResult>!
 static NextORM.Core.DataContextExtensions.WithRecursive(this NextORM.Core.IDataContext! dataContext, string! name, NextORM.Core.QueryCommand! query, int? maxRecursion = null) -> NextORM.Core.CteQuery!
 static NextORM.Core.DataRoutingBuilderExtensions.UseDataRouting(this NextORM.Core.DataContextBuilder! builder, System.Action<NextORM.Core.DataRoutingBuilder!>? configure = null) -> NextORM.Core.DataContextBuilder!
+static NextORM.Core.DataSessionExtensions.From<T>(this NextORM.Core.IDataSession! session, System.Action<NextORM.Core.EntityMetadataBuilder<T>!>? configEntity = null) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilder<TEntity>.implicit operator NextORM.Core.QueryCommand!(NextORM.Core.EntityBuilder<TEntity>! builder) -> NextORM.Core.QueryCommand!
 static NextORM.Core.EntityBuilder<TEntity>.implicit operator NextORM.Core.QueryCommand<TEntity>!(NextORM.Core.EntityBuilder<TEntity>! builder) -> NextORM.Core.QueryCommand<TEntity>!
 static NextORM.Core.EntityBuilderExtensions.Any<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder) -> bool
@@ -6771,6 +6791,8 @@ static NextORM.Core.IEqualityComparerExtensions.Equals<T>(this System.Collection
 static NextORM.Core.IEqualityComparerExtensions.ValueEquals<T>(this NextORM.Core.IValueEqualityComparer<T>! comparer, T[]? x, T[]? y) -> bool
 static NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Collections.Generic.IAsyncEnumerable<TEntity>? data) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.Core.InMemoryCommandBuilderExtensions.WithData<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Collections.Generic.IEnumerable<TEntity>? data) -> NextORM.Core.EntityBuilder<TEntity>!
+static NextORM.Core.InMemoryDataContextBuilderExtensions.UseInMemoryContext(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+static NextORM.Core.InMemoryDataContextBuilderExtensions.UseInMemorySession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 static NextORM.Core.JsonColumnConverters.Create<TModel>(NextORM.Core.JsonColumnStorage storage = NextORM.Core.JsonColumnStorage.Auto, System.Text.Json.JsonSerializerOptions? options = null) -> NextORM.Core.IPropertyValueConverter!
 static NextORM.Core.MappingVariant.operator !=(NextORM.Core.MappingVariant left, NextORM.Core.MappingVariant right) -> bool
 static NextORM.Core.MappingVariant.operator ==(NextORM.Core.MappingVariant left, NextORM.Core.MappingVariant right) -> bool
@@ -7184,9 +7206,15 @@ static NextORM.Core.RowMaterializerRegistry.Register(NextORM.Core.IRowMaterializ
 static NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<NextORM.Core.DataContextBuilder!>! optionsBuilder, object? serviceKey) -> void
 static NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<System.IServiceProvider!, NextORM.Core.DataContextBuilder!>! optionsBuilder, object? serviceKey) -> void
 static NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmContext<T>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, object? serviceKey) -> void
+static NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmSession(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<NextORM.Core.DataContextBuilder!>! optionsBuilder, object? serviceKey) -> void
+static NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmSession(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<System.IServiceProvider!, NextORM.Core.DataContextBuilder!>! optionsBuilder, object? serviceKey) -> void
+static NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmSession<T>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, object? serviceKey) -> void
 static NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<NextORM.Core.DataContextBuilder!>! optionsBuilder) -> void
 static NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<System.IServiceProvider!, NextORM.Core.DataContextBuilder!>! optionsBuilder) -> void
 static NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext<T>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
+static NextORM.Core.ServiceCollectionExtensions.AddNextOrmSession(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<NextORM.Core.DataContextBuilder!>! optionsBuilder) -> void
+static NextORM.Core.ServiceCollectionExtensions.AddNextOrmSession(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<System.IServiceProvider!, NextORM.Core.DataContextBuilder!>! optionsBuilder) -> void
+static NextORM.Core.ServiceCollectionExtensions.AddNextOrmSession<T>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
 static NextORM.Core.ShardBucketExtensions.AcrossBuckets<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! source, System.Collections.Generic.IReadOnlyList<int>! buckets, int? parallelism) -> NextORM.Core.ShardQuery<TEntity>!
 static NextORM.Core.ShardBucketExtensions.AcrossBuckets<TEntity>(this NextORM.Core.UpdateBuilder<TEntity>! source, System.Collections.Generic.IReadOnlyList<int>! buckets, int? parallelism) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
 static NextORM.Core.ShardBucketExtensions.CreateUpdateBuilder<TEntity>(this NextORM.Core.ShardQuery<TEntity>! source) -> NextORM.Core.ShardUpdateBuilder<TEntity>!
@@ -7386,6 +7414,26 @@ static NextORM.Core.XxHash32.Combine<T1, T2, T3, T4>(T1 value1, T2 value2, T3 va
 static NextORM.Core.XxHash32.Combine<T1, T2, T3>(T1 value1, T2 value2, T3 value3) -> int
 static NextORM.Core.XxHash32.Combine<T1, T2>(T1 value1, T2 value2) -> int
 static NextORM.Core.XxHash32.Combine<T1>(T1 value1) -> int
+static NextORM.Linq.NextormQueryableAsyncExtensions.AnyAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.AnyAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.FirstAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.FirstAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.FirstOrDefaultAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.FirstOrDefaultAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.LastAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.LastAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.LastOrDefaultAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.LastOrDefaultAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.SingleAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.SingleAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.SingleOrDefaultAsync<T>(this System.Linq.IQueryable<T>! source, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.SingleOrDefaultAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.ToArrayAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T[]!>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.ToDictionaryAsync<T, TKey>(this System.Linq.IQueryable<T>! source, System.Func<T, TKey>! keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<TKey, T>!>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.ToDictionaryAsync<T, TKey>(this System.Linq.IQueryable<T>! source, System.Func<T, TKey>! keySelector, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<TKey, T>!>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.ToHashSetAsync<T>(this System.Linq.IQueryable<T>! source, System.Collections.Generic.IEqualityComparer<T>? comparer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.HashSet<T>!>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.ToHashSetAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.HashSet<T>!>!
+static NextORM.Linq.NextormQueryableAsyncExtensions.ToListAsync<T>(this System.Linq.IQueryable<T>! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<T>!>!
 static readonly NextORM.Core.BulkCopyFlags.None -> NextORM.Core.BulkCopyFlags
 static readonly NextORM.Core.MappingVariant.Default -> NextORM.Core.MappingVariant
 static readonly NextORM.Core.SemanticExpressionEqualityComparer.Instance -> NextORM.Core.SemanticExpressionEqualityComparer!
@@ -7737,6 +7785,7 @@ virtual NextORM.Core.SqlDialectBase.UniqAggregates.get -> NextORM.Core.IUniqAggr
 virtual NextORM.Core.SqlDialectBase.UpdateJoinRequiresFrom.get -> bool
 virtual NextORM.Core.SqlDialectBase.UpdateRequiresWhere.get -> bool
 virtual NextORM.Core.SqlDialectBase.UuidGenerators.get -> NextORM.Core.IUuidGenerators?
+virtual NextORM.Core.SqlDialectBase.VectorSearchUnsupportedReason.get -> string?
 virtual NextORM.Core.SqlDialectBase.WrapCount(string! countExpression, bool big) -> string!
 virtual NextORM.Core.SqlDialectBase.WrapIntegerWindowResult(string! windowExpression) -> string!
 virtual NextORM.Core.SqlDialectBase.WrapTableFunction(string! name, string! call) -> string!

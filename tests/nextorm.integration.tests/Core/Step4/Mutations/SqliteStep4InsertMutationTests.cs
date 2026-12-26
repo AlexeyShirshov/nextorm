@@ -85,7 +85,7 @@ public sealed class SqliteStep4InsertMutationTests : ProviderTestSuite
         Context.From<S4MutRow>().Where(x => x.Name == "expr").Single().Age.Should().Be(7);
     }
 
-    /// <summary>A value expression that reads the entity is neither a column copy nor a constant.</summary>
+    /// <summary>Computing a value from the target row is not supported in an INSERT.</summary>
     [Fact]
     public void Insert_ParameterisedValueExpression_ShouldBeRefused()
     {
@@ -95,7 +95,7 @@ public sealed class SqliteStep4InsertMutationTests : ProviderTestSuite
             .Insert();
 
         act.Should().Throw<NotSupportedException>()
-            .WithMessage("*mapped property reference or a parameter-free expression*");
+            .WithMessage("*An INSERT value expression*does not read the entity parameter*");
     }
 
     /// <summary>SQLite cannot write the <c>DEFAULT</c> keyword as a value and says so by name.</summary>

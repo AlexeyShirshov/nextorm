@@ -1,9 +1,2 @@
 #nullable enable
-NextORM.MySql.MySqlDataSession
-NextORM.MySql.MySqlDataSession.MySqlDataSession(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.MySql.MySqlDataSession.MySqlDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.MySql.MySqlDataSession.MySqlDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 *REMOVED*override NextORM.MySql.MySqlDialect.SupportsSelectWhereMinMax.get -> bool
-static NextORM.MySql.MySqlDataContextOptionsBuilderExtensions.UseMySqlSession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
-static NextORM.MySql.MySqlDataContextOptionsBuilderExtensions.UseMySqlSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
-static NextORM.MySql.MySqlDataContextOptionsBuilderExtensions.UseMySqlSession(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!

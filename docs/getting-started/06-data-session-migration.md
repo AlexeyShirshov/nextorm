@@ -67,9 +67,7 @@ This layer is additive. Existing source can keep the old registrations,
 constructors, and properties; existing binaries can continue to bind to
 those members. The layer doesn't change wire protocols, stored data, or
 schema and doesn't require a breaking-version increment by itself.
-`PublicAPI.Unshipped.txt` records API additions; it doesn't announce a
-release or assign a version. No removal of the compatibility API is scheduled
-by this change.
+No removal of the compatibility API is scheduled by this change.
 
 To roll back the application migration, restore your old registration and
 provider arguments together. Don't register both paths expecting them to
