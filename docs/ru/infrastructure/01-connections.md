@@ -4,6 +4,17 @@
 
 **Предварительные требования:** [Быстрый старт](../getting-started/02-quickstart.md) · [Внедрение зависимостей](../getting-started/04-dependency-injection.md) · [Переиспользование запросов](../engine/03-plan-cache-and-reuse.md).
 
+## Владение соединением сессии
+
+Если вы создаёте `SqliteDataSession` со строкой подключения, сессия владеет
+созданным соединением. Если вы передаёте `DbConnection`, соединение остаётся
+у вызывающего кода. Аналогично, `UseSqliteSession` принимает путь к файлу
+или заимствуемое соединение, а `CreateDataSession()` возвращает `IDataSession`.
+Освобождайте созданную вручную сессию самостоятельно; зарегистрированную
+через `AddNextOrmSession` освобождает область DI. `RepositoryContext`
+сессию не освобождает. Синхронные и асинхронные способы освобождения
+описаны далее для сохранённого API контекстов.
+
 ## Обзор
 
 SQL-провайдеры ([`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext), [`SqlServerDataContext`](xref:NextORM.SqlServer.SqlServerDataContext) и [`PostgresDataContext`](xref:NextORM.Postgres.PostgresDataContext)) наследуются от [`DataContext`](xref:NextORM.Core.DataContext). `DataContext` реализует и [`IDataContext`](xref:NextORM.Core.IDataContext), и [`IConnectionManager`](xref:NextORM.Core.IConnectionManager).

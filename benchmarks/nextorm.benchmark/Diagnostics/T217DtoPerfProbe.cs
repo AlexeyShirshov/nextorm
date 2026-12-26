@@ -36,7 +36,7 @@ public interface IT217PerfDto
 /// T217 (#217) E217-14 bounded perf probe. It reads one identical ClickHouse
 /// <c>DateTime64(6, 'UTC')</c> data set twice over the same rows: once projected as a
 /// <see cref="DateTime"/> scalar (the base mapper) and once as a <see cref="DateTimeOffset"/> (the
-/// T217 DTO branch of <c>ClickHouseDataContext.MapColumnExpression</c>). After a warm-up it records
+/// T217 DTO branch of <c>ClickHouseDataSession.MapColumnExpression</c>). After a warm-up it records
 /// row count, wall time and allocated bytes per measured batch and writes TSV/environment files.
 /// It records measured numbers only and draws no performance conclusion.
 /// </summary>
@@ -60,7 +60,7 @@ internal static class T217DtoPerfProbe
         await container.StartAsync();
         var connectionString = container.GetConnectionString();
 
-        using var ctx = new ClickHouseDataContext(connectionString, new DataContextBuilder());
+        using var ctx = new ClickHouseDataSession(connectionString, new DataContextBuilder());
         Exec(ctx, "drop table if exists t217_perf");
         Exec(ctx, "create table t217_perf (id Int32, ts DateTime64(6, 'UTC')) engine = Memory");
         Exec(
@@ -133,7 +133,7 @@ internal static class T217DtoPerfProbe
             $"warmup_batches={WarmupBatches}",
             $"measured_batches={MeasuredBatches}",
             "projection_datetime=IT217PerfDateTime.Ts (base DateTime scalar mapper)",
-            "projection_dto=IT217PerfDto.Ts (T217 ClickHouseDataContext.MapColumnExpression DTO branch)",
+            "projection_dto=IT217PerfDto.Ts (T217 ClickHouseDataSession.MapColumnExpression DTO branch)",
             "note=with/without DTO branch on identical data is not runnable (the generic typed reader throws for a DateTimeOffset projection); the recorded comparison is DTO vs DateTime reading over identical rows",
         });
 

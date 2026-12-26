@@ -32,7 +32,7 @@ static async Task RunComparison(string[] args)
     if (loggerFactory is not null)
         contextBuilder.UseLoggerFactory(loggerFactory);
 
-    await using var dataContext = new SqlServerDataContext(database.ConnectionString, contextBuilder);
+    await using var dataContext = new SqlServerDataSession(database.ConnectionString, contextBuilder);
     var ctx = new AdventureWorksRepositoryContext(dataContext);
     using var l2db = new DataConnection(new DataOptions()
         .UseSqlServer(database.ConnectionString, SqlServerVersion.v2022, SqlServerProvider.MicrosoftDataSqlClient));

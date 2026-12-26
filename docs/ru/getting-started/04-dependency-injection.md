@@ -1,8 +1,32 @@
 # Внедрение зависимостей
 
-> Регистрируйте контексты NextORM с помощью [`AddNextOrmContext`](xref:NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext``1(Microsoft.Extensions.DependencyInjection.IServiceCollection)), настраивайте провайдер и логирование на scoped [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder) и получайте один экземпляр контекста на область (scope).
+> Зарегистрируйте сессию NextORM на область DI через `AddNextOrmSession` или сохраните существующую регистрацию `AddNextOrmContext`.
 
 **Предварительные требования:** [Установка](01-installation.md) · [Быстрый старт](02-quickstart.md).
+
+## Зарегистрируйте сессию
+
+Для SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse или in-memory
+зарегистрируйте сессию через `AddNextOrmSession`. Например, для существующего
+файла SQLite:
+
+
+```csharp
+services.AddNextOrmSession(b => b.UseSqliteSession(databasePath));
+using var provider = services.BuildServiceProvider();
+using var scope = provider.CreateScope();
+var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+```
+
+Этот путь создаёт построитель внутри фабрики, вызывает `CreateDataSession()`
+и регистрирует `IDataSession`, а не `IDataContext` или отдельный
+`DataContextBuilder`. Для нескольких сессий используйте `AddKeyedNextOrmSession`
+и разрешайте `IDataSession` по тому же ключу. Для типа, который контейнер может
+создать сам, `AddNextOrmSession<T>()` регистрирует `T` и `IDataSession` как один
+экземпляр в области DI. Освобождение такого `T` должно быть идемпотентным.
+
+Далее описан сохранённый API `AddNextOrmContext`. Не смешивайте его настройки
+фабрики с Session API: см. [переход на Session API](06-data-session-migration.md).
 
 ## Обзор
 

@@ -17,7 +17,7 @@ public static class D362AllocProbe
     public static int Run()
     {
         D362ControlFixture.Seed(DbPath);
-        using var ctx = new SqliteDataContext($"Data Source='{DbPath}'", new DataContextBuilder());
+        using var ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataContextBuilder());
 
         QueryCommand<D362ProbeRow> Build() => ctx.From<D362BenchRow>()
             .GroupBy(x => x.Category)

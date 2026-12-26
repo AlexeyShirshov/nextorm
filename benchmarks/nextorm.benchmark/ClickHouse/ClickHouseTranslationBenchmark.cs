@@ -66,7 +66,7 @@ public class ClickHouseTranslationBenchmark
 
     public ClickHouseTranslationBenchmark()
     {
-        _ctx = new ClickHouseDataContext(PlaceholderConnectionString, new DataContextBuilder());
+        _ctx = new ClickHouseDataSession(PlaceholderConnectionString, new DataContextBuilder());
 
         // The same query shape is prepared twice: the first preparation stores the plan, so the arm
         // measures the cache-hit path (parameter-only pass) rather than a fresh translation.

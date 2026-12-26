@@ -1,3 +1,12 @@
 #nullable enable
 *REMOVED*override NextORM.Postgres.PostgresDialect.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*override NextORM.Postgres.PostgresDialect.SupportsSelectWhereMinMax.get -> bool
+NextORM.Postgres.PostgresDataSession
+NextORM.Postgres.PostgresDataSession.PostgresDataSession(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Postgres.PostgresDataSession.PostgresDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Postgres.PostgresDataSession.PostgresDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
+NextORM.Postgres.PostgresDataSession.PostgresDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Postgres.PostgresDataSession.PostgresDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
+static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgresSession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgresSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgresSession(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!

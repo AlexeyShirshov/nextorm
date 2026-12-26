@@ -28,7 +28,7 @@ public class SqliteBenchmarkCache
         var filepath = BenchDb.FilePath;
         _conn = new SqliteConnection($"Data Source='{filepath}'");
         var builder = new DataContextBuilder();
-        builder.UseSqlite(_conn);
+        builder.UseSqliteSession(_conn);
         if (withLogging)
         {
             _logFactory = LoggerFactory.Create(config => config.AddConsole().SetMinimumLevel(LogLevel.Trace));
@@ -36,7 +36,7 @@ public class SqliteBenchmarkCache
             builder.LogSensitiveData(true);
         }
 
-        var db = builder.CreateDataContext();
+        var db = (IDataContext)builder.CreateDataSession();
         _repo = new TestDataRepository(db);
 
         // Prepared once (real usage); the benchmark must not re-compile the plan per invocation.

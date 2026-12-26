@@ -11,7 +11,7 @@ namespace NextORM.Benchmark;
 public class Issue26StructProjectionBenchmark
 {
     private const string Table = "issue26_numeric_projection";
-    private SqliteDataContext _context = null!;
+    private SqliteDataSession _context = null!;
 
     [Params(1000, 10000)]
     public int Count { get; set; }
@@ -20,7 +20,7 @@ public class Issue26StructProjectionBenchmark
     public void Setup()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm.issue26.{Guid.NewGuid():N}.db");
-        _context = new SqliteDataContext($"Data Source='{path}';Pooling=False", new DataContextBuilder());
+        _context = new SqliteDataSession($"Data Source='{path}';Pooling=False", new DataContextBuilder());
         _context.EnsureConnectionOpen();
         using (var command = _context.CreateCommand($"create table {Table} (id integer primary key); with recursive numbers(id) as (select 1 union all select id + 1 from numbers where id < 10000) insert into {Table} select id from numbers;"))
             command.ExecuteNonQuery();

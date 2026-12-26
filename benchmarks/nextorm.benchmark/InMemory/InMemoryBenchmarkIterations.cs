@@ -27,7 +27,7 @@ public class InMemoryBenchmarkIteration
             data.Add(new SimpleEntity { Id = i });
         _data = data;
 
-        _provider = new InMemoryDataContext();
+        _provider = new InMemoryDataSession();
         _ctx = new InMemoryDataRepository(_provider);
         _ctx.SimpleEntity.WithData(_data);
 

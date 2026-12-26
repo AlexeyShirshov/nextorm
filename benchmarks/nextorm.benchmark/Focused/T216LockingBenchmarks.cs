@@ -35,7 +35,7 @@ public class T216LockingBenchmarks
 
     public T216LockingBenchmarks()
     {
-        _pg = new PostgresDataContext(PostgresPlaceholder, new DataContextBuilder());
+        _pg = new PostgresDataSession(PostgresPlaceholder, new DataContextBuilder());
     }
 
     private int Touch<T>(QueryCommand<T> cmd, bool storeInCache)

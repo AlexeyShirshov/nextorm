@@ -14,6 +14,8 @@
       href: getting-started/04-dependency-injection.md
     - name: Генерация моделей из существующей базы данных
       href: getting-started/05-existing-database.md
+    - name: Переход на Session API
+      href: getting-started/06-data-session-migration.md
 - name: Руководство по запросам
   items:
     - name: Основы запросов

@@ -46,8 +46,8 @@ public class T333R2Benchmarks
     public void Setup()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(BenchDb.FilePath);
+        _db = (IDataContext)builder.CreateDataSession();
 
         var repo = new TestDataRepository(_db);
 

@@ -434,8 +434,8 @@ internal sealed class T251BenchDataset
         RegisterMetadata();
 
         var builder = new DataContextBuilder();
-        builder.UseSqlite(path);
-        var db = builder.CreateDataContext();
+        builder.UseSqliteSession(path);
+        var db = (IDataContext)builder.CreateDataSession();
         ((IConnectionManager)db).EnsureConnectionOpen();
         return new T251BenchDataset(db);
     }

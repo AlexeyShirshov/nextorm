@@ -114,8 +114,8 @@ public class ReadmeE2EBenchmark
     public void Setup()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(ReadmeDb.FilePath);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(ReadmeDb.FilePath);
+        _db = (IDataContext)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         _cmdDataFetch = _db.From<SimpleEntity>().Prepare();
@@ -272,8 +272,8 @@ public class ReadmeEntityFirstBenchmark
     public void Setup()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(ReadmeDb.FilePath);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(ReadmeDb.FilePath);
+        _db = (IDataContext)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
         _cmd = _db.From<LargeEntity>()
             .Where(it => it.Id == SqlFunctions.Parameter<int>(0))
@@ -329,8 +329,8 @@ public class ReadmeCategoryABenchmark
     public void Setup()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(ReadmeDb.FilePath);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(ReadmeDb.FilePath);
+        _db = (IDataContext)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
         var simple = _db.From<SimpleEntity>();
         var complex = _db.From<ComplexEntity>();

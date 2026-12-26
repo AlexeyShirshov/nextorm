@@ -43,7 +43,7 @@ public class T296bNullComparisonAcceptanceBenchmarks
     private static readonly int? CapturedInt = 42;
     private static readonly string? CapturedString = "s17";
 
-    private readonly SqliteDataContext _ctx;
+    private readonly SqliteDataSession _ctx;
 
     public T296bNullComparisonAcceptanceBenchmarks()
     {
@@ -51,7 +51,7 @@ public class T296bNullComparisonAcceptanceBenchmarks
         if (string.IsNullOrEmpty(databasePath))
             databasePath = Path.Combine(Path.GetTempPath(), "nextorm.t296b.perf.db");
 
-        _ctx = new SqliteDataContext($"Data Source='{databasePath}'", new DataContextBuilder());
+        _ctx = new SqliteDataSession($"Data Source='{databasePath}'", new DataContextBuilder());
         _ctx.PurgeQueryCache();
         Seed();
         VerifyExpectedResults();

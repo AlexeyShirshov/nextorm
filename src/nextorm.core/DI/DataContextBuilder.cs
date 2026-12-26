@@ -125,6 +125,9 @@ public class DataContextBuilder
     /// </summary>
     public Func<DataContextBuilder, IDataContext>? Factory { get => _factory; set => _factory = value; }
 
+    /// <summary>Gets or sets the factory used by <see cref="CreateDataSession"/>.</summary>
+    public Func<DataContextBuilder, IDataSession>? SessionFactory { get; set; }
+
     /// <summary>The provider used to resolve entity mapping metadata.</summary>
     public IEntityMetadataProvider EntityMetadataProvider => _entityMetadataProvider;
 
@@ -671,6 +674,22 @@ public class DataContextBuilder
         if (_factory is null)
             throw new InvalidOperationException("Context is not set");
 
+        PrepareCreation();
+        return _factory(this);
+    }
+
+    /// <summary>Creates a session with the configured session factory and resolves its scoped services.</summary>
+    /// <returns>The configured session.</returns>
+    /// <exception cref="InvalidOperationException">No session factory is configured, or a required service cannot be resolved.</exception>
+    public IDataSession CreateDataSession()
+    {
+        var factory = SessionFactory ?? throw new InvalidOperationException("Session is not set");
+        PrepareCreation();
+        return factory(this);
+    }
+
+    private void PrepareCreation()
+    {
         // Resolution is scoped to this call so a transient interceptor is resolved per creation and
         // never reused across calls; the factory reads the cached arrays through the two properties.
         _resolvedQueryInterceptors = null;
@@ -678,7 +697,6 @@ public class DataContextBuilder
         _resolvedEntityAccessPolicies = null;
         ResolveInterceptors();
 
-        return _factory(this);
     }
 
     // public DataContextOptionsBuilder UseInMemoryClient()

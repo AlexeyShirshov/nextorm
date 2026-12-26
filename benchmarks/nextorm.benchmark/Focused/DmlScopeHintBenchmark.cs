@@ -40,8 +40,8 @@ public class DmlScopeHintBenchmark
 
     public DmlScopeHintBenchmark()
     {
-        _sqlServer = new SqlServerDataContext(SqlServerPlaceholder, new DataContextBuilder());
-        _postgres = new PostgresDataContext(PostgresPlaceholder, new DataContextBuilder());
+        _sqlServer = new SqlServerDataSession(SqlServerPlaceholder, new DataContextBuilder());
+        _postgres = new PostgresDataSession(PostgresPlaceholder, new DataContextBuilder());
     }
 
     [Benchmark(Baseline = true)]

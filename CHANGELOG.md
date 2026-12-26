@@ -1,5 +1,15 @@
 # Release notes
 
+## Unreleased
+
+### Added
+
+- **Provider Session API.** Use session types and registration alongside the
+  retained data-context API. Application contexts and repositories expose the
+  borrowed session without taking ownership. See
+  [Migrate to the Session API](docs/getting-started/06-data-session-migration.md)
+  for registration, compatibility, and MongoDB and Valkey usage.
+
 ## 1.2.3
 
 Nextorm 1.2.3 adds typed write fan-out over shard buckets: a typed

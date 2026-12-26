@@ -8,3 +8,5 @@
   href: 04-dependency-injection.md
 - name: Generate models from an existing database
   href: 05-existing-database.md
+- name: Migrate to the Session API
+  href: 06-data-session-migration.md

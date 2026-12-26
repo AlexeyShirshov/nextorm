@@ -4,6 +4,44 @@
 
 **Prerequisites:** [Quickstart](../getting-started/02-quickstart.md) · [Dependency injection](../getting-started/04-dependency-injection.md)
 
+## Create a session
+
+For SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse, and in-memory,
+use the matching `Use…Session` with `CreateDataSession()` or
+`AddNextOrmSession`. For an existing SQLite file:
+
+
+```csharp
+using var session = new DataContextBuilder()
+    .UseSqliteSession(databasePath)
+    .CreateDataSession();
+```
+
+## Compatible provider registration
+
+MongoDB and Valkey use the retained factory. Supply the database from your
+shared MongoDB client or your connected standalone GLIDE client, respectively:
+
+
+```csharp
+using IDataSession mongo = new DataContextBuilder()
+    .UseMongoDB(database)
+    .CreateDataContext();
+
+using IDataSession valkey = new DataContextBuilder()
+    .UseValkey(client, ownsClient: false)
+    .CreateDataContext();
+```
+
+`CreateDataContext()` returns `IDataContext`, which already implements
+`IDataSession`: assigning it doesn't create a second provider or client owner.
+MongoDB doesn't dispose the client; `ownsClient: false` leaves ownership of
+the Valkey client with you. In DI, keep `AddNextOrmContext`, resolve
+`IDataContext` in scope, and pass that same object as `IDataSession`.
+`UseMongoDB` and `UseValkey` don't set `SessionFactory`: they don't work with
+`CreateDataSession()` or enable direct resolution through `AddNextOrmSession`.
+See [Migrate to the Session API](../getting-started/06-data-session-migration.md).
+
 ## Overview
 
 The `nextorm` core package includes the query engine and the in-memory provider.

@@ -8,6 +8,46 @@ namespace NextORM.Sqlite;
 /// </summary>
 public static class SqliteDataContextOptionsBuilderExtensions
 {
+    /// <summary>Configures a SQLite session to use the connection supplied by the default topology.</summary>
+    /// <param name="builder">The builder to configure.</param>
+    /// <returns>The same builder.</returns>
+    public static DataContextBuilder UseSqliteSession(this DataContextBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.SessionFactory = b => new SqliteDataSession(b);
+        return builder;
+    }
+
+    /// <summary>Configures a SQLite session to own a connection to a database file.</summary>
+    /// <param name="builder">The builder to configure.</param>
+    /// <param name="filepath">The database file path.</param>
+    /// <returns>The same builder.</returns>
+    public static DataContextBuilder UseSqliteSession(this DataContextBuilder builder, string filepath)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentException.ThrowIfNullOrEmpty(filepath);
+
+#if DEBUG
+        if (!File.Exists(filepath))
+            throw new ArgumentException($"File '{filepath}' does not exist", nameof(filepath));
+#endif
+
+        builder.SessionFactory = b => new SqliteDataSession($"Data Source='{filepath}'", b);
+        return builder;
+    }
+
+    /// <summary>Configures a SQLite session to borrow the caller's connection.</summary>
+    /// <param name="builder">The builder to configure.</param>
+    /// <param name="connection">The connection, which remains owned by the caller.</param>
+    /// <returns>The same builder.</returns>
+    public static DataContextBuilder UseSqliteSession(this DataContextBuilder builder, DbConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(connection);
+        builder.SessionFactory = b => new SqliteDataSession(connection, b);
+        return builder;
+    }
+
     /// <summary>
     /// Configures a routed SQLite context. Register a topology and select its default before creating the
     /// context; the host supplies the connection, so this overload takes no connection string.

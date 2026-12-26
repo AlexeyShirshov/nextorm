@@ -4,6 +4,44 @@
 
 **Предварительные требования:** [Быстрый старт](../getting-started/02-quickstart.md) · [Внедрение зависимостей](../getting-started/04-dependency-injection.md)
 
+## Создание сессии
+
+Для SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse и in-memory
+используйте соответствующий `Use…Session` вместе с `CreateDataSession()`
+или `AddNextOrmSession`. Для существующего файла SQLite:
+
+
+```csharp
+using var session = new DataContextBuilder()
+    .UseSqliteSession(databasePath)
+    .CreateDataSession();
+```
+
+## Совместимая регистрация провайдера
+
+MongoDB и Valkey используют прежнюю фабрику. Передайте базу из общего клиента
+MongoDB или подключённый standalone-клиент GLIDE соответственно:
+
+
+```csharp
+using IDataSession mongo = new DataContextBuilder()
+    .UseMongoDB(database)
+    .CreateDataContext();
+
+using IDataSession valkey = new DataContextBuilder()
+    .UseValkey(client, ownsClient: false)
+    .CreateDataContext();
+```
+
+`CreateDataContext()` возвращает `IDataContext`, который уже реализует
+`IDataSession`: преобразование не создаёт ни второй провайдер, ни владельца
+клиента. MongoDB не освобождает клиент; для Valkey `ownsClient: false`
+оставляет клиента у вызывающего кода. В DI сохраняйте `AddNextOrmContext`,
+разрешайте `IDataContext` в области и передавайте тот же объект как `IDataSession`.
+`UseMongoDB` и `UseValkey` не заполняют `SessionFactory`: они не работают
+с `CreateDataSession()` и не дают прямого разрешения через `AddNextOrmSession`.
+См. [переход на Session API](../getting-started/06-data-session-migration.md).
+
 ## Обзор
 
 Пакет `nextorm` включает движок запросов и провайдер для работы в памяти.

@@ -29,7 +29,7 @@ public class T218PreparationControlBenchmark
     public T218PreparationControlBenchmark()
     {
         var builder = new DataContextBuilder();
-        _db = new SqlServerDataContext(
+        _db = new SqlServerDataSession(
             "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
             builder);
         _repo = new TestDataRepository(_db);

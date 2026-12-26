@@ -37,14 +37,14 @@ public class SqliteBenchmarkLargeIteration
     public SqliteBenchmarkLargeIteration(bool withLogging = false)
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
+        builder.UseSqliteSession(BenchDb.FilePath);
         if (withLogging)
         {
             _logFactory = LoggerFactory.Create(config => config.AddConsole().SetMinimumLevel(LogLevel.Debug));
             builder.UseLoggerFactory(_logFactory);
             builder.LogSensitiveData(true);
         }
-        _db = builder.CreateDataContext();
+        _db = (IDataContext)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
@@ -63,7 +63,7 @@ public class SqliteBenchmarkLargeIteration
 
         _efCtx = new EFDataContext(efBuilder.Options);
 
-        _conn = new SqliteConnection(((SqliteDataContext)_ctx.DataContext).ConnectionString);
+        _conn = new SqliteConnection(((SqliteDataSession)_ctx.DataContext).ConnectionString);
         _conn.Open();
 
         _adoCmd = _conn.CreateCommand();

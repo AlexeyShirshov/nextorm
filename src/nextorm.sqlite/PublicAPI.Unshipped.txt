@@ -1,2 +1,9 @@
 #nullable enable
+static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqliteSession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqliteSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqliteSession(this NextORM.Core.DataContextBuilder! builder, string! filepath) -> NextORM.Core.DataContextBuilder!
+NextORM.Sqlite.SqliteDataSession
+NextORM.Sqlite.SqliteDataSession.SqliteDataSession(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Sqlite.SqliteDataSession.SqliteDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Sqlite.SqliteDataSession.SqliteDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 *REMOVED*override NextORM.Sqlite.SqliteDialect.SupportsSelectWhereMinMax.get -> bool

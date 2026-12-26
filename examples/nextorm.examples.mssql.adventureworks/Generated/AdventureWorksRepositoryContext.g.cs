@@ -400,8 +400,8 @@ public class Person
     public global::System.DateTime ModifiedDate { get; set; }
 }
 
-public class AdventureWorksRepositoryContext(global::NextORM.Core.IDataContext dataContext)
-    : global::NextORM.Core.Repositories.RepositoryContext(dataContext)
+public class AdventureWorksRepositoryContext(global::NextORM.Core.IDataSession session)
+    : global::NextORM.Core.Repositories.RepositoryContext(session)
 {
     public global::NextORM.Core.IRepository<SalesTerritory> SalesTerritory => Repository<SalesTerritory>();
     public global::NextORM.Core.IRepository<Product> Product => Repository<Product>();

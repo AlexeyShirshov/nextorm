@@ -6,7 +6,7 @@ namespace NextORM.Benchmark;
 
 /// <summary>
 /// D297 R05 real-provider-path construction arm: it builds the same Cte / RecursiveCte command
-/// shapes as the spike graphs, from scratch, on a real <c>SqliteDataContext</c>, and measures the
+/// shapes as the spike graphs, from scratch, on a real <c>SqliteDataSession</c>, and measures the
 /// construction allocations only. Nothing is executed, prepared or sent to the database.
 /// <para>
 /// This validates the <b>baseline</b> of the warm path. The candidate cannot be measured here
@@ -22,8 +22,8 @@ public class SqliteBenchmarkConstructAllocation
     public SqliteBenchmarkConstructAllocation()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(BenchDb.FilePath);
+        _db = (IDataContext)builder.CreateDataSession();
     }
 
     [GlobalSetup]

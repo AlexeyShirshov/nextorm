@@ -16,7 +16,7 @@ namespace NextORM.Benchmark;
 /// DOM adaptation the ClickHouse read seam applies to a bare <c>JsonDocument</c>/<c>JsonElement</c>.
 /// <para>
 /// The benchmark harness has no ClickHouse project reference or driver, so the real
-/// <c>ClickHouseDataContext.CreateParam</c>/<c>MapColumnExpression</c> paths cannot be exercised here
+/// <c>ClickHouseDataSession.CreateParam</c>/<c>MapColumnExpression</c> paths cannot be exercised here
 /// without disproportionate new infrastructure; the ClickHouse parameter normalization is therefore
 /// omitted and recorded as a documented deviation. What is measured is exactly the changed
 /// converter/DOM code in-process (no database, no driver): the same

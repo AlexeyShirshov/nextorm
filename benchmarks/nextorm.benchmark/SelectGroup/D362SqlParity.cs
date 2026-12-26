@@ -21,7 +21,7 @@ public static class D362SqlParity
     {
         D362ControlFixture.Seed(DbPath);
 
-        using var ctx = new SqliteDataContext($"Data Source='{DbPath}'", new DataContextBuilder());
+        using var ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataContextBuilder());
 
         int captured = 5;
 
@@ -54,7 +54,7 @@ public static class D362SqlParity
         return 0;
     }
 
-    private static void Print<T>(SqliteDataContext ctx, string scenario, QueryCommand<T> command)
+    private static void Print<T>(SqliteDataSession ctx, string scenario, QueryCommand<T> command)
     {
         var invocation = ctx.GetPreparedQueryCommand(
             command, false, true, CancellationToken.None);

@@ -1,7 +1,16 @@
 #nullable enable
+NextORM.MariaDb.MariaDbDataSession
+NextORM.MariaDb.MariaDbDataSession.MariaDbDataSession(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.MariaDb.MariaDbDataSession.MariaDbDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.MariaDb.MariaDbDataSession.MariaDbDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
+NextORM.MariaDb.MariaDbDataSession.MariaDbDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.MariaDb.MariaDbDataSession.MariaDbDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
 *REMOVED*override NextORM.MariaDb.MariaDbDialect.SupportsSelectWhereMinMax.get -> bool
 override NextORM.MariaDb.MariaDbDialect.SupportsVectorSearch.get -> bool
 override NextORM.MariaDb.MariaDbDialect.VectorSearchUnsupportedReason.get -> string?
 override NextORM.MariaDb.MariaDbDataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
 override NextORM.MariaDb.MariaDbDataContext.CreateParam(System.Data.Common.DbCommand! command, string! name, object? value) -> System.Data.Common.DbParameter!
 override NextORM.MariaDb.MariaDbDataContext.MapColumnExpression(NextORM.Core.SelectExpression! column, System.Linq.Expressions.Expression! param) -> System.Linq.Expressions.Expression!
+static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDbSession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDbSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDbSession(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!

@@ -105,13 +105,13 @@ using Microsoft.Data.Sqlite;
 using NextORM.Core;
 using NextORM.Sqlite;
 
-var connection = new SqliteConnection("Data Source=:memory:");
+using var connection = new SqliteConnection("Data Source=:memory:");
 connection.Open();
 
-var builder = new DataContextBuilder().UseSqlite(connection);
-using var dataContext = builder.CreateDataContext();
+var builder = new DataContextBuilder().UseSqliteSession(connection);
+using var session = builder.CreateDataSession();
 
-await foreach (var row in dataContext.From<ISimpleEntity>()
+await foreach (var row in session.From<ISimpleEntity>()
                                      .Select(entity => new { entity.Id })
                                      .ToAsyncEnumerable())
 {

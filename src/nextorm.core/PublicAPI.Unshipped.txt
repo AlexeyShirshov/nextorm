@@ -1,4 +1,24 @@
 #nullable enable
+NextORM.Core.DataContextBuilder.CreateDataSession() -> NextORM.Core.IDataSession!
+NextORM.Core.DataContextBuilder.SessionFactory.get -> System.Func<NextORM.Core.DataContextBuilder!, NextORM.Core.IDataSession!>?
+NextORM.Core.DataContextBuilder.SessionFactory.set -> void
+static NextORM.Core.InMemoryDataContextBuilderExtensions.UseInMemorySession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+static NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmSession(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<NextORM.Core.DataContextBuilder!>! optionsBuilder, object? serviceKey) -> void
+static NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmSession(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<System.IServiceProvider!, NextORM.Core.DataContextBuilder!>! optionsBuilder, object? serviceKey) -> void
+static NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmSession<T>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, object? serviceKey) -> void
+static NextORM.Core.ServiceCollectionExtensions.AddNextOrmSession(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<NextORM.Core.DataContextBuilder!>! optionsBuilder) -> void
+static NextORM.Core.ServiceCollectionExtensions.AddNextOrmSession(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<System.IServiceProvider!, NextORM.Core.DataContextBuilder!>! optionsBuilder) -> void
+static NextORM.Core.ServiceCollectionExtensions.AddNextOrmSession<T>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
+NextORM.Core.InMemoryDataSession
+NextORM.Core.InMemoryDataSession.InMemoryDataSession() -> void
+NextORM.Core.DataSession
+NextORM.Core.DataSession.DataSession(string? connectionString, System.Data.Common.DbConnection? providedConnection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Core.DataSessionExtensions
+NextORM.Core.IDataSession
+NextORM.Core.IRepository<TEntity>.Session.get -> NextORM.Core.IDataSession!
+NextORM.Core.Repositories.RepositoryContext.RepositoryContext(NextORM.Core.IDataSession! session) -> void
+NextORM.Core.Repositories.RepositoryContext.Session.get -> NextORM.Core.IDataSession!
+static NextORM.Core.DataSessionExtensions.From<T>(this NextORM.Core.IDataSession! session, System.Action<NextORM.Core.EntityMetadataBuilder<T>!>? configEntity = null) -> NextORM.Core.EntityBuilder<T>!
 *REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMaxOld<TValue, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.QueryCommand<TResult>!
 *REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMaxOld<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.EntityBuilder<TEntity>!
 *REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMinOld<TValue, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.QueryCommand<TResult>!

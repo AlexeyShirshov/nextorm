@@ -5,6 +5,16 @@ namespace NextORM.Core;
 /// </summary>
 public static class InMemoryDataContextBuilderExtensions
 {
+    /// <summary>Configures the session factory to create an <see cref="InMemoryDataSession"/>.</summary>
+    /// <param name="builder">The builder to configure.</param>
+    /// <returns>The same builder.</returns>
+    public static DataContextBuilder UseInMemorySession(this DataContextBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.SessionFactory = b => new InMemoryDataSession(b);
+        return builder;
+    }
+
     /// <summary>
     /// Configures the builder to create <see cref="InMemoryDataContext"/> instances. The returned
     /// context is obtained through <see cref="DataContextBuilder.CreateDataContext"/> (or resolved as

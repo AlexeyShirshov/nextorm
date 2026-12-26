@@ -7,6 +7,10 @@
     <NextormBenchmarkUseLocalProjects Condition="'$(NextormBenchmarkUseLocalProjects)' == ''">true</NextormBenchmarkUseLocalProjects>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(NextormBenchmarkUseLocalProjects)' == 'true'">
+    <DefineConstants>$(DefineConstants);NEXTORM_SOURCE_SESSION</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
     <PackageReference Include="linq2db" />
