@@ -103,6 +103,9 @@ public sealed class PostgresIdempotentMigrationTests
         withIndex.Sql.Should().Contain("ix.indpred IS NULL");
         withIndex.Sql.Should().Contain("ix.indexprs IS NULL");
         withIndex.Sql.Should().Contain("am.amname = 'btree'");
+        var up = withIndex.Sql[..withIndex.Sql.IndexOf("-- +goose Down", StringComparison.Ordinal)];
+        up.Should().Contain("oc.opcdefault");
+        up.Should().Contain("ix.indcollation[0] = a.attcollation");
         withIndex.Sql.Should().Contain("NextORM idempotent migration conflict");
         withIndex.Sql.Should().Contain("Resolve the schema drift manually");
         withIndex.Sql.Should().NotContain("CREATE UNIQUE INDEX");
