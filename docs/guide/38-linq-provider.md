@@ -67,8 +67,7 @@ type provides the `AsQueryable()` and `ToQueryCommand()` conversions.
 With `System.Linq` in scope, standard `Queryable` operators and query syntax
 bind to the provider over any of the roots in
 [Start from a mapped source](#start-from-a-mapped-source). The following example
-uses query syntax on a repository root and finishes with the async terminal on
-the exported command:
+uses query syntax on a repository root and executes the query asynchronously:
 
 ```csharp
 IQueryable<Order> orders = app.Orders;
@@ -78,7 +77,8 @@ var unpaidIds = from o in app.Orders
                 orderby o.Id descending
                 select o.Id;
 
-var rows = await unpaidIds.ToQueryCommand().ToListAsync(cancellationToken);
+// Add using NextORM.Linq; at the top of the file to opt in.
+var rows = await unpaidIds.ToListAsync(cancellationToken);
 ```
 
 Predicates and projections follow the same translation rules as the fluent
@@ -144,14 +144,29 @@ ordering, not a builder restart. Call `repository.Query()` to keep builder
 semantics. See the migration notes in
 [Repositories and application context](37-repositories.md#migration-what-changed-for-existing-code).
 
+## Async terminals
+
+Import `NextORM.Linq` to run a native `IQueryable<T>` asynchronously. Available
+materializers are `ToListAsync`, `ToArrayAsync`, `ToHashSetAsync`, and
+`ToDictionaryAsync`. `AnyAsync`, `FirstAsync`, `SingleAsync`, `LastAsync`, and
+the three row `OrDefaultAsync` variants also accept an expression predicate.
+The predicate applies to the whole query, including any existing paging.
+Use explicit ordering for `LastAsync` on a nonempty query. All overloads accept
+an optional cancellation token; sets and dictionaries also accept comparers.
+
+Foreign query providers are rejected rather than evaluated on the client. For
+explicit command control, call `ToQueryCommand()` and use the command's async
+methods. If you import both `NextORM.Linq` and `Microsoft.EntityFrameworkCore`,
+disambiguate calls such as `NextormQueryableAsyncExtensions.ToListAsync(unpaidIds, cancellationToken)`.
+
 ## Execution rules and boundaries
 
 The provider follows these rules for every root:
 
 - Composition runs no SQL. Enumeration or a terminal operator (`ToArray`,
   `Count`, `First`, and the other `Queryable` terminals) executes the command.
-- `Queryable` terminals are synchronous. For async execution, export the
-  command with `ToQueryCommand()` and call its async terminal.
+- Standard `Queryable` terminals are synchronous. Use the opt-in
+  [async terminals](#async-terminals) for asynchronous execution.
 - Independent chains do not share state. Enumerate the same composed query
   again to run it again.
 - Operands of joins, set operations, and subqueries must be native NextORM

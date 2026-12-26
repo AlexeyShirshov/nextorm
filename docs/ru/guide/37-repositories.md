@@ -150,7 +150,8 @@ var unpaidIds = from o in app.Orders
                 orderby o.Id descending
                 select o.Id;
 
-var rows = await unpaidIds.ToQueryCommand().ToListAsync(cancellationToken);
+// Для подключения добавьте using NextORM.Linq; в начало файла.
+var rows = await unpaidIds.ToListAsync(cancellationToken);
 
 // Fluent-построитель по-прежнему доступен одним явным вызовом:
 var fluentRows = await app.Orders.Query().Where(o => o.Amount > 100)
@@ -158,7 +159,10 @@ var fluentRows = await app.Orders.Query().Where(o => o.Amount > 100)
 ```
 
 Даже голый корень экспортирует свою команду без выполнения:
-`((IQueryable<Order>)app.Orders).ToQueryCommand()`. Независимые цепочки не
+`((IQueryable<Order>)app.Orders).ToQueryCommand()`. Для явной работы с командой
+используйте `unpaidIds.ToQueryCommand().ToListAsync(cancellationToken)`.
+См. [асинхронные терминалы и совместное использование с EF Core](38-linq-provider.md#async-terminals).
+Независимые цепочки не
 разделяют состояние, а нематериализованный запрос можно перечислять повторно —
 в точности как контрольный `.Query().AsQueryable()`. Запросы по-прежнему
 выполняет база данных через существующий нативный провайдер; клиентского

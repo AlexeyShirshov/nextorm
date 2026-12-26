@@ -146,13 +146,16 @@ var unpaidIds = from o in app.Orders
                 orderby o.Id descending
                 select o.Id;
 
-var rows = await unpaidIds.ToQueryCommand().ToListAsync(cancellationToken);
+// Add using NextORM.Linq; at the top of the file to opt in.
+var rows = await unpaidIds.ToListAsync(cancellationToken);
 
 // The fluent builder remains one explicit call away:
 var fluentRows = await app.Orders.Query().Where(o => o.Amount > 100)
     .ToListAsync(cancellationToken);
 ```
 
+For explicit command control, use `unpaidIds.ToQueryCommand().ToListAsync(cancellationToken)`.
+See [async terminals and EF Core coexistence](38-linq-provider.md#async-terminals).
 Even the bare root exports its command without executing:
 `((IQueryable<Order>)app.Orders).ToQueryCommand()`. Independent chains do not
 share state, and an unmaterialized query can be enumerated repeatedly, exactly

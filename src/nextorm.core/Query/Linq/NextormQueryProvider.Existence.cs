@@ -85,17 +85,9 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private bool ExecuteProjectedExistence<TResult>(MethodCallExpression call, bool all, bool contains)
     {
-        var command = TranslateCommandSource<TResult>(call.Arguments[0], out var isEmpty);
-        if (isEmpty)
+        var source = PrepareProjectedExistence<TResult>(call.Arguments[0]);
+        if (source is null)
             return all;
-
-        // Like Count, an existence check materializes no rows; a statically incompatible Cast must
-        // still fail instead of reporting the uncast rows' existence.
-        if (command.IncompatibleCastFailure() is { } failure)
-            throw failure;
-
-        var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
-        var source = context.From(WithoutPresentationOrder(command));
         if (call.Arguments.Count == 1)
             return ExecuteExists(source);
 
@@ -127,6 +119,20 @@ internal sealed partial class NextormQueryProvider<TEntity>
             throw TerminalNotSupported(call);
 
         return IsMatch(source, predicate, all);
+    }
+
+    private EntityBuilder<TResult>? PrepareProjectedExistence<TResult>(Expression input)
+    {
+        var command = TranslateCommandSource<TResult>(input, out var isEmpty);
+        if (isEmpty)
+            return null;
+
+        // Existence checks do not materialize rows, but incompatible Cast must still fail.
+        if (command.IncompatibleCastFailure() is { } failure)
+            throw failure;
+
+        var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        return context.From(WithoutPresentationOrder(command));
     }
 
     private static bool IsMatch<TResult>(
