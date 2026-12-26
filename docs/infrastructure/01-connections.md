@@ -4,6 +4,16 @@
 
 **Prerequisites:** [Quickstart](../getting-started/02-quickstart.md) · [Dependency injection](../getting-started/04-dependency-injection.md) · [Query reuse](../engine/03-plan-cache-and-reuse.md).
 
+## Session connection ownership
+
+When you construct `SqliteDataSession` with a connection string, the session
+owns the connection it creates. When you supply a `DbConnection`, you keep
+ownership. Likewise, `UseSqliteSession` accepts a file path or borrowed
+connection, and `CreateDataSession()` returns `IDataSession`. Dispose sessions
+you create yourself. The DI scope disposes a session registered through
+`AddNextOrmSession`. A `RepositoryContext` doesn't dispose its session.
+The retained context API follows the same ownership rules.
+
 ## Overview
 
 The SQL providers ([`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext), [`SqlServerDataContext`](xref:NextORM.SqlServer.SqlServerDataContext), and [`PostgresDataContext`](xref:NextORM.Postgres.PostgresDataContext)) derive from [`DataContext`](xref:NextORM.Core.DataContext). `DataContext` implements both [`IDataContext`](xref:NextORM.Core.IDataContext) and [`IConnectionManager`](xref:NextORM.Core.IConnectionManager).

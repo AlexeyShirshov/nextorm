@@ -13,10 +13,23 @@ public abstract class RepositoryContext
     {
         ArgumentNullException.ThrowIfNull(dataContext);
         DataContext = dataContext;
+        Session = dataContext;
+    }
+
+    /// <summary>Initializes the facade without taking ownership of the session.</summary>
+    /// <param name="session">The provider session borrowed by the facade.</param>
+    protected RepositoryContext(IDataSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        Session = session;
+        DataContext = session.QueryContext;
     }
 
     /// <summary>Gets the exact provider context supplied to the facade.</summary>
     public IDataContext DataContext { get; }
+
+    /// <summary>Gets the provider session borrowed by the facade.</summary>
+    public IDataSession Session { get; }
 
     /// <summary>Starts a typed query from a common table expression.</summary>
     /// <typeparam name="TResult">The CTE's projection shape.</typeparam>
@@ -42,20 +55,22 @@ public abstract class RepositoryContext
             if (configure is not null)
                 _ = DataContext.From(configure);
 
-            repository = new MappedRepository<TEntity>(DataContext);
+            repository = new MappedRepository<TEntity>(DataContext, Session);
             _repositories.Add(typeof(TEntity), repository);
         }
 
         return (IRepository<TEntity>)repository;
     }
 
-    private sealed class MappedRepository<TEntity>(IDataContext dataContext)
+    private sealed class MappedRepository<TEntity>(IDataContext dataContext, IDataSession session)
         : IRepository<TEntity>, INextormCommandQuery<TEntity>
     {
         private readonly object _rootLock = new();
         private IQueryable<TEntity>? _root;
 
         public IDataContext DataContext => dataContext;
+
+        public IDataSession Session => session;
 
         public EntityBuilder<TEntity> Query() => dataContext.From<TEntity>();
 

@@ -97,7 +97,7 @@ internal static class BatchInsertTemplate
             for (var row = 0; row < command.RowCount; row++)
             {
                 var value = column.Values[row];
-                if (value.IsDefault || value.IsColumn || value.Constant?.GetType() != valueType)
+                if (value.IsDefault || value.IsColumn || value.IsExpression || value.Constant?.GetType() != valueType)
                 {
                     return null;
                 }

@@ -14,7 +14,7 @@ public class SqliteBatchExecutionBenchmark : BatchExecutionBenchmark
         => new SqliteConnection("Data Source=:memory:;Pooling=False");
 
     protected override DataContext CreateNextormContext(DbConnection connection, DataContextBuilder options)
-        => new SqliteDataContext(connection, options);
+        => new SqliteDataSession(connection, options);
 
     protected override IDataProvider GetLinq2DbProvider(DbConnection connection)
         => SQLiteTools.GetDataProvider(SQLiteProvider.Microsoft);

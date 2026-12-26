@@ -30,8 +30,8 @@ public class SqliteBenchmarkQueryFilterFunc
     public SqliteBenchmarkQueryFilterFunc()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(BenchDb.FilePath);
+        _db = (IDataContext)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
         _db.Properties[TenantKey] = 0;
 

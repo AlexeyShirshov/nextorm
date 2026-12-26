@@ -303,6 +303,29 @@ public sealed class MappingVariantDialectTests
     }
 
     [Fact]
+    public void ScopedMergeBatch_RendersMergeStepWithResolvedScope()
+    {
+        var builder = new DataContextBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider());
+        using var context = CreateContext("postgres", builder);
+        var scope = new global::NextORM.Core.MappingVariant("tenant");
+
+        var sql = context.CreateBatchBuilder()
+            .Merge(context.CreateMergeBuilder<ScopedRow>(scope)
+                .Using(new ScopedRow { Id = 1, Label = "one" })
+                .OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert())
+            .Query(context.From<ScopedRow>(scope).Select(row => new { row.Id, row.Label }))
+            .ToSql();
+
+        var statements = sql.Split("; ");
+        statements.Should().HaveCount(2);
+        statements[0].Should().Contain("tenant_schema").And.Contain("tenant_rows")
+            .And.Contain("tenant_id").And.Contain("tenant_label").And.Contain("on conflict")
+            .And.Contain("excluded.tenant_label");
+        statements[1].Should().Contain("tenant_schema").And.Contain("tenant_rows")
+            .And.Contain("tenant_id").And.Contain("tenant_label");
+    }
+
+    [Fact]
     public void ScopedBatchUpdateOutputCapture_RendersScopeSpecificColumns()
     {
         var builder = new DataContextBuilder()

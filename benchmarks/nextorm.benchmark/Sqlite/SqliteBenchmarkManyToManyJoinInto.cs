@@ -60,9 +60,9 @@ public class SqliteBenchmarkManyToManyJoinInto
         }
 
         var builder = new DataContextBuilder();
-        builder.UseSqlite(_path);
+        builder.UseSqliteSession(_path);
         builder.AddInterceptor(_counter);
-        _db = builder.CreateDataContext();
+        _db = (IDataContext)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         // Register the many-to-many mapping before the first insert: From(cfg) only runs the config when

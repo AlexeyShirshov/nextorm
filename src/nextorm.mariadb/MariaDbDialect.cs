@@ -5,14 +5,19 @@ namespace NextORM.MariaDb;
 
 /// <summary>
 /// MariaDB dialect: the MySQL family plus the <c>INTERSECT ALL</c>/<c>EXCEPT ALL</c> set-operation
-/// variants (MariaDB 10.4+) and the window percentile functions <c>PERCENTILE_CONT</c>/<c>MEDIAN</c>
-/// (MariaDB 10.3+), neither of which MySQL implements.
+/// variants (MariaDB 10.4+), the window percentile functions <c>PERCENTILE_CONT</c>/<c>MEDIAN</c>
+/// (MariaDB 10.3+) and the version-gated vector search over native <c>VECTOR</c> columns
+/// (MariaDB 11.7+), neither of which MySQL implements.
 /// </summary>
 public sealed class MariaDbDialect : MySqlDialect
 {
     // MariaDB 13.0 introduced UPDATE ... RETURNING and the bulk INSERT ... RETURNING arm; the single-row
     // INSERT/DELETE ... RETURNING forms remain unsupported.
     private static readonly Version ReturningMinVersion = new(13, 0);
+
+    // MariaDB 11.7 added the VECTOR type, VECTOR indexes and the VEC_DISTANCE_EUCLIDEAN /
+    // VEC_DISTANCE_COSINE functions; there is no dot-product distance function at any version.
+    private static readonly Version VectorMinVersion = new(11, 7);
 
     /// <summary>Gets the shared MariaDB dialect instance.</summary>
     public static new readonly MariaDbDialect Instance = new();
@@ -54,6 +59,29 @@ public sealed class MariaDbDialect : MySqlDialect
     /// <c>RETURNING</c> stays unsupported outside the bulk path.
     /// </summary>
     public override bool SupportsUpdateReturning => _version is not null && _version >= ReturningMinVersion;
+
+    /// <summary>
+    /// MariaDB 11.7+ translates the unified vector-distance surface to the native
+    /// <c>VEC_DISTANCE_EUCLIDEAN</c>/<c>VEC_DISTANCE_COSINE</c> functions over <c>VECTOR</c> columns.
+    /// The gate follows the configured server version, exactly like <see cref="SupportsUpdateReturning"/>:
+    /// an unversioned dialect — and every server below 11.7 — refuses vector functions before any SQL
+    /// is emitted, while <c>DotProduct</c> is refused by name at every eligible version because
+    /// MariaDB has no dot-product distance function.
+    /// </summary>
+    public override bool SupportsVectorSearch => _version is not null && _version >= VectorMinVersion;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A declared version below 11.7 names the gate and the configured version. The unversioned
+    /// dialect deliberately returns <see langword="null"/>: its refusal keeps the generic baseline
+    /// message ("...not supported by the MariaDbDialect provider.") that predates vector support —
+    /// the unversioned scenario is the pre-existing baseline contract and stays byte-identical,
+    /// while declared-older versions get the explicit gate diagnostic.
+    /// </remarks>
+    public override string? VectorSearchUnsupportedReason => _version is null || SupportsVectorSearch
+        ? null
+        : $"Vector distance and nearest-neighbor search require MariaDB {VectorMinVersion} or later; " +
+          $"the configured server version is {_version}.";
 
     /// <summary>
     /// MariaDB 13.0+ honours <c>RETURNING</c> on the portable bulk <c>INSERT ... VALUES</c> path, so a

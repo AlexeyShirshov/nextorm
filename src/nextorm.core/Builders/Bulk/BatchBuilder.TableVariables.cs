@@ -7,8 +7,8 @@ namespace NextORM.Core;
 
 public sealed partial class BatchBuilder
 {
-    private readonly HashSet<string> _tableVariableNames = new(StringComparer.OrdinalIgnoreCase);
-    private readonly object _tableVariableOwner = new();
+    private readonly HashSet<string> _tableVariableNames;
+    private readonly object _tableVariableOwner;
 
     /// <summary>Declares an empty, typed SQL Server table variable in this batch.</summary>
     public BatchTableVariable<T> DeclareTableVariable<T>(string variableName)

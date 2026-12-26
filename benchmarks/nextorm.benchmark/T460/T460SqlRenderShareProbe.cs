@@ -24,7 +24,7 @@ internal static class T460SqlRenderShareProbe
     {
         var builder = new DataContextBuilder();
         builder.AddPreparationInterceptor(new CollectingInterceptor());
-        using var db = new SqliteDataContext("Data Source=:memory:", builder);
+        using var db = new SqliteDataSession("Data Source=:memory:", builder);
         var repo = new TestDataRepository(db);
 
         var rows = new[]

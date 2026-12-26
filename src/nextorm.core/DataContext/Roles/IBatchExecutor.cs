@@ -118,12 +118,14 @@ internal sealed class BatchStepSpec
     private BatchStepSpec(QueryCommand? query, CreateTableAsCommand? createTableAs, MutationCommand? mutation, string? rawSql,
         BatchCaptureStep? capture, (CreateTableAsCommand Create, string Sql)? deferredTableDrop = null,
         BatchStatement? tableVariableStatement = null, QueryCommand? tableVariableQuery = null,
-        bool tableVariablePredicate = false, string? tableVariableDeclaration = null)
+        bool tableVariablePredicate = false, string? tableVariableDeclaration = null,
+        IReadOnlyList<ProcedureParameter>? rawParameters = null)
     {
         Query = query;
         CreateTableAs = createTableAs;
         Mutation = mutation;
         RawSql = rawSql;
+        RawParameters = rawParameters;
         Capture = capture;
         DeferredTableDrop = deferredTableDrop;
         TableVariableStatement = tableVariableStatement;
@@ -143,6 +145,13 @@ internal sealed class BatchStepSpec
 
     /// <summary>The verbatim SQL supplied by a caller, or <see langword="null"/> for the other step kinds.</summary>
     public string? RawSql { get; }
+
+    /// <summary>
+    /// The input parameters bound by name for a parameterized raw step, with names normalized by
+    /// stripping one leading provider prefix character, or <see langword="null"/> for the
+    /// parameterless raw form and every other step kind.
+    /// </summary>
+    public IReadOnlyList<ProcedureParameter>? RawParameters { get; }
 
     internal (CreateTableAsCommand Create, string Sql)? DeferredTableDrop { get; }
 
@@ -188,6 +197,106 @@ internal sealed class BatchStepSpec
     /// <param name="sql">The statement text.</param>
     /// <returns>The step.</returns>
     public static BatchStepSpec ForRaw(string sql) => new(null, null, null, sql, null);
+
+    /// <summary>
+    /// Creates a verbatim side-effecting SQL step whose named placeholders bind
+    /// <paramref name="parameters"/> by name, exactly like <c>ExecuteRaw</c>. The SQL text is kept
+    /// unchanged; only <see cref="ParameterDirection.Input"/> parameters are accepted.
+    /// </summary>
+    /// <param name="sql">The statement text, with the caller's named placeholders.</param>
+    /// <param name="parameters">The input parameters referenced by <paramref name="sql"/>.</param>
+    /// <param name="dialect">The target dialect deciding effective-name identity (prefix preservation and case rules), or <see langword="null"/> for the default strip-and-case-insensitive rules.</param>
+    /// <returns>The step.</returns>
+    /// <exception cref="ArgumentException">A parameter name is empty, reserved, or duplicated in the list, or a direction other than <see cref="ParameterDirection.Input"/> is supplied.</exception>
+    public static BatchStepSpec ForRaw(string sql, IReadOnlyList<ProcedureParameter> parameters, ISqlDialect? dialect = null)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ValidateRawParameters(parameters, dialect);
+
+        var copy = new ProcedureParameter[parameters.Count];
+        var preservePrefix = dialect is SqlDialectBase { BatchRawPreservesParameterPrefix: true };
+        for (var i = 0; i < copy.Length; i++)
+            copy[i] = preservePrefix
+                ? parameters[i]
+                : parameters[i] with { Name = NormalizeRawParameterName(parameters[i].Name) };
+
+        return new(null, null, null, sql, null, rawParameters: copy);
+    }
+
+    /// <summary>Strips one leading provider parameter prefix (<c>@</c>, <c>$</c> or <c>:</c>) from a raw parameter name.</summary>
+    internal static string NormalizeRawParameterName(string name)
+        => name.Length > 0 && name[0] is '@' or '$' or ':' ? name[1..] : name;
+
+    /// <summary>Splits a raw parameter name into its written prefix (<see langword="null"/> when unprefixed) and the bare remainder.</summary>
+    internal static (char? Prefix, string Bare) SplitRawParameterName(string name)
+        => name.Length > 0 && name[0] is '@' or '$' or ':' ? (name[0], name[1..]) : (null, name);
+
+    /// <summary>
+    /// Whether two SQLite raw bindings (both from parameterized Raw steps) occupy one effective
+    /// name under Microsoft.Data.Sqlite binding rules (probed): prefixed descriptors bind only
+    /// their own prefix form and are case-sensitive, so distinct prefixes or cases are distinct
+    /// bindings; an unprefixed descriptor matches any one prefix form of the same bare name
+    /// (ambiguously when several forms appear), so it aliases every prefixed form of that name.
+    /// </summary>
+    internal static bool SqliteRawNamesAlias(string a, string b)
+    {
+        var (pa, ba) = SplitRawParameterName(a);
+        var (pb, bb) = SplitRawParameterName(b);
+        return string.Equals(ba, bb, StringComparison.Ordinal) && (pa == pb || pa is null || pb is null);
+    }
+
+    /// <summary>
+    /// Validates the descriptors of a parameterized raw step: every name must be non-empty, not in
+    /// the reserved runtime-parameter scheme, and unique within the list under the provider's
+    /// effective-name rules, and every direction must be <see cref="ParameterDirection.Input"/>.
+    /// Providers that preserve prefixes (SQLite) judge duplicates by
+    /// <see cref="SqliteRawNamesAlias"/>; all others compare prefix-stripped names with the
+    /// dialect's <see cref="SqlDialectBase.BatchParameterNameComparer"/>.
+    /// </summary>
+    /// <param name="parameters">The descriptors to validate.</param>
+    /// <param name="dialect">The target dialect, or <see langword="null"/> for the default rules.</param>
+    /// <exception cref="ArgumentException">A name is empty, reserved or duplicated, or a non-input direction is supplied.</exception>
+    internal static void ValidateRawParameters(IReadOnlyList<ProcedureParameter> parameters, ISqlDialect? dialect = null)
+    {
+        var preservePrefix = dialect is SqlDialectBase { BatchRawPreservesParameterPrefix: true };
+        var comparer = dialect is SqlDialectBase baseDialect ? baseDialect.BatchParameterNameComparer : StringComparer.OrdinalIgnoreCase;
+        HashSet<string>? names = null;
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            var parameter = parameters[i];
+            if (string.IsNullOrWhiteSpace(parameter.Name))
+                throw new ArgumentException($"Raw parameter at index {i} requires a non-empty name.", nameof(parameters));
+
+            var stripped = NormalizeRawParameterName(parameter.Name);
+            if (parameter.Direction != ParameterDirection.Input)
+                throw new ArgumentException(
+                    $"Raw parameter '{stripped}' has direction {parameter.Direction}; parameterized batch Raw steps accept Input parameters only.",
+                    nameof(parameters));
+            if (NormParam.IsName(stripped))
+                throw new ArgumentException(
+                    $"Raw parameter '{stripped}' conflicts with the reserved runtime parameter naming scheme of prepared batches.",
+                    nameof(parameters));
+
+            if (preservePrefix)
+            {
+                for (var j = 0; j < i; j++)
+                {
+                    if (SqliteRawNamesAlias(parameters[i].Name, parameters[j].Name))
+                        throw new ArgumentException(
+                            $"Raw parameter '{parameter.Name}' is duplicated in the same parameter list; each effective name may be bound once per physical batch.",
+                            nameof(parameters));
+                }
+            }
+            else
+            {
+                names ??= new HashSet<string>(comparer);
+                if (!names.Add(stripped))
+                    throw new ArgumentException(
+                        $"Raw parameter '{stripped}' is duplicated in the same parameter list; each effective name may be bound once per physical batch.",
+                        nameof(parameters));
+            }
+        }
+    }
 
     /// <summary>
     /// Creates a capture step: the DML statement renders its <c>OUTPUT ... INTO</c> clause against the
@@ -494,10 +603,12 @@ internal sealed class BatchStatement
     /// <summary>Creates a rendered statement.</summary>
     /// <param name="sql">The parameterised SQL text.</param>
     /// <param name="parameters">The parameters referenced by <paramref name="sql"/>.</param>
-    public BatchStatement(string sql, IReadOnlyList<Parameter> parameters)
+    /// <param name="rawParameters">The caller descriptors of a parameterized raw statement, bound through the provider's procedure-parameter hook at execution, or <see langword="null"/> for every other statement kind.</param>
+    public BatchStatement(string sql, IReadOnlyList<Parameter> parameters, IReadOnlyList<ProcedureParameter>? rawParameters = null)
     {
         Sql = sql;
         Parameters = parameters;
+        RawParameters = rawParameters;
     }
 
     /// <summary>The parameterised SQL text.</summary>
@@ -505,4 +616,7 @@ internal sealed class BatchStatement
 
     /// <summary>The parameters referenced by <see cref="Sql"/>.</summary>
     public IReadOnlyList<Parameter> Parameters { get; }
+
+    /// <summary>The caller descriptors of a parameterized raw statement, or <see langword="null"/>.</summary>
+    internal IReadOnlyList<ProcedureParameter>? RawParameters { get; }
 }

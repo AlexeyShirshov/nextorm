@@ -48,7 +48,7 @@ public class ParamsAllocationBenchmark
     public ParamsAllocationBenchmark(bool withLogging = false)
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
+        builder.UseSqliteSession(BenchDb.FilePath);
         if (withLogging)
         {
             var logFactory = LoggerFactory.Create(c => c.AddConsole().SetMinimumLevel(LogLevel.Trace));
@@ -56,7 +56,7 @@ public class ParamsAllocationBenchmark
             builder.LogSensitiveData(true);
         }
 
-        _dbCtx = (DataContext)builder.CreateDataContext();
+        _dbCtx = (DataContext)builder.CreateDataSession();
         _db = _dbCtx;
         _repo = new TestDataRepository(_db);
 

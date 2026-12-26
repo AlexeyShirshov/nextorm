@@ -672,7 +672,7 @@ and the caveats above. nextorm promises no per-row stability, no connection cont
 and no identity-retrieval guarantee — a separate `SCOPE_IDENTITY`/`IDENT_CURRENT` call is not a
 last-insert API, so use `ReturningIdentity<TKey>()` for the key. The stable configuration/identity
 constants of the same scope (`CURRENT_TIMEZONE`/`CURRENT_TIMEZONE_ID`, `SERVER_NAME`, `HOST_ID`,
-`HOST_NAME`, `APP_NAME`, `SUSER_NAME`, `ORIGINAL_LOGIN`) stay on the same surface.
+`HOST_NAME`, `APP_NAME`, `SUSER_NAME`, `ORIGINAL_LOGIN`, and `spid()` as `@@SPID`) stay on the same surface.
 
 ## Null-safe comparison
 
@@ -693,7 +693,7 @@ or a command is created. The message format is `SqlFunctions.SqlServer.<member> 
 | Member | SQL token | Kind and reason |
 |---|---|---|
 | `session_context(key)` | `SESSION_CONTEXT` | Scope/CLR: returns `sql_variant`, for which nextorm has no faithful CLR result contract; no lossy cast substitution is performed. |
-| `session_id()` | `SESSION_ID` | Engine rejection: not a SQL Server engine function (Msg 195); the documented function belongs to Azure Synapse. Session identity is `@@SPID` or `sys.dm_exec_sessions.session_id`; no substitution is performed. |
+| `session_id()` | `SESSION_ID` | Engine rejection: not a SQL Server engine function (Msg 195); the documented function belongs to Azure Synapse. Session identity is `spid()` (`@@SPID`) or `sys.dm_exec_sessions.session_id`; `session_id()` stays refused and no substitution is performed. |
 | `rowcount()` | `@@ROWCOUNT` | Scope: describes the previous statement and is statement-scoped; a per-row query projection cannot expose that value faithfully. |
 | `error()` | `@@ERROR` | Scope: the same previous-statement scope as `@@ROWCOUNT`. |
 | `error_number()` | `ERROR_NUMBER` | Scope: requires a `CATCH`-block scope; outside `CATCH` it returns NULL, and nextorm does not establish that scope. |

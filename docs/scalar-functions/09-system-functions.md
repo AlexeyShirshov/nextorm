@@ -39,6 +39,7 @@ ClickHouse members live on `SqlFunctions.ClickHouse`:
 | `SqlServer.app_name()` | `string?` | — | `APP_NAME()` | — | — | — |
 | `SqlServer.suser_name()` | `string?` | — | `SUSER_NAME()` | — | — | — |
 | `SqlServer.original_login()` | `string?` | — | `ORIGINAL_LOGIN()` | — | — | — |
+| `SqlServer.spid()` | `short` | — | `@@SPID` | — | — | — |
 | `Sql.pg_backend_pid()` | `int` | `pg_backend_pid()` | — | — | — | — |
 | `Sql.inet_server_addr()` | `string?` | `CAST(inet_server_addr() AS text)` | — | — | — | — |
 | `Sql.inet_server_port()` | `int?` | `inet_server_port()` | — | — | — | — |
@@ -49,7 +50,7 @@ ClickHouse members live on `SqlFunctions.ClickHouse`:
 | `ClickHouse.host_name()` | `string` | — | — | — | `hostName()` | — |
 | `ClickHouse.tcp_port()` | `int` | — | — | — | `CAST(tcpPort() AS Int32)` | — |
 
-All fifteen are zero-argument. `—` means `NotSupportedException` at translation: there is no SQL
+All sixteen are zero-argument. `—` means `NotSupportedException` at translation: there is no SQL
 fallback, and a provider that does not opt in fails closed (SQLite supports none of them).
 
 **Read each value by its source.** SQL Server `server_name()` reports the server instance the client
@@ -62,14 +63,18 @@ values are different facts. MySQL/MariaDB `user()` reports the connecting client
 not the effective authenticated account exposed by `current_user()`. On the server side,
 `current_user()`/`session_user()` identify the security principal, while SQL Server
 `suser_name()`/`original_login()` are resolved from the security token (`original_login()` survives an
-`EXECUTE AS` context switch).
+`EXECUTE AS` context switch). SQL Server `spid()` is the identifier of the current session
+(`@@SPID`); it is the SQL Server spelling of session identity, while the refused `session_id()`
+(an Azure Synapse function) is never substituted with it.
 
 **Null semantics.** `server_name()`, `host_id()`, `host_name()`, `app_name()`, `suser_name()` and
 `original_login()` are `string?` because SQL Server can return SQL NULL (an instance without a
 configured name, or a client that reported nothing). PostgreSQL `inet` values are returned as text (no
 new CLR network type) and are SQL NULL on a unix-socket connection, so `inet_server_addr()` and
 `inet_client_addr()` are `string?` while `inet_server_port()` and `inet_client_port()` are `int?`;
-`pg_backend_pid()` is a non-null `int`. `connection_id()` is a non-null `ulong` — the server-side
+`pg_backend_pid()` is a non-null `int`. `spid()` is a non-null `short`: `@@SPID` is a T-SQL
+`smallint` that is always present for an active session, so it never materializes as NULL.
+`connection_id()` is a non-null `ulong` — the server-side
 connection id (not a user id), widened to 64 bits on MySQL/MariaDB and ClickHouse.
 
 **Security caveat.** Do not use SQL Server `host_id()`, `host_name()`, or `app_name()` for
@@ -85,7 +90,7 @@ authenticated identity (`current_user()`, `session_user()`, and SQL Server's tok
 Providers also expose facts about the session, server and catalog that have no portable equivalent.
 These live on the provider surface and are gated per name; on any other provider they throw
 `NotSupportedException`. The session/server-identity subset (`server_name`, `host_id`, `host_name`,
-`app_name`, `suser_name`, `original_login` and the shared `Sql` network/connection facts) is documented
+`app_name`, `suser_name`, `original_login`, `spid` and the shared `Sql` network/connection facts) is documented
 in [Session and server identity](#session-and-server-identity) above.
 
 ### PostgreSQL
@@ -366,7 +371,7 @@ larger query fails the same way; no statement reaches the server and no command 
 | C# | SQL token | CLR placeholder | Reason |
 |---|---|---|---|
 | `session_context(key)` | `SESSION_CONTEXT` | `object?` | Returns `sql_variant`, for which nextorm has no faithful CLR result contract; no lossy cast substitution is performed. A **scope/CLR limitation**, not a version gap. |
-| `session_id()` | `SESSION_ID` | `string?` | Is **not a SQL Server engine function**: the documented function belongs to Azure Synapse (SQL Server reports Msg 195). SQL Server exposes session identity through `@@SPID` or `sys.dm_exec_sessions.session_id`; no substitution is performed. |
+| `session_id()` | `SESSION_ID` | `string?` | Is **not a SQL Server engine function**: the documented function belongs to Azure Synapse (SQL Server reports Msg 195). The SQL Server spelling of session identity is `spid()` (`@@SPID`) or `sys.dm_exec_sessions.session_id`; `session_id()` stays refused and no substitution is performed. |
 | `rowcount()` | `@@ROWCOUNT` | `int` | Describes the previous statement and is **statement-scoped**; a per-row query projection cannot expose that value faithfully. |
 | `error()` | `@@ERROR` | `int` | The same previous-statement scope as `@@ROWCOUNT`. |
 | `error_number()` | `ERROR_NUMBER` | `int?` | Requires a SQL Server `CATCH`-block scope; outside `CATCH` it returns NULL, and nextorm does not establish that scope. |

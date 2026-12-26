@@ -9,11 +9,13 @@ embeddings, integrate with embedding models or large language models (LLMs), or 
 
 Before you use the examples, make sure that you have:
 
-- A data context configured for PostgreSQL or SQL Server. See [PostgreSQL provider setup](../connecting-providers/postgres.md)
-  or [SQL Server vector setup](../connecting-providers/sqlserver.md#vector-search).
+- A data context configured for PostgreSQL, SQL Server, ClickHouse 25.8, or MariaDB 11.7 or later. See [PostgreSQL provider setup](../connecting-providers/postgres.md),
+  [SQL Server vector setup](../connecting-providers/sqlserver.md#vector-search), [ClickHouse vector setup](../connecting-providers/clickhouse.md#vector-search),
+  or [MariaDB vector setup](../connecting-providers/mariadb.md#vector-search).
 - A database vector column and an entity property mapped to it. Set the column dimension to match your
   embedding model; see [PostgreSQL vector-search details](provider-specific-sql/postgresql.md#unified-nearest-neighbor-api)
-  or [SQL Server vector setup](../connecting-providers/sqlserver.md#vector-search).
+  [SQL Server vector setup](../connecting-providers/sqlserver.md#vector-search),
+  or [MariaDB vector setup](../connecting-providers/mariadb.md#vector-search).
 - An external embedding model or ready-to-use coordinates. Use the same model and preprocessing for
   stored documents and query vectors, and keep their dimensions consistent.
 
@@ -149,7 +151,7 @@ ordering or paging rather than replacing it.
 
 Pass a `resultSelector` such as `(document, distance) => new { document.Id, Distance = distance }`
 to select only the fields you need. For indexed document queries, see
-[Valkey vector search](38-valkey-reader.md).
+[Valkey vector search](../connecting-providers/valkey.md).
 
 For a scalar distance in an ordinary projection, use the SQL marker
 `SqlFunctions.VectorDistance(left, right, metric)`. It returns a nullable distance and is translated by
@@ -207,7 +209,9 @@ context.CreateInsertBuilder<Document>()
 
 The entity mapping, table, column, and database schema are still application responsibilities. PostgreSQL
 uses the pgvector extension and a dimensioned `vector(n)` column; SQL Server uses a dimensioned
-`VECTOR(n)` column. nextorm does not generate this DDL or create vector indexes. See
+`VECTOR(n)` column; MariaDB uses a dimensioned `VECTOR(n)` column and binds values in its packed
+float32 form; ClickHouse uses an `Array(Float32)` column mapped to the shared `Vector` type.
+nextorm does not generate this DDL or create vector indexes. See
 [provider setup and details](#provider-setup-and-details) for setup and engine prerequisites.
 
 ## Exact and approximate search by provider
@@ -222,7 +226,9 @@ The table summarizes exact and approximate behavior for each provider:
 |---|---|---|
 | PostgreSQL | Uses pgvector distance functions to order the filtered rows by the selected distance. This is exact nearest-neighbor search; the function ordering is not eligible for HNSW/IVFFlat distance-operator indexes. | Uses the matching pgvector distance operator (`<=>`, `<->`, or `<#>`). This makes the query eligible for a matching HNSW or IVFFlat index, but the PostgreSQL planner decides whether to use it. |
 | SQL Server | Uses `VECTOR_DISTANCE` and orders by the selected distance. The caller must declare SQL Server major version 17 or later; nextorm does not probe the engine. | Uses the explicitly configured `VECTOR_SEARCH` grammar. Requires the database preview feature and a matching DiskANN index; see [SQL Server approximate-search requirements](#sql-server-approximate-search-requirements). |
-| [Valkey Search](38-valkey-reader.md) | Uses KNN on a mapped `FLOAT32` vector field with a `FLAT` index and the requested metric. | Uses KNN on a mapped `FLOAT32` vector field with an `HNSW` index and the requested metric. |
+| MariaDB | Uses the native `VEC_DISTANCE_EUCLIDEAN`/`VEC_DISTANCE_COSINE` functions over the filtered rows, wrapped so the ordering cannot engage a VECTOR index. Requires the configured MariaDB version to be 11.7 or later; an unversioned or older context refuses vector functions. `DotProduct` is refused by name — MariaDB has no dot-product distance function. | Uses the bare `ORDER BY VEC_DISTANCE_*(...) LIMIT` form, which is eligible for a matching VECTOR index (the index distance must match the metric; a table has at most one VECTOR index). The optimizer decides whether to use it; when no index matches, MariaDB executes the same form with a scan and sort instead (in MariaDB 12.2.2 probing, a `Where` filter on the probed table likewise prevented index selection). See [MariaDB approximate-search requirements](#mariadb-approximate-search-requirements). |
+| [Valkey Search](../connecting-providers/valkey.md) | Uses KNN on a mapped `FLOAT32` vector field with a `FLAT` index and the requested metric. | Uses KNN on a mapped `FLOAT32` vector field with an `HNSW` index and the requested metric. |
+| ClickHouse | Uses the native `cosineDistance`/`L2Distance` functions and negated `dotProduct` for the `DotProduct` metric, wrapped so the ordering cannot engage a `vector_similarity` index. Exact search returns the true topK among the filtered rows, even when an ANN index is present. | Keeps the bare `cosineDistance`/`L2Distance` call, which is eligible for a matching `vector_similarity('hnsw', ...)` index. Supported only for an unfiltered direct-table query; see [ClickHouse approximate-search requirements](#clickhouse-approximate-search-requirements). |
 | Other providers | Not supported. | Not supported. |
 
 The SQL Server version declaration is a library capability gate, not proof that the connected engine
@@ -238,6 +244,56 @@ schema DDL are application-managed. The query must use a direct physical entity 
 joins, grouping, `DISTINCT`, a derived source, caller ordering, or paging. `Where` filters are retained,
 but nextorm does not promise that the engine prefilters approximate candidates or provides a particular
 recall guarantee or re-scoring strategy.
+
+### MariaDB approximate-search requirements
+
+A VECTOR index is the condition for the index-backed approximate path, not for invoking
+`Approximate`: on a gate-passing context (configured version 11.7 or later) nextorm emits the bare
+form for every `Approximate` request. Index participation additionally requires a VECTOR index whose
+distance matches the requested metric (`DISTANCE=euclidean` by default, or `DISTANCE=cosine`); a
+table can have at most one VECTOR index. Index and schema DDL are application-managed. The
+index-eligible form is the bare ordering by `VEC_DISTANCE_EUCLIDEAN` or `VEC_DISTANCE_COSINE` with
+`LIMIT`, and nextorm does not promise that the optimizer selects the index. When those conditions are
+not met — no matching index, or a query shape the optimizer does not serve from the index (in
+MariaDB 12.2.2 probing, a `Where` filter on the probed table prevented index selection) — MariaDB
+executes the same bare form with a scan and sort (filesort) and still returns the true nearest rows;
+nextorm does not claim index participation in that case, and no recall level or latency is promised
+for the index-backed path. `Exact` always returns the true nearest `topK`, including when a VECTOR
+index is present.
+
+### ClickHouse approximate-search requirements
+
+ClickHouse approximate search requires a matching `vector_similarity` index on a MergeTree-family
+table. The index and the table are application-managed; nextorm does not create them. Declare the
+server version as described in [ClickHouse vector setup](../connecting-providers/clickhouse.md#vector-search):
+an undeclared context keeps the pinned 25.8 baseline, and a context declaring an older version
+refuses vector search. Vector-search support is scoped to the ClickHouse 25.8 line.
+
+```sql
+CREATE TABLE documents
+(
+    id Int32,
+    embedding Array(Float32),
+    INDEX idx_embedding embedding TYPE vector_similarity('hnsw', 'cosineDistance', 3)
+)
+ENGINE = MergeTree
+ORDER BY id;
+```
+
+The index distance function, the mapped column type, and the dimension must match the search:
+`cosineDistance` for `VectorDistanceMetric.Cosine` and `L2Distance` for `VectorDistanceMetric.Euclidean`.
+For data inserted before the index was added, materialize it (`ALTER TABLE ... MATERIALIZE INDEX ...`).
+
+Approximate search is supported only without source filters: no `Where` or global query filter, join,
+grouping, `DISTINCT`, or derived source. ClickHouse would otherwise post-filter the ANN candidates or
+fall back to a brute-force pre-filter scan, and neither is approximate support with filters applied
+before `topK`; nextorm refuses such a request naming the metric and mode. Use `Exact` for a filtered
+search. `DotProduct` approximate search is refused as well, because the 25.8 `vector_similarity`
+index supports only `cosineDistance` and `L2Distance`. Without a matching index, ClickHouse may still scan the table; such a scan is not claimed here
+as ANN participation, so verify participation with
+`EXPLAIN indexes = 1` (a `Skip` entry naming the `vector_similarity` index). The server also bounds
+the `LIMIT` of an index search (the `max_limit_for_vector_search_queries` setting, 100 by default).
+No recall or latency guarantee is made.
 
 ## Verify the search
 
@@ -261,6 +317,8 @@ For provider configuration, SQL forms, and prerequisites, see:
 - [PostgreSQL unified nearest-neighbor API](provider-specific-sql/postgresql.md#unified-nearest-neighbor-api)
 - [SQL Server provider — vector search](../connecting-providers/sqlserver.md#vector-search)
 - [SQL Server-specific vector SQL](provider-specific-sql/sqlserver.md#vector-nearest-neighbor-search)
+- [MariaDB provider — vector search](../connecting-providers/mariadb.md#vector-search)
+- [ClickHouse provider — vector search](../connecting-providers/clickhouse.md#vector-search)
 
 ## Features in this guide
 

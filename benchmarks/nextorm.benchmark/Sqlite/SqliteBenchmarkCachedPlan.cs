@@ -21,8 +21,8 @@ public class SqliteBenchmarkCachedPlan
     {
         var filepath = BenchDb.FilePath;
         var builder = new DataContextBuilder();
-        builder.UseSqlite(filepath);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(filepath);
+        _db = (IDataContext)builder.CreateDataSession();
         _repo = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 

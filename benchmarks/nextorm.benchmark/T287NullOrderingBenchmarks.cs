@@ -29,7 +29,7 @@ public class T287NullOrderingBenchmarks
 
     private const int Iterations = 20;
 
-    private InMemoryDataContext _ctx = null!;
+    private InMemoryDataSession _ctx = null!;
     private long _sink;
 
     /// <summary>Row count of the in-memory source.</summary>
@@ -43,7 +43,7 @@ public class T287NullOrderingBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _ctx = new InMemoryDataContext();
+        _ctx = new InMemoryDataSession();
 
         var rows = new List<T287BenchRow>(RowCount);
         for (var i = 0; i < RowCount; i++)
@@ -160,8 +160,8 @@ public class T287NullOrderingSqlBenchmarks
     public T287NullOrderingSqlBenchmarks()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(BenchDb.FilePath);
+        _db = (IDataContext)builder.CreateDataSession();
         _repo = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 

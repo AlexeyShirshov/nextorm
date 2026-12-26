@@ -33,7 +33,11 @@ Console.WriteLine("[aot-aviasales] using the provided PostgreSQL connection stri
 // The demo aggregations scan the whole Aviasales dataset and take minutes on a cold server, which is
 // past the 30-second provider default; the timeout is set on the context so a bare connection string
 // is enough to run the probe.
+#if NEXTORM_SOURCE_SESSION
+await using var ctx = new PostgresDataSession(
+#else
 await using var ctx = new PostgresDataContext(
+#endif
     connectionString, new DataContextBuilder().UseCommandTimeout(CommandTimeoutSeconds));
 
 var queries = new (string Name, Func<CancellationToken, Task<object>> Run)[]

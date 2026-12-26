@@ -552,11 +552,11 @@ await ctx.From<Order>().WriteCsvAsync(file);
 
 ## Запросы к локальным файлам CSV и Excel
 
-См. [руководство по запросам к CSV и Excel](39-file-queries.md).
+См. [руководство по запросам к CSV и Excel](../connecting-providers/file.md).
 
 ## Запросы к сервису OData
 
-См. [руководство по OData](40-odata.md).
+См. [руководство по OData](../connecting-providers/odata.md).
 
 ## Фичи в этом гайде
 

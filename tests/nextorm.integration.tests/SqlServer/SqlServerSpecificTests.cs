@@ -675,6 +675,43 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     }
 
     [Fact]
+    public void Batch_RawWithParameterInsertExec_ShouldBindParameterAndReadTempTableInTheSameBatch()
+    {
+        // Issue #649: the parameterized Raw overload binds `@p` by name (the ExecuteRaw path) inside
+        // one batch: INSERT ... EXEC consumes the bound value, and the typed read sees the #temp
+        // table in the same session.
+        var proc = "dbo.nextorm_batch_raw649_proc_" + Guid.NewGuid().ToString("N");
+        var ctx = _sut.DataProvider;
+
+        using (ctx.ExecuteRaw($"if object_id('{proc}','P') is not null drop procedure {proc};"))
+        {
+        }
+
+        try
+        {
+            using (ctx.ExecuteRaw(
+                $"create procedure {proc} @p int as select id from simple_entity where id <= @p"))
+            {
+            }
+
+            var rows = ctx.CreateBatchBuilder()
+                .Raw("create table #r649 (id int not null)")
+                .Raw($"insert into #r649 (id) exec {proc} @p", [new ProcedureParameter("p", 2)])
+                .Query(ctx.From("#r649").Select(t => new { Id = t.GetInt32("id") }))
+                .ToList();
+
+            rows.Should().HaveCount(2);
+            rows.Select(r => r.Id).Should().Equal(1, 2);
+        }
+        finally
+        {
+            using (ctx.ExecuteRaw($"drop procedure if exists {proc}"))
+            {
+            }
+        }
+    }
+
+    [Fact]
     public void SqlServerStringFunctions_ShouldCompute()
     {
         var r = _sut.SimpleEntity
@@ -3981,6 +4018,35 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
         row.AppName.Should().Be(projected.AppName);
         row.SuserName.Should().Be(projected.SuserName);
         row.OriginalLogin.Should().Be(projected.OriginalLogin);
+    }
+
+    /// <summary>
+    /// #654: <c>spid()</c> renders <c>@@SPID</c> and returns the identifier of the current session:
+    /// the projected value equals the raw <c>@@SPID</c> read on the same held connection.
+    /// </summary>
+    [Fact]
+    [Trait("PDCA", "654")]
+    public void SessionIdentity_Spid_ShouldMatchRawSpidInSameSession()
+    {
+        var ctx = _sut.DataProvider;
+
+        var projected = _sut.SimpleEntity.Where(x => x.Id == 1)
+            .Select(_ => SqlFunctions.SqlServer.spid())
+            .First();
+
+        projected.Should().BeGreaterThan((short)0, "@@SPID is the positive identifier of an active session");
+
+        using var native = ctx.ExecuteRaw("select @@SPID as spid");
+
+        var row = native.Read<SqlServerSpidProbe>().Single();
+
+        row.Spid.Should().Be(projected);
+    }
+
+    private sealed class SqlServerSpidProbe
+    {
+        [Column("spid")]
+        public short Spid { get; set; }
     }
 
     private sealed class SqlServerIdentityProbe

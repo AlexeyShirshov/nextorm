@@ -39,14 +39,14 @@ public class SqliteBenchmarkSimulateWork
         _conn = new SqliteConnection($"Data Source='{filepath}'");
         _conn.Open();
 
-        builder.UseSqlite(_conn);
+        builder.UseSqliteSession(_conn);
         if (withLogging)
         {
             _logFactory = LoggerFactory.Create(config => config.AddConsole().SetMinimumLevel(LogLevel.Debug));
             builder.UseLoggerFactory(_logFactory);
             builder.LogSensitiveData(true);
         }
-        _db = builder.CreateDataContext();
+        _db = (IDataContext)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_ctx.DataContext).EnsureConnectionOpen();
 

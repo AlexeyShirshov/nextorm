@@ -53,7 +53,8 @@ internal static class SessionInfoFunctionTranslator
         [nameof(SqlServerFunctions.host_name)] = "sqlserver.host_name",
         [nameof(SqlServerFunctions.app_name)] = "sqlserver.app_name",
         [nameof(SqlServerFunctions.suser_name)] = "sqlserver.suser_name",
-        [nameof(SqlServerFunctions.original_login)] = "sqlserver.original_login"
+        [nameof(SqlServerFunctions.original_login)] = "sqlserver.original_login",
+        [nameof(SqlServerFunctions.spid)] = "sqlserver.spid"
     };
 
     /// <summary>The ClickHouse identity members, keyed per vendor on the shared session-info renderer.</summary>

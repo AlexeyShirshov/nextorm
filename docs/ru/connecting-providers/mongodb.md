@@ -122,8 +122,8 @@ var page = await context.From<Product>()
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="qln-001-mongo"></a>[`QLN-001-MONGO`](#qln-001-mongo) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
-| <a id="qln-002-mongo"></a>[`QLN-002-MONGO`](#qln-002-mongo) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-001-mongo"></a>[`QLN-001-MONGO`](#qln-001-mongo) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/38-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-002-mongo"></a>[`QLN-002-MONGO`](#qln-002-mongo) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/38-linq-provider.md#начните-с-сопоставленного-источника) |
 
 ### Контексты данных
 

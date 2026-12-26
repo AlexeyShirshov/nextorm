@@ -20,7 +20,7 @@ Splitting data across database servers? See [Sharding and horizontal partitionin
 to route reads and writes by shard key.
 
 Building semantic search? Use `VectorSearch` to find nearest neighbors in PostgreSQL with pgvector,
-SQL Server 2025+, or an [existing Valkey Search vector index](guide/38-valkey-reader.md#find-the-nearest-vectors).
+SQL Server 2025+, or an [existing Valkey Search vector index](connecting-providers/valkey.md#find-the-nearest-vectors).
 See the [AI and vector search guide](guide/36-ai-and-vector-search.md).
 
 Using PostgreSQL 19? [Insert or return an existing row](guide/17-insert-statement.md#postgresql-19-insert-or-return-an-existing-row),
@@ -77,6 +77,7 @@ or [export JSON with native COPY](connecting-providers/postgres.md#native-json-c
 - [Query pipeline: fluent to SQL](engine/01-query-pipeline.md)
 - [Execution and rows](engine/02-execution-and-rows.md)
 - [Plan cache and reuse](engine/03-plan-cache-and-reuse.md)
+- [Query command lifecycle](engine/04-query-command-lifecycle.md)
 
 ### Relationships
 

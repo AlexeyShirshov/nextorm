@@ -30,15 +30,15 @@ public class BenchmarkQueryCommand
         {
             //  CacheExpressions = false
         };
-        builder.UseSqlite(filepath);
-        _nonCacheCtx = new TestDataRepository(builder.CreateDataContext());
+        builder.UseSqliteSession(filepath);
+        _nonCacheCtx = new TestDataRepository((IDataContext)builder.CreateDataSession());
 
         builder = new DataContextBuilder
         {
             // CacheExpressions = true
         };
-        builder.UseSqlite(filepath);
-        _ctx = new TestDataRepository(builder.CreateDataContext());
+        builder.UseSqliteSession(filepath);
+        _ctx = new TestDataRepository((IDataContext)builder.CreateDataSession());
 
         Command = _ctx.LargeEntity.Where(it => it.Id == SqlFunctions.Parameter<int>(0)).Select(it => new LargeEntity { Id = it.Id, Str = it.Str, Dt = it.Dt });
 

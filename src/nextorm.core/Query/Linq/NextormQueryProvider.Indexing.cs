@@ -276,7 +276,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         }
     }
 
-    private sealed class IndexQuery<TSource> : IQueryable<(int Index, TSource Item)>
+    private sealed class IndexQuery<TSource> : IQueryable<(int Index, TSource Item)>, INextormLinqQuery
     {
         private readonly NextormQueryProvider<TEntity> _provider;
         private readonly MethodCallExpression _indexCall;

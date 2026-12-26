@@ -462,6 +462,8 @@ select id
 Эти лимиты являются частью формы команды и ключа кэша плана запроса, и они применяются независимо от
 того, были ли уже у запроса [`Limit`](xref:NextORM.Core.Paging.Limit)/[`Offset`](xref:NextORM.Core.Paging.Offset).
 
+SQL-терминал, такой как `First`, может оставить свой лимит на команде, поэтому при смене терминала на том же экземпляре создайте отдельную команду для новой формы. См. [Жизненный цикл команды запроса](../engine/04-query-command-lifecycle.md).
+
 ## Any
 
 [`Any`](xref:NextORM.Core.EntityBuilderExtensions.Any``1(NextORM.Core.EntityBuilder{``0})) и [`AnyAsync`](xref:NextORM.Core.EntityBuilderExtensions.AnyAsync``1(NextORM.Core.EntityBuilder{``0},System.Object[])) доступны как в [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1), так и в [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1). Они
@@ -483,6 +485,8 @@ select exists(select *
 `select cast(case when exists(...) then 1 else 0 end as bit)`. В отличие от [`First`](xref:NextORM.Core.EntityBuilderExtensions.First``1(NextORM.Core.EntityBuilder{``0})), [`Any`](xref:NextORM.Core.EntityBuilderExtensions.Any``1(NextORM.Core.EntityBuilder{``0})) не нужны
 данные строки, поэтому проекция отбрасывается и проверяется только существование.
 
+Поскольку `Any` отбрасывает проекцию, он может оставить команду без выбранных колонок; если они нужны после этого, создайте отдельную команду. См. [Жизненный цикл команды запроса](../engine/04-query-command-lifecycle.md).
+
 ## Перегрузки построителя и команды
 
 У [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1) есть перегрузки `OrderBy` и
@@ -496,7 +500,7 @@ select exists(select *
 порядковому номеру, `Limit(int)`, `Offset(int)` и `Page(int limit, int offset)`. Пример приведён в
 разделе [«Сортировка и пейджинг спроецированной команды»](#сортировка-и-пейджинг-спроецированной-команды).
 
-Каждый вызов возвращает новый неизменяемый построитель. Повторный вызов
+Каждый вызов возвращает новый неизменяемый построитель; это описывает fluent-вызовы построителя, а не выполнение терминала на `QueryCommand`. Повторный вызов
 [`OrderBy`](xref:NextORM.Core.EntityBuilder`1.OrderBy(System.Int32)) добавляет ключ для разрешения равенства вместо замены первого
 ключа. Запрос выполняется при вызове метода, который возвращает результат, например
 [`ToListAsync`](xref:NextORM.Core.EntityBuilderExtensions.ToListAsync``1(NextORM.Core.EntityBuilder{``0},System.Object[])),

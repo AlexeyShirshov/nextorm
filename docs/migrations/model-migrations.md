@@ -15,6 +15,10 @@ Some C# model changes need information NextORM cannot infer from a model, such a
 
 Mapping attributes, fluent configuration, nullability, keys and converters determine the effective schema. For example, a converter can make a numeric CLR property use a text storage type. If the effective schema has not changed, there is no new migration. Do not enable object removal just to bypass a diagnostic.
 
+## libSQL ordinary migrations
+
+Select `MigrationProviderKind.LibSql` in the design-time factory for ordinary libSQL migrations. Generation is offline: the tool writes goose SQL and a snapshot tagged `"Provider":"libsql"` and never connects to a database; apply the SQL externally (for example with Goose) against a direct libSQL endpoint. libSQL SQL names tables without a `"main".` qualifier, and generation refuses SQL forms sqld does not admit (temporary tables or views, `ATTACH`, index DDL) instead of reporting success. Removal and rename migrations are refused for libSQL, including when `RemoveObjects` is set: write those migrations manually. Sharded bucket modes do not support libSQL and refuse the provider. Generated history migrations are forward-only (Up); write any Down SQL manually.
+
 ## Synchronize the snapshot after a manual migration
 
 If the automatic generator cannot create a transition, write the required SQL separately and use `--snapshot-only` to record the target mapping without generating SQL. For example, if the latest migration is version 3:

@@ -21,7 +21,7 @@ static async Task RunComparison(string[] args)
     var connectionString = ParseConnectionString(args);
     await using var database = await DemoDatabase.Start(connectionString, CancellationToken.None);
 
-    await using var dataContext = new ClickHouseDataContext(database.ConnectionString, new DataContextBuilder());
+    await using var dataContext = new ClickHouseDataSession(database.ConnectionString, new DataContextBuilder());
     var ctx = new AnalyticsRepositoryContext(dataContext);
     using var l2db = new DataConnection(new DataOptions()
         .UseClickHouse(database.ConnectionString, ClickHouseProvider.ClickHouseDriver));

@@ -866,7 +866,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     }
 
     private sealed class GroupingQuery<TInput, TKey, TElement>(NextormQueryProvider<TEntity> provider, MethodCallExpression expression)
-        : IQueryable<IGrouping<TKey, TElement>>
+        : IQueryable<IGrouping<TKey, TElement>>, INextormLinqQuery
     {
         public Type ElementType => typeof(IGrouping<TKey, TElement>);
         public Expression Expression => expression;

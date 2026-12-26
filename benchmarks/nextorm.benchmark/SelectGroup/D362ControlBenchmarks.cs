@@ -19,21 +19,21 @@ namespace NextORM.Benchmark;
 [BenchmarkCategory("d362-control", "d362-control-groupby")]
 public class D362ControlGroupByBenchmarks
 {
-    private SqliteDataContext _ctx = null!;
+    private SqliteDataSession _ctx = null!;
     private const string DbPath = "/tmp/nextorm.d362.control-groupby.db";
 
     [GlobalSetup]
     public void Setup()
     {
         D362ControlFixture.Seed(DbPath);
-        _ctx = new SqliteDataContext($"Data Source='{DbPath}'", new DataContextBuilder());
+        _ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataContextBuilder());
         _ctx.PurgeQueryCache();
     }
 
     [Benchmark]
     public void Prepare_Cold_GroupBy()
     {
-        using var ctx = new SqliteDataContext($"Data Source='{DbPath}'", new DataContextBuilder());
+        using var ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataContextBuilder());
         var cmd = ctx.From<D362BenchRow>().GroupBy(x => x.Category)
             .Select(x => new { x.Category, Total = x.Score });
         _ = ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
@@ -60,21 +60,21 @@ public class D362ControlGroupByBenchmarks
 [BenchmarkCategory("d362-control", "d362-control-extrema")]
 public class D362ControlExtremaBenchmarks
 {
-    private SqliteDataContext _ctx = null!;
+    private SqliteDataSession _ctx = null!;
     private const string DbPath = "/tmp/nextorm.d362.control-extrema.db";
 
     [GlobalSetup]
     public void Setup()
     {
         D362ControlFixture.Seed(DbPath);
-        _ctx = new SqliteDataContext($"Data Source='{DbPath}'", new DataContextBuilder());
+        _ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataContextBuilder());
         _ctx.PurgeQueryCache();
     }
 
     [Benchmark]
     public void Prepare_Cold_SelectWhereMin()
     {
-        using var ctx = new SqliteDataContext($"Data Source='{DbPath}'", new DataContextBuilder());
+        using var ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataContextBuilder());
         var cmd = ExtremeRowExtensions.SelectWhereMin(
             ctx.From<D362BenchRow>(), x => x.Score, x => new { x.Id, x.Score });
         _ = ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
@@ -91,7 +91,7 @@ public class D362ControlExtremaBenchmarks
     [Benchmark]
     public void Prepare_Cold_SelectWhereMax()
     {
-        using var ctx = new SqliteDataContext($"Data Source='{DbPath}'", new DataContextBuilder());
+        using var ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataContextBuilder());
         var cmd = ExtremeRowExtensions.SelectWhereMax(
             ctx.From<D362BenchRow>(), x => x.Score, x => new { x.Id, x.Score });
         _ = ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);

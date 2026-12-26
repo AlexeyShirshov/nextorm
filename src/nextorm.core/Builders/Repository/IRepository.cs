@@ -14,6 +14,9 @@ public interface IRepository<TEntity> : IQueryable<TEntity>
     /// <summary>Gets the underlying provider context.</summary>
     IDataContext DataContext { get; }
 
+    /// <summary>Gets the provider session borrowed by the repository.</summary>
+    IDataSession Session => DataContext;
+
     /// <summary>Starts an independent query over the mapped entity.</summary>
     EntityBuilder<TEntity> Query();
 }

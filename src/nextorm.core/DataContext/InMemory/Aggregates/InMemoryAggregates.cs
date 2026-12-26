@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Text;
 
 namespace NextORM.Core;
 
@@ -20,14 +21,14 @@ internal readonly record struct AggregateTypeInfo(Type EntityType, Type ResultTy
 /// <summary>
 /// Evaluates the aggregate functions that <c>EntityBuilder</c> wraps in <see cref="CommonFunctions"/>
 /// method calls (<c>Sum</c>, <c>Min</c>, <c>Max</c>, <c>Avg</c>, <c>Count</c>, <c>Stdev</c>,
-/// <c>Var</c>). SQL providers render those calls to SQL; the in-memory provider computes them here
-/// over the attached data instead of mapping each row through a no-op aggregate.
+/// <c>Var</c>, <c>string_agg</c>). SQL providers render those calls to SQL; the in-memory provider
+/// computes them here over the attached data instead of mapping each row through a no-op aggregate.
 /// </summary>
 /// <remarks>
 /// The fold is generic in the value type so a column selector does not box every row
 /// (<c>Func&lt;TEntity, int&gt;</c> instead of <c>Func&lt;TEntity, object?&gt;</c>), which keeps the
 /// in-memory aggregate close to raw LINQ. Callers resolve the closed method through
-/// <see cref="Compute(object, string, Delegate?, AggregateTypeInfo)"/>; the compiled selector is
+/// <see cref="Compute(object, string, Delegate?, AggregateTypeInfo, string?)"/>; the compiled selector is
 /// cached by the caller.
 /// </remarks>
 internal static class InMemoryAggregates
@@ -44,6 +45,7 @@ internal static class InMemoryAggregates
         nameof(CommonFunctions.stdevp),
         nameof(CommonFunctions.var),
         nameof(CommonFunctions.varp),
+        nameof(CommonFunctions.string_agg),
         nameof(PostgresFunctions.range_agg),
         nameof(PostgresFunctions.range_intersect_agg),
         "count_big_distinct",
@@ -72,12 +74,65 @@ internal static class InMemoryAggregates
     /// <c>Expression&lt;Func&lt;bool&gt;&gt;</c>. The compiler wraps such a lambda in an
     /// <see cref="ExpressionType.Quote"/> node, so the declaring parameter type is the reliable signal
     /// (a <c>Parameters.Count == 0</c> test on the argument alone never matches a compiler-built tree).
-    /// Scoped deliberately to the <c>SelectGroup</c> guard: the legacy grouped fold keeps its historical
-    /// narrow test, so pre-existing in-memory grouped queries keep ignoring a FILTER as they always did.
+    /// The legacy grouped fold keeps its historical narrow test for every aggregate except
+    /// <c>string_agg</c>, whose filtered form this provider evaluates row by row; pre-existing
+    /// in-memory queries keep their previous behaviour for the other aggregates.
     /// </summary>
     public static bool HasAggregateFilter(MethodCallExpression node)
         => node.Arguments.Count > 0
             && node.Method.GetParameters()[^1].ParameterType == typeof(Expression<Func<bool>>);
+
+    /// <summary>
+    /// The body of the trailing aggregate FILTER lambda, or <see langword="null"/> when the call
+    /// carries no filter. The compiler-built shape is a <see cref="ExpressionType.Quote"/> around
+    /// the lambda; a bare lambda argument is also accepted.
+    /// </summary>
+    public static Expression? GetAggregateFilterBody(MethodCallExpression node)
+    {
+        if (!HasAggregateFilter(node))
+            return null;
+
+        return node.Arguments[^1] switch
+        {
+            UnaryExpression { NodeType: ExpressionType.Quote } quote => (quote.Operand as LambdaExpression)?.Body,
+            LambdaExpression lambda => lambda.Body,
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Compiles a <c>string_agg</c> FILTER body as a per-row predicate over
+    /// <paramref name="parameter"/>. Parameters of the entity type are re-anchored to that exact
+    /// instance, mirroring the vector-selector anchoring in <see cref="InMemoryGrouping"/>.
+    /// </summary>
+    public static Func<TEntity, bool> CompileAggregateFilter<TEntity>(Expression filterBody, ParameterExpression parameter)
+    {
+        var anchored = new EntityParameterAnchor<TEntity>(parameter).Visit(filterBody);
+        return (Func<TEntity, bool>)CompileSelector<TEntity>(anchored!, parameter, typeof(bool));
+    }
+
+    /// <summary>
+    /// Evaluates the <c>string_agg</c> delimiter expression (its constant or captured-argument
+    /// position) against <paramref name="representative"/>. With no representative row the result
+    /// is <see langword="null"/>: an empty or fully filtered-out fold yields <see langword="null"/>
+    /// regardless of the delimiter, so it is never needed.
+    /// </summary>
+    public static string? EvaluateDelimiter<TEntity>(Expression delimiterBody, ParameterExpression parameter, TEntity? representative)
+    {
+        if (representative is null)
+            return null;
+
+        var anchored = new EntityParameterAnchor<TEntity>(parameter).Visit(delimiterBody);
+        var evaluate = (Func<TEntity, string>)CompileSelector<TEntity>(anchored!, parameter, typeof(string));
+        return evaluate(representative);
+    }
+
+    /// <summary>Re-anchors every parameter of type <typeparamref name="TEntity"/> to the supplied instance.</summary>
+    private sealed class EntityParameterAnchor<TEntity>(ParameterExpression parameter) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node)
+            => node.Type == typeof(TEntity) ? parameter : base.VisitParameter(node);
+    }
 
     /// <summary>Compiles the value selector as <c>Func&lt;TEntity, TValue&gt;</c> (unboxed fold).</summary>
     public static Delegate CompileSelector<TEntity>(Expression body, ParameterExpression parameter, Type valueType)
@@ -90,7 +145,7 @@ internal static class InMemoryAggregates
     /// Reflection entry used by the in-memory provider and the grouped-projection rewrite, which only
     /// know the selector value type at runtime.
     /// </summary>
-    public static object? Compute(object data, string name, Delegate? selector, AggregateTypeInfo types)
+    public static object? Compute(object data, string name, Delegate? selector, AggregateTypeInfo types, string? delimiter = null)
     {
         var method = MethodCache.GetOrAdd(
             (types.EntityType, types.ResultType, types.ValueType),
@@ -98,7 +153,7 @@ internal static class InMemoryAggregates
 
         try
         {
-            return method.Invoke(null, [data, name, selector]);
+            return method.Invoke(null, [data, name, selector, delimiter]);
         }
         catch (TargetInvocationException ex) when (ex.InnerException is not null)
         {
@@ -107,7 +162,7 @@ internal static class InMemoryAggregates
         }
     }
 
-    public static TResult? ComputeTyped<TEntity, TResult, TValue>(IEnumerable<TEntity> data, string name, Func<TEntity, TValue>? selector)
+    public static TResult? ComputeTyped<TEntity, TResult, TValue>(IEnumerable<TEntity> data, string name, Func<TEntity, TValue>? selector, string? delimiter)
     {
         var distinct = name.EndsWith("_distinct", StringComparison.Ordinal);
         var normalized = distinct ? name[..name.IndexOf('_')] : name;
@@ -141,6 +196,31 @@ internal static class InMemoryAggregates
 
         if (selector is null)
             throw new NotSupportedException($"Aggregate '{name}' requires a value selector in the in-memory provider.");
+
+        if (normalized == nameof(CommonFunctions.string_agg))
+        {
+            // SQL string_agg: null values contribute nothing (no delimiter either), and an empty
+            // or all-null input yields NULL, never an empty string. A null delimiter yields NULL,
+            // matching the SQL providers. No ordering is imposed here: rows fold in the order the
+            // caller enumerates them (query/group input order), never sorted.
+            if (delimiter is null)
+                return default;
+
+            StringBuilder? builder = null;
+            foreach (var row in data)
+            {
+                var value = selector(row);
+                if (value is null) continue;
+
+                var text = value as string ?? Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+                if (builder is null)
+                    builder = new StringBuilder(text);
+                else
+                    builder.Append(delimiter).Append(text);
+            }
+
+            return builder is null ? default : (TResult)(object)builder.ToString();
+        }
 
         if (normalized is nameof(PostgresFunctions.range_agg) or nameof(PostgresFunctions.range_intersect_agg))
         {

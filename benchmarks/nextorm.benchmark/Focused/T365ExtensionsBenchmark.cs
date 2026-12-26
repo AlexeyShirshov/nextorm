@@ -129,7 +129,7 @@ internal static class T365Queries
 [Config(typeof(T365Config))]
 public class T365ExtensionsConstructionBenchmark
 {
-    private readonly SqliteDataContext _ctx = new($"Data Source={BenchDb.FilePath}", new DataContextBuilder());
+    private readonly SqliteDataSession _ctx = new($"Data Source={BenchDb.FilePath}", new DataContextBuilder());
 
     [Benchmark]
     [BenchmarkCategory("T365", "query-components")]
@@ -162,7 +162,7 @@ public class T365ExtensionsConstructionBenchmark
 [Config(typeof(T365Config))]
 public class T365ExtensionsColdPrepareBenchmark
 {
-    private readonly SqliteDataContext _ctx = new($"Data Source={BenchDb.FilePath}", new DataContextBuilder());
+    private readonly SqliteDataSession _ctx = new($"Data Source={BenchDb.FilePath}", new DataContextBuilder());
 
     [Benchmark]
     [BenchmarkCategory("T365", "query-components")]
@@ -205,7 +205,7 @@ public class T365ExtensionsWarmBenchmark
 {
     private const int ScenarioCount = 16;
 
-    private readonly SqliteDataContext _ctx = new($"Data Source={BenchDb.FilePath}", new DataContextBuilder());
+    private readonly SqliteDataSession _ctx = new($"Data Source={BenchDb.FilePath}", new DataContextBuilder());
     private readonly QueryCommand<ComplexEntity>[] _extCommands = new QueryCommand<ComplexEntity>[ScenarioCount];
     private readonly IPreparedQueryCommand<ComplexEntity>[] _extPrepared = new IPreparedQueryCommand<ComplexEntity>[ScenarioCount];
     private QueryCommand<ComplexEntity> _controlCommand = null!;

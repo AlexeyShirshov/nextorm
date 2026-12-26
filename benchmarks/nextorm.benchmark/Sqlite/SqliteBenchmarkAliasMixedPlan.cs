@@ -47,8 +47,8 @@ public class SqliteBenchmarkAliasMixedPlan
     public SqliteBenchmarkAliasMixedPlan()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(BenchDb.FilePath);
+        _db = (IDataContext)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         _orders = _db.From<AliasBenchOrder>();
@@ -68,9 +68,9 @@ public class SqliteBenchmarkAliasMixedPlan
     {
         var recorder = new SqlRecordingInterceptor();
         var probeBuilder = new DataContextBuilder();
-        probeBuilder.UseSqlite(BenchDb.FilePath);
+        probeBuilder.UseSqliteSession(BenchDb.FilePath);
         probeBuilder.AddInterceptor(recorder);
-        var probe = probeBuilder.CreateDataContext();
+        var probe = (IDataContext)probeBuilder.CreateDataSession();
         ((IConnectionManager)probe).EnsureConnectionOpen();
 
         try

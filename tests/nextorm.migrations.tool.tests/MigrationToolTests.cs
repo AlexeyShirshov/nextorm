@@ -86,6 +86,59 @@ public sealed class MigrationToolTests
     }
 
     [Fact]
+    public void LibSql_provider_dispatches_to_its_generator_distinguishable_from_sqlite_fallback()
+    {
+        using var history = new TemporaryHistory();
+        history.UseModels([typeof(Inventory)], removeObjects: false, MigrationProviderKind.LibSql);
+
+        var (exit, stdout, stderr) = RunTool();
+        exit.Should().Be(0, stderr);
+        stdout.Should().Contain("Generated version 1");
+        var libSql = File.ReadAllText(history.Sql("00001_initial.sql"));
+        libSql.Should().Contain("CREATE TABLE \"inventory\"")
+            .And.NotContain("\"main\".")
+            .And.NotContain("TEMP")
+            .And.NotContain("ATTACH");
+        var libSqlSnapshot = File.ReadAllText(history.Snapshot("00001_initial.snapshot.json"));
+        libSqlSnapshot.Should().Contain("\"Provider\":\"libsql\"");
+
+        var (againExit, againStdout, againStderr) = RunTool();
+        againExit.Should().Be(0, againStderr);
+        againStdout.Should().Contain("No schema changes");
+        Directory.GetFiles(history.MigrationDirectory, "*.sql").Should().HaveCount(1);
+
+        using var sqliteHistory = new TemporaryHistory();
+        sqliteHistory.UseModels([typeof(Inventory)], removeObjects: false, MigrationProviderKind.Sqlite);
+        RunTool().exit.Should().Be(0);
+        File.ReadAllText(sqliteHistory.Sql("00001_initial.sql"))
+            .Should().Contain("CREATE TABLE \"main\".\"inventory\"");
+        File.ReadAllText(sqliteHistory.Snapshot("00001_initial.snapshot.json"))
+            .Should().NotContain("\"Provider\":\"libsql\"");
+    }
+
+    [Fact]
+    public void LibSql_sharded_bucket_route_remains_unsupported_without_artifacts()
+    {
+        using var history = new TemporaryHistory();
+        history.UseModels([typeof(Inventory)], removeObjects: false, MigrationProviderKind.LibSql);
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var exit = MigrationToolRunner.Run(
+            [
+                "--assembly", typeof(TestFactory).Assembly.Location,
+                "--factory", typeof(TestFactory).FullName!,
+                "--bucket", "52",
+            ],
+            stdout, stderr);
+
+        exit.Should().Be(1);
+        stderr.ToString().Should().Contain("Unsupported migration provider 'LibSql'");
+        Directory.Exists(history.MigrationDirectory).Should().BeFalse();
+        Directory.Exists(history.SnapshotDirectory).Should().BeFalse();
+    }
+
+    [Fact]
     public void Postgres_idempotent_opt_in_generates_guarded_nullable_addition_in_ordinary_mode()
     {
         using var history = new TemporaryHistory();
@@ -340,6 +393,19 @@ public sealed class MigrationDesignTimeValidationTests
 {
     private static readonly MigrationToolSettings ValidSettings =
         new(MigrationProviderKind.Sqlite, "migrations", "snapshots");
+
+    [Fact]
+    public void LibSql_kind_is_distinct_and_appended_without_changing_existing_values()
+    {
+        ((int)MigrationProviderKind.Sqlite).Should().Be(0);
+        ((int)MigrationProviderKind.Postgres).Should().Be(1);
+        ((int)MigrationProviderKind.SqlServer).Should().Be(2);
+        ((int)MigrationProviderKind.MySql).Should().Be(3);
+        ((int)MigrationProviderKind.MariaDb).Should().Be(4);
+        ((int)MigrationProviderKind.ClickHouse).Should().Be(5);
+        ((int)MigrationProviderKind.LibSql).Should().Be(6);
+        MigrationProviderKind.LibSql.Should().NotBe(MigrationProviderKind.Sqlite);
+    }
 
     [Fact]
     public void Null_arguments_are_rejected()

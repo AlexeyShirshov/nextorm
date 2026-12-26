@@ -29,7 +29,7 @@ public class InMemoryBenchmarkSetOperations
         for (var i = 0; i < Rows; i++)
             data.Add(new SimpleEntity { Id = i });
 
-        var provider = new InMemoryDataContext();
+        var provider = new InMemoryDataSession();
         _ctx = new InMemoryDataRepository(provider);
         _ctx.SimpleEntity.WithData(data);
 

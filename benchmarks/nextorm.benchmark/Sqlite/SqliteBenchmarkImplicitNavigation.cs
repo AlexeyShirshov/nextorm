@@ -50,8 +50,8 @@ public class SqliteBenchmarkImplicitNavigation
         }
 
         var builder = new DataContextBuilder();
-        builder.UseSqlite(_path);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(_path);
+        _db = (IDataContext)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         // Register both declared navigations, then seed. The mapping must exist before the first insert.

@@ -22,6 +22,7 @@
     <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
     <ProjectReference Include="..\nextorm.migrations.design\nextorm.migrations.design.csproj" />
     <ProjectReference Include="..\nextorm.sqlite\nextorm.sqlite.csproj" />
+    <ProjectReference Include="..\nextorm.libsql\nextorm.libsql.csproj" />
     <ProjectReference Include="..\nextorm.postgres\nextorm.postgres.csproj" />
     <ProjectReference Include="..\nextorm.sqlserver\nextorm.sqlserver.csproj" />
     <ProjectReference Include="..\nextorm.mysql\nextorm.mysql.csproj" />

@@ -22,6 +22,8 @@ internal sealed class BatchRunner
 {
     private readonly Func<DbCommand, string, object?, DbParameter> _createParamAware;
     private readonly Func<string, object?, DbParameter> _createParam;
+    private readonly Func<DbCommand, ProcedureParameter, DbParameter> _createProcedureParamAware;
+    private readonly Func<ProcedureParameter, DbParameter> _createProcedureParamSimple;
     private readonly Func<IConnectionManager, DbTransaction?> _currentTransaction;
     private readonly Func<bool> _isDisposed;
     private readonly ILogger? _logger;
@@ -41,10 +43,16 @@ internal sealed class BatchRunner
         LoggingOptions logging,
         int? commandTimeout,
         Func<ISqlDialect> dialect,
-        IBatchTimeoutSource? timeoutSource)
+        IBatchTimeoutSource? timeoutSource,
+        Func<DbCommand, ProcedureParameter, DbParameter>? createProcedureParamAware = null,
+        Func<ProcedureParameter, DbParameter>? createProcedureParamSimple = null)
     {
         _createParamAware = createParamAware;
         _createParam = createParam;
+        _createProcedureParamAware = createProcedureParamAware
+            ?? ((_, parameter) => throw new NotSupportedException("Binding a parameterized raw batch step requires the provider procedure-parameter factory."));
+        _createProcedureParamSimple = createProcedureParamSimple
+            ?? (parameter => throw new NotSupportedException("Binding a parameterized raw batch step requires the provider procedure-parameter factory."));
         _currentTransaction = currentTransaction;
         _isDisposed = isDisposed;
         _logger = logging.Logger;
@@ -269,6 +277,21 @@ internal sealed class BatchRunner
 
     private void Bind(Executable executable, BatchPlan plan, DbTransaction? transaction, int? commandTimeout)
     {
+        // Prefix-preserving dialects (SQLite) bind a written prefix as part of the parameter
+        // identity, while typed steps mint unprefixed names that render with the dialect prefix
+        // (SQLite: $name). An unprefixed typed name cannot coexist with a prefixed raw name of
+        // the same bare name in one physical command (Microsoft.Data.Sqlite refuses the
+        // ambiguous binding), so a plan that mixes typed and parameterized raw steps binds its
+        // typed parameters under their explicit rendered names; the collision guard has already
+        // refused a raw name that equals a typed rendered name. Plans without raw parameters
+        // keep the historical unprefixed binding names.
+        var explicitTypedPrefix = ExplicitTypedPrefix(plan);
+
+        string TypedBindName(string name) => explicitTypedPrefix is { } prefix
+            && BatchStepSpec.SplitRawParameterName(name).Prefix is null
+                ? prefix + name
+                : name;
+
         // Use the provider factories even on a hit: driver-specific metadata can be value-dependent
         // (for example, a parameter can be a TVP). L2 reuses the commands, not their old bindings.
         if (executable.Batch is { } batch)
@@ -281,8 +304,20 @@ internal sealed class BatchRunner
             for (var i = 0; i < plan.Statements.Count; i++)
             {
                 var child = batch.BatchCommands[i];
+                // A parameterized raw statement binds its caller descriptors through the provider
+                // hook (the ExecuteRaw path), so DbType/Size/TypeName and table parameters behave
+                // exactly as they do outside a batch. A DbBatchCommand is not a DbCommand, so the
+                // native path uses the command-unaware hook; providers that need the executing
+                // command (minting through it) see it on the joined-command path below.
+                if (plan.Statements[i].RawParameters is { } descriptors)
+                {
+                    foreach (var descriptor in descriptors)
+                        child.Parameters.Add(_createProcedureParamSimple(descriptor));
+                    continue;
+                }
+
                 foreach (var parameter in plan.Statements[i].Parameters)
-                    child.Parameters.Add(_createParam(parameter.Name, parameter.Value));
+                    child.Parameters.Add(_createParam(TypedBindName(parameter.Name), parameter.Value));
             }
         }
         else if (executable.Command is { } command)
@@ -292,13 +327,22 @@ internal sealed class BatchRunner
             if (commandTimeout is int timeout)
                 command.CommandTimeout = timeout;
             foreach (var statement in plan.Statements)
+            {
+                if (statement.RawParameters is { } descriptors)
+                {
+                    foreach (var descriptor in descriptors)
+                        command.Parameters.Add(_createProcedureParamAware(command, descriptor));
+                    continue;
+                }
+
                 foreach (var parameter in statement.Parameters)
                 {
+                    var boundName = TypedBindName(parameter.Name);
                     if (plan.JoinedParameterCount.HasValue && NormParam.IsName(parameter.Name)
-                        && command.Parameters.Contains(parameter.Name))
+                        && command.Parameters.Contains(boundName))
                         continue;
 
-                    var bound = _createParamAware(command, parameter.Name, parameter.Value);
+                    var bound = _createParamAware(command, boundName, parameter.Value);
                     if (parameter.IsBatchProcedureInput)
                     {
                         if (parameter.DbType is { } type)
@@ -308,7 +352,24 @@ internal sealed class BatchRunner
                     }
                     command.Parameters.Add(bound);
                 }
+            }
         }
+    }
+
+    // The rendered typed-parameter prefix (SQLite: $) when this plan mixes typed steps with a
+    // parameterized raw step on a prefix-preserving dialect; otherwise null (historical names).
+    // MakeParam("") is the bare placeholder prefix of the dialect.
+    private string? ExplicitTypedPrefix(BatchPlan plan)
+    {
+        if (_dialect() is not SqlDialectBase { BatchRawPreservesParameterPrefix: true } dialect)
+            return null;
+        foreach (var statement in plan.Statements)
+        {
+            if (statement.RawParameters is { Count: > 0 })
+                return dialect.MakeParam(string.Empty);
+        }
+
+        return null;
     }
 
     private bool TryRecycle(Bucket? bucket, Executable executable, BatchPlan plan, bool completed)

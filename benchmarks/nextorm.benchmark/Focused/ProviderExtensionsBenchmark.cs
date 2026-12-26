@@ -97,9 +97,9 @@ public class ProviderExtensionsBenchmark
 
     public ProviderExtensionsBenchmark()
     {
-        _ch = new ClickHouseDataContext(ClickHouseConnection, new DataContextBuilder());
-        _pg = new PostgresDataContext(PostgresConnection, new DataContextBuilder());
-        _ss = new SqlServerDataContext(SqlServerConnection, new DataContextBuilder());
+        _ch = new ClickHouseDataSession(ClickHouseConnection, new DataContextBuilder());
+        _pg = new PostgresDataSession(PostgresConnection, new DataContextBuilder());
+        _ss = new SqlServerDataSession(SqlServerConnection, new DataContextBuilder());
     }
 
     [Benchmark]

@@ -1,2 +1,3 @@
 #nullable enable
 *REMOVED*override NextORM.SqlServer.SqlServerDialect.SupportsSelectWhereMinMax.get -> bool
+*REMOVED*static NextORM.SqlServer.SqlServerVariantVariables.For(NextORM.Core.VariantTemporaryBatch! batch) -> NextORM.SqlServer.SqlServerVariantVariables!

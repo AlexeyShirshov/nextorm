@@ -25,6 +25,8 @@ The two mechanisms can look alike from the outside, but differ in how you identi
 
 Use this page to look up the API and caching rules. It does not repeat the measured cost of each option.
 
+Reusing a plan does not require reusing the same `QueryCommand` instance. For terminal changes, see [Query command lifecycle](04-query-command-lifecycle.md).
+
 ## Terminals on [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1)
 
 `Select(...)` produces a [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1), which declares the terminal operators. Choose a buffered or scalar terminal when you need a completed value, or a streaming terminal when you want to consume rows as you iterate. The terminals in this section use the implicit cache when the query is eligible.

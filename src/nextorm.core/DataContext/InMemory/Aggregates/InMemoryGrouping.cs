@@ -35,10 +35,20 @@ internal static class InMemoryGrouping
     /// every row through the (CLR no-op) aggregate method.
     /// </summary>
     public static bool TryGetAggregate(QueryCommand queryCommand, out string? name, out ParameterExpression? parameter, out Expression? selectorBody)
+        => TryGetAggregate(queryCommand, out name, out parameter, out selectorBody, out _, out _);
+
+    /// <summary>
+    /// As <see cref="TryGetAggregate(QueryCommand, out string?, out ParameterExpression?, out Expression?)"/>,
+    /// plus the <c>string_agg</c> delimiter expression and FILTER body when the detected call is a
+    /// <c>string_agg</c> (both <see langword="null"/> for every other aggregate).
+    /// </summary>
+    public static bool TryGetAggregate(QueryCommand queryCommand, out string? name, out ParameterExpression? parameter, out Expression? selectorBody, out Expression? delimiterBody, out Expression? filterBody)
     {
         name = null;
         parameter = null;
         selectorBody = null;
+        delimiterBody = null;
+        filterBody = null;
 
         if (queryCommand.SelectList is not [var column]) return false;
         if (column.Expression is not LambdaExpression lambda) return false;
@@ -68,7 +78,38 @@ internal static class InMemoryGrouping
             }
         }
 
+        if (name == nameof(CommonFunctions.string_agg) && call.Arguments.Count >= 2)
+        {
+            delimiterBody = call.Arguments[1];
+            if (call.Arguments.Count >= 3)
+                filterBody = InMemoryAggregates.GetAggregateFilterBody(call);
+        }
+
         return true;
+    }
+
+    /// <summary>
+    /// Prepares the rows a <c>string_agg</c> fold sees: the source in its enumeration order
+    /// (query/group input order — never sorted here), screened by the aggregate FILTER when the
+    /// call carries one, plus the delimiter evaluated from its expression position against the
+    /// first surviving row. An empty surviving set yields a <see langword="null"/> delimiter,
+    /// which the fold turns into a <see langword="null"/> result.
+    /// </summary>
+    public static List<TEntity> PrepareStringAggRows<TEntity>(IEnumerable<TEntity> source, Expression? delimiterBody, Expression? filterBody, ParameterExpression? parameter, out string? delimiter)
+    {
+        var rows = source is List<TEntity> list ? new List<TEntity>(list) : source.ToList();
+
+        if (filterBody is not null && parameter is not null)
+        {
+            var predicate = InMemoryAggregates.CompileAggregateFilter<TEntity>(filterBody, parameter);
+            rows = rows.Where(predicate).ToList();
+        }
+
+        delimiter = delimiterBody is not null && parameter is not null
+            ? InMemoryAggregates.EvaluateDelimiter(delimiterBody, parameter, rows.FirstOrDefault())
+            : null;
+
+        return rows;
     }
 
     /// <summary>

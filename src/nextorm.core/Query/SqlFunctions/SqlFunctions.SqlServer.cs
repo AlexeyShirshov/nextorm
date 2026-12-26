@@ -60,6 +60,16 @@ namespace NextORM.Core;
         public string? original_login() => default!;
 
         /// <summary>
+        /// The identifier of the current SQL Server session (<c>@@SPID</c>); the T-SQL result is a
+        /// <c>smallint</c>, always present for an active session, so the CLR result is a non-nullable
+        /// <see cref="short"/>. Requires a provider that exposes the SQL Server identity surface (see
+        /// <see cref="ISqlServerFunctions.SupportsSessionIdentity"/>; SQL Server). This is the SQL Server
+        /// spelling of session identity; <see cref="session_id"/> names the refused Azure Synapse function
+        /// and is never substituted with <c>@@SPID</c>.
+        /// </summary>
+        public short spid() => default!;
+
+        /// <summary>
         /// <c>json_value(json, path)</c>: the scalar value at <paramref name="path"/>. Here JSON is
         /// stored in a plain text column rather than a native JSON type. Requires a provider that
         /// supports it (see <see cref="ISqlDialect.SupportsTextJson"/>).

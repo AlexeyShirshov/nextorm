@@ -44,14 +44,14 @@ public class SqliteBenchmarkAny
     private void SetupNext(bool withLogging)
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(GetDatabasePath());
+        builder.UseSqliteSession(GetDatabasePath());
         if (withLogging)
         {
             var logFactory = LoggerFactory.Create(config => config.AddConsole().SetMinimumLevel(LogLevel.Trace));
             builder.UseLoggerFactory(logFactory);
             builder.LogSensitiveData(true);
         }
-        _db = builder.CreateDataContext();
+        _db = (IDataContext)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
 
         _cmd = _ctx.SimpleEntity.Where(e => e.Id == SqlFunctions.Parameter<int>(0)).AnyCommand().PrepareBuffered();

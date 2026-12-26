@@ -14,6 +14,30 @@ using NextORM.Core;
 services.AddNextOrmContext<InMemoryDataContext>();
 ```
 
+Или зарегистрируйте провайдер на `DataContextBuilder` (`DCX-003-MEM`):
+
+```csharp
+using NextORM.Core;
+
+var builder = new DataContextBuilder().UseInMemoryContext();
+using var ctx = (InMemoryDataContext)builder.CreateDataContext();
+```
+
+Прямое создание контекста через `new InMemoryDataContext()` остаётся доступно и не изменяется.
+
+Параметры построителя для контекста in-memory:
+
+| Параметр | Поведение |
+| --- | --- |
+| Фабрика логгеров (`UseLoggerFactory`), логирование чувствительных данных (`LogSensitiveData`), кэш запросов (`UseQueryCache`) | **Применяется** — снимок попадает в созданный контекст. |
+| Перехватчики и политики доступа к сущностям (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Отклоняется** — создание завершается `InvalidOperationException`; контекст in-memory вычисляет деревья выражений внутри процесса и не открывает жизненный цикл команды или соединения, который можно перехватывать. |
+| Тайм-аут команды (`UseCommandTimeout`) | **Отклоняется** — команды для тайм-аута нет. |
+| Соглашение об именовании, кавычки идентификаторов, регистр ключевых слов SQL, многострочный батч-SQL (`UseNamingConvention`, `UseQuotedIdentifiers`, `UseKeywordCase`, `UseMultilineBatchSql`) | **Отклоняется** — SQL не рендерится; данные адресуются типом CLR-сущности. |
+| Нестандартный режим eager-load, собственные провайдеры метаданных/вариантов, топологии маршрутизации, шардинг | **Отклоняется** — не поддерживается этим контекстом. |
+
+Никакой настроенный параметр не теряется молча: отклонённый параметр завершает создание контекста
+и называет параметр. Параметры, оставленные по умолчанию, никогда не блокируют регистрацию.
+
 Чтобы выполнить запрос, добавьте данные в контекст:
 
 ```csharp
@@ -138,6 +162,8 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
   вычисляется для буферизованных источников `IEnumerable`.
 - **Агрегаты с фильтром** (`SqlFunctions.Sql.count(e => filter)` и перегрузки `(value, filter)`) и
   **упорядочивание групп по выражению** бросают `NotSupportedException`; упорядочивайте группы по индексу колонки.
+  Исключение — фильтрованная форма [`string_agg`](../scalar-functions/05-aggregates.md): она вычисляется
+  in process, и вклад дают только строки, прошедшие предикат.
 - **Set-операции по источнику `IAsyncEnumerable`** бросают `NotSupportedException`; операнды буферизуются.
 - **[`Last`](xref:NextORM.Core.EntityBuilderExtensions.Last``1(NextORM.Core.EntityBuilder{``0}))/[`LastOrDefault`](xref:NextORM.Core.EntityBuilderExtensions.LastOrDefault``1(NextORM.Core.EntityBuilder{``0})) без `ORDER BY`** бросают `InvalidOperationException`: у запроса без
   упорядочивания нет определённой последней строки.
@@ -214,14 +240,15 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 | <a id="qfn-002-mem"></a>[`QFN-002-MEM`](#qfn-002-mem) | [`SqlFunctions.Sql.avg(x)` по числовому полю](../features/index.md#qfn-002) | [Типы результата и аргументы AVG](../guide/05-grouping-and-aggregates.md#типы-результата-и-аргументы-avg) |
 | <a id="qfn-003-mem"></a>[`QFN-003-MEM`](#qfn-003-mem) | [Стандартное отклонение `SqlFunctions.Sql.stdev(x)`](../features/index.md#qfn-003) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
 | <a id="qfn-004-mem"></a>[`QFN-004-MEM`](#qfn-004-mem) | [Дисперсия `SqlFunctions.Sql.var(x)`](../features/index.md#qfn-004) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-006-mem"></a>[`QFN-006-MEM`](#qfn-006-mem) | [`SqlFunctions.Sql.string_agg`](../features/index.md#qfn-006) | [Агрегаты строк и массивов](../scalar-functions/05-aggregates.md) |
 
 ### LINQ и репозитории
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="qln-001-mem"></a>[`QLN-001-MEM`](#qln-001-mem) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
-| <a id="qln-002-mem"></a>[`QLN-002-MEM`](#qln-002-mem) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
-| <a id="qln-003-mem"></a>[`QLN-003-MEM`](#qln-003-mem) | [LINQ `Join` по ключам двух сопоставленных источников](../features/index.md#qln-003) | [Составляйте запрос стандартными операторами](../guide/41-linq-provider.md#составляйте-запрос-стандартными-операторами) |
+| <a id="qln-001-mem"></a>[`QLN-001-MEM`](#qln-001-mem) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/38-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-002-mem"></a>[`QLN-002-MEM`](#qln-002-mem) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/38-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-003-mem"></a>[`QLN-003-MEM`](#qln-003-mem) | [LINQ `Join` по ключам двух сопоставленных источников](../features/index.md#qln-003) | [Составляйте запрос стандартными операторами](../guide/38-linq-provider.md#составляйте-запрос-стандартными-операторами) |
 
 ### Контексты данных
 
@@ -229,6 +256,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 | --- | --- | --- |
 | <a id="dcx-001-mem"></a>[`DCX-001-MEM`](#dcx-001-mem) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
 | <a id="dcx-002-mem"></a>[`DCX-002-MEM`](#dcx-002-mem) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-mem"></a>[`DCX-003-MEM`](#dcx-003-mem) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация и использование](#регистрация-и-использование) |
 
 ### Сопоставление данных
 

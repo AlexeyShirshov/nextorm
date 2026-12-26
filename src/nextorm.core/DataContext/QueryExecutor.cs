@@ -44,6 +44,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         Func<DbCommand, string, object?, DbParameter> createParam,
         Func<string, object?, DbParameter> createParamSimple,
         Func<DbCommand, ProcedureParameter, DbParameter> createProcedureParam,
+        Func<ProcedureParameter, DbParameter> createProcedureParamSimple,
         LoggingOptions logging,
         Func<bool> isDisposed,
         Func<IConnectionManager, DbTransaction?> currentTransaction,
@@ -66,7 +67,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         _dialect = dialect;
         _raiseCommandInitialized = RaiseCommandInitialized;
         _batchRunner = new BatchRunner(currentTransaction, createParam, createParamSimple, isDisposed, logging,
-            context.CommandTimeout, dialect, context as IBatchTimeoutSource);
+            context.CommandTimeout, dialect, context as IBatchTimeoutSource, createProcedureParam, createProcedureParamSimple);
     }
 
     internal void ClearBatchExecutableCache(bool disposing) => _batchRunner.ClearCache(disposing);
@@ -783,6 +784,14 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     {
         accessGrant.Require(_context, plan.AccessRequirements);
         return _batchRunner.RunBatchMultiple(plan, materializers,
+            plan.ResolvedManager ?? _managerFor(plan.Route.Scope, plan.Route.Sources, plan.Route.Kind));
+    }
+
+    internal Task<BatchResult> RunPreflightedBatchMultipleAsync(BatchPlan plan, IReadOnlyList<IBatchResultMaterializer> materializers,
+        EntityAccessRequirements.Grant accessGrant, CancellationToken cancellationToken)
+    {
+        accessGrant.Require(_context, plan.AccessRequirements);
+        return _batchRunner.RunBatchMultipleAsync(plan, materializers, cancellationToken,
             plan.ResolvedManager ?? _managerFor(plan.Route.Scope, plan.Route.Sources, plan.Route.Kind));
     }
 

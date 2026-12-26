@@ -171,6 +171,7 @@ public class JoinExpression(LambdaExpression? joinCondition, JoinType joinType =
     }
     /// <summary>Installs the derived query built from <see cref="ApplySource"/> during preparation.</summary>
     internal void SetFrom(FromExpression from) => _from = from;
+    internal JoinExpression ShallowCloneForVariant() => (JoinExpression)MemberwiseClone();
     /// <summary>
     /// Whether this join was added by <c>JoinInto</c> (as opposed to an explicit <c>Join</c>). The flag
     /// lets the non-list terminals build a parent-only command that excludes the stitching join.

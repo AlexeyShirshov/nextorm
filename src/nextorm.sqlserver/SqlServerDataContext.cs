@@ -226,7 +226,7 @@ public class SqlServerDataContext : DataContext, IBulkInsertExecutor, IBulkInser
     {
     }
 
-    private SqlServerDataContext(
+    internal SqlServerDataContext(
         string? connectionString,
         DbConnection? connection,
         DataContextBuilder optionsBuilder,

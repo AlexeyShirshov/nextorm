@@ -108,6 +108,14 @@ public class Parameter(string name, object? value)
     internal int? Size { get; init; }
     internal bool IsBatchProcedureInput { get; init; }
 
+    /// <summary>
+    /// True when this parameter was bound by a parameterized batch <c>Raw</c> step. The batch
+    /// renderer uses the flag to reject a physical batch in which two separate bindings share one
+    /// effective name and at least one of them comes from such a step. Internal: an engine
+    /// bookkeeping detail, not part of the public contract.
+    /// </summary>
+    internal bool IsBatchRawParameter { get; init; }
+
     /// <summary>The decimal precision derived from the compared column's metadata, or <see langword="null"/>.</summary>
     internal byte? Precision { get; init; }
 

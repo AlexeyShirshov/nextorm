@@ -18,6 +18,7 @@ NextORM.Core.MigrationDesignTime.Settings.get -> NextORM.Core.MigrationToolSetti
 NextORM.Core.MigrationModels
 NextORM.Core.MigrationProviderKind
 NextORM.Core.MigrationProviderKind.ClickHouse = 5 -> NextORM.Core.MigrationProviderKind
+NextORM.Core.MigrationProviderKind.LibSql = 6 -> NextORM.Core.MigrationProviderKind
 NextORM.Core.MigrationProviderKind.MariaDb = 4 -> NextORM.Core.MigrationProviderKind
 NextORM.Core.MigrationProviderKind.MySql = 3 -> NextORM.Core.MigrationProviderKind
 NextORM.Core.MigrationProviderKind.Postgres = 1 -> NextORM.Core.MigrationProviderKind

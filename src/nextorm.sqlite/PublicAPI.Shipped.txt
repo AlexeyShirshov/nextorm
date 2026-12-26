@@ -5,6 +5,10 @@ NextORM.Sqlite.SqliteDataContext.SqliteDataContext(NextORM.Core.DataContextBuild
 NextORM.Sqlite.SqliteDataContext.SqliteDataContext(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.Sqlite.SqliteDataContext.SqliteDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions
+NextORM.Sqlite.SqliteDataSession
+NextORM.Sqlite.SqliteDataSession.SqliteDataSession(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Sqlite.SqliteDataSession.SqliteDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Sqlite.SqliteDataSession.SqliteDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.Sqlite.SqliteDialect
 NextORM.Sqlite.SqliteDialect.SqliteDialect() -> void
 NextORM.Sqlite.SqliteInitialMigration
@@ -113,6 +117,9 @@ static NextORM.Sqlite.SqliteAdditiveMigration.GenerateRemovals(NextORM.Core.Data
 static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
 static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(this NextORM.Core.DataContextBuilder! builder, string! filepath) -> NextORM.Core.DataContextBuilder!
+static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqliteSession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqliteSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqliteSession(this NextORM.Core.DataContextBuilder! builder, string! filepath) -> NextORM.Core.DataContextBuilder!
 static NextORM.Sqlite.SqliteInitialMigration.Generate<TEntity>(NextORM.Core.DataContextBuilder! options) -> (string! Sql, string! Snapshot)
 static NextORM.Sqlite.SqliteMigrationForeignKey.operator !=(NextORM.Sqlite.SqliteMigrationForeignKey? left, NextORM.Sqlite.SqliteMigrationForeignKey? right) -> bool
 static NextORM.Sqlite.SqliteMigrationForeignKey.operator ==(NextORM.Sqlite.SqliteMigrationForeignKey? left, NextORM.Sqlite.SqliteMigrationForeignKey? right) -> bool

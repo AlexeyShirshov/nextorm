@@ -13,7 +13,7 @@
 
 Внешне механизмы похожи, но различаются тем, как определяется и хранится подготовленный запрос, где он доступен и попадает ли он в кэш:
 
-| | Неявный кэш планов | Явный подготовка |
+| | Неявный кэш планов | Явная подготовка |
 |---|---|---|
 | Точка входа | [`PrepareBuffered`](xref:NextORM.Core.EntityBuilderExtensions.PrepareBuffered``1(NextORM.Core.EntityBuilder{``0},NextORM.Core.PrepareOptions,System.Threading.CancellationToken)) / [`PrepareStreaming`](xref:NextORM.Core.EntityBuilderExtensions.PrepareStreaming``1(NextORM.Core.EntityBuilder{``0},NextORM.Core.PrepareOptions,System.Threading.CancellationToken)) |
 | Ключ поиска | совместимые настройки провайдера и маппинга, а также проверенная структура запроса | отсутствует — вы храните возвращённую команду |
@@ -24,6 +24,8 @@
 | Потоковый (`IAsyncEnumerable`) | да | с `PrepareStreaming()` |
 
 Эта страница помогает найти нужный API и правила кэширования. Измеренная стоимость вариантов здесь не приводится.
+
+Повторное использование плана не требует повторного использования того же экземпляра `QueryCommand`. О влиянии терминалов см. [Жизненный цикл команды запроса](04-query-command-lifecycle.md).
 
 ## Терминалы на [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1)
 

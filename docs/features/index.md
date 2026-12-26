@@ -70,9 +70,9 @@ The following features belong to this category:
 
 | Code | Feature | What it does | Guide |
 | --- | --- | --- | --- |
-| <a id="qln-001"></a>[`QLN-001`](feature-matrix.md#qln-001) | `AsQueryable().Where().Select()` with a simple projection | Uses `IQueryable<T>` to filter and project a mapped source. | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
-| <a id="qln-002"></a>[`QLN-002`](feature-matrix.md#qln-002) | `IRepository<T>` as the source of a simple LINQ query | Uses a mapped entity repository as the source of a simple LINQ query. | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
-| <a id="qln-003"></a>[`QLN-003`](feature-matrix.md#qln-003) | LINQ `Join` on keys from two mapped sources | Joins two mapped LINQ sources using key selectors. | [Compose with standard operators](../guide/41-linq-provider.md#compose-with-standard-operators) |
+| <a id="qln-001"></a>[`QLN-001`](feature-matrix.md#qln-001) | `AsQueryable().Where().Select()` with a simple projection | Uses `IQueryable<T>` to filter and project a mapped source. | [Start from a mapped source](../guide/38-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-002"></a>[`QLN-002`](feature-matrix.md#qln-002) | `IRepository<T>` as the source of a simple LINQ query | Uses a mapped entity repository as the source of a simple LINQ query. | [Start from a mapped source](../guide/38-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-003"></a>[`QLN-003`](feature-matrix.md#qln-003) | LINQ `Join` on keys from two mapped sources | Joins two mapped LINQ sources using key selectors. | [Compose with standard operators](../guide/38-linq-provider.md#compose-with-standard-operators) |
 
 ## SQL in queries
 
@@ -170,7 +170,7 @@ The following features belong to this category:
 | <a id="dcm-002"></a>[`DCM-002`](feature-matrix.md#dcm-002) | Call a stored procedure (`ExecuteProcedure`) | Calls a stored procedure by name with the supplied arguments. | [Stored procedures (ExecuteProcedure)](../guide/14-raw-sql.md#stored-procedures-executeprocedure) |
 | <a id="dcm-003"></a>[`DCM-003`](feature-matrix.md#dcm-003) | Table-valued parameter (`ProcedureParameter.Table`) | Passes a set of rows as one table-valued command parameter. | [Table-valued parameters](../guide/14-raw-sql.md#table-valued-parameters) |
 | <a id="dcm-004"></a>[`DCM-004`](feature-matrix.md#dcm-004) | SQL batch of read queries (`Batch`) | Sends multiple read queries in one SQL batch. | [Executing statements in one batch](../guide/25-sql-batch.md) |
-| <a id="dcm-005"></a>[`DCM-005`](feature-matrix.md#dcm-005) | Read-only OData request batch (`$batch`) | Sends multiple reads in one OData `$batch` request. | [Batch multiple reads](../guide/40-odata.md#batch-multiple-reads) |
+| <a id="dcm-005"></a>[`DCM-005`](feature-matrix.md#dcm-005) | Read-only OData request batch (`$batch`) | Sends multiple reads in one OData `$batch` request. | [Batch multiple reads](../connecting-providers/odata.md#batch-multiple-reads) |
 
 ## Transactions and savepoints
 

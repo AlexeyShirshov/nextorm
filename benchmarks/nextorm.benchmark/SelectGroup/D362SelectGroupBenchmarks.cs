@@ -13,7 +13,7 @@ namespace NextORM.Benchmark;
 [BenchmarkCategory("d362")]
 public class D362SelectGroupBenchmarks
 {
-    private SqliteDataContext _ctx = null!;
+    private SqliteDataSession _ctx = null!;
     private const string DbPath = "/tmp/nextorm.d362.bench.db";
 
     [GlobalSetup]
@@ -21,7 +21,7 @@ public class D362SelectGroupBenchmarks
     {
         // Seed a real SQLite table (deterministic, fixed schema + 1000 rows).
         SeedDatabase();
-        _ctx = new SqliteDataContext($"Data Source='{DbPath}'", new DataContextBuilder());
+        _ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataContextBuilder());
         _ctx.PurgeQueryCache();
     }
 
@@ -56,7 +56,7 @@ public class D362SelectGroupBenchmarks
     [Benchmark]
     public void Prepare_Cold()
     {
-        using var ctx = new SqliteDataContext($"Data Source='{DbPath}'", new DataContextBuilder());
+        using var ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataContextBuilder());
         var e = ctx.From<D362BenchRow>();
         var cmd = e.SelectGroup(x => new { x.Category, Total = x.Score });
         _ = ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);

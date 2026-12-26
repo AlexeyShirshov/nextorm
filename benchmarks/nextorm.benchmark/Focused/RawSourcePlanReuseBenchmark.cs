@@ -46,7 +46,7 @@ public class RawSourcePlanReuseBenchmark
 
     public RawSourcePlanReuseBenchmark()
     {
-        _db = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        _db = new SqliteDataSession("Data Source=:memory:", new DataContextBuilder());
         _unboundSource = _db.FromSql(Sql);
         _boundSource = _db.FromSql(Sql).BindEntity<RawPlanReuseEntity>(["id"]);
 

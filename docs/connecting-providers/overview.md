@@ -4,6 +4,44 @@
 
 **Prerequisites:** [Quickstart](../getting-started/02-quickstart.md) · [Dependency injection](../getting-started/04-dependency-injection.md)
 
+## Create a session
+
+For SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse, and in-memory,
+use the matching `Use…Session` with `CreateDataSession()` or
+`AddNextOrmSession`. For an existing SQLite file:
+
+
+```csharp
+using var session = new DataContextBuilder()
+    .UseSqliteSession(databasePath)
+    .CreateDataSession();
+```
+
+## Compatible provider registration
+
+MongoDB and Valkey use the retained factory. Supply the database from your
+shared MongoDB client or your connected standalone GLIDE client, respectively:
+
+
+```csharp
+using IDataSession mongo = new DataContextBuilder()
+    .UseMongoDB(database)
+    .CreateDataContext();
+
+using IDataSession valkey = new DataContextBuilder()
+    .UseValkey(client, ownsClient: false)
+    .CreateDataContext();
+```
+
+`CreateDataContext()` returns `IDataContext`, which already implements
+`IDataSession`: assigning it doesn't create a second provider or client owner.
+MongoDB doesn't dispose the client; `ownsClient: false` leaves ownership of
+the Valkey client with you. In DI, keep `AddNextOrmContext`, resolve
+`IDataContext` in scope, and pass that same object as `IDataSession`.
+`UseMongoDB` and `UseValkey` don't set `SessionFactory`: they don't work with
+`CreateDataSession()` or enable direct resolution through `AddNextOrmSession`.
+See [Migrate to the Session API](../getting-started/06-data-session-migration.md).
+
 ## Overview
 
 The `nextorm` core package includes the query engine and the in-memory provider.
@@ -51,6 +89,9 @@ see the [detailed support matrix](#support-matrix).
 Each SQL provider package adds `UseXxx` extension methods on [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder).
 SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, and ClickHouse also accept an existing
 `DbConnection`. For [libSQL](libsql.md#register-the-provider), pass a connection string to `UseLibSql`.
+For [Valkey](valkey.md#register-the-provider), pass the connected GLIDE client and its ownership
+flag to `UseValkey`; for the [in-memory provider](in-memory.md#registration-and-usage), call
+`UseInMemoryContext`.
 
 For example, configure a SQLite context with the builder:
 
@@ -77,7 +118,7 @@ The matrix describes the NextORM API. In the libSQL column, “not supported” 
 
 Valkey reads HASH and JSON documents through an existing Valkey Search index.
 It supports filters and projections over mapped fields.
-See [Query and consistency limits](../guide/38-valkey-reader.md#query-and-consistency-limits)
+See [Query and consistency limits](valkey.md#query-and-consistency-limits)
 for the supported grouping and aggregate shapes. Valkey entries marked “not applicable”
 refer to SQL concepts that don't apply to this provider.
 
@@ -106,6 +147,7 @@ refer to SQL concepts that don't apply to this provider.
 | LOB streaming (`ToStream`/`ToTextReader`) | supported (single `byte[]`/`string` column; the source must expose `rowid`) | not supported | supported (single `byte[]`/`string` column) | supported (single `byte[]`/`string` column) | throws `NotSupportedException` | throws `NotSupportedException` | throws `NotSupportedException` | not supported | not supported | supported (single `byte[]`/`string` column; returns a caller-owned `MemoryStream`/`StringReader`) |
 | Multi-column reader (`ToDataReader`/`ToDataReaderAsync`) | supported (buffered, locator-free; no chunked LOB) | not supported | supported | supported | throws `NotSupportedException` | throws `NotSupportedException` | throws `NotSupportedException` | not supported | not supported | throws `NotSupportedException` |
 | Materialize a query (`ToTempTable`/`ToTable`) | `CREATE [TEMPORARY] TABLE ... AS SELECT` | not supported | `SELECT ... INTO` (`ToTable`; session-scoped via `#name`) | `CREATE [TEMPORARY] TABLE ... AS SELECT` | `CREATE [TEMPORARY] TABLE ... AS SELECT` | `CREATE [TEMPORARY] TABLE ... AS SELECT` | `CREATE TABLE ... ENGINE = MergeTree ... AS SELECT` (`ToTable`) | not supported | not supported | throws `NotSupportedException` |
+| Model migration history (`MigrationProviderKind`, `nextorm-migrate`) | supported (ordinary and sharded) | supported (ordinary mode only; sharded generation refused) | supported (ordinary and sharded) | supported (ordinary and sharded) | supported (ordinary and sharded) | supported (ordinary and sharded) | supported (ordinary and sharded) | not supported | not supported | not supported |
 | Batch (`Batch`) | `;`-joined command | not supported | `;`-joined command (not `SqlBatch`) | `NpgsqlBatch` | `MySqlBatch` | `MySqlBatch` | throws `NotSupportedException` | not supported | not supported | throws `NotSupportedException` |
 | `DELETE ... USING`/join (`From<T>().Join(...).Delete()`, INNER) | throws `NotSupportedException` | not supported | `DELETE <a> FROM ... JOIN ...` | `DELETE FROM ... USING ...` | `DELETE <a> FROM ... JOIN ...` | `DELETE <a> FROM ... JOIN ...` | throws `NotSupportedException` | not supported | not supported | throws `NotSupportedException` |
 | Generated key (`ReturningIdentity`/`ReturningKey`) | `RETURNING` | `RETURNING` | `OUTPUT inserted.<col>` | `RETURNING` | `LAST_INSERT_ID()` fallback | `LAST_INSERT_ID()` fallback | throws `NotSupportedException` | not supported | not supported | throws `NotSupportedException` |
@@ -127,7 +169,7 @@ refer to SQL concepts that don't apply to this provider.
 | `date_trunc` | throws | not supported | `datetrunc(...)` (2022+) | supported | throws | throws | `dateTrunc(...)` | not supported | not applicable | throws |
 | Date arithmetic (`date_add`, `date_diff`, `end_of_month`, `date_from_parts`, `DateTime.Add*`) | `datetime(x, n \|\| ' days')` / `date(...)` / `strftime` difference | not supported | supported | supported | supported | supported | `addDays(...)` … / `toLastDayOfMonth(...)` | not supported | not applicable | throws |
 | Date conversion / parts (`SqlFunctions.ClickHouse.to_*`) | throws | not supported | throws | throws | throws | throws | `toDate`/`toDateTime`/`toDate32`, `toYear`/…, `toStartOf*`, `toMonday`, `toYYYYMM`/`toYYYYMMDD`, `toUnixTimestamp` | not supported | not applicable | throws |
-| `string_agg` | `group_concat(x, delimiter)` | not supported | supported (2017+) | supported | `group_concat(x separator delimiter)` | `group_concat(x separator delimiter)` | `arrayStringConcat(groupArray(...), ...)` | not supported | not applicable | throws |
+| `string_agg` | `group_concat(x, delimiter)` | not supported | supported (2017+) | supported | `group_concat(x separator delimiter)` | `group_concat(x separator delimiter)` | `arrayStringConcat(groupArray(...), ...)` | not supported | not applicable | supported (evaluated in process) |
 | Full-text `contains` / `freetext` (cross-provider) | throws | not supported | `contains` / `freetext` | `to_tsvector(...) @@ ...tsquery(...)` | `match(...) against(...)` | `match(...) against(...)` | throws | not supported | `contains` for one token; `ValkeySearch.Phrase` / `Prefix` for other matches | throws |
 | Full-text ranking / score | throws | not supported | `containstable` / `freetexttable` (`RANK`, table function) | `ts_rank` / `ts_rank_cd` | throws | throws | throws | not supported | `ValkeySearch.Score()` (`WITHSCORES`) | throws |
 | SQLite-only full-text (FTS3/FTS4/FTS5) | `SqlFunctions.Sqlite` query surface (`Match`, FTS5 `FTS5bm25`/`Highlight`/`Snippet`/`Rank`, FTS3/4 helpers, FTS5 table-valued `MatchTable`; FTS3/4 `Rank` needs a connection-registered `rank` UDF) | not supported | throws | throws | throws | throws | throws | not supported | not applicable | throws |
@@ -160,7 +202,7 @@ refer to SQL concepts that don't apply to this provider.
 | Provider scalar-function library (`SqlFunctions.<Provider>`) | `SqlFunctions.Sqlite` (core scalars, JSON1, date, math, FTS3/4/5 query) | no provider-specific library | `SqlFunctions.SqlServer` (T-SQL library, XML methods, JSON-as-text, `string_split`/`openjson`) | `SqlFunctions.Postgres` (arrays, JSON/JSONB, ranges, aggregate families, full-text `ts_*`, settings/sequences, `regexp_*`) | `SqlFunctions.MySql` (string/date/hash/inet/JSON) | inherits `SqlFunctions.MySql` + MariaDB additions (`nvl`, `add_months`, `to_char`, `xxh3`, sequences, …); `months_between`/`to_date`/`to_number`, `xxh3`/`xxh32` and the UUID generators are version-gated (12.2.1 / 12.3 / 12.2.1; 13.1; 11.7) and refused by an unversioned context | `SqlFunctions.ClickHouse` (quantile/uniq/topK/sequence aggregates, arrays, maps, hashes, dictionaries, table functions) | not supported | not applicable | none (`SqlFunctions.Sql` evaluates in-process) |
 | Row values / tuples (`(a, b)`, element access, row comparison) | flat `(a, b)` constructor as a direct `==`/`!=` predicate operand (inline `.ItemN` folds; projection/ordering/grouping/function arguments and server-side `.ItemN` throw `NotSupportedException`) | not specified | throws `NotSupportedException` | `ROW(a, b)`, `(row).fN`, `ROW(...) = ROW(...)`; a single raw `ROW(...)` (arity 1..7) materialises into `System.Tuple<...>` via `ExecuteRaw(...).Read<T>()` over the ordinary connection string, while a caller-registered named composite materialises into the named type when the caller supplies a configured `NpgsqlDataSource`; `ValueTuple`, arity ≥8, a nested/empty `ROW`, several/mixed record columns, an unregistered composite and a composite declared as `System.Tuple` throw `NotSupportedException` | flat `(a, b)` constructor as a direct `==`/`!=` predicate operand (inline `.ItemN` folds; server-side `.ItemN` throws) | same as MySQL | `tuple(a, b)`, `tupleElement`, comparison | not supported | not applicable | throws `NotSupportedException` |
 | Tuple `IN`/`Contains` over a value list (arity 1..7) | `(a, b) IN (VALUES (@p0, @p1), ...)` | not supported | throws `NotSupportedException` for **every** tuple form (incl. null collection/entry, arity ≥8, nested) — `SQL Server does not support tuple IN/Contains translation.` | `ROW(a, b) IN (ROW(@p0, @p1), ...)` | `(a, b) IN ((@p0, @p1), ...)` | same as MySQL | `tuple(a, b) IN (tuple(@p0, @p1), ...)`; `global_in` renders `GLOBAL IN` | not supported | not applicable | evaluated in process against the in-memory rows (`Enumerable.Contains`; no rejection) |
-| Vector nearest-neighbor search (`VectorSearch`) | not specified | not specified | [SQL Server 2025+](sqlserver.md#vector-search) | [pgvector](postgres.md#pgvector) | not specified | not specified | not specified | not specified | [Existing vector index](../guide/38-valkey-reader.md#find-the-nearest-vectors), `FLAT` (exact) or `HNSW` (approximate) | not specified |
+| Vector nearest-neighbor search (`VectorSearch`) | not specified | not specified | [SQL Server 2025+](sqlserver.md#vector-search) | [pgvector](postgres.md#pgvector) | not specified | not specified | [ClickHouse 25.8](clickhouse.md#vector-search) | not specified | [Existing vector index](valkey.md#find-the-nearest-vectors), `FLAT` (exact) or `HNSW` (approximate) | not specified |
 
 Explicit NULL placement ([`NullsPosition`](xref:NextORM.Core.NullsPosition)) is **native** on SQLite, libSQL,
 PostgreSQL and ClickHouse (`NULLS FIRST`/`NULLS LAST`) and a **portable `CASE` emulation** on SQL Server,
@@ -213,7 +255,7 @@ version** — nextorm never probes the live server. Pass the server version when
 leaves `UPDATE ... RETURNING` and the post-11.4 native functions disabled. PostgreSQL's filtered
 aggregates require 9.4+ and throw `NotSupportedException` below it; MariaDB's `UPDATE ... RETURNING`
 requires an explicit 13.0+, while `months_between`/`to_number` (12.2.1), `to_date` (12.3) and the UUID
-generators (11.7) each require their own minimum. PostgreSQL
+generators (11.7) each require their own minimum, and vector search requires an explicit 11.7+ (`DotProduct` is refused by name at every version). PostgreSQL
 enforces one immutable server version per **concrete context type** for the process lifetime, because the
 cached `SELECT` SQL depends on the `FILTER` gate: a second PostgreSQL context of the same concrete type
 that requests a different version throws `InvalidOperationException`, so declare a distinct context

@@ -550,11 +550,11 @@ await ctx.From<Order>().WriteCsvAsync(file);
 
 ## Query a local CSV or Excel file
 
-See [Query a local CSV or Excel file](39-file-queries.md).
+See [Query a local CSV or Excel file](../connecting-providers/file.md).
 
 ## Query an OData service
 
-See the [OData guide](40-odata.md).
+See the [OData guide](../connecting-providers/odata.md).
 
 ## Features in this guide
 

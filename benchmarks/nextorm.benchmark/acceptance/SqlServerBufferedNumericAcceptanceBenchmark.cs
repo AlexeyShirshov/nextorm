@@ -73,7 +73,7 @@ public class SqlServerBufferedNumericAcceptanceBenchmark
     [GlobalSetup]
     public void Setup()
     {
-        var context = new SqlServerDataContext(
+        var context = new SqlServerDataSession(
             "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
             new DataContextBuilder());
 

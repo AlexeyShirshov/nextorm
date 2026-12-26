@@ -79,6 +79,29 @@ await replica.Push();
 
 `Sync` загружает изменения без отправки локальных записей. `Push` отправляет зафиксированные изменения из открытой реплики без загрузки. Конфликты разрешает драйвер: при отправке побеждает последняя запись. Используйте только один контекст на файл реплики одновременно.
 
+## Маршрутизация и шардирование прямых подключений
+
+Для [маршрутизации по топологиям](../guide/34-routing-data-to-topologies.md#маршрутизация-по-структуре) и [шардирования](../guide/35-sharding-and-horizontal-partitioning.md#маршрутизация-одной-строки) зарегистрируйте провайдер без строки подключения и поручите топологии передавать по одной прямой строке подключения на хост или шард:
+
+```csharp
+using NextORM.Core;
+using NextORM.LibSql;
+
+var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
+topology.AddShard("server-a", "Data Source=http://127.0.0.1:8080");
+topology.AddShard("server-b", "Data Source=http://127.0.0.1:8081");
+
+await using var db = new DataContextBuilder()
+    .UseLibSql()
+    .UseSharding(topology)
+    .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=http://127.0.0.1:8080"))
+    .CreateDataContext();
+```
+
+Перегрузка `UseLibSql()` без параметров создаёт контекст из одного только билдера. Зарегистрируйте топологию через `UseDataRouting` (или шарды — через `UseSharding`) и выберите топологию по умолчанию через `UseDefaultTopology` до создания контекста; команды, которые обслуживает топология по умолчанию, используют строку подключения её хоста. Перегрузка `UseLibSql(connectionString)` сохраняет прежнее поведение без маршрутизации для прямых контекстов и контекстов с репликой.
+
+Режим реплики в маршрутизируемом или шардированном контексте недоступен. В контексте, созданном через `UseLibSql()` без параметров, строка подключения хоста или шарда с `Replica Path`, а также вызовы `Sync` и `Push` в маршрутизируемом контексте отклоняются с ошибкой, которая прямо называет маршрутизацию реплик libSQL неподдерживаемой, причём до выполнения любого SQL. Передача строки подключения в `UseLibSql(connectionString)` вместе с маршрутизацией или шардированием по-прежнему даёт обычную ошибку создания контекста только из билдера. Для маршрутизируемых и шардированных контекстов используйте прямые строки подключения хостов, а для `Sync` и `Push` — контекст с репликой без маршрутизации.
+
 ## Параметры подключения
 
 Задайте нужные ключи в строке подключения для `UseLibSql`:
@@ -163,9 +186,9 @@ await replica.Push();
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="qln-001-libsql"></a>[`QLN-001-LIBSQL`](#qln-001-libsql) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
-| <a id="qln-002-libsql"></a>[`QLN-002-LIBSQL`](#qln-002-libsql) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
-| <a id="qln-003-libsql"></a>[`QLN-003-LIBSQL`](#qln-003-libsql) | [LINQ `Join` по ключам двух сопоставленных источников](../features/index.md#qln-003) | [Составляйте запрос стандартными операторами](../guide/41-linq-provider.md#составляйте-запрос-стандартными-операторами) |
+| <a id="qln-001-libsql"></a>[`QLN-001-LIBSQL`](#qln-001-libsql) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/38-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-002-libsql"></a>[`QLN-002-LIBSQL`](#qln-002-libsql) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/38-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-003-libsql"></a>[`QLN-003-LIBSQL`](#qln-003-libsql) | [LINQ `Join` по ключам двух сопоставленных источников](../features/index.md#qln-003) | [Составляйте запрос стандартными операторами](../guide/38-linq-provider.md#составляйте-запрос-стандартными-операторами) |
 
 ### SQL в запросах
 
@@ -191,6 +214,16 @@ await replica.Push();
 | <a id="dmp-002-libsql"></a>[`DMP-002-LIBSQL`](#dmp-002-libsql) | [Переименование поля источника в метаданных](../features/index.md#dmp-002) | [Сущности и метаданные: атрибуты](../getting-started/03-entities-and-metadata.md#атрибуты) |
 | <a id="dmp-003-libsql"></a>[`DMP-003-LIBSQL`](#dmp-003-libsql) | [Вариант маппинга `MappingVariant` для SQL-источника](../features/index.md#dmp-003) | [Runtime mapping variant (вариант сопоставления): термины](../guide/33-runtime-mapping-variant.md#термины) |
 
+### Маршрутизация и шардирование
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="drt-001-libsql"></a>[`DRT-001-LIBSQL`](#drt-001-libsql) | [Маршрутизация `UseDataRouting` по топологиям](../features/index.md#drt-001) | [Маршрутизация по структуре](../guide/34-routing-data-to-topologies.md#маршрутизация-по-структуре) |
+| <a id="drt-002-libsql"></a>[`DRT-002-LIBSQL`](#drt-002-libsql) | [Выбор бакета по ключу (`WithShardKey`) в SQL-контексте](../features/index.md#drt-002) | [Маршрутизация одной строки](../guide/35-sharding-and-horizontal-partitioning.md#маршрутизация-одной-строки) |
+| <a id="drt-003-libsql"></a>[`DRT-003-LIBSQL`](#drt-003-libsql) | [Чтение по нескольким бакетам (`AcrossBuckets`)](../features/index.md#drt-003) | [Fan-out по бакетам](../guide/35-sharding-and-horizontal-partitioning.md#fan-out-по-бакетам) |
+
+Маршрутизация и шардирование работают на прямых подключениях. Параметры реплики в маршрутизируемом или шардированном контексте отклоняются по имени; см. [Маршрутизация и шардирование прямых подключений](#маршрутизация-и-шардирование-прямых-подключений).
+
 ### Наблюдение и политики доступа
 
 | Код фичи провайдера | Фича | Гайд |
@@ -213,6 +246,12 @@ await replica.Push();
 | <a id="dwr-009-libsql"></a>[`DWR-009-LIBSQL`](#dwr-009-libsql) | [Возврат строк после обновления (`Returning`)](../features/index.md#dwr-009) | [Возврат обновлённых строк](../guide/19-update-statement.md#возврат-обновлённых-строк) |
 | <a id="dwr-010-libsql"></a>[`DWR-010-LIBSQL`](#dwr-010-libsql) | [Возврат строк после удаления (`Returning`)](../features/index.md#dwr-010) | [Возврат удалённых строк](../guide/18-delete-statement.md#возврат-удалённых-строк) |
 | <a id="dwr-012-libsql"></a>[`DWR-012-LIBSQL`](#dwr-012-libsql) | [Массовая вставка `Portable`](../features/index.md#dwr-012) | [Режимы выполнения](../guide/22-bulk-insert.md#режимы-выполнения) |
+
+### Схема и миграции
+
+| Код фичи провайдера | Фича | Гайд |
+| --- | --- | --- |
+| <a id="dsc-006-libsql"></a>[`DSC-006-LIBSQL`](#dsc-006-libsql) | [История модельных миграций средствами NextORM](../features/index.md#dsc-006) | [Провайдеры и шардинг](../migrations/providers.md) |
 
 ### Команды и пакеты
 
@@ -246,6 +285,7 @@ await replica.Push();
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
+| <a id="pin-004-libsql"></a>[`PIN-004-LIBSQL`](#pin-004-libsql) | [CLI модельных миграций `nextorm-migrate`](../features/index.md#pin-004) | [Сгенерируйте миграцию](../migrations/quickstart.md#сгенерируйте-миграцию) |
 | <a id="pin-005-libsql"></a>[`PIN-005-LIBSQL`](#pin-005-libsql) | [Экспорт EDM из CLR-модели без подключения к источнику](../features/index.md#pin-005) | [Генерация EDM-документа по типам сущностей](../advanced/edm-metadata-package.md#генерация-edm-документа-по-типам-сущностей) |
 
 ## См. также

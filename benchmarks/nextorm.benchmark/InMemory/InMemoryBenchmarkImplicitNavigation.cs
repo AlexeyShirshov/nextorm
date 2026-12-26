@@ -21,11 +21,11 @@ public class InMemoryBenchmarkImplicitNavigation
     private const int Iterations = 100;
     private const int NodeCount = 2000;
 
-    private readonly InMemoryDataContext _ctx;
+    private readonly InMemoryDataSession _ctx;
 
     public InMemoryBenchmarkImplicitNavigation()
     {
-        _ctx = new InMemoryDataContext();
+        _ctx = new InMemoryDataSession();
         _ctx.From<BenchNavNode>(b => b.HasOne(n => n.Parent, n => n.ParentId));
 
         var rows = new List<BenchNavNode>(NodeCount);
