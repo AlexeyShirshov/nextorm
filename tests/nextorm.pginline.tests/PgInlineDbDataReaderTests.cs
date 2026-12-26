@@ -1,4 +1,5 @@
 using FluentAssertions;
+using NextORM.Core;
 using NextORM.Postgres;
 using Xunit;
 
@@ -115,6 +116,137 @@ public class PgInlineDbDataReaderTests
 
         reader.Read().Should().BeTrue();
         reader.GetValue(0).Should().BeEquivalentTo(Array.Empty<int>());
+    }
+
+    [Fact]
+    public void GetFieldValue_NullableArray_ShouldPreserveNullPositions()
+    {
+        using var reader = CreateArrayReader(1007, "{0,NULL,-7}");
+        reader.Read().Should().BeTrue();
+        reader.GetFieldValue<int?[]>(0).Should().Equal(new int?[] { 0, null, -7 });
+    }
+
+    [Fact]
+    public void GetFieldValue_SqlNull_ShouldRejectNonNullableValueType()
+    {
+        using var reader = CreateArrayReader(1007, null);
+        reader.Read().Should().BeTrue();
+        reader.IsDBNull(0).Should().BeTrue();
+        FluentActions.Invoking(() => reader.GetFieldValue<int>(0)).Should().Throw<InvalidCastException>();
+    }
+
+    [Theory]
+    [InlineData(1115u, "{\"2024-06-01 12:34:56.123456\",NULL}", DateTimeKind.Unspecified, 12)]
+    [InlineData(1185u, "{\"2024-06-01 12:34:56.123456+02\",NULL}", DateTimeKind.Utc, 10)]
+    public void GetFieldValue_TimestampArrays_ShouldPreserveKindAndNull(
+        uint oid, string cell, DateTimeKind kind, int hour)
+    {
+        using var reader = CreateArrayReader(oid, cell);
+        reader.Read().Should().BeTrue();
+        var values = reader.GetFieldValue<DateTime?[]>(0);
+        values.Should().HaveCount(2);
+        values[0].Should().Be(new DateTime(2024, 6, 1, hour, 34, 56, kind).AddTicks(1234560));
+        values[0]!.Value.Kind.Should().Be(kind);
+        values[1].Should().BeNull();
+    }
+
+    [Fact]
+    public void GetValue_NumericArray_ShouldReturnDecimalValues() => CheckArray(1231, "{1.25,-2.5}", 1.25m, -2.5m);
+
+    [Fact]
+    public void GetValue_ByteaArray_ShouldDecodeEscapedHexAndPreserveNull() =>
+        CheckArray<byte[]?>(1001, """{"\\x00ff",NULL,"\\x"}""", [0, 255], null, []);
+
+    [Fact]
+    public void GetValue_ByteaArray_ShouldDecodeEscapeOutput() =>
+        CheckArray<byte[]>(1001, """{"\\000A\\\\\\377"}""", [0, 65, 92, 255]);
+
+    [Fact]
+    public void GetValue_TimeArray_ShouldReturnTimeOnlyValues() =>
+        CheckArray(1183, "{08:09:10.123456,00:00:00}", new TimeOnly(8, 9, 10).Add(TimeSpan.FromTicks(1234560)), TimeOnly.MinValue);
+
+    [Fact]
+    public void GetValue_OidArray_ShouldReturnUnsignedValues() => CheckArray(1028, "{0,4294967295}", 0u, uint.MaxValue);
+
+    [Fact]
+    public void GetValue_TimeTzArray_ShouldPreserveTimeAndOffset() =>
+        CheckArray(1270, "{08:09:10+05:30,12:34:56-04}",
+            new DateTimeOffset(1, 1, 2, 8, 9, 10, TimeSpan.FromMinutes(330)),
+            new DateTimeOffset(1, 1, 2, 12, 34, 56, TimeSpan.FromHours(-4)));
+
+    [Fact]
+    public void GetValue_MoneyArray_ShouldParseGroupedAndNegativeAmounts() =>
+        CheckArray(791, """{"$1,234.50",-$0.25}""", 1234.50m, -0.25m);
+
+    [Fact]
+    public void EmbeddedReader_ShouldMaterializeArrayColumnsWithTheirNativeOids()
+    {
+        var directory = Directory.CreateTempSubdirectory("nextorm-pginline-reader-");
+        try
+        {
+            using var context = (PgInlineDataContext)new DataContextBuilder()
+                .UsePgInline(directory.FullName).CreateDataContext();
+            context.Engine.Scalar<int>("select pg_backend_pid()").Should().Be(Environment.ProcessId);
+            var result = context.Engine.Query("""
+                select array[1.25::numeric, null, -2.5] as n,
+                       array[decode('00ff', 'hex'), null, decode('', 'hex')] as b,
+                       array[time '08:09:10.123456'] as t,
+                       array['4294967295'::oid] as o,
+                       array[timetz '08:09:10+05:30'] as z,
+                       array[1234.50::money, (-0.25)::money] as m,
+                       array[timestamp '2024-06-01 12:34:56', null] as ts,
+                       array[timestamptz '2024-06-01 12:34:56+02', null] as tz,
+                       null::int[] as absent
+                """);
+            result.Fields.Select(field => field.TypeOid).Should()
+                .Equal(1231u, 1001u, 1183u, 1028u, 1270u, 791u, 1115u, 1185u, 1007u);
+            using var reader = new PgInlineDbDataReader(result, connection: null, closeConnectionOnDispose: false);
+            reader.Read().Should().BeTrue();
+            reader.GetFieldValue<decimal?[]>(0).Should().Equal(1.25m, null, -2.5m);
+            var bytes = reader.GetFieldValue<byte[]?[]>(1);
+            bytes.Should().HaveCount(3);
+            bytes[0].Should().Equal(0, 255);
+            bytes[1].Should().BeNull();
+            bytes[2].Should().BeEmpty();
+            reader.GetFieldValue<TimeOnly[]>(2).Should().Equal(new TimeOnly(8, 9, 10).Add(TimeSpan.FromTicks(1234560)));
+            reader.GetFieldValue<uint[]>(3).Should().Equal(uint.MaxValue);
+            var time = reader.GetFieldValue<DateTimeOffset[]>(4).Should().ContainSingle().Which;
+            time.TimeOfDay.Should().Be(new TimeSpan(8, 9, 10));
+            time.Offset.Should().Be(TimeSpan.FromMinutes(330));
+            reader.GetFieldType(5).Should().Be(typeof(decimal[]));
+            reader.GetValue(5).Should().BeOfType<decimal[]>().Which.Should().Equal(1234.50m, -0.25m);
+            reader.GetFieldValue<decimal[]>(5).Should().Equal(1234.50m, -0.25m);
+            var timestamp = reader.GetFieldValue<DateTime?[]>(6);
+            timestamp.Should().Equal(new DateTime(2024, 6, 1, 12, 34, 56), null);
+            timestamp[0]!.Value.Kind.Should().Be(DateTimeKind.Unspecified);
+            var zoned = reader.GetFieldValue<DateTime?[]>(7);
+            zoned.Should().Equal(new DateTime(2024, 6, 1, 10, 34, 56, DateTimeKind.Utc), null);
+            zoned[0]!.Value.Kind.Should().Be(DateTimeKind.Utc);
+            FluentActions.Invoking(() => reader.GetFieldValue<int[]>(8)).Should().Throw<InvalidCastException>();
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static PgInlineDbDataReader CreateArrayReader(uint oid, string? cell)
+    {
+        var result = new global::PgInline.PgResult(["value"], [[cell!]])
+        {
+            Fields = [Field("value", oid)],
+        };
+        return new PgInlineDbDataReader(result, connection: null, closeConnectionOnDispose: false);
+    }
+
+    private static void CheckArray<T>(uint oid, string cell, params T[] expected)
+    {
+        using var reader = CreateArrayReader(oid, cell);
+        reader.GetFieldType(0).Should().Be(typeof(T[]));
+        reader.Read().Should().BeTrue();
+        reader.GetValue(0).Should().BeOfType<T[]>().Which.Should()
+            .BeEquivalentTo(expected, options => options.WithStrictOrdering());
+        reader.GetFieldValue<T[]>(0).Should().BeEquivalentTo(expected, options => options.WithStrictOrdering());
     }
 
     [Fact]

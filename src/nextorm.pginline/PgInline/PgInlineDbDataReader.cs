@@ -202,19 +202,18 @@ internal sealed class PgInlineDbDataReader : DbDataReader
             1184 => CurrentRow.GetDateTimeOffset(ordinal),
             2950 => CurrentRow.GetGuid(ordinal),
             114 or 3802 => CurrentRow.GetJsonElement(ordinal),
-            1000 => ParseArray(ordinal, static element => element is "t" or "true"),
-            1005 => ParseArray(ordinal, static element => short.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
-            1007 => ParseArray(ordinal, static element => int.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
-            1009 or 1015 => ParseArray(ordinal, static element => element),
-            1016 => ParseArray(ordinal, static element => long.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
-            1021 => ParseArray(ordinal, static element => float.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
-            1022 => ParseArray(ordinal, static element => double.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
-            1115 => ParseArray(ordinal, static element => DateTime.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
-            1182 => ParseArray(ordinal, static element => DateOnly.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
-            1185 => ParseArray(ordinal, static element => DateTimeOffset.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
-            2951 => ParseArray(ordinal, static element => Guid.Parse(element)),
-            _ => _result.Get<object>(_rowIndex, ordinal),
+            var oid => ReadArray(ordinal, oid, null) ?? _result.Get<object>(_rowIndex, ordinal),
         };
+    }
+
+    /// <inheritdoc/>
+    public override T GetFieldValue<T>(int ordinal)
+    {
+        if (typeof(T).IsArray && !CurrentRow.IsDBNull(ordinal)
+            && ReadArray(ordinal, GetTypeOid(ordinal), typeof(T)) is T array)
+            return array;
+
+        return base.GetFieldValue<T>(ordinal);
     }
 
     /// <summary>
@@ -242,12 +241,81 @@ internal sealed class PgInlineDbDataReader : DbDataReader
     /// The PgInline engine has no typed codec for array OIDs, so array columns are read through
     /// their PostgreSQL text representation ("{7,8,9}") and parsed element by element.
     /// </summary>
+    private object? ReadArray(int ordinal, uint oid, Type? target) => oid switch
+    {
+        791 => ParseValueArray(ordinal, target, static element => decimal.Parse(element,
+            System.Globalization.NumberStyles.Currency, System.Globalization.CultureInfo.GetCultureInfo("en-US"))),
+        1000 => ParseValueArray(ordinal, target, static element => element is "t" or "true"),
+        1001 => ParseArray<byte[]?>(ordinal, ParseBytea),
+        1005 => ParseValueArray(ordinal, target, static element => short.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+        1007 => ParseValueArray(ordinal, target, static element => int.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+        1009 or 1015 => ParseArray<string?>(ordinal, static element => element),
+        1016 => ParseValueArray(ordinal, target, static element => long.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+        1021 => ParseValueArray(ordinal, target, static element => float.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+        1022 => ParseValueArray(ordinal, target, static element => double.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+        1028 => ParseValueArray(ordinal, target, static element => uint.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+        1115 => ParseValueArray(ordinal, target, static element => DateTime.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+        1182 => ParseValueArray(ordinal, target, static element => DateOnly.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+        1183 => ParseValueArray(ordinal, target, static element => TimeOnly.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+        1185 when target == typeof(DateTime[]) || target == typeof(DateTime?[]) =>
+            ParseValueArray(ordinal, target, static element => DateTimeOffset.Parse(element, System.Globalization.CultureInfo.InvariantCulture).UtcDateTime),
+        1185 => ParseValueArray(ordinal, target, static element => DateTimeOffset.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+        1231 => ParseValueArray(ordinal, target, static element => decimal.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+        // Match Npgsql's date anchor for a time with offset but no date.
+        1270 => ParseValueArray(ordinal, target, static element => DateTimeOffset.Parse("0001-01-02 " + element, System.Globalization.CultureInfo.InvariantCulture)),
+        2951 => ParseValueArray(ordinal, target, static element => Guid.Parse(element)),
+        _ => null,
+    };
+
+    private object ParseValueArray<T>(int ordinal, Type? target, Func<string, T> parseElement) where T : struct
+    {
+        if (target == typeof(T?[]))
+            return ParseArray<T?>(ordinal, element => parseElement(element));
+
+        // Preserve the legacy value-array shape for targets that cannot express NULL.
+        return ParseArray(ordinal, parseElement);
+    }
+
+    private static byte[] ParseBytea(string element)
+    {
+        if (element.StartsWith("\\x", StringComparison.Ordinal))
+            return Convert.FromHexString(element.AsSpan(2));
+
+        // bytea_output=escape leaves ASCII bytes literal and escapes all other bytes.
+        var bytes = new List<byte>(element.Length);
+        for (var i = 0; i < element.Length; i++)
+        {
+            var digit = element[i];
+            if (digit != '\\')
+            {
+                bytes.Add(checked((byte)digit));
+                continue;
+            }
+
+            if (++i < element.Length && element[i] == '\\')
+            {
+                bytes.Add((byte)'\\');
+                continue;
+            }
+
+            if (i + 2 >= element.Length || element[i] is < '0' or > '3'
+                || element[i + 1] is < '0' or > '7' || element[i + 2] is < '0' or > '7')
+                throw new FormatException("Invalid PostgreSQL bytea escape in array element.");
+
+            bytes.Add((byte)(((element[i] - '0') << 6) | ((element[i + 1] - '0') << 3) | (element[i + 2] - '0')));
+            i += 2;
+        }
+
+        return [.. bytes];
+    }
+
     private T[] ParseArray<T>(int ordinal, Func<string, T> parseElement)
     {
         var elements = ParseArrayElements(_result.GetText(_rowIndex, ordinal) ?? "{}");
         var result = new T[elements.Length];
         for (var i = 0; i < elements.Length; i++)
-            result[i] = elements[i] is { } element ? parseElement(element) : default!;
+            if (elements[i] is { } element)
+                result[i] = parseElement(element);
 
         return result;
     }
@@ -361,16 +429,20 @@ internal sealed class PgInlineDbDataReader : DbDataReader
         1184 => typeof(DateTimeOffset),
         2950 => typeof(Guid),
         114 or 3802 => typeof(JsonElement),
+        791 or 1231 => typeof(decimal[]),
         1000 => typeof(bool[]),
+        1001 => typeof(byte[][]),
         1005 => typeof(short[]),
         1007 => typeof(int[]),
         1009 or 1015 => typeof(string[]),
         1016 => typeof(long[]),
         1021 => typeof(float[]),
         1022 => typeof(double[]),
+        1028 => typeof(uint[]),
         1115 => typeof(DateTime[]),
         1182 => typeof(DateOnly[]),
-        1185 => typeof(DateTimeOffset[]),
+        1183 => typeof(TimeOnly[]),
+        1185 or 1270 => typeof(DateTimeOffset[]),
         2951 => typeof(Guid[]),
         _ => typeof(object),
     };
