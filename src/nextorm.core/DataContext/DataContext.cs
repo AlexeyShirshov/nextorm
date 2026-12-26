@@ -5,6 +5,9 @@ using System.Globalization;
 using System.Data;
 using System.Data.Common;
 using System.Linq.Expressions;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 
 namespace NextORM.Core;
 
@@ -2736,35 +2739,150 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     internal virtual string? OrderedDeferredTableSchema => null;
 
-    /// <summary>Executes one ordered batch declaration for the specified mapping variants, in parallel across connections.</summary>
-    /// <param name="variants">The distinct variants that receive the whole declaration.</param>
-    /// <param name="configure">The declaration invoked by NextORM once per variant.</param>
-    /// <returns>Result sets grouped by variant, in the supplied order, then by declaration order.</returns>
-    /// <exception cref="NotSupportedException">The provider or connection group does not support this batch.</exception>
-    public BatchResult ExecuteVariantBatch(IReadOnlyList<MappingVariant> variants, Action<VariantTemporaryBatch> configure)
-        => ExecuteOrderedVariantBatch(variants, configure);
+    internal BatchResult ExecuteBatchAcrossVariants(IReadOnlyList<BatchStepSpec> steps,
+        IReadOnlyList<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>> factories,
+        IReadOnlyList<MappingVariant> variants)
+    {
+        var (renders, grant, total) = PrepareVariantGroups(steps, factories, variants);
+        if (renders.Length == 1)
+        {
+            var batch = renders[0].Batch;
+            return grant is null
+                ? batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers)
+                : _executor.RunPreflightedBatchMultiple(batch.Plan, batch.Materializers, grant);
+        }
 
-    internal BatchResult ExecuteOrderedVariantBatch(IReadOnlyList<MappingVariant> variants,
-        Action<VariantTemporaryBatch> configure)
+        var results = new (BatchResult Result, IReadOnlyList<int> Positions)[renders.Length];
+        Parallel.For(0, renders.Length, i =>
+        {
+            var batch = renders[i].Batch;
+            var result = grant is null
+                ? batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers)
+                : _executor.RunPreflightedBatchMultiple(batch.Plan, batch.Materializers, grant);
+            results[i] = (result, renders[i].ResultPositions);
+        });
+        return BatchResult.MergeVariantGroups(results, total);
+    }
+
+    internal async Task<BatchResult> ExecuteBatchAcrossVariantsAsync(IReadOnlyList<BatchStepSpec> steps,
+        IReadOnlyList<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>> factories,
+        IReadOnlyList<MappingVariant> variants, CancellationToken cancellationToken)
+    {
+        var (renders, grant, total) = PrepareVariantGroups(steps, factories, variants);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (renders.Length == 1)
+            return await RunVariantGroupAsync(renders[0], grant, cancellationToken).ConfigureAwait(false);
+
+        var results = new (BatchResult Result, IReadOnlyList<int> Positions)[renders.Length];
+        await Task.WhenAll(renders.Select((render, i) => Task.Run(async () =>
+        {
+            results[i] = (await RunVariantGroupAsync(render, grant, cancellationToken).ConfigureAwait(false), render.ResultPositions);
+        }, cancellationToken))).ConfigureAwait(false);
+        return BatchResult.MergeVariantGroups(results, total);
+    }
+
+    internal async IAsyncEnumerable<BatchResult> StreamBatchAcrossVariants(IReadOnlyList<BatchStepSpec> steps,
+        IReadOnlyList<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>> factories,
+        IReadOnlyList<MappingVariant> variants, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var (renders, grant, _) = PrepareVariantGroups(steps, factories, variants);
+        cancellationToken.ThrowIfCancellationRequested();
+        var tasks = renders.Select(render => Task.Run(() => RunVariantGroupAsync(render, grant, cancellationToken), cancellationToken)).ToArray();
+        foreach (var task in tasks)
+        {
+            // A consumer that stops early must not surface later group faults as unobserved.
+            _ = task.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        // Await the owning group at each input position, not in group or completion order.
+        var positions = new (int Group, int Offset, int Count)[variants.Count];
+        for (var g = 0; g < renders.Length; g++)
+            foreach (var (variantIndex, offset, count) in renders[g].VariantSlices)
+                positions[variantIndex] = (g, offset, count);
+
+        foreach (var (group, offset, count) in positions)
+        {
+            var groupResult = await tasks[group].ConfigureAwait(false);
+            yield return groupResult.Slice(offset, count);
+        }
+    }
+
+    private Task<BatchResult> RunVariantGroupAsync(VariantBatchRender render,
+        EntityAccessRequirements.Grant? accessGrant, CancellationToken cancellationToken)
+    {
+        var batch = render.Batch;
+        return accessGrant is null
+            ? batch.Executor.ExecuteBatchResultsAsync(batch.Plan, batch.Materializers, cancellationToken)
+            : _executor.RunPreflightedBatchMultipleAsync(batch.Plan, batch.Materializers, accessGrant, cancellationToken);
+    }
+
+    private sealed class VariantBatchRender
+    {
+        public required (IBatchExecutor Executor, BatchPlan Plan, IBatchResultMaterializer[] Materializers) Batch { get; init; }
+        public required IReadOnlyList<int> ResultPositions { get; init; }
+        public required IReadOnlyList<(int VariantIndex, int Offset, int Count)> VariantSlices { get; init; }
+    }
+
+    private sealed class VariantFragment
+    {
+        public required MappingVariant Variant { get; init; }
+        public List<BatchStepSpec> Steps { get; } = new();
+        public List<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>> Results { get; } = new();
+        public HashSet<QueryCommand> NestedReads { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public bool IsManagedNestedRead(QueryCommand? query)
+            => query is not null && NestedReads.Contains(query);
+
+        public bool IsManagedCteAndNestedRead(int cteIndex)
+        {
+            if (cteIndex < 1 || cteIndex + 1 >= Steps.Count)
+                return false;
+            var hasTempCreate = false;
+            for (var i = 0; i < cteIndex; i++)
+            {
+                if (Steps[i].CreateTableAs is { Temporary: true })
+                    hasTempCreate = true;
+            }
+
+            return hasTempCreate && IsManagedNestedRead(Steps[cteIndex + 1].Query);
+        }
+    }
+
+    private (VariantBatchRender[] Renders, EntityAccessRequirements.Grant? Grant, int TotalResults) PrepareVariantGroups(
+        IReadOnlyList<BatchStepSpec> steps,
+        IReadOnlyList<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>> factories,
+        IReadOnlyList<MappingVariant> variants)
     {
         ArgumentNullException.ThrowIfNull(variants);
-        ArgumentNullException.ThrowIfNull(configure);
         if (!SupportsOrderedVariantBatch)
             throw new NotSupportedException("This provider does not support ordered variant batches.");
         if (variants.Count == 0 || variants.Distinct().Count() != variants.Count)
             throw new ArgumentException("Specify one or more distinct variants.", nameof(variants));
 
-        var groups = new Dictionary<DbConnection, VariantBatchGroup>(ReferenceEqualityComparer.Instance);
-        var interceptors = _interceptors.EntityAccessPolicies;
-        var declarations = interceptors.Length == 0
-            ? null
-            : new List<(VariantTemporaryBatch Fragment, IConnectionManager Owner)>(variants.Count);
-        var resultOffset = 0;
-        foreach (var variant in variants)
+        foreach (var step in steps)
         {
-            var fragment = new VariantTemporaryBatch(this, variant);
-            configure(fragment);
-            fragment.RequireComplete();
+            if (step.Capture is not null)
+                throw new NotSupportedException("A batch scoped with AcrossBuckets(...) does not support OUTPUT INTO table-variable captures; run the capture unscoped or execute one batch per variant.");
+            if (step.TableVariableStatement is not null)
+                throw new NotSupportedException("A batch scoped with AcrossBuckets(...) does not support typed batch table variables or temporary tables; run them unscoped or execute one batch per variant.");
+        }
+
+        var fragments = new List<VariantFragment>(variants.Count);
+        for (var i = 0; i < variants.Count; i++)
+            fragments.Add(CloneDeclarationForVariant(steps, factories, variants[i], i));
+
+        var interceptors = _interceptors.EntityAccessPolicies;
+        var owners = new IConnectionManager[fragments.Count];
+        for (var f = 0; f < fragments.Count; f++)
+        {
+            var fragment = fragments[f];
+            var variant = fragment.Variant;
+            if (fragment.Results.Count == 0)
+                throw new InvalidOperationException("A batch needs at least one result-bearing query before it can be executed; add one with AddQuery().");
+            if (fragment.NestedReads.Count > 0 && !HasManagedCteShape(fragment))
+                throw new NotSupportedException("Declare a temporary-table creation, an UPDATE RETURNING CTE result, a nested read over the temporary table, and a drop in that order.");
+
             CheckBatchRawSql(fragment.Steps, CancellationToken.None);
             IConnectionManager? manager = null;
             var kind = BatchKind(fragment.Steps);
@@ -2777,7 +2895,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 if (source is not null)
                 {
                     if (!ReferenceEquals(source.DataContext, this))
-                        throw new ArgumentException("Use queries from the batch's context.", nameof(configure));
+                        throw new ArgumentException("Use queries from the batch's context.", nameof(variants));
                     if (!source.IsPrepared)
                         source.PrepareCommand(false, CancellationToken.None);
                     if (followsReturningUpdate &&
@@ -2792,8 +2910,6 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
                     if (source.HasDataModifyingCte)
                     {
-                        // The returned-row SELECT is unscoped by default. Its single
-                        // modifying declaration owns the scope and must use a writer.
                         var managed = fragment.IsManagedCteAndNestedRead(i);
                         var ordinary = i == 0 && (fragment.Steps.Count == 1 ||
                             (fragment.Steps.Count == 2 && fragment.Steps[1].Query is not null));
@@ -2815,85 +2931,396 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                     {
                         if (!followsManagedReturningUpdate || source.From?.SubQuery is not { } nested ||
                             !IsSimpleOrderedReadShape(nested, variant) || nested.Ctes is { Count: > 0 })
-                            throw new NotSupportedException("ReadNested requires a simple derived read after a managed UPDATE RETURNING CTE result.");
+                            throw new NotSupportedException("The nested read requires a simple derived read after a managed UPDATE RETURNING CTE result.");
 
-                        // The table was created on the already validated writer route.
-                        // A derived projection type is not another mapped routing source.
                         continue;
                     }
                     if (source.HasTemporarySource())
                     {
-                        var routeSources = InsertOrderedDeferredTableSteps(fragment, i, step.Query, variant);
+                        var routeSources = InsertOrderedDeferredSourceSteps(fragment.Steps, i, step.Query, variant);
                         var deferredManager = ManagerFor(variant, routeSources, CommandKind.Write);
                         if (manager is not null && !ReferenceEquals(manager, deferredManager))
                             throw new NotSupportedException("Each variant must stay on one connection in its declared scope.");
                         manager = deferredManager;
-                        i += 2; // The generated DROP/CTAS and the original read share this route.
+                        i += 2;
                         continue;
                     }
                 }
                 if (BatchStepRoute(step) is not { } route)
                     continue;
+                if (route.Scope != variant)
+                    throw new NotSupportedException("Each variant must stay on one connection in its declared scope.");
+                // A step with no routing rule (for example a read of a raw temporary table name)
+                // rides along on the host the routed steps selected, exactly as in an ordinary
+                // batch; only routed steps decide the variant's connection.
+                if (!RouteFor(route.Sources, route.Scope).HasTopology)
+                    continue;
                 var current = ManagerFor(route.Scope, route.Sources, kind);
-                if (route.Scope != variant || (manager is not null && !ReferenceEquals(manager, current)))
+                if (manager is not null && !ReferenceEquals(manager, current))
                     throw new NotSupportedException("Each variant must stay on one connection in its declared scope.");
                 manager = current;
             }
-            var owner = manager ?? _connectionManager;
-            if (declarations is null)
-                AddFragment(fragment, owner);
-            else
-                declarations.Add((fragment, owner));
+            owners[f] = manager ?? _connectionManager;
         }
 
         EntityAccessRequirements.Grant? accessGrant = null;
-        if (declarations is not null)
+        if (interceptors.Length != 0)
         {
-            var steps = declarations.SelectMany(static declaration => declaration.Fragment.Steps).ToArray();
-            accessGrant = EntityAccessRequirements.Preflight(this, interceptors, [EntityAccessRequirements.ForBatch(steps)]);
-            foreach (var (fragment, owner) in declarations)
-                AddFragment(fragment, owner);
+            var allSteps = fragments.SelectMany(static fragment => fragment.Steps).ToArray();
+            accessGrant = EntityAccessRequirements.Preflight(this, interceptors, [EntityAccessRequirements.ForBatch(allSteps)]);
         }
 
-        void AddFragment(VariantTemporaryBatch fragment, IConnectionManager owner)
+        var groups = new Dictionary<DbConnection, VariantBatchGroup>(ReferenceEqualityComparer.Instance);
+        var groupOrder = new List<VariantBatchGroup>();
+        var resultOffset = 0;
+        for (var f = 0; f < fragments.Count; f++)
         {
+            var owner = owners[f];
             var connection = owner.GetConnection();
             if (!groups.TryGetValue(connection, out var group))
-                groups.Add(connection, group = new VariantBatchGroup(owner));
+            {
+                group = new VariantBatchGroup(owner);
+                groups.Add(connection, group);
+                groupOrder.Add(group);
+            }
             else if (!ReferenceEquals(group.Manager, owner))
                 throw new NotSupportedException("A variant batch cannot use one connection through different owners.");
-            group.Add(fragment, resultOffset);
-            resultOffset += fragment.Results.Count;
+
+            group.Add(fragments[f].Steps, fragments[f].Results, resultOffset, f);
+            resultOffset += fragments[f].Results.Count;
         }
 
         // Rendering and mapper construction use context-owned planning state. Only already
         // prepared batches run concurrently, and each worker owns a distinct connection.
-        var work = groups.Values.Select(group => (
-            Batch: BindVariantBatch(RenderVariantBatch(group.Steps, group.Manager, deferredSourcesExpanded: true),
-                (executor, plan, index) => group.Factories[index](executor, plan, index)),
-            group.ResultPositions)).ToArray();
-        if (accessGrant is not null)
-            foreach (var (batch, _) in work)
-                accessGrant.Require(this, batch.Plan.AccessRequirements);
-
-        if (work.Length == 1)
+        var renders = new VariantBatchRender[groupOrder.Count];
+        for (var g = 0; g < groupOrder.Count; g++)
         {
-            var (batch, _) = work[0];
-            return accessGrant is null
-                ? batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers)
-                : _executor.RunPreflightedBatchMultiple(batch.Plan, batch.Materializers, accessGrant);
+            var group = groupOrder[g];
+            renders[g] = new VariantBatchRender
+            {
+                Batch = BindVariantBatch(RenderVariantBatch(group.Steps, group.Manager, deferredSourcesExpanded: true),
+                    (executor, plan, index) => group.Factories[index](executor, plan, index)),
+                ResultPositions = group.ResultPositions,
+                VariantSlices = group.VariantSlices,
+            };
         }
 
-        var results = new (BatchResult Result, IReadOnlyList<int> Positions)[work.Length];
-        Parallel.For(0, work.Length, i =>
+        if (accessGrant is not null)
+            foreach (var render in renders)
+                accessGrant.Require(this, render.Batch.Plan.AccessRequirements);
+
+        return (renders, accessGrant, resultOffset);
+    }
+
+    private static bool HasManagedCteShape(VariantFragment fragment)
+    {
+        for (var i = 0; i < fragment.Steps.Count; i++)
         {
-            var (batch, positions) = work[i];
-            var result = accessGrant is null
-                ? batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers)
-                : _executor.RunPreflightedBatchMultiple(batch.Plan, batch.Materializers, accessGrant);
-            results[i] = (result, positions);
-        });
-        return BatchResult.MergeVariantGroups(results, resultOffset);
+            if (fragment.Steps[i].Query is { HasDataModifyingCte: true } && fragment.IsManagedCteAndNestedRead(i))
+                return true;
+        }
+
+        return false;
+    }
+
+    private VariantFragment CloneDeclarationForVariant(IReadOnlyList<BatchStepSpec> steps,
+        IReadOnlyList<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>> factories,
+        MappingVariant variant, int variantIndex)
+    {
+        var state = new VariantCloneState(this, variant, variantIndex);
+        var fragment = new VariantFragment { Variant = variant };
+        fragment.Results.AddRange(factories);
+        foreach (var step in steps)
+        {
+            if (step.CreateTableAs is { Temporary: true, Options: { DropExisting: false } } tempCreate)
+            {
+                // Drop any leftover from a previous variant on this session first. When the
+                // provider names its temporary schema, qualify the drop so it can never resolve
+                // a persistent table carrying the same name.
+                var dropSql = OrderedDeferredTableSchema is { } tempSchema
+                    ? SqlKeywords.Of(KeywordCase.Lower, "drop table if exists ")
+                        + Dialect.QuoteIdentifier(tempSchema) + "." + Dialect.QuoteIdentifier(tempCreate.TargetName)
+                    : SqlMutationBuilder.MakeDropTableIfExists(Dialect, true, tempCreate.TargetName);
+                fragment.Steps.Add(BatchStepSpec.ForRaw(dropSql));
+            }
+            fragment.Steps.Add(state.CloneStep(step));
+        }
+
+        string? tempName = null;
+        foreach (var step in steps)
+        {
+            if (step.CreateTableAs is { Temporary: true } create)
+            {
+                tempName = create.TargetName;
+                break;
+            }
+        }
+
+        if (tempName is not null)
+        {
+            foreach (var step in fragment.Steps)
+            {
+                if (step.Query?.From?.SubQuery?.From?.Table == tempName)
+                    fragment.NestedReads.Add(step.Query);
+            }
+        }
+
+        return fragment;
+    }
+
+    private static readonly Regex VariantSqlTokenPattern = new(@"[@$#:]?[A-Za-z_][A-Za-z0-9_]*", RegexOptions.Compiled);
+
+    private sealed class VariantCloneState
+    {
+        private readonly DataContext _context;
+        private readonly MappingVariant _variant;
+        private readonly string _suffix;
+        private readonly Dictionary<QueryCommand, QueryCommand> _cloned = new(ReferenceEqualityComparer.Instance);
+        private readonly HashSet<QueryCommand> _stamped = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<Type, string?> _tableNames = new();
+        private static readonly Regex VariantManagedVariablePattern = new(@"@__nv_[A-Za-z0-9_]+", RegexOptions.Compiled);
+
+        public VariantCloneState(DataContext context, MappingVariant variant, int variantIndex)
+        {
+            _context = context;
+            _variant = variant;
+            _suffix = "__v" + variantIndex.ToString(CultureInfo.InvariantCulture);
+        }
+
+        public BatchStepSpec CloneStep(BatchStepSpec step)
+        {
+            if (step.Query is { } query)
+                return BatchStepSpec.ForResult(CloneQuery(query));
+            if (step.CreateTableAs is { } create)
+                return BatchStepSpec.ForCreateTableAs(new CreateTableAsCommand(
+                    create.EntityType, create.TargetName, create.Temporary, CloneQuery(create.Source), create.Options));
+            if (step.ManagedSql is { } managed)
+                return BatchStepSpec.ForManagedSql(RewriteStatement(managed));
+            if (step.RawSql is { } raw)
+            {
+                if (step.RawParameters is { Count: > 0 } parameters)
+                {
+                    var renamed = new ProcedureParameter[parameters.Count];
+                    var replacements = new Dictionary<string, string>(StringComparer.Ordinal);
+                    for (var i = 0; i < parameters.Count; i++)
+                    {
+                        var descriptor = parameters[i];
+                        renamed[i] = descriptor with { Name = descriptor.Name + _suffix };
+                        var bare = BatchStepSpec.NormalizeRawParameterName(descriptor.Name);
+                        replacements["@" + bare] = "@" + bare + _suffix;
+                        replacements["$" + bare] = "$" + bare + _suffix;
+                        replacements[":" + bare] = ":" + bare + _suffix;
+                    }
+
+                    return BatchStepSpec.ForRaw(RewriteTokens(raw, replacements, rewriteAllAtTokens: false), renamed, _context.Dialect);
+                }
+
+                return step;
+            }
+            if (step.Mutation is { } mutation)
+                return BatchStepSpec.ForMutation(CloneMutation(mutation));
+            if (step.DeferredTableDrop is { } deferred)
+                return BatchStepSpec.ForDeferredTableDrop(new CreateTableAsCommand(
+                    deferred.Create.EntityType, deferred.Create.TargetName, deferred.Create.Temporary,
+                    CloneQuery(deferred.Create.Source), deferred.Create.Options), deferred.Sql);
+            return step;
+        }
+
+        private BatchStatement RewriteStatement(BatchStatement statement)
+        {
+            var replacements = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var parameter in statement.Parameters)
+                replacements["@" + parameter.Name] = "@" + parameter.Name + _suffix;
+            var sql = RewriteTokens(statement.Sql, replacements, rewriteAllAtTokens: true);
+            var parameters = new Parameter[statement.Parameters.Count];
+            for (var i = 0; i < parameters.Length; i++)
+            {
+                var source = statement.Parameters[i];
+                parameters[i] = new Parameter(source.Name + _suffix, source.Value)
+                {
+                    DbType = source.DbType,
+                    Size = source.Size,
+                    Precision = source.Precision,
+                    Scale = source.Scale,
+                    Stable = source.Stable,
+                    HasConversion = source.HasConversion,
+                    IsBatchProcedureInput = source.IsBatchProcedureInput,
+                    IsBatchRawParameter = source.IsBatchRawParameter,
+                };
+            }
+
+            return new BatchStatement(sql, parameters, statement.RawParameters);
+        }
+
+        private string RewriteTokens(string sql, Dictionary<string, string> replacements, bool rewriteAllAtTokens)
+            => VariantSqlTokenPattern.Replace(sql, match =>
+            {
+                var token = match.Value;
+                if (replacements.TryGetValue(token, out var renamed))
+                    return renamed;
+                return rewriteAllAtTokens && token.StartsWith('@') ? token + _suffix : token;
+            });
+
+        private QueryCommand CloneQuery(QueryCommand source)
+        {
+            if (_cloned.TryGetValue(source, out var existing))
+                return existing;
+            var clone = source.Clone();
+            _cloned.Add(source, clone);
+            Stamp(clone);
+            if (clone.IsPrepared)
+                clone.ResetPreparationPreservingFromForClone();
+            return clone;
+        }
+
+        private void Stamp(QueryCommand clone)
+        {
+            if (!_stamped.Add(clone))
+                return;
+            clone.DataContext = _context;
+            // The AcrossBuckets scope is authoritative for the copy: a variant baked into a
+            // declaration command at build time (shard-key resolution or an explicit placeholder
+            // scope used to build a sharded query) is replaced by the variant being cloned.
+            clone.MappingVariant = _variant;
+
+            if (clone.From is { } from)
+                clone.From = RewriteEntityTable(RewriteFrom(from), clone.EntityType);
+            if (clone.Joins is { } joins)
+            {
+                var rewrittenJoins = new JoinExpression[joins.Length];
+                for (var i = 0; i < joins.Length; i++)
+                {
+                    var joinClone = joins[i].ShallowCloneForVariant();
+                    if (RewriteFrom(joinClone.From) is { } rewrittenFrom)
+                        joinClone.SetFrom(RewriteEntityTable(rewrittenFrom, joinClone.EntityType) ?? rewrittenFrom);
+                    rewrittenJoins[i] = joinClone;
+                }
+                clone.ReplaceJoinsForVariantClone(rewrittenJoins);
+            }
+            if (clone.UnionQuery is { } union)
+                clone.ReplaceUnionForVariantClone(CloneQuery(union));
+            if (clone.ReferencedQueries is { Count: > 0 } authoredReferences)
+                clone.ReplaceReferencedQueriesForVariantClone(authoredReferences.Select(CloneQuery).ToList());
+            if (clone.Prep?.ReferencedQueries is { } references)
+                clone.Prepared.ReferencedQueries = references.Select(CloneQuery).ToList();
+            if (clone.Ctes is { Count: > 0 } ctes)
+            {
+                var rewritten = new List<CteDefinition>(ctes.Count);
+                foreach (var definition in ctes)
+                    rewritten.Add(RewriteCte(definition));
+                clone.Ctes = rewritten;
+            }
+        }
+
+        private FromExpression? RewriteFrom(FromExpression? from)
+        {
+            if (from is null)
+                return null;
+            var result = from.CloneForVariantExecution(CloneQuery);
+            if (result.TemporarySource is { } temporary)
+            {
+                var clonedSource = CloneQuery(temporary.Source);
+                return result.WithTemporarySource(CreateTemporarySource(temporary, clonedSource));
+            }
+            if (result.RawSqlSource is { Parameters: null } rawSql)
+            {
+                // Provider-managed session variables (SqlServerVariantVariables reads) are
+                // declared by ManagedSql steps that the clone uniquifies per variant; a
+                // parameterless FromSql read must reference the same uniquified names.
+                var rewrittenSql = VariantManagedVariablePattern.Replace(rawSql.Sql, match => match.Value + _suffix);
+                if (!ReferenceEquals(rewrittenSql, rawSql.Sql))
+                    result = result.WithRawSqlSource(new RawSqlSourceExpression(rewrittenSql, null));
+            }
+            return result;
+        }
+
+        private FromExpression? RewriteEntityTable(FromExpression? from, Type? entityType)
+        {
+            if (from is null || entityType is null || entityType == typeof(TableAlias) ||
+                from.Table is null || from.TableNameOverride is not null ||
+                from.IsTableVariableSource || from.TemporarySource is not null || from.SubQuery is not null ||
+                from.Pivot is not null || from.TableFunction is not null || from.RawSqlSource is not null ||
+                from.DerivedFragment is not null || from.LinqSource is not null || from.XmlNodes is not null)
+                return from;
+
+            // An entity source's physical table name is baked in when its builder was created
+            // (under the placeholder scope used to build a sharded declaration query); resolve
+            // it again for the variant this copy runs under. Only a registered entity type has a
+            // physical table to resolve (a joined projection source keeps its target's name).
+            if (!DataContextCache.Metadata.TryGetValue(entityType, out var registered) ||
+                string.IsNullOrEmpty(registered.TableName))
+                return from;
+            if (!_tableNames.TryGetValue(entityType, out var physicalName))
+            {
+                physicalName = _context.EntityMetadataProvider.GetMetadata(entityType, _variant).TableName;
+                _tableNames.Add(entityType, physicalName);
+            }
+
+            return physicalName is not null && physicalName != from.Table
+                ? from.WithPhysicalTable(physicalName)
+                : from;
+        }
+
+        private static ITemporarySource CreateTemporarySource(ITemporarySource source, QueryCommand clonedSource)
+        {
+            var type = source.GetType();
+            object[] args = source is ITempTableSource table
+                ? [clonedSource, table.Name, table.Options]
+                : [clonedSource];
+            foreach (var ctor in type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                var parameters = ctor.GetParameters();
+                if (parameters.Length != args.Length)
+                    continue;
+                var matches = true;
+                for (var i = 0; i < args.Length; i++)
+                {
+                    if (!parameters[i].ParameterType.IsInstanceOfType(args[i]))
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+                if (matches)
+                    return (ITemporarySource)ctor.Invoke(args);
+            }
+
+            throw new MissingMethodException(type.FullName, ".ctor");
+        }
+
+        private CteDefinition RewriteCte(CteDefinition definition)
+        {
+            if (definition.Mutation is { } mutation)
+            {
+                if (mutation.IsDeferred)
+                    throw new NotSupportedException("A batch scoped with AcrossBuckets(...) does not support deferred bulk-insert CTE bodies.");
+                return definition.WithMutation(CloneMutation(mutation.Command));
+            }
+
+            return definition.WithQuery(CloneQuery(definition.Query));
+        }
+
+        private MutationCommand CloneMutation(MutationCommand source)
+        {
+            var clone = source.ShallowCloneForVariant();
+            for (var type = clone.GetType(); type is not null; type = type.BaseType)
+            {
+                foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    if (!typeof(QueryCommand).IsAssignableFrom(field.FieldType))
+                        continue;
+                    if (field.GetValue(clone) is QueryCommand query)
+                        field.SetValue(clone, CloneQuery(query));
+                }
+            }
+
+            clone.MappingVariant = _variant;
+            if (clone is UpdateJoinCommand updateJoin)
+                updateJoin.Source.From = RewriteEntityTable(updateJoin.Source.From, clone.EntityType) ?? updateJoin.Source.From;
+            else if (clone is DeleteJoinCommand deleteJoin)
+                deleteJoin.Source.From = RewriteEntityTable(deleteJoin.Source.From, clone.EntityType) ?? deleteJoin.Source.From;
+            return clone;
+        }
     }
 
     internal (IBatchExecutor Executor, BatchPlan Plan, IBatchResultMaterializer[] Materializers) BindVariantBatch(
@@ -2928,48 +3355,63 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             update.Source.Ctes is not { Count: > 0 } && !update.Source.HasTemporarySource();
     }
 
-    // The public and shard-read entries lower scope-bound steps through the same variant plan.
-    private IReadOnlyList<Type> InsertOrderedDeferredTableSteps(VariantTemporaryBatch fragment, int index,
+    // The scoped-batch entry lowers deferred temporary sources through the same variant plan: each
+    // variant's copy inserts its own drop/create pair immediately before the read that consumes it.
+    private IReadOnlyList<Type> InsertOrderedDeferredSourceSteps(List<BatchStepSpec> steps, int index,
         QueryCommand? read, MappingVariant variant)
     {
-        if (OrderedDeferredTableSchema is not { } schema || read is null ||
-            !IsSimpleOrderedReadShape(read, variant) || read.Ctes is { Count: > 0 } ||
-            FindOrderedDeferredTable(read, variant) is not { } table ||
-            !ReferenceEquals(table.Source.DataContext, this) || table.Source.MappingVariant != variant ||
-            table.Options.DropExisting)
+        if (read is null || !IsSimpleOrderedReadShape(read, variant) ||
+            FindOrderedDeferredSource(read, variant) is not { } deferred ||
+            !ReferenceEquals(deferred.Source.DataContext, this) || deferred.Source.MappingVariant != variant)
             throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
 
-        if (!table.Source.IsPrepared)
-            table.Source.PrepareCommand(false, CancellationToken.None);
-        if (table.Source.HasTemporarySource() || table.Source.HasDataModifyingCte)
+        if (!deferred.Source.IsPrepared)
+            deferred.Source.PrepareCommand(false, CancellationToken.None);
+        if (deferred.Source.HasTemporarySource() || deferred.Source.HasDataModifyingCte)
             throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
 
         var sources = new List<ITemporarySource>();
         read.CollectTemporarySources(sources);
-        if (sources.Count != 1 || !ReferenceEquals(sources[0], table))
+        if (sources.Count != 1 || !ReferenceEquals(sources[0], deferred))
             throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
 
-        var create = new CreateTableAsCommand(table.Source.ResultType ?? typeof(object), table.Name,
-            temporary: true, table.Source, table.Options);
-        // Qualify the DROP so it cannot resolve a persistent table with the same name.
-        var drop = SqlKeywords.Of(read.ResolvedKeywordCase, "drop table if exists ")
-            + Dialect.QuoteIdentifier(schema) + "." + Dialect.QuoteIdentifier(table.Name);
-        fragment.Steps.Insert(index, BatchStepSpec.ForDeferredTableDrop(create, drop));
-        fragment.Steps.Insert(index + 1, BatchStepSpec.ForCreateTableAs(create));
+        if (deferred is ITempTableSource table)
+        {
+            if (OrderedDeferredTableSchema is not { } schema || table.Options.DropExisting)
+                throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+
+            var create = new CreateTableAsCommand(table.Source.ResultType ?? typeof(object), table.Name,
+                temporary: true, table.Source, table.Options);
+            // Qualify the DROP so it cannot resolve a persistent table with the same name.
+            var drop = SqlKeywords.Of(read.ResolvedKeywordCase, "drop table if exists ")
+                + Dialect.QuoteIdentifier(schema) + "." + Dialect.QuoteIdentifier(table.Name);
+            steps.Insert(index, BatchStepSpec.ForDeferredTableDrop(create, drop));
+            steps.Insert(index + 1, BatchStepSpec.ForCreateTableAs(create));
+        }
+        else
+        {
+            var view = new CreateTempViewCommand(deferred.Source.ResultType ?? typeof(object), deferred.Name, deferred.Source)
+            {
+                HasExplicitLifetime = true
+            };
+            steps.Insert(index, BatchStepSpec.ForMutation(view));
+            steps.Insert(index + 2, BatchStepSpec.ForRaw(BuildDropTempViewSql(view)));
+        }
+
         return CommandRouteSources.Collect(read);
     }
 
-    private ITempTableSource? FindOrderedDeferredTable(QueryCommand read, MappingVariant variant)
+    private ITemporarySource? FindOrderedDeferredSource(QueryCommand read, MappingVariant variant)
     {
-        if (read.From?.TemporarySource is ITempTableSource direct)
+        if (read.From?.TemporarySource is { } direct)
             return direct;
 
-        // A single derived SELECT can project the same deferred table without
+        // A single derived SELECT can project the same deferred object without
         // introducing another resource or another route.
         return read.From?.SubQuery is { } nested &&
             ReferenceEquals(nested.DataContext, this) &&
             IsSimpleOrderedReadShape(nested, variant) && nested.Ctes is not { Count: > 0 }
-                ? nested.From?.TemporarySource as ITempTableSource
+                ? nested.From?.TemporarySource
                 : null;
     }
 
@@ -3017,7 +3459,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         {
             if (steps[i].Query is null)
             {
-                if (firstResult >= 0 && !orderedEffects)
+                // Verbatim Raw steps (and provider managed SQL) may appear anywhere in the step
+                // sequence, including between or after result-bearing queries; every other
+                // side-effecting step must still precede the first result outside ordered effects.
+                if (firstResult >= 0 && !orderedEffects && steps[i].RawSql is null && steps[i].ManagedSql is null)
                     throw new InvalidOperationException(
                         "A batch's result-bearing queries must be the trailing statements; a side-effecting statement cannot follow a result-bearing query.");
             }
@@ -3030,7 +3475,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         }
 
         if (firstResult < 0)
-            throw new InvalidOperationException("A batch must end with at least one result-bearing query.");
+            throw new InvalidOperationException("A batch must contain at least one result-bearing query.");
 
         if (sources is null && !deferredSourcesExpanded)
         {
@@ -3314,11 +3759,21 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 statements.Add(cleanup[i]);
         }
 
+        var lastResultIndex = -1;
+        for (var i = 0; i < steps.Count; i++)
+        {
+            if (steps[i].Query is not null)
+                lastResultIndex = i;
+        }
+
+        var drainTrailingEffects = orderedEffects ||
+            (lastResultIndex >= 0 && steps.Skip(lastResultIndex + 1).Any(static step => step.Query is null));
+
         // A generated deferred-table DROP used to opt out as raw SQL. Enable L2 for this path
         // only when both the drop/create pair and the complete set of reads were proven.
         return new BatchPlan(statements, results, route, forceJoinedCommand || Dialect.BatchUsesJoinedCommand, MultilineBatchSql,
             cacheExecutable: cacheExecutable && (!hasDeferredTableDrop || readScope is not null),
-            resolvedManager: resolvedManager, drainTrailingEffects: orderedEffects)
+            resolvedManager: resolvedManager, drainTrailingEffects: drainTrailingEffects)
         {
             AccessRequirements = EntityAccessRequirements.ForBatch(steps),
             // A prepared-for-reuse plan never carries a decision: its executions are separate

@@ -10,25 +10,28 @@ namespace NextORM.Integration.Tests;
 public sealed class VariantBatchRefusalSqliteTests
 {
     [Fact]
-    public void EmptyDuplicateVariantsAndNullConfigure_Refuse()
+    public void EmptyDuplicateAndNullVariants_Refuse()
     {
         var file = NewDatabase();
         try
         {
             using var context = CreateContext(file);
+            var batch = context.CreateBatchBuilder()
+                .AddQuery(context.From<VariantSeed>(new MappingVariant("3")).Select(row => row.Value));
 
-            FluentActions.Invoking(() => context.ExecuteVariantBatch([], _ => { }))
+            FluentActions.Invoking(() => batch.AcrossBuckets([]))
                 .Should().Throw<ArgumentException>().WithMessage("*one or more distinct variants*");
-            FluentActions.Invoking(() => context.ExecuteVariantBatch([new("3"), new("3")], _ => { }))
+            FluentActions.Invoking(() => batch.AcrossBuckets([new("3"), new("3")]))
                 .Should().Throw<ArgumentException>().WithMessage("*one or more distinct variants*");
-            FluentActions.Invoking(() => context.ExecuteVariantBatch([new("3")], null!))
-                .Should().Throw<ArgumentNullException>().WithParameterName("configure");
+            FluentActions.Invoking(() => batch.AcrossBuckets(null!))
+                .Should().Throw<ArgumentNullException>().WithParameterName("variants");
         }
         finally
         {
             File.Delete(file);
         }
     }
+
 
     [Fact]
     public void ForeignContextSource_Refuses()
@@ -43,10 +46,9 @@ public sealed class VariantBatchRefusalSqliteTests
             using var foreign = new SqliteDataContext(foreignConnection, new DataContextBuilder());
             var foreignQuery = foreign.From<VariantSeed>().Select(row => row.Value);
 
-            FluentActions.Invoking(() => context.ExecuteVariantBatch([new("3")],
-                    batch => batch.AddQuery(foreignQuery)))
+            FluentActions.Invoking(() => context.CreateBatchBuilder().AddQuery(foreignQuery))
                 .Should().Throw<ArgumentException>()
-                .WithMessage("*Use queries from the batch's context*");
+                .WithMessage("*different data context*");
         }
         finally
         {
@@ -54,32 +56,48 @@ public sealed class VariantBatchRefusalSqliteTests
         }
     }
 
+
     [Fact]
-    public void IncompleteDeclaration_Refuses()
+    public void DeclarationValidation_RefusesAndTempLifetime()
     {
         var file = NewDatabase();
         try
         {
             using var context = CreateContext(file);
 
-            FluentActions.Invoking(() => context.ExecuteVariantBatch([new("3")], _ => { }))
-                .Should().Throw<InvalidOperationException>().WithMessage("*must return a result*");
-            FluentActions.Invoking(() => context.ExecuteVariantBatch([new("3")], batch =>
-                {
-                    batch.Create("work", batch.From<VariantSeed>().Select(row => row));
-                    batch.Read<VariantSeed, int>("work", row => row.Value);
-                }))
-                .Should().Throw<InvalidOperationException>()
-                .WithMessage("*must return a result and drop any managed temporary object*");
-            FluentActions.Invoking(() => context.ExecuteVariantBatch([new("3")], batch =>
-                    batch.ReadNested<VariantSeed, int, int>("work", row => row.Value, value => value)))
-                .Should().Throw<InvalidOperationException>().WithMessage("*not active in this variant*");
+            FluentActions.Invoking(() => context.CreateBatchBuilder()
+                    .AcrossBuckets([new("3")]).Execute())
+                .Should().Throw<InvalidOperationException>().WithMessage("*at least one result-bearing query*");
+
+            // The unified builder has no managed-temporary lifetime rule: a temp table created
+            // without an explicit drop simply remains on the session after the batch.
+            var result = context.CreateBatchBuilder()
+                .CreateTempTable("work", context.From<VariantSeed>(new MappingVariant("3")).Select(row => row))
+                .AddQuery(context.From("work").Select(t => t.GetInt32("Value")))
+                .AcrossBuckets([new("3")])
+                .Execute();
+            result.Read<int>().Should().Equal(303);
+            var manager = context.ManagerFor(new("3"), [typeof(VariantSeed)], CommandKind.Write);
+            using (var session = manager.GetConnection().CreateCommand())
+            {
+                session.CommandText = "SELECT count(*) FROM sqlite_temp_master WHERE name = 'work'";
+                session.ExecuteScalar().Should().Be(1L);
+                session.CommandText = "DROP TABLE IF EXISTS work";
+                session.ExecuteNonQuery();
+            }
+
+            FluentActions.Invoking(() => context.CreateBatchBuilder()
+                    .AddQuery(context.From(context.From("work").Select(t => new { V = t.GetInt32("Value") })).Select(row => row.V))
+                    .AcrossBuckets([new("3")])
+                    .Execute())
+                .Should().Throw<SqliteException>().WithMessage("*no such table*work*");
         }
         finally
         {
             File.Delete(file);
         }
     }
+
 
     [Fact]
     public async Task BatchRawStepsRejectedUnderDisallowedPolicy_InChildProcess()

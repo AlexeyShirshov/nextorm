@@ -15,127 +15,149 @@ public sealed class PublicVariantBatchSqliteTests
     [Fact]
     public void PublicBatchKeepsTemporaryStateAndVerbatimRawInOneExecution()
     {
+        var file = Path.Combine(Path.GetTempPath(), $"nextorm-variant-{Guid.NewGuid():N}.db");
+        var connectionString = $"Data Source={file};Pooling=False";
+        try
+        {
+            using (var setup = new SqliteConnection(connectionString))
+            {
+                setup.Open();
+                ExecuteSetup(setup, """
+                    CREATE TABLE Seed_3 (Tenant TEXT, Value INTEGER);
+                    CREATE TABLE Seed_5 (Tenant TEXT, Value INTEGER);
+                    INSERT INTO Seed_3 VALUES ('three', 303);
+                    INSERT INTO Seed_5 VALUES ('five', 505);
+                    CREATE TABLE audit (TablesInScope INTEGER);
+                    """);
+            }
+            var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
+            topology.AddShard("one", connectionString);
+            var builder = new DataContextBuilder()
+                .UseSharding(topology)
+                .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
+            using var context = new ObservedContext(builder);
+            const string raw = "INSERT INTO audit SELECT count(*) FROM sqlite_temp_master WHERE name = 'work'";
+            const string table = "work";
+
+            var result = context.CreateBatchBuilder()
+                .CreateTempTable(table, context.From<Seed>(new MappingVariant("3")).Select(row => row))
+                .Raw(raw)
+                .Raw("update work set Value = Value + 10")
+                .AddQuery(context.From(table).Select(t => t.GetInt32("Value")))
+                .Raw("DROP TABLE IF EXISTS work")
+                .AcrossBuckets([new("3"), new("5")])
+                .Execute();
+
+            result.Read<int>().Should().Equal(313);
+            result.Read<int>().Should().Equal(515);
+            var execution = context.Calls.Should().ContainSingle().Which;
+            var statements = execution.Sql.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            statements.Should().HaveCount(12);
+            foreach (var index in new[] { 2, 8 })
+            {
+                statements[index].Should().Be(raw);
+                statements[index - 1].Should().StartWith("create temporary table");
+                statements[index + 1].Should().StartWith("update ");
+            }
+
+            using (var probe = new SqliteConnection(connectionString))
+            {
+                probe.Open();
+                using var command = probe.CreateCommand();
+                command.CommandText = "SELECT group_concat(TablesInScope, ',') FROM audit";
+                command.ExecuteScalar().Should().Be("1,1");
+            }
+
+            var manager = context.ManagerFor(new("3"), [typeof(Seed)], CommandKind.Write);
+            using var session = manager.GetConnection().CreateCommand();
+            session.CommandText = "SELECT count(*) FROM sqlite_temp_master WHERE name = 'work'";
+            session.ExecuteScalar().Should().Be(0L);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+
+    [Fact]
+    public void ParameterizedRawBetweenCreateAndRead_BindsInOneExecution()
+    {
+        // Unified declaration: a parameterized Raw step runs between the temp-table creation
+        // and its read for every variant with the same bound value; the engine gives each
+        // variant's copy its own parameter name inside the one physical batch.
         using var database = new ObservedConnection("Data Source=:memory:", []);
         database.Open();
         using var context = new SqliteDataContext(database, new DataContextBuilder());
         ExecuteSetup(database, """
             CREATE TABLE Seed (Value INTEGER);
             INSERT INTO Seed VALUES (303), (505);
-            CREATE TEMP TABLE audit (TablesInScope INTEGER);
+            CREATE TEMP TABLE audit (Value INTEGER);
             """);
-        const string raw = "INSERT INTO audit SELECT count(*) FROM sqlite_temp_master WHERE name GLOB '__nextorm_temp_*'";
         const string table = "work";
-        var declarations = 0;
         database.Calls.Clear();
 
-        var result = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-        {
-            declarations++;
-            var seed = batch.Variant.Key == "3" ? 303 : 505;
-            batch.Create(table, batch.From<Seed>().Where(row => row.Value == seed).Select(row => row));
-            batch.Raw(raw);
-            batch.Update<Seed, int>(table, row => row.Value, seed + 10, row => row.Value == seed);
-            batch.Read<Seed, int>(table, row => row.Value);
-            batch.Drop(table);
-        });
+        var result = context.CreateBatchBuilder()
+            .CreateTempTable(table, context.From<Seed>().Select(row => new { row.Value }))
+            .Raw("INSERT INTO audit VALUES (@p)", [new ProcedureParameter("p", 42)])
+            .AddQuery(context.From(table).Select(t => t.GetInt32("Value")))
+            .Raw("DROP TABLE IF EXISTS work")
+            .AcrossBuckets([new("3"), new("5")])
+            .Execute();
 
-        declarations.Should().Be(2);
-        result.Read<int>().Should().Equal(313);
-        result.Read<int>().Should().Equal(515);
+        result.Read<int>().Should().Equal(303, 505);
+        result.Read<int>().Should().Equal(303, 505);
         var execution = database.Calls.Should().ContainSingle().Which;
         execution.Connection.Should().BeSameAs(database);
         execution.Kind.Should().Be("reader");
         var statements = execution.Sql.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         statements.Should().HaveCount(10);
-        foreach (var index in new[] { 1, 6 })
-        {
-            statements[index].Should().Be(raw);
-            statements[index - 1].Should().StartWith("create temporary table");
-            statements[index + 1].Should().StartWith("update ");
-        }
-        using var probe = database.CreateCommand();
-        probe.CommandText = "SELECT group_concat(TablesInScope, ',') FROM audit";
-        probe.ExecuteScalar().Should().Be("1,1");
-        probe.CommandText = "SELECT count(*) FROM sqlite_temp_master WHERE name GLOB '__nextorm_temp_*'";
-        probe.ExecuteScalar().Should().Be(0L);
-    }
-
-    [Fact]
-    public void ParameterizedRawBetweenCreateAndRead_KeepsPerVariantValuesInOneExecution()
-    {
-        // Issue #649: a parameterized Raw step runs between Create and Read in the variant batch.
-        // Both variants share one physical batch (one connection), so each configure call binds a
-        // disjoint name with its own variant's value; neither value leaks into the other variant.
-        using var database = new ObservedConnection("Data Source=:memory:", []);
-        database.Open();
-        using var context = new SqliteDataContext(database, new DataContextBuilder());
-        ExecuteSetup(database, """
-            CREATE TABLE Seed (Value INTEGER);
-            INSERT INTO Seed VALUES (303), (505);
-            CREATE TEMP TABLE audit (Value INTEGER);
-            """);
-        const string table = "work";
-        var declarations = 0;
-        database.Calls.Clear();
-
-        var result = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-        {
-            declarations++;
-            var seed = batch.Variant.Key == "3" ? 303 : 505;
-            batch.Create(table, batch.From<Seed>().Where(row => row.Value == seed).Select(row => row));
-            var name = "p" + batch.Variant.Key;
-            batch.Raw($"INSERT INTO audit VALUES (@{name})", [new ProcedureParameter(name, seed + 10)]);
-            batch.Read<Seed, int>(table, row => row.Value);
-            batch.Drop(table);
-        });
-
-        declarations.Should().Be(2);
-        result.Read<int>().Should().Equal(303);
-        result.Read<int>().Should().Equal(505);
-        var execution = database.Calls.Should().ContainSingle().Which;
-        execution.Connection.Should().BeSameAs(database);
-        execution.Kind.Should().Be("reader");
-        var statements = execution.Sql.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        statements.Should().HaveCount(8);
-        statements[0].Should().StartWith("create temporary table");
-        statements[1].Should().Be("INSERT INTO audit VALUES (@p3)");
-        statements[4].Should().StartWith("create temporary table");
-        statements[5].Should().Be("INSERT INTO audit VALUES (@p5)");
+        statements[0].Should().StartWith("drop");
+        statements[1].Should().StartWith("create temporary table");
+        statements[2].Should().Be("INSERT INTO audit VALUES (@p__v0)");
+        statements[5].Should().StartWith("drop");
+        statements[6].Should().StartWith("create temporary table");
+        statements[7].Should().Be("INSERT INTO audit VALUES (@p__v1)");
         using var probe = database.CreateCommand();
         probe.CommandText = "SELECT group_concat(Value, ',') FROM audit";
-        probe.ExecuteScalar().Should().Be("313,515");
-        probe.CommandText = "SELECT count(*) FROM sqlite_temp_master WHERE name GLOB '__nextorm_temp_*'";
+        probe.ExecuteScalar().Should().Be("42,42");
+        probe.CommandText = "SELECT count(*) FROM sqlite_temp_master WHERE name = 'work'";
         probe.ExecuteScalar().Should().Be(0L);
     }
 
+
     [Fact]
-    public void ParameterizedRawWithSameNameAcrossVariantsInOneGroup_RefusesBeforeSqlIsSent()
+    public void ParameterizedRawWithSameNameAcrossVariants_BindsBothInOneGroup()
     {
-        // Issue #649: two variants in one connection group are one physical batch, so reusing the
-        // same raw parameter name in both configure calls rejects the batch before any SQL is sent.
+        // Unified declaration: both variants bind the same-named raw parameter; the engine
+        // uniquifies each variant copy inside the one physical batch instead of refusing.
         using var database = new ObservedConnection("Data Source=:memory:", []);
         database.Open();
         using var context = new SqliteDataContext(database, new DataContextBuilder());
         ExecuteSetup(database, """
             CREATE TABLE Seed (Value INTEGER);
-            INSERT INTO Seed VALUES (303), (505);
+            INSERT INTO Seed VALUES (303);
             CREATE TEMP TABLE audit (Value INTEGER);
             """);
         const string table = "work";
         database.Calls.Clear();
 
-        var act = () => context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-        {
-            var seed = batch.Variant.Key == "3" ? 303 : 505;
-            batch.Create(table, batch.From<Seed>().Where(row => row.Value == seed).Select(row => row));
-            batch.Raw("INSERT INTO audit VALUES (@p)", [new ProcedureParameter("p", seed + 10)]);
-            batch.Read<Seed, int>(table, row => row.Value);
-            batch.Drop(table);
-        });
+        var result = context.CreateBatchBuilder()
+            .CreateTempTable(table, context.From<Seed>().Select(row => new { row.Value }))
+            .Raw("INSERT INTO audit VALUES (@p)", [new ProcedureParameter("p", 7)])
+            .AddQuery(context.From(table).Select(t => t.GetInt32("Value")))
+            .Raw("DROP TABLE IF EXISTS work")
+            .AcrossBuckets([new("3"), new("5")])
+            .Execute();
 
-        act.Should().Throw<InvalidOperationException>().WithMessage("*'p'*conflicts*");
-        database.Calls.Should().BeEmpty();
+        result.Read<int>().Should().Equal(303);
+        result.Read<int>().Should().Equal(303);
+        database.Calls.Should().ContainSingle();
+        using var probe = database.CreateCommand();
+        probe.CommandText = "SELECT group_concat(Value, ',') FROM audit";
+        probe.ExecuteScalar().Should().Be("7,7");
     }
+
 
     [Fact]
     public void ParameterizedRawWithCaseDistinctNames_BindsBothNamesInOneBatch()
@@ -153,13 +175,13 @@ public sealed class PublicVariantBatchSqliteTests
         const string table = "work";
         database.Calls.Clear();
 
-        var result = context.ExecuteVariantBatch([new("3")], batch =>
-        {
-            batch.Create(table, batch.From<Seed>().Where(row => row.Value == 303).Select(row => row));
-            batch.Raw("INSERT INTO audit VALUES (@P + @p)", [new ProcedureParameter("P", 10), new ProcedureParameter("p", 20)]);
-            batch.Read<Seed, int>(table, row => row.Value);
-            batch.Drop(table);
-        });
+        var result = context.CreateBatchBuilder()
+            .CreateTempTable(table, context.From<Seed>().Select(row => new { row.Value }))
+            .Raw("INSERT INTO audit VALUES (@P + @p)", [new ProcedureParameter("P", 10), new ProcedureParameter("p", 20)])
+            .AddQuery(context.From(table).Select(t => t.GetInt32("Value")))
+            .Raw("DROP TABLE IF EXISTS work")
+            .AcrossBuckets([new("3")])
+            .Execute();
 
         result.Read<int>().Should().Equal(303);
         database.Calls.Should().ContainSingle();
@@ -167,6 +189,7 @@ public sealed class PublicVariantBatchSqliteTests
         probe.CommandText = "SELECT Value FROM audit";
         probe.ExecuteScalar().Should().Be(30L);
     }
+
 
     [Fact]
     public void ParameterizedRawWithPrefixedDistinctNames_BindsBothInOneBatch()
@@ -184,13 +207,13 @@ public sealed class PublicVariantBatchSqliteTests
         const string table = "work";
         database.Calls.Clear();
 
-        var result = context.ExecuteVariantBatch([new("3")], batch =>
-        {
-            batch.Create(table, batch.From<Seed>().Where(row => row.Value == 303).Select(row => row));
-            batch.Raw("INSERT INTO audit VALUES (@p + $p)", [new ProcedureParameter("@p", 10), new ProcedureParameter("$p", 20)]);
-            batch.Read<Seed, int>(table, row => row.Value);
-            batch.Drop(table);
-        });
+        var result = context.CreateBatchBuilder()
+            .CreateTempTable(table, context.From<Seed>().Select(row => new { row.Value }))
+            .Raw("INSERT INTO audit VALUES (@p + $p)", [new ProcedureParameter("@p", 10), new ProcedureParameter("$p", 20)])
+            .AddQuery(context.From(table).Select(t => t.GetInt32("Value")))
+            .Raw("DROP TABLE IF EXISTS work")
+            .AcrossBuckets([new("3")])
+            .Execute();
 
         result.Read<int>().Should().Equal(303);
         database.Calls.Should().ContainSingle();
@@ -198,6 +221,7 @@ public sealed class PublicVariantBatchSqliteTests
         probe.CommandText = "SELECT Value FROM audit";
         probe.ExecuteScalar().Should().Be(30L);
     }
+
 
     [Fact]
     public void MixedTypedAndRawWithDistinctExplicitPrefix_BindsEachValueToItsPlaceholder()
@@ -352,8 +376,10 @@ public sealed class PublicVariantBatchSqliteTests
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
             using var context = new ObservedContext(builder);
             var min = 2;
-            var manual = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-                batch.AddQuery(batch.From<RoutedSeed>().Where(row => row.Id >= min).Select(row => row.Tenant)));
+            var manual = context.CreateBatchBuilder()
+                .AddQuery(context.From<RoutedSeed>(new MappingVariant("3")).Where(row => row.Id >= min).Select(row => row.Tenant))
+                .AcrossBuckets([new("3"), new("5")])
+                .Execute();
             manual.Read<string>().Should().Equal("three");
             manual.Read<string>().Should().Equal("five");
             var first = context.Calls.Should().ContainSingle().Which;
@@ -380,8 +406,10 @@ public sealed class PublicVariantBatchSqliteTests
         command.ExecuteNonQuery();
     }
 
+    [ShardKey(nameof(Tenant))]
     private sealed class Seed
     {
+        public string Tenant { get; set; } = string.Empty;
         public int Value { get; set; }
     }
 

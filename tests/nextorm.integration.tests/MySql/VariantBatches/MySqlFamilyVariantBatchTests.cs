@@ -59,33 +59,36 @@ public sealed class MySqlFamilyVariantBatchTests(ITestOutputHelper output)
             manager.EnsureConnectionOpen();
 
             var raw = $"INSERT INTO `{auditTable}` (backend) VALUES (CONNECTION_ID())";
-            var values = observed.During(() => context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-            {
-                var seed = batch.Variant.Key == "3" ? 303 : 505;
-                batch.Create(workTable, batch.From<Seed>().Where(row => row.Value == seed).Select(row => row));
-                batch.Raw(raw);
-                batch.Update<Seed, int>(workTable, row => row.Value, seed + 10, row => row.Value == seed);
-                batch.Read<Seed, int>(workTable, row => row.Value);
-                batch.Drop(workTable);
-            }));
+            var tmpTable = $"{prefix}_tmp";
+            var values = observed.During(() => context.CreateBatchBuilder()
+                .CreateTempTable(tmpTable, context.From<Seed>(new MappingVariant("3")).Select(row => row))
+                .Raw(raw)
+                .Raw($"UPDATE `{tmpTable}` SET `value` = `value` + 10")
+                .AddQuery(context.From(tmpTable).Select(t => t.GetInt32("value")))
+                .Raw($"DROP TABLE IF EXISTS `{tmpTable}`")
+                .AcrossBuckets([new("3"), new("5")])
+                .Execute());
             var stateful = observed.Payloads.Should().ContainSingle().Which;
             values.Read<int>().Should().Equal(313);
             values.Read<int>().Should().Equal(515);
             var pieces = stateful.Sql.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            pieces.Should().HaveCount(10);
+            pieces.Should().HaveCount(12);
             for (var i = 0; i < 2; i++)
             {
-                pieces[5 * i].Should().StartWithEquivalentOf("create temporary table")
+                pieces[6 * i].Should().StartWithEquivalentOf("drop ");
+                pieces[6 * i + 1].Should().StartWithEquivalentOf("create temporary table")
                     .And.Contain(i == 0 ? $"{seedTable}_3" : $"{seedTable}_5");
-                pieces[5 * i + 1].Should().Be(raw);
-                pieces[5 * i + 2].Should().StartWithEquivalentOf("update ");
-                pieces[5 * i + 3].Should().StartWithEquivalentOf("select ");
-                pieces[5 * i + 4].Should().StartWithEquivalentOf("drop ");
+                pieces[6 * i + 2].Should().Be(raw);
+                pieces[6 * i + 3].Should().StartWithEquivalentOf("update ");
+                pieces[6 * i + 4].Should().StartWithEquivalentOf("select ");
+                pieces[6 * i + 5].Should().StartWithEquivalentOf("drop ");
             }
 
             var lower = 300;
-            var manual = observed.During(() => context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-                batch.AddQuery(batch.From<Seed>().Where(row => row.Value >= lower).Select(row => row.Value))));
+            var manual = observed.During(() => context.CreateBatchBuilder()
+                .AddQuery(context.From<Seed>(new MappingVariant("3")).Where(row => row.Value >= lower).Select(row => row.Value))
+                .AcrossBuckets([new("3"), new("5")])
+                .Execute());
             var manualPayload = observed.Payloads.Should().ContainSingle().Which;
             manual.Read<int>().Should().Equal(303);
             manual.Read<int>().Should().Equal(505);
@@ -101,16 +104,10 @@ public sealed class MySqlFamilyVariantBatchTests(ITestOutputHelper output)
             query.ExecuteScalar().Should().Be("2:1:1");
             query.CommandText = $"SELECT value FROM `{workTable}`";
             query.ExecuteScalar().Should().Be(17);
-            // Temporary objects are invisible to information_schema; check their actual names on this session.
-            var names = System.Text.RegularExpressions.Regex.Matches(stateful.Sql, @"__nextorm_temp_[a-f0-9]+")
-                .Select(x => x.Value).Distinct(StringComparer.Ordinal).ToArray();
-            names.Should().HaveCount(2);
-            foreach (var temporary in names)
-            {
-                query.CommandText = $"SELECT value FROM `{temporary}`";
-                var missing = () => query.ExecuteScalar();
-                missing.Should().Throw<MySqlException>().Which.Number.Should().Be(1146);
-            }
+            // The scoped temp table was dropped by the declaration on this session.
+            query.CommandText = $"SELECT value FROM `{tmpTable}`";
+            var missing = () => query.ExecuteScalar();
+            missing.Should().Throw<MySqlException>().Which.Number.Should().Be(1146);
             output.WriteLine($"provider={provider}; stateful_payloads=1; manual_read_payloads=1; across_payloads=1; sessions=1; raw_audit=2:1:1; stateful_results=313,515; read_results=303,505; temp_after=0; sentinel=17");
         }
         finally

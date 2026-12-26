@@ -1,6 +1,6 @@
 # Executing statements in one batch
 
-> A physical batch sends several statements to the database as **one round trip on one server session**. Build an ordinary single-session batch with [`BatchExtensions.CreateBatchBuilder`](xref:NextORM.Core.BatchExtensions). A call to `ExecuteVariantBatch` sends one physical batch per connection group, so the call can span more than one session.
+> A physical batch sends several statements to the database as **one round trip on one server session**. Build an ordinary single-session batch with [`BatchExtensions.CreateBatchBuilder`](xref:NextORM.Core.BatchExtensions). With `AcrossBuckets(variants)` on the builder, one declaration sends one physical batch per connection group, so the call can span more than one session.
 
 **Prerequisites:** [Materializing a query into a table](20-create-table-as.md) · [Transactions](23-transactions.md) · [Provider overview](../connecting-providers/overview.md)
 
@@ -429,7 +429,7 @@ fails without replacing it.
 
 In an ordinary batch built with `CreateBatchBuilder()`, put `Raw(sql)` and other side-effecting steps before the first result-bearing `Query` or `AddQuery`. Adding a `Raw` step after either query throws `InvalidOperationException`, and a batch of `Raw` steps alone is rejected. `Raw` runs verbatim in that batch's session: it doesn't rewrite placeholders. The parameterless `Raw(sql)` form binds no parameters and doesn't validate placeholder-like tokens in the text; pass only trusted SQL. For the ordering and session scope of `Raw` in the explicit variant mode, see [Run one declaration for several mapping variants](#run-one-declaration-for-several-mapping-variants).
 
-The parameterized overload `Raw(sql, parameters)`, available on both `BatchBuilder` and `VariantTemporaryBatch`, binds values by name without rewriting the text. You write the named placeholders in the SQL (for example `@p` on SQL Server, PostgreSQL and SQLite — use the named form your provider's driver accepts) and pass each value separately as a `ProcedureParameter`. Name each descriptor in the form that binds its placeholder for your provider: on SQL Server and PostgreSQL one leading prefix character is stripped and names compare case-insensitively, so `p`, `@p` and `@P` are the same effective name there; on SQLite the written prefix and case are part of the binding — `@p`, `$p` and `@P` are distinct — so use an explicit name matching the placeholder form in the SQL text, because an unprefixed SQLite name does not select one prefixed form (it matches any of them):
+The parameterized overload `Raw(sql, parameters)`, available on `BatchBuilder` (including batches scoped with `AcrossBuckets(...)`), binds values by name without rewriting the text. You write the named placeholders in the SQL (for example `@p` on SQL Server, PostgreSQL and SQLite — use the named form your provider's driver accepts) and pass each value separately as a `ProcedureParameter`. Name each descriptor in the form that binds its placeholder for your provider: on SQL Server and PostgreSQL one leading prefix character is stripped and names compare case-insensitively, so `p`, `@p` and `@P` are the same effective name there; on SQLite the written prefix and case are part of the binding — `@p`, `$p` and `@P` are distinct — so use an explicit name matching the placeholder form in the SQL text, because an unprefixed SQLite name does not select one prefixed form (it matches any of them):
 
 ```csharp
 .Raw("insert into #r (id) exec dbo.my_proc @p", [new ProcedureParameter("p", 2)])
@@ -552,165 +552,159 @@ names; each bucket keeps its own result set. If the group can't be batched, the 
 
 ### Run one declaration for several mapping variants
 
-Use `ExecuteVariantBatch` to run one declaration for several mapping variants. Declare the chain once. NextORM groups
-variants by connection and executes one physical batch in one session per group. A call can use
-one group or several. Groups on different connections can run
-in parallel; steps within each variant run in declaration order. There is no global execution
-order or transaction across connections. NextORM buffers result sets in the order you
-supply the variants. In this SQLite example, `SeedRow` maps to a source with an integer `Value` column,
-and `audit` already exists on the execution connection:
+Use `AcrossBuckets(variants)` on the batch builder to run one declaration for several mapping
+variants. Declare the chain once with ordinary `CreateBatchBuilder()` steps: the declaration does
+not know the variants, and every captured input is the same for all variants of one call. NextORM
+scopes each step to the current variant at execution, groups variants by connection, and executes
+one physical batch in one session per group. Groups on different connections run in parallel;
+steps within each variant run in declaration order. `Execute()` (and `ExecuteAsync()`) buffers a
+flat `BatchResult` in variant order, then step order. `AsAsyncEnumerable()` streams one
+`BatchResult` per variant in the supplied order; a failing group raises its error on enumeration
+after the earlier variants have already been yielded. There is no transaction across connections.
+An empty variant list, duplicate variants, or steps that route to different connections within a
+variant are rejected before any SQL runs. A variant on a step's source does not pin that step to
+its original connection: `AcrossBuckets(...)` applies the current variant when routing the batch.
+Without `AcrossBuckets(...)`, `Execute()` runs the ordinary one-session batch.
+
+For an entity with a shard key in a sharding-enabled context, the ordinary typed query builder
+still requires a scope when you build a query without a shard-key equality. Pass a mapping
+variant to `From<TEntity>(variant)` in that case. This build-time variant does not limit where
+`AcrossBuckets(...)` runs the query.
 
 ```csharp
-var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-{
-    var seed = batch.Variant.Key == "3" ? 303 : 505;
-    batch.Create("work", batch.From<SeedRow>()
-        .Where(row => row.Value == seed).Select(row => row));
-    batch.Raw("INSERT INTO audit VALUES ('populated')");
-    batch.Update<SeedRow, int>("work", row => row.Value, seed + 10,
-        row => row.Value == seed);
-    batch.Read<SeedRow, int>("work", row => row.Value);
-    batch.Drop("work");
-});
+var results = context.CreateBatchBuilder()
+    .CreateTempTable("work", context.From<SeedRow>().Select(row => row))
+    .Raw("INSERT INTO audit VALUES ('populated')")
+    .Raw("UPDATE work SET Value = Value + 10")
+    .AddQuery(context.From("work").Select(t => t.GetInt32("Value")))
+    .Raw("DROP TABLE IF EXISTS work")
+    .AcrossBuckets([new("3"), new("5")])
+    .Execute();
 var first = results.Read<int>();   // variant 3
 var second = results.Read<int>();  // variant 5
 ```
 
-The logical name `work` refers to a different managed temporary table in each variant. Call `Drop`
-for each table you create. The ordinary `CreateBatchBuilder()` rule that result queries come last
-doesn't apply here: `Drop` follows `Read` in this example. `Raw` stays in declaration order and runs verbatim, without substitution of managed names; the parameterless form shown here binds no parameters (see [Raw steps](#raw-steps) for the parameterized overload). Use it for statements that don't return a result set.
-Its effects on `audit` are shared within each session, not isolated by NextORM. If the variants
-route to different connections, create `audit` on each execution connection. The ordinary
-`CreateBatchBuilder()` call does not opt into variant execution.
+In this example `SeedRow` is routed by variant (for example to `SeedRow_3`/`SeedRow_5`), so each
+variant reads its own source rows with the same declaration. A temporary table is session-scoped:
+scoped execution drops it before creating it for the next variant on the same session, and the
+parameter names of parameterized `Raw` steps are made unique per variant copy inside one physical
+batch, so same-named temporary objects and parameters of different variants do not conflict.
+`Raw` may appear anywhere in the step sequence — before, between, or after result queries — in
+scoped and unscoped batches. A scoped copy is returned by `AcrossBuckets(...)`; the original
+builder stays unscoped. `Prepare()` and `ToSql()` are not available on a scoped builder — use
+`Execute()`/`ExecuteAsync()`/`AsAsyncEnumerable()`. `OUTPUT INTO` captures and typed batch table
+variables run unscoped; scope the batch per variant when you need them fanned out.
 
-Use the same `Create` → `Raw` → `Update` → `Read` → `Drop` declaration on MySQL or MariaDB.
-For example, if buckets 3 and 5 resolve to the same shard connection, their managed temporary
-tables use distinct internal names in one session. The group uses one joined SQL command. Make
-the variant sources and `audit` visible on that connection. `Raw` runs verbatim; it cannot
-resolve the managed name `work`, and its writes to `audit` are not isolated by variant.
-
-### Read a managed temporary view in a variant batch
-
-Use `CreateView`, `Read`, and `Drop` to keep a temporary view in the same physical batch as the
-steps that use it. In this example, `Order` is mapped by variant and both variants resolve to the
-same SQLite connection. The `audit` table already exists in that session:
+Streaming form:
 
 ```csharp
-var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+await foreach (var part in context.CreateBatchBuilder()
+                   .AddQuery(context.From<SeedRow>().Select(row => row.Value))
+                   .AcrossBuckets([new("3"), new("5")])
+                   .AsAsyncEnumerable())
 {
-    batch.CreateView("work", batch.From<Order>().Select(order => order));
-    batch.Raw("INSERT INTO audit VALUES ('view ready')");
-    batch.Read<Order, int>("work", order => order.Id);
-    batch.Drop("work");
-});
+    var rows = part.Read<int>();   // one variant's result sets, in supplied order
+}
 ```
 
-Each `work` view has an internal name for its variant, but both views use the same SQL session.
-The defining query reads its own variant's source and cannot take bound parameters. A later
-`Read` query can bind parameters. `Drop` removes the managed view, not a permanent view with
-the same logical name. `Raw` runs verbatim in its position and cannot resolve `work` as a
-managed name or isolate effects on `audit`.
+### Read a deferred temporary view in a scoped batch
 
-Use the same `CreateView` → `Raw` → `Read` → `Drop` declaration with a PostgreSQL context
-when buckets 3 and 5 resolve to one connection. The example's sources and `audit` table must
-be visible on that connection. PostgreSQL sends one native batch for the group and uses a
-distinct temporary view name for each variant in the shared session. The same limits on bound
-parameters in view definitions and side effects of `Raw` apply.
-
-### Read a deferred PostgreSQL table in a variant batch
-
-Create the deferred source inside the declaration so its population query uses
-the current variant. Pass the source directly to `context.From(source)`, without
-a separate variant argument. For example, given a mapped `Order` entity and two
-buckets on the same PostgreSQL connection:
+Declare a deferred view source once with `AsTempView()`. Scoped execution creates each variant's
+view immediately before the read that consumes it and drops it right after, inside the same
+physical batch:
 
 ```csharp
-var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-{
-    var minimum = batch.Variant.Key == "3" ? 10 : 20;
-    var source = batch.From<Order>()
-        .Where(order => order.Id > minimum)
-        .Select(order => new { value = order.Id })
-        .AsTempTable();
-    batch.AddQuery(context.From(source).Select(row => row.GetInt32("value")));
-});
-var bucket3 = results.Read<int>();
-var bucket5 = results.Read<int>();
+var view = context.From<Order>().Select(order => order).AsTempView();
+var results = context.CreateBatchBuilder()
+    .AddQuery(context.From(view).Select(row => row.GetInt32("id")))
+    .AcrossBuckets([new("3"), new("5")])
+    .Execute();
 ```
 
-To add one level of projection, replace the `AddQuery` line with:
+The defining query is rendered into the view definition; keep bound parameters out of it and bind
+values in the reading query instead. A permanent view with the same name as a generated deferred
+view is never touched: deferred views use generated `__nextorm_view_*` names.
+
+### Read a deferred PostgreSQL table in a scoped batch
+
+Declare the deferred source once, outside the batch. Scoped execution materializes it per variant
+(drop, create, read) inside the one physical batch on PostgreSQL:
+
+```csharp
+var source = context.From<Order>()
+    .Select(order => new { value = order.Id })
+    .AsTempTable();
+var results = context.CreateBatchBuilder()
+    .AddQuery(context.From(source).Select(row => row.GetInt32("value")))
+    .AcrossBuckets([new("3"), new("5")])
+    .Execute();
+var first = results.Read<int>();
+var second = results.Read<int>();
+```
+
+To add one level of projection, read through a derived select:
 
 ```csharp
 var nested = context.From(source).Select(row => new
 {
     Value = row.GetInt32("value")
 });
-batch.AddQuery(context.From(nested).Select(row => row.Value));
+var nestedResults = context.CreateBatchBuilder()
+    .AddQuery(context.From(nested).Select(row => row.Value))
+    .AcrossBuckets([new("3"), new("5")])
+    .Execute();
 ```
 
-Both forms drop and recreate the variant's temporary table before reading it.
-A compatible connection group executes these steps in one batch and one session.
-The table isn't automatically dropped after the read. Use one deferred table
-with the default creation options, directly or through the single derived
-projection shown here. This doesn't cover other nested shapes, references to a
-managed `work` table created with `Create`, or data-modifying CTEs.
+The table is recreated for each variant before its read and is not dropped afterwards. Use one
+deferred table source, directly or through the single derived projection shown here.
 
-### Read updated rows in a PostgreSQL variant batch
+### Read updated rows in a PostgreSQL scoped batch
 
-On PostgreSQL, register a read of one top-level `UPDATE … FROM … RETURNING`
-CTE first. You can follow it with one ordinary table read in the same variant.
-For example, given mapped
-`Target` and `Delta` entities with one matching row per key:
+On PostgreSQL, register a read of one top-level `UPDATE … FROM … RETURNING` CTE first. You can
+follow it with one ordinary scoped table read in the same variant. With routed `Target`/`Delta`
+tables (one matching row per variant):
 
 ```csharp
-var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-{
-    var id = int.Parse(batch.Variant.Key!);
-    var update = batch.From<Target>()
-        .Join(batch.From<Delta>(), (target, delta) => target.Id == delta.Id)
-        .CreateUpdateJoinBuilder()
-        .Where(row => row.Item1.Id == id)
-        .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
-        .Returning(row => new { row.Item1.Id, row.Item1.Value });
-    batch.AddQuery(context.With("updated", update).From("updated")
-        .Select(row => row.Value));
-    var readId = id == 3 ? 5 : 3;
-    batch.AddQuery(batch.From<Target>().Where(row => row.Id == readId)
-        .Select(row => row.Value));
-});
+var update = context.From<Target>()
+    .Join(context.From<Delta>(), (target, delta) => target.Id == delta.Id)
+    .CreateUpdateJoinBuilder()
+    .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
+    .Returning(row => new { row.Item1.Id, row.Item1.Value });
+var results = context.CreateBatchBuilder()
+    .AddQuery(context.With("updated", update).From("updated")
+        .Select(row => row.Value))
+    .AddQuery(context.From<Target>().Where(row => row.Value < 100)
+        .Select(row => row.Value))
+    .AcrossBuckets([new("3"), new("5")])
+    .Execute();
 ```
 
-Both update inputs and the follow-up read inherit the declaration's variant.
-`From("updated")` reads the rows returned by that update, not a table named
-`updated`. The second result comes from the ordinary `Target` table for that
-variant. Read the result sets in variant order, then step order. Variants on the
-same compatible connection execute in one batch on one session. This form
-does not cover other modifying CTEs. An ordinary CTE query does not fan out.
+Both inputs inherit the variant being executed. `From("updated")` reads the rows returned by that
+update, not a table named `updated`. Read the result sets in variant order, then step order. A
+join or another CTE as the follow-up read is refused before execution. An ordinary CTE query does
+not fan out by itself.
 
 ### Read a managed work table after a PostgreSQL update CTE
 
-To keep a copy of each variant's input rows, declare `Create`, the update CTE
-result, `ReadNested`, and `Drop` in that order. For example, with mapped
-`Target` and `Delta` rows, declare the variants once:
+To keep a copy of each variant's input rows, declare the temporary table creation, the update CTE
+result, a derived read over the work table, and its drop in that order:
 
 ```csharp
-var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-{
-    var id = batch.Variant.Key == "3" ? 3 : 5;
-    batch.Create("work", batch.From<Target>()
-        .Where(row => row.Id == id).Select(row => row));
-    var update = batch.From<Target>()
-        .Join(batch.From<Delta>(), (target, delta) => target.Id == delta.Id)
-        .CreateUpdateJoinBuilder()
-        .Where(row => row.Item1.Id == id)
-        .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
-        .Returning(row => new { row.Item1.Id, row.Item1.Value });
-    batch.AddQuery(context.With("updated", update).From("updated")
-        .Select(row => row.Value));
-    batch.ReadNested<Target, WorkValue, int>("work",
-        row => new WorkValue { SavedValue = row.Value }, row => row.SavedValue);
-    batch.Drop("work");
-});
+var update = context.From<Target>()
+    .Join(context.From<Delta>(), (target, delta) => target.Id == delta.Id)
+    .CreateUpdateJoinBuilder()
+    .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
+    .Returning(row => new { row.Item1.Id, row.Item1.Value });
+var results = context.CreateBatchBuilder()
+    .CreateTempTable("work", context.From<Target>().Select(row => row))
+    .AddQuery(context.With("updated", update).From("updated")
+        .Select(row => row.Value))
+    .AddQuery(context.From(context.From("work")
+            .Select(t => new WorkValue { SavedValue = t.GetInt32("value") }))
+        .Select(row => row.SavedValue))
+    .Raw("DROP TABLE IF EXISTS work")
+    .AcrossBuckets([new("3"), new("5")])
+    .Execute();
 
 // Define the derived projection type alongside your mapped types.
 sealed class WorkValue
@@ -719,43 +713,36 @@ sealed class WorkValue
 }
 ```
 
-`ReadNested` builds a derived `FROM` over the active table from `Create("work", …)`.
-You don't supply a physical name or create another temporary source. NextORM
-isolates the two tables on the shared session and drops each at its declared step.
-For each variant, read the updated value first and the saved input value second.
+The derived read selects from the `work` temporary table created earlier in the same declaration;
+you don't supply a physical name. NextORM isolates the work tables of variants sharing a session
+(the table is dropped and recreated per variant) and the declared drop removes the last copy. For
+each variant, read the updated value first and the saved input value second. The separate derived
+read reads the previously populated `work`, not the CTE's target.
 
-The group uses one physical batch, not one SQL statement. The CTE result reads
-the modified rows from `RETURNING`. Queries within that statement share a
-PostgreSQL snapshot; don't reread the target within that statement to obtain the
-updated value. The separate nested read here reads the previously populated
-`work`, not the CTE's target.
-
-### Use managed integer variables in a SQL Server variant batch
+### Use managed integer variables in a SQL Server scoped batch
 
 Open the context on SQL Server and ensure variants 3 and 5 route to the same connection. In this
-example, `#audit` already exists in that session with one integer column:
+example `#audit` already exists in that session with one integer column:
 
 ```csharp
-var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-{
-    var seed = batch.Variant.Key == "3" ? 303 : 505;
-    var variables = SqlServerVariantVariables.For(batch);
-    variables.DeclareInt("value", seed);
-    variables.DeclareIntTable("rows");
-    variables.InsertInt("rows", "value");
-    batch.Raw("INSERT INTO #audit VALUES (@@SPID)");
-    variables.SetInt("value", seed + 10);
-    variables.UpdateIntTable("rows", "value");
-    variables.ReadInt("value");
-    variables.ReadIntTable("rows");
-});
+var batch = context.CreateBatchBuilder();
+var variables = SqlServerVariantVariables.For(batch);
+variables.DeclareInt("value", 303);
+variables.DeclareIntTable("rows");
+variables.InsertInt("rows", "value");
+batch.Raw("INSERT INTO #audit VALUES (@@SPID)");
+variables.SetInt("value", 313);
+variables.UpdateIntTable("rows", "value");
+variables.ReadInt("value");
+variables.ReadIntTable("rows");
+var results = batch.AcrossBuckets([new("3"), new("5")]).Execute();
 ```
 
-Read the scalar and table result sets in that order for each variant: `313`, `313`, then `515`,
-`515`. Both variants share one physical batch and session. NextORM assigns distinct internal
-names to the managed scalar integer and one-column integer table per variant; these variables
-expire at the end of the physical batch. `Raw` runs verbatim in that same session. It cannot refer
-to those variables by their logical names, and its writes to `#audit` are not isolated.
+Read the scalar and table result sets in that order for each variant: `303`, `313`, `313`, then
+`303`, `313`, `313` — the declared inputs are the same for every variant. Both variants share one
+physical batch and session. NextORM assigns distinct internal names to the managed variables of
+each variant copy; these variables expire at the end of the physical batch. `Raw` runs verbatim in
+that same session and cannot refer to the variables by their logical names.
 
 ## Provider support
 
@@ -856,12 +843,12 @@ longer in the source table. SQL Server supplies those values through `deleted`.
 
 ## Limitations
 
-* In an ordinary `CreateBatchBuilder()` batch, result-bearing queries are the last statements. Use the `Query<TResult>` terminal for one result or `AddQuery<TResult>` with `Execute`/`ExecuteAsync` for several. Side-effecting steps go before them. This rule does not prohibit `Read` followed by `Drop` in the managed-view `ExecuteVariantBatch` example.
+* In an ordinary `CreateBatchBuilder()` batch, result-bearing queries are the last statements. Use the `Query<TResult>` terminal for one result or `AddQuery<TResult>` with `Execute`/`ExecuteAsync` for several. Side-effecting steps go before them. `Raw` steps may appear anywhere in the sequence, including between or after result queries; other side-effecting steps still precede the result queries in an unscoped batch, while a scoped batch executes the declared order for each variant.
 * Multi-result execution is **sequential and eager**: `BatchResult` yields its sets in the order the queries were added (through enumeration or `Read<TResult>()`), each set may be read once, and every set is fully buffered in memory before `Execute()`/`ExecuteAsync()` returns — there is no streaming and no random access. Only the single-result `BatchQuery<TResult>` terminal streams, through `ToAsyncEnumerable`.
 * A mutation added to a batch may not **return** rows to the client: `Returning()`/`ReturningIdentity()` terminals produce a different builder type and are not accepted by `Insert`/`Update`/`Delete`/`Merge`, which take only the non-returning builders. A returning builder is accepted only by the batch-scoped capture `OutputIntoTableVariable(...)`, which writes its rows into a table variable for the batch's own queries instead of returning them. A non-returning MERGE (the key upsert or a full branch form) enters a batch as a standalone step through `Merge(merge)`; a returning MERGE still enters only through capture. Raw SQL/DDL is expressible as a verbatim step through `Raw(sql)` — see [Raw steps](#raw-steps).
 * `ToSql()` shows the `;`-joined text without executing: on the single-result `BatchQuery<TResult>` terminal and on `BatchBuilder` for the multi-result `AddQuery`/`Execute` form (`BatchBuilder.ToSql()` renders the whole batch and requires at least one result step). On a `DbBatch` provider the statements are still sent as separate commands of one batch when the batch executes.
 * Batch execution is **not** routed through the query interceptors: their events carry a `DbCommand`, while a `DbBatch` command is a `DbBatchCommand`.
-* Only prepared `CreateBatchBuilder()` result queries accept `SqlFunctions.Parameter` runtime placeholders. Captured values can be bound in steps that support parameters. In a managed-view `ExecuteVariantBatch`, the `CreateView` definition cannot use bound parameters, but a subsequent `Read` can. `Raw(sql)` binds no parameters; parameterized `Raw(sql, parameters)` overload binds its input parameters by name (see [Raw steps](#raw-steps)).
+* Only prepared `CreateBatchBuilder()` result queries accept `SqlFunctions.Parameter` runtime placeholders. Captured values can be bound in steps that support parameters. In a deferred temporary view, the definition is rendered from its source query; bind parameters in the reading query instead. `Raw(sql)` binds no parameters; parameterized `Raw(sql, parameters)` overload binds its input parameters by name (see [Raw steps](#raw-steps)).
 * Direct terminal calls assemble the batch plan each time. `Prepare()` assembles it once.
 
 ## Features in this guide

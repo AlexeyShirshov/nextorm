@@ -85,6 +85,9 @@ public sealed class CteDefinition
     /// </summary>
     internal CteReference? RecursiveReference { get; init; }
 
+    internal CteDefinition WithMutation(MutationCommand command)
+        => new(Name, Query, new CteMutation(command)) { TypedProjection = TypedProjection };
+
     internal CteDefinition WithQuery(QueryCommand query, bool keepRecursiveReference = true)
         => Mutation is { } mutation
             ? new CteDefinition(Name, query, mutation)

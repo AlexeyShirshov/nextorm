@@ -77,9 +77,10 @@ public sealed partial class BatchBuilder
     private readonly IDataContext _context;
     private readonly IBatchExecutor? _executor;
     private readonly ISourceReadBatch? _source;
-    private readonly List<BatchStepSpec> _steps = new();
-    private readonly List<Func<BatchPlan, IBatchResultMaterializer>> _resultFactories = new();
-    private readonly Dictionary<string, CaptureRegistration> _captures = new(StringComparer.Ordinal);
+    private readonly List<BatchStepSpec> _steps;
+    private readonly List<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>> _resultFactories;
+    private readonly Dictionary<string, CaptureRegistration> _captures;
+    private readonly IReadOnlyList<MappingVariant>? _variants;
     private bool _hasResult;
     private bool _terminalQueryUsed;
 
@@ -87,13 +88,50 @@ public sealed partial class BatchBuilder
     {
         _context = context;
         _executor = executor;
+        _steps = new List<BatchStepSpec>();
+        _resultFactories = new List<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>>();
+        _captures = new Dictionary<string, CaptureRegistration>(StringComparer.Ordinal);
+        _tableVariableNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _tableVariableOwner = new object();
     }
 
     internal BatchBuilder(IDataContext context, ISourceReadBatch source)
     {
         _context = context;
         _source = source;
+        _steps = new List<BatchStepSpec>();
+        _resultFactories = new List<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>>();
+        _captures = new Dictionary<string, CaptureRegistration>(StringComparer.Ordinal);
+        _tableVariableNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _tableVariableOwner = new object();
     }
+
+    private BatchBuilder(BatchBuilder source, IReadOnlyList<MappingVariant> variants)
+    {
+        _context = source._context;
+        _executor = source._executor;
+        _source = source._source;
+        _steps = new List<BatchStepSpec>(source._steps);
+        _resultFactories = new List<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>>(source._resultFactories);
+        _captures = new Dictionary<string, CaptureRegistration>(source._captures, StringComparer.Ordinal);
+        _tableVariableNames = new HashSet<string>(source._tableVariableNames, StringComparer.OrdinalIgnoreCase);
+        _tableVariableOwner = source._tableVariableOwner;
+        _hasResult = source._hasResult;
+        _terminalQueryUsed = source._terminalQueryUsed;
+        _variants = variants.ToArray();
+    }
+
+    internal IDataContext ProviderContext => _context;
+
+    internal void AddProviderStep(BatchStepSpec step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        _steps.Add(step);
+    }
+
+    internal IReadOnlyList<BatchStepSpec> DeclarationSteps => _steps;
+
+    internal IReadOnlyList<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>> DeclarationFactories => _resultFactories;
 
     private IBatchExecutor Executor => _executor ?? throw new NotSupportedException(
         "This provider supports read-only batches through asynchronous execution.");
@@ -303,7 +341,7 @@ public sealed partial class BatchBuilder
     /// given — placeholders are not rewritten — and carries no parameters, so a value that must vary
     /// cannot be captured from an expression tree. Useful for statements the command model does not
     /// cover, such as SQL Server <c>INSERT ... EXEC</c> or scripts touching a session-scoped
-    /// <c>#temp</c> table. It must be added before the result-bearing queries. The text is executed
+    /// <c>#temp</c> table. It may appear anywhere in the step sequence. The text is executed
     /// verbatim and binds no parameters, so pass only trusted SQL — never concatenate untrusted user
     /// input into a raw statement. This overload binds no parameters and does not validate
     /// placeholder-like tokens in the text; use the parameterized overload to bind values by name.
@@ -311,13 +349,13 @@ public sealed partial class BatchBuilder
     /// <param name="sql">The statement text; it runs before the result-bearing queries.</param>
     /// <returns>This builder, for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="sql"/> is <see langword="null"/>, empty or whitespace.</exception>
-    /// <exception cref="InvalidOperationException">A result-bearing query has already been added; add raw statements before <see cref="Query{TResult}(QueryCommand{TResult})"/>/<see cref="AddQuery{TResult}"/>.</exception>
+    /// <exception cref="InvalidOperationException">The batch was ended with <see cref="Query{TResult}(QueryCommand{TResult})"/>.</exception>
     /// <remarks>The batch must still end with at least one result-bearing query.</remarks>
     public BatchBuilder Raw(string sql)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
-        if (_hasResult)
-            throw new InvalidOperationException("A result-bearing query has already been added; add raw statements before Query()/AddQuery().");
+        if (_terminalQueryUsed)
+            throw new InvalidOperationException("A batch ended with Query() cannot accept further statements; use AddQuery() for every result set and Execute() to materialise them.");
 
         _steps.Add(BatchStepSpec.ForRaw(sql));
         return this;
@@ -346,22 +384,22 @@ public sealed partial class BatchBuilder
     /// typed <c>b{i}_…</c> name) or by another parameterized raw step makes the batch fail before any
     /// SQL is sent, while the same name in a different batch is fine. A batch containing a raw step —
     /// with or without parameters — never uses or stores a cached executable, and raw parameter
-    /// values never take part in any cache key. It must be added before the result-bearing queries,
-    /// and the batch must still end with at least one result-bearing query.
+    /// values never take part in any cache key. It may appear anywhere in the step sequence,
+    /// and the batch must still contain at least one result-bearing query.
     /// </summary>
     /// <param name="sql">The statement text with named placeholders; it runs before the result-bearing queries.</param>
     /// <param name="parameters">The input parameters referenced by name in <paramref name="sql"/>.</param>
     /// <returns>This builder, for chaining.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="parameters"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="sql"/> is <see langword="null"/>, empty or whitespace; a parameter name is empty, reserved or duplicated in the list; or a parameter direction other than <see cref="ParameterDirection.Input"/> is supplied.</exception>
-    /// <exception cref="InvalidOperationException">A result-bearing query has already been added; add raw statements before <see cref="Query{TResult}(QueryCommand{TResult})"/>/<see cref="AddQuery{TResult}"/>.</exception>
+    /// <exception cref="InvalidOperationException">The batch was ended with <see cref="Query{TResult}(QueryCommand{TResult})"/>.</exception>
     /// <remarks>The batch must still end with at least one result-bearing query.</remarks>
     public BatchBuilder Raw(string sql, params IReadOnlyList<ProcedureParameter> parameters)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         ArgumentNullException.ThrowIfNull(parameters);
-        if (_hasResult)
-            throw new InvalidOperationException("A result-bearing query has already been added; add raw statements before Query()/AddQuery().");
+        if (_terminalQueryUsed)
+            throw new InvalidOperationException("A batch ended with Query() cannot accept further statements; use AddQuery() for every result set and Execute() to materialise them.");
 
         _steps.Add(BatchStepSpec.ForRaw(sql, parameters, (_context as DataContext)?.Dialect));
         return this;
@@ -550,6 +588,8 @@ public sealed partial class BatchBuilder
     public BatchQuery<TResult> Query<TResult>(QueryCommand<TResult> query)
     {
         ArgumentNullException.ThrowIfNull(query);
+        if (_variants is not null)
+            throw new InvalidOperationException("A batch scoped with AcrossBuckets(...) cannot end with Query(); use AddQuery(...) for every result set and Execute()/ExecuteAsync()/AsAsyncEnumerable() to run it across variants.");
         RequireTerminalQuerySlot();
         RequireSameContext(query);
         RequireCapturedSources(query);
@@ -602,9 +642,8 @@ public sealed partial class BatchBuilder
 
         if (_source is null)
         {
-            var index = _resultFactories.Count;
-            _resultFactories.Add(plan =>
-                new BatchResultMaterializer<TResult>(Executor.BuildBatchMapper<TResult>(plan, index)));
+            _resultFactories.Add(static (executor, plan, index) =>
+                new BatchResultMaterializer<TResult>(executor.BuildBatchMapper<TResult>(plan, index)));
         }
 
         return this;
@@ -622,6 +661,8 @@ public sealed partial class BatchBuilder
     public string ToSql()
     {
         RequireExecutable();
+        if (_variants is not null)
+            throw new InvalidOperationException("A batch scoped with AcrossBuckets(...) has no single rendered SQL form; remove the scope to inspect ToSql(), or execute it to run one physical batch per connection group.");
         return Executor.RenderBatch(_steps).ToSql();
     }
 
@@ -638,6 +679,8 @@ public sealed partial class BatchBuilder
     public PreparedBatch Prepare()
     {
         RequireExecutable();
+        if (_variants is not null)
+            throw new NotSupportedException("A batch scoped with AcrossBuckets(...) cannot be prepared; execute it with Execute()/ExecuteAsync() or stream it with AsAsyncEnumerable().");
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
         var steps = _steps.ToArray();
         var plan = Executor.RenderPreparedBatch(steps);
@@ -655,6 +698,13 @@ public sealed partial class BatchBuilder
     public BatchResult Execute()
     {
         RequireExecutable();
+        if (_variants is { } variants)
+        {
+            if (_context is not DataContext dataContext)
+                throw new NotSupportedException("AcrossBuckets(...) requires a database-backed data context.");
+            return dataContext.ExecuteBatchAcrossVariants(_steps, _resultFactories, variants);
+        }
+
         var (plan, materializers) = PrepareExecution();
         return Executor.ExecuteBatchResults(plan, materializers);
     }
@@ -671,6 +721,13 @@ public sealed partial class BatchBuilder
     public async Task<BatchResult> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         RequireExecutable();
+        if (_variants is { } variants)
+        {
+            if (_context is not DataContext dataContext)
+                throw new NotSupportedException("AcrossBuckets(...) requires a database-backed data context.");
+            return await dataContext.ExecuteBatchAcrossVariantsAsync(_steps, _resultFactories, variants, cancellationToken).ConfigureAwait(false);
+        }
+
         if (_source is { } source)
             return await source.ExecuteReadBatch(_steps.ToArray(), cancellationToken).ConfigureAwait(false);
         var (plan, materializers) = PrepareExecution();
@@ -682,6 +739,76 @@ public sealed partial class BatchBuilder
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
         var plan = Executor.RenderBatch(_steps);
         return (plan, BuildMaterializers(plan));
+    }
+
+    /// <summary>
+    /// Scopes this batch declaration to run once per mapping variant. The declaration itself does not
+    /// know the variants: every step runs for every variant with the same captured inputs, statements
+    /// scoped to a variant keep that scope, and unscoped statements are scoped to the variant by the
+    /// execution. Variants that resolve to one connection run as one physical batch in declaration
+    /// order; distinct connections run in parallel. The scope is set here, on the builder, so the
+    /// terminals (<see cref="Execute"/>, <see cref="ExecuteAsync(CancellationToken)"/> and
+    /// <see cref="AsAsyncEnumerable(CancellationToken)"/>) take no scope argument. This method returns
+    /// a scoped copy; the original builder stays unscoped.
+    /// </summary>
+    /// <param name="variants">The distinct mapping variants that receive the whole declaration.</param>
+    /// <returns>A scoped copy of this builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="variants"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="variants"/> is empty or contains duplicates.</exception>
+    /// <exception cref="InvalidOperationException">The batch was ended with <see cref="Query{TResult}(QueryCommand{TResult})"/>.</exception>
+    public BatchBuilder AcrossBuckets(IReadOnlyList<MappingVariant> variants)
+    {
+        ArgumentNullException.ThrowIfNull(variants);
+        if (_terminalQueryUsed)
+            throw new InvalidOperationException("A batch ended with Query() cannot be scoped with AcrossBuckets(...); use AddQuery(...) for every result set and Execute()/ExecuteAsync()/AsAsyncEnumerable() to run it across variants.");
+        if (variants.Count == 0 || variants.Distinct().Count() != variants.Count)
+            throw new ArgumentException("Specify one or more distinct variants.", nameof(variants));
+
+        return new BatchBuilder(this, variants);
+    }
+
+    /// <summary>
+    /// Streams the batch's buffered results. Without <see cref="AcrossBuckets(IReadOnlyList{MappingVariant})"/>
+    /// the sequence holds the single <see cref="BatchResult"/> of the one-session batch. With a scope it
+    /// holds one <see cref="BatchResult"/> per variant, in the order the variants were supplied: the
+    /// physical batches (one per connection group) start when enumeration starts and run in parallel,
+    /// each variant's result is yielded as its turn in the supplied order comes, and a group that fails
+    /// raises its error on enumeration after the earlier variants have already been yielded. There is
+    /// no transaction across connections.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels execution and enumeration.</param>
+    /// <returns>An asynchronous sequence of buffered batch results.</returns>
+    /// <exception cref="InvalidOperationException">No result-bearing query was added, or the batch was ended with <see cref="Query{TResult}(QueryCommand{TResult})"/>.</exception>
+    /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements, or the scoped statements span more than one topology.</exception>
+    public IAsyncEnumerable<BatchResult> AsAsyncEnumerable(CancellationToken cancellationToken = default)
+    {
+        RequireExecutable();
+        if (_variants is { } variants)
+        {
+            if (_context is not DataContext dataContext)
+                throw new NotSupportedException("AcrossBuckets(...) requires a database-backed data context.");
+            return dataContext.StreamBatchAcrossVariants(_steps, _resultFactories, variants, cancellationToken);
+        }
+
+        if (_source is { } source)
+            return StreamSourceBatch(source, _steps.ToArray(), cancellationToken);
+
+        var (plan, materializers) = PrepareExecution();
+        return StreamSingleBatch(Executor, plan, materializers, cancellationToken);
+    }
+
+    private static async IAsyncEnumerable<BatchResult> StreamSingleBatch(
+        IBatchExecutor executor, BatchPlan plan, IBatchResultMaterializer[] materializers,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        yield return await executor.ExecuteBatchResultsAsync(plan, materializers, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async IAsyncEnumerable<BatchResult> StreamSourceBatch(
+        ISourceReadBatch source, IReadOnlyList<BatchStepSpec> steps,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        yield return await source.ExecuteReadBatch(steps, cancellationToken).ConfigureAwait(false);
     }
 
     private void RequireTerminalQuerySlot()
@@ -703,7 +830,7 @@ public sealed partial class BatchBuilder
     {
         var materializers = new IBatchResultMaterializer[_resultFactories.Count];
         for (var i = 0; i < _resultFactories.Count; i++)
-            materializers[i] = _resultFactories[i](plan);
+            materializers[i] = _resultFactories[i](Executor, plan, i);
 
         return materializers;
     }
@@ -949,6 +1076,21 @@ public sealed class BatchResult : IEnumerable<ResultSet>, IAsyncEnumerable<Resul
             affected += result.RecordsAffected;
         }
         return new BatchResult(sets, types, columns, hasTotal && affected <= int.MaxValue ? (int)affected : -1);
+    }
+
+    internal BatchResult Slice(int start, int count)
+    {
+        var sets = new IList[count];
+        var types = new Type[count];
+        var columns = new string[count][];
+        for (var i = 0; i < count; i++)
+        {
+            sets[i] = _sets[start + i];
+            types[i] = _resultTypes[start + i];
+            columns[i] = _columnNames[start + i];
+        }
+
+        return new BatchResult(sets, types, columns, RecordsAffected);
     }
 
     /// <summary>The number of result sets the batch produced, in the order the queries were added.</summary>

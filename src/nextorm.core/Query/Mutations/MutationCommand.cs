@@ -65,6 +65,8 @@ internal abstract class MutationCommand
     /// </summary>
     internal IReadOnlyList<Type>? RouteSources { get; set; }
 
+    internal MutationCommand ShallowCloneForVariant() => (MutationCommand)MemberwiseClone();
+
 
     /// <summary>
     /// The mapped columns the statement returns through <c>RETURNING</c>/<c>OUTPUT</c>, or

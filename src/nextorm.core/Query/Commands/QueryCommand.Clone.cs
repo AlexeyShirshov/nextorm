@@ -9,6 +9,25 @@ namespace NextORM.Core;
 public partial class QueryCommand
 {
 
+    internal void ResetPreparationPreservingFromForClone()
+    {
+        var source = _from;
+        var ctes = _ctes;
+        var union = _union;
+        var referenced = _referencedQueries;
+        ResetPreparation();
+        _from = source;
+        _ctes = ctes;
+        _union = union;
+        _referencedQueries = referenced;
+    }
+
+    internal void ReplaceUnionForVariantClone(QueryCommand? union) => _union = union;
+
+    internal void ReplaceReferencedQueriesForVariantClone(List<QueryCommand> references) => _referencedQueries = references;
+
+    internal void ReplaceJoinsForVariantClone(JoinExpression[] joins) => _joins = joins;
+
     /// <summary>
     /// Copies the complete live state (including preparation-derived state) of this command into
     /// <paramref name="dst"/>. Used when a non-generic command must be adopted by a typed wrapper without

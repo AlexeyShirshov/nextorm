@@ -25,7 +25,6 @@ public sealed class VariantTempViewSqliteTests(ITestOutputHelper output)
                     CREATE TABLE ViewSeed_5 (Tenant TEXT, Value INTEGER);
                     INSERT INTO ViewSeed_3 VALUES ('three', 303);
                     INSERT INTO ViewSeed_5 VALUES ('five', 505);
-                    CREATE TABLE audit (ViewCount INTEGER, VisibleSource TEXT);
                     CREATE VIEW work AS SELECT 17 AS Value;
                     """);
             }
@@ -34,41 +33,36 @@ public sealed class VariantTempViewSqliteTests(ITestOutputHelper output)
             var builder = new DataContextBuilder().UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
             using var context = new ObservedContext(builder);
-            const string raw = "INSERT INTO audit SELECT count(*), min(CASE WHEN instr(sql, 'ViewSeed_3') > 0 THEN 'three' ELSE 'five' END) FROM sqlite_temp_master WHERE type='view'";
 
-            var result = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-            {
-                batch.CreateView("work", batch.From<ViewSeed>().Select(row => row));
-                batch.Raw(raw);
-                var adjustment = batch.Variant.Key == "3" ? 10 : 20;
-                batch.Read<ViewSeed, int>("work", row => row.Value + adjustment);
-                batch.Drop("work");
-            });
+            // Unified form: the deferred view source is declared once; the scoped execution
+            // creates each variant's view immediately before its read and drops it after.
+            var view = context.From<ViewSeed>(new MappingVariant("3")).Select(row => row).AsTempView();
+            var result = context.CreateBatchBuilder()
+                .AddQuery(context.From(view).Select(row => row.GetInt32("Value")))
+                .AcrossBuckets([new("3"), new("5")])
+                .Execute();
 
-            result.Read<int>().Should().Equal(313);
-            result.Read<int>().Should().Equal(525);
+            result.Read<int>().Should().Equal(303);
+            result.Read<int>().Should().Equal(505);
             var execution = context.Calls.Should().ContainSingle().Which;
             execution.Kind.Should().Be("reader");
             execution.Connection.Should().NotBeNull();
             var statements = execution.Sql.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            statements.Should().HaveCount(8);
+            statements.Should().HaveCount(6);
             for (var i = 0; i < 2; i++)
             {
-                statements[4 * i].Should().StartWith("create temp view ")
+                statements[3 * i].Should().StartWith("create temp view ")
                     .And.Contain(i == 0 ? "ViewSeed_3" : "ViewSeed_5");
-                statements[4 * i + 1].Should().Be(raw);
-                statements[4 * i + 2].Should().StartWith("select ");
-                statements[4 * i + 3].Should().StartWith("drop view if exists \"temp\".");
+                statements[3 * i + 1].Should().StartWith("select ");
+                statements[3 * i + 2].Should().StartWith("drop view if exists");
             }
             // Postconditions on the originally measured connection, outside the measurement window.
             using var probe = execution.Connection!.CreateCommand();
-            probe.CommandText = "SELECT group_concat(ViewCount || ':' || VisibleSource) FROM (SELECT * FROM audit ORDER BY rowid)";
-            probe.ExecuteScalar().Should().Be("1:three,1:five");
-            probe.CommandText = "SELECT count(*) FROM sqlite_temp_master WHERE type='view'";
+            probe.CommandText = "SELECT count(*) FROM sqlite_temp_master WHERE type='view' AND name LIKE '__nextorm_view_%'";
             probe.ExecuteScalar().Should().Be(0L);
             probe.CommandText = "SELECT Value FROM work";
             probe.ExecuteScalar().Should().Be(17L);
-            output.WriteLine("variants=3,5; reader=1; nonquery=0; scalar=0; sessions=1; results=313,525; raw_audit=1:three,1:five; temp_views_after=0; persistent_sentinel=17");
+            output.WriteLine("variants=3,5; reader=1; nonquery=0; scalar=0; sessions=1; results=303,505; temp_views_after=0; persistent_sentinel=17");
         }
         finally
         {

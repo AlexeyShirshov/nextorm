@@ -2,23 +2,23 @@ using NextORM.Core;
 
 namespace NextORM.SqlServer;
 
-/// <summary>Declares and uses managed SQL Server integer variables in one variant of an ordered batch.</summary>
+/// <summary>Declares and uses managed SQL Server integer variables in a batch.</summary>
 public sealed class SqlServerVariantVariables
 {
-    private readonly VariantTemporaryBatch _batch;
+    private readonly BatchBuilder _batch;
     private readonly string _prefix = Guid.NewGuid().ToString("N");
     private readonly Dictionary<string, (string Physical, bool Table)> _names = new(StringComparer.Ordinal);
     private int _parameter;
 
-    private SqlServerVariantVariables(VariantTemporaryBatch batch) => _batch = batch;
+    private SqlServerVariantVariables(BatchBuilder batch) => _batch = batch;
 
     /// <summary>Creates an isolated variable scope for the supplied SQL Server batch declaration.</summary>
-    /// <param name="batch">The declaration for the current variant.</param>
+    /// <param name="batch">The batch declaration the variables belong to.</param>
     /// <returns>The variable scope.</returns>
-    public static SqlServerVariantVariables For(VariantTemporaryBatch batch)
+    public static SqlServerVariantVariables For(BatchBuilder batch)
     {
         ArgumentNullException.ThrowIfNull(batch);
-        if (batch.Context is not SqlServerDataContext)
+        if (batch.ProviderContext is not SqlServerDataContext)
             throw new NotSupportedException("Managed integer variables require a SQL Server data context.");
         return new SqlServerVariantVariables(batch);
     }
@@ -77,15 +77,15 @@ public sealed class SqlServerVariantVariables
     }
 
     private void Add(string sql) =>
-        _batch.Steps.Add(BatchStepSpec.ForManagedSql(new BatchStatement(sql, Array.Empty<Parameter>())));
+        _batch.AddProviderStep(BatchStepSpec.ForManagedSql(new BatchStatement(sql, Array.Empty<Parameter>())));
 
     private void AddValue(string prefix, int value)
     {
         var parameter = $"__nv_p_{_prefix}_{_parameter++}";
-        _batch.Steps.Add(BatchStepSpec.ForManagedSql(new BatchStatement(
+        _batch.AddProviderStep(BatchStepSpec.ForManagedSql(new BatchStatement(
             prefix + "@" + parameter, [new Parameter(parameter, value)])));
     }
 
-    private void Read(string sql) => _batch.AddQuery(_batch.Context.FromSql(sql)
-        .CopyWithMappingVariant(_batch.Variant).Select(row => row.GetInt32("Value")));
+    private void Read(string sql) => _batch.AddQuery(_batch.ProviderContext.FromSql(sql)
+        .Select(row => row.GetInt32("Value")));
 }

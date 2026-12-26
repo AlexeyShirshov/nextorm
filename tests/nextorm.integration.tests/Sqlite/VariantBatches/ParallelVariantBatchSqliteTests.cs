@@ -51,17 +51,15 @@ public sealed class ParallelVariantBatchSqliteTests(ITestOutputHelper output)
             const string lastRaw = "INSERT INTO audit VALUES (batch_leave())";
             const string table = "work";
             var last = third.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var result = context.ExecuteVariantBatch([new("3"), new("5"), new(last)], scope =>
-            {
-                var bucket = int.Parse(scope.Variant.Key!, System.Globalization.CultureInfo.InvariantCulture);
-                var seed = bucket * 100 + 1;
-                scope.Create(table, scope.From<ShardSeed>().Where(row => row.Value == seed).Select(row => row));
-                scope.Raw(firstRaw);
-                scope.Update<ShardSeed, int>(table, row => row.Value, seed + 10, row => row.Value == seed);
-                scope.Read<ShardSeed, int>(table, row => row.Value);
-                scope.Drop(table);
-                scope.Raw(lastRaw);
-            });
+            var result = context.CreateBatchBuilder()
+                .CreateTempTable(table, context.From<ShardSeed>(new MappingVariant("3")).Select(row => row))
+                .Raw(firstRaw)
+                .Raw("update work set Value = Value + 10")
+                .AddQuery(context.From(table).Select(t => t.GetInt32("Value")))
+                .Raw("drop table if exists work")
+                .Raw(lastRaw)
+                .AcrossBuckets([new("3"), new("5"), new(last)])
+                .Execute();
 
             result.Read<int>().Should().Equal(311);
             result.Read<int>().Should().Equal(511);
@@ -73,15 +71,16 @@ public sealed class ParallelVariantBatchSqliteTests(ITestOutputHelper output)
             {
                 var statements = call.Sql.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
                 var variants = call.Slow ? 2 : 1;
-                statements.Should().HaveCount(6 * variants);
+                statements.Should().HaveCount(7 * variants);
                 for (var i = 0; i < variants; i++)
                 {
-                    statements[6 * i].Should().StartWith("create temporary table");
-                    statements[6 * i + 1].Should().Be(firstRaw);
-                    statements[6 * i + 2].Should().StartWith("update ");
-                    statements[6 * i + 3].Should().StartWith("select ");
-                    statements[6 * i + 4].Should().StartWith("drop ");
-                    statements[6 * i + 5].Should().Be(lastRaw);
+                    statements[7 * i].Should().StartWith("drop ");
+                    statements[7 * i + 1].Should().StartWith("create temporary table");
+                    statements[7 * i + 2].Should().Be(firstRaw);
+                    statements[7 * i + 3].Should().StartWith("update ");
+                    statements[7 * i + 4].Should().StartWith("select ");
+                    statements[7 * i + 5].Should().StartWith("drop ");
+                    statements[7 * i + 6].Should().Be(lastRaw);
                 }
             }
             var slowSql = observation.Events[true];

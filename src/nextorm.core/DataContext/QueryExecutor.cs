@@ -787,6 +787,14 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             plan.ResolvedManager ?? _managerFor(plan.Route.Scope, plan.Route.Sources, plan.Route.Kind));
     }
 
+    internal Task<BatchResult> RunPreflightedBatchMultipleAsync(BatchPlan plan, IReadOnlyList<IBatchResultMaterializer> materializers,
+        EntityAccessRequirements.Grant accessGrant, CancellationToken cancellationToken)
+    {
+        accessGrant.Require(_context, plan.AccessRequirements);
+        return _batchRunner.RunBatchMultipleAsync(plan, materializers, cancellationToken,
+            plan.ResolvedManager ?? _managerFor(plan.Route.Scope, plan.Route.Sources, plan.Route.Kind));
+    }
+
     /// <summary>Asynchronously executes a rendered batch in one round trip and eagerly materialises every result set.</summary>
     /// <param name="plan">The rendered plan.</param>
     /// <param name="materializers">One materialiser per result set, in result-set order.</param>

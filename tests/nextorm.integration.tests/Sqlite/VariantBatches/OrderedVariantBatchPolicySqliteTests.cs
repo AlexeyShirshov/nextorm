@@ -7,7 +7,7 @@ using Xunit;
 namespace NextORM.Integration.Tests;
 
 /// <summary>
-/// Ordered variant batches under a configured entity-access policy, executed against a real
+/// Unified variant batches under a configured entity-access policy, executed against a real
 /// SQLite database through the sharded variant topology: with an allowing policy the batch
 /// preflights, executes per variant and returns both results in order; with a denying policy
 /// the preflight refuses before any variant runs and the seed rows stay intact.
@@ -23,12 +23,12 @@ public sealed class OrderedVariantBatchPolicySqliteTests
             var policy = new RecordingPolicy();
             using var context = CreateContext(file, policy);
 
-            var result = context.ExecuteVariantBatch([new("3"), new("5")], scope =>
-            {
-                scope.Create("work", scope.From<PolicySeed>().Where(row => row.Value > 0).Select(row => row));
-                scope.Read<PolicySeed, int>("work", row => row.Value);
-                scope.Drop("work");
-            });
+            var result = context.CreateBatchBuilder()
+                .CreateTempTable("work", context.From<PolicySeed>(new MappingVariant("3")).Select(row => row))
+                .AddQuery(context.From("work").Select(t => t.GetInt32("Value")))
+                .Raw("DROP TABLE IF EXISTS work")
+                .AcrossBuckets([new("3"), new("5")])
+                .Execute();
 
             result.Read<int>().Should().Equal(303);
             result.Read<int>().Should().Equal(505);
@@ -49,12 +49,12 @@ public sealed class OrderedVariantBatchPolicySqliteTests
             var policy = new RecordingPolicy { DeniedOperation = EntityOperation.Select };
             using var context = CreateContext(file, policy);
 
-            var act = () => context.ExecuteVariantBatch([new("3")], scope =>
-            {
-                scope.Create("work", scope.From<PolicySeed>().Where(row => row.Value > 0).Select(row => row));
-                scope.Read<PolicySeed, int>("work", row => row.Value);
-                scope.Drop("work");
-            });
+            var batch = context.CreateBatchBuilder()
+                .CreateTempTable("work", context.From<PolicySeed>(new MappingVariant("3")).Select(row => row))
+                .AddQuery(context.From("work").Select(t => t.GetInt32("Value")))
+                .Raw("DROP TABLE IF EXISTS work")
+                .AcrossBuckets([new("3")]);
+            var act = () => batch.Execute();
 
             FluentActions.Invoking(act).Should().Throw<UnauthorizedAccessException>()
                 .WithMessage("*Entity access denied*");

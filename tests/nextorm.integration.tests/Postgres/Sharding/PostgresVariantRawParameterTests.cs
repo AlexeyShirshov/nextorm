@@ -6,9 +6,9 @@ using Npgsql;
 namespace NextORM.Integration.Tests;
 
 /// <summary>
-/// Issue #649: a parameterized <see cref="VariantTemporaryBatch.Raw(string, IReadOnlyList{ProcedureParameter})"/>
-/// step runs between <c>Create</c> and <c>Read</c> in a PostgreSQL variant batch, binding each
-/// variant's own value by name in the one native batch.
+/// A parameterized <see cref="BatchBuilder.Raw(string, IReadOnlyList{ProcedureParameter})"/>
+/// step runs between the temp-table creation and its read in a scoped batch, binding the
+/// declared value by name in the one native batch for every variant.
 /// </summary>
 public sealed class PostgresVariantRawParameterTests
 {
@@ -27,28 +27,20 @@ public sealed class PostgresVariantRawParameterTests
             """;
         setup.ExecuteNonQuery();
         using var context = new PostgresDataContext(connection, new DataContextBuilder().UseQuotedIdentifiers(true));
-        const string table = "work";
-        var declarations = 0;
 
-        var result = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-        {
-            declarations++;
-            var seed = batch.Variant.Key == "3" ? 303 : 505;
-            batch.Create(table, batch.From<Raw649Seed>().Where(row => row.Value == seed).Select(row => row));
-            // Disjoint names per variant: both variants share one physical batch (one connection),
-            // so each configure call binds its own name with its own variant's value.
-            var name = "p" + batch.Variant.Key;
-            batch.Raw($"INSERT INTO \"Raw649Audit\" (\"Value\") VALUES (@{name})", [new ProcedureParameter(name, seed + 10)]);
-            batch.Read<Raw649Seed, int>(table, row => row.Value);
-            batch.Drop(table);
-        });
+        var result = context.CreateBatchBuilder()
+            .CreateTempTable("work", context.From<Raw649Seed>().Select(row => row))
+            .Raw("INSERT INTO \"Raw649Audit\" (\"Value\") VALUES (@p)", [new ProcedureParameter("p", 42)])
+            .AddQuery(context.From("work").Select(t => t.GetInt32("Value")))
+            .Raw("DROP TABLE IF EXISTS \"work\"")
+            .AcrossBuckets([new("3"), new("5")])
+            .Execute();
 
-        declarations.Should().Be(2);
-        result.Read<int>().Should().Equal(303);
-        result.Read<int>().Should().Equal(505);
+        result.Read<int>().Should().Equal(303, 505);
+        result.Read<int>().Should().Equal(303, 505);
         connection.ProcessID.Should().Be(process);
         setup.CommandText = """SELECT string_agg("Value"::text, ',') FROM "Raw649Audit" """;
-        setup.ExecuteScalar().Should().Be("313,515");
+        setup.ExecuteScalar().Should().Be("42,42");
     }
 
     private sealed class Raw649Seed

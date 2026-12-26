@@ -33,21 +33,19 @@ public sealed class SqlServerVariantVariableTests(ITestOutputHelper output)
         connection.StatisticsEnabled = true;
         connection.ResetStatistics();
         const string raw = "INSERT INTO #variant_audit VALUES (@@SPID)";
-        var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-        {
-            var seed = batch.Variant.Key == "3" ? 303 : 505;
-            var variables = SqlServerVariantVariables.For(batch);
-            variables.DeclareInt("value", seed);
-            variables.DeclareIntTable("rows");
-            variables.InsertInt("rows", "value");
-            // Read the initial value as well as the modified value to detect a missed insert.
-            variables.ReadIntTable("rows");
-            batch.Raw(raw);
-            variables.SetInt("value", seed + 10);
-            variables.UpdateIntTable("rows", "value");
-            variables.ReadInt("value");
-            variables.ReadIntTable("rows");
-        });
+        var batch = context.CreateBatchBuilder();
+        var variables = SqlServerVariantVariables.For(batch);
+        variables.DeclareInt("value", 303);
+        variables.DeclareIntTable("rows");
+        variables.InsertInt("rows", "value");
+        // Read the initial value as well as the modified value to detect a missed insert.
+        variables.ReadIntTable("rows");
+        batch.Raw(raw);
+        variables.SetInt("value", 313);
+        variables.UpdateIntTable("rows", "value");
+        variables.ReadInt("value");
+        variables.ReadIntTable("rows");
+        var results = batch.AcrossBuckets([new("3"), new("5")]).Execute();
         var trips = (long)connection.RetrieveStatistics()["ServerRoundtrips"]!;
         var sql = observer.Commands.Should().ContainSingle().Which;
         trips.Should().Be(1);
@@ -59,7 +57,7 @@ public sealed class SqlServerVariantVariableTests(ITestOutputHelper output)
             statements[index].Should().Be(raw);
             statements[index + 1].Should().StartWith("SET ");
         }
-        foreach (var value in new[] { 303, 313, 313, 505, 515, 515 })
+        foreach (var value in new[] { 303, 313, 313, 303, 313, 313 })
             results.Read<int>().Should().Equal(value);
 
         setup.CommandText = "SELECT SessionId FROM #variant_audit";

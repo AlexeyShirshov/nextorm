@@ -74,3 +74,18 @@ NextORM.Core.ISqlDialect.VectorSearchUnsupportedReason.get -> string?
 virtual NextORM.Core.SqlDialectBase.VectorSearchUnsupportedReason.get -> string?
 NextORM.Core.BatchBuilder.Merge<TEntity>(NextORM.Core.MergeBuilder<TEntity>! merge) -> NextORM.Core.BatchBuilder!
 NextORM.Core.BatchBuilder.Merge<TEntity>(System.Func<NextORM.Core.MergeBuilder<TEntity>!, NextORM.Core.MergeBuilder<TEntity>!>! configure) -> NextORM.Core.BatchBuilder!
+*REMOVED*NextORM.Core.DataContext.ExecuteVariantBatch(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants, System.Action<NextORM.Core.VariantTemporaryBatch!>! configure) -> NextORM.Core.BatchResult!
+*REMOVED*NextORM.Core.VariantTemporaryBatch
+*REMOVED*NextORM.Core.VariantTemporaryBatch.AddQuery<TResult>(NextORM.Core.QueryCommand<TResult>! query) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Create<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.CreateView<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Drop(string! logicalName) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.From<TEntity>() -> NextORM.Core.EntityBuilder<TEntity>!
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Raw(string! sql) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Raw(string! sql, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Read<TEntity, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.ReadNested<TEntity, TIntermediate, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TIntermediate>!>! innerProjection, System.Linq.Expressions.Expression<System.Func<TIntermediate, TResult>!>! outerProjection) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Update<TEntity, TValue>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, TValue value, System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>! predicate) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Variant.get -> NextORM.Core.MappingVariant
+NextORM.Core.BatchBuilder.AcrossBuckets(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchBuilder.AsAsyncEnumerable(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<NextORM.Core.BatchResult!>!

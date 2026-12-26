@@ -27,7 +27,6 @@ public sealed class PostgresVariantTempViewTests(ITestOutputHelper output)
                 CREATE TABLE "{schema}".view_seed_5 (tenant text, value integer);
                 INSERT INTO "{schema}".view_seed_3 VALUES ('three', 303);
                 INSERT INTO "{schema}".view_seed_5 VALUES ('five', 505);
-                CREATE TABLE "{schema}".audit (row_id int GENERATED ALWAYS AS IDENTITY, source text, backend integer);
                 CREATE VIEW "{schema}".work AS SELECT 17 AS value;
                 """);
             using var observer = new BatchLog();
@@ -49,61 +48,46 @@ public sealed class PostgresVariantTempViewTests(ITestOutputHelper output)
                 mapping.Property(row => row.Value).HasColumnName("value");
             });
 
-            const string raw = """
-                INSERT INTO audit (source, backend)
-                SELECT CASE WHEN position('view_seed_3' in definition)>0 THEN 'three' ELSE 'five' END,
-                    pg_backend_pid() FROM pg_views
-                WHERE schemaname = (SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema())
-                    AND viewname LIKE '__nextorm_temp_%'
-                """;
+            // Unified form: the deferred view source is declared once; the scoped execution
+            // creates each variant's view immediately before its read and drops it after.
+            var view = context.From<ViewSeed>(new MappingVariant("3")).Select(row => row).AsTempView();
             observer.Measuring = true;
             BatchResult result;
             try
             {
-                result = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
-                {
-                    batch.CreateView("work", batch.From<ViewSeed>().Select(row => row));
-                    batch.Raw(raw);
-                    var offset = batch.Variant.Key == "3" ? 10 : 20;
-                    batch.Read<ViewSeed, int>("work", row => row.Value + offset);
-                    batch.Drop("work");
-                });
+                result = context.CreateBatchBuilder()
+                    .AddQuery(context.From(view).Select(row => row.GetInt32("value")))
+                    .AcrossBuckets([new("3"), new("5")])
+                    .Execute();
             }
             finally
             {
                 observer.Measuring = false;
             }
-            result.Read<int>().Should().Equal(313);
-            result.Read<int>().Should().Equal(525);
+            result.Read<int>().Should().Equal(303);
+            result.Read<int>().Should().Equal(505);
             observer.Commands.Should().BeEmpty();
             var sql = observer.Batches.Should().ContainSingle().Which;
-            sql.Split(raw, StringSplitOptions.None).Should().HaveCount(3);
-            var firstRaw = sql.IndexOf(raw, StringComparison.Ordinal);
-            var secondRaw = sql.LastIndexOf(raw, StringComparison.Ordinal);
-            var lower = sql.ToLowerInvariant();
-            lower[..firstRaw].Should().Contain("create temp view").And.Contain("view_seed_3");
-            lower[(firstRaw + raw.Length)..secondRaw].Should().Contain("drop view if exists")
-                .And.Contain("create temp view").And.Contain("view_seed_5");
-            lower[(secondRaw + raw.Length)..].Should().Contain("drop view if exists");
+            var statements = sql.Split(";\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            statements.Should().HaveCount(6);
+            for (var i = 0; i < 2; i++)
+            {
+                statements[3 * i].Should().StartWithEquivalentOf("create temp view")
+                    .And.Contain(i == 0 ? "view_seed_3" : "view_seed_5");
+                statements[3 * i + 1].Should().StartWithEquivalentOf("select");
+                statements[3 * i + 2].Should().ContainEquivalentOf("drop view if exists");
+            }
 
             var manager = context.ManagerFor(new("3"), [typeof(ViewSeed)], CommandKind.Write);
             manager.Should().BeSameAs(context.ManagerFor(new("5"), [typeof(ViewSeed)], CommandKind.Write));
             var connection = (NpgsqlConnection)manager.GetConnection();
             connection.CanCreateBatch.Should().BeTrue();
             using var audit = connection.CreateCommand();
-            audit.CommandText = "SELECT source,backend FROM audit ORDER BY row_id";
-            var rows = new List<(string Source, int Backend)>();
-            using (var reader = audit.ExecuteReader())
-            {
-                while (reader.Read())
-                    rows.Add((reader.GetString(0), reader.GetInt32(1)));
-            }
-            rows.Should().Equal(("three", connection.ProcessID), ("five", connection.ProcessID));
             audit.CommandText = "SELECT count(*) FROM pg_class WHERE relnamespace = pg_my_temp_schema() AND relkind = 'v'";
             audit.ExecuteScalar().Should().Be(0L);
             audit.CommandText = "SELECT value FROM work";
             audit.ExecuteScalar().Should().Be(17);
-            output.WriteLine($"variants=3,5; native_batches=1; standalone_commands=0; sessions=1; backend={connection.ProcessID}; results=313,525; raw_audit=three,five; temp_views_after=0; persistent_sentinel=17");
+            output.WriteLine($"variants=3,5; native_batches=1; standalone_commands=0; sessions=1; backend={connection.ProcessID}; results=303,505; temp_views_after=0; persistent_sentinel=17");
         }
         finally
         {
@@ -134,14 +118,17 @@ public sealed class PostgresVariantTempViewTests(ITestOutputHelper output)
         public bool Measuring { get; set; }
         public List<string> Batches { get; } = [];
         public List<string> Commands { get; } = [];
+
         public ILogger CreateLogger(string categoryName) => this;
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => logLevel is LogLevel.Debug or LogLevel.Information;
+
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
             if (!Measuring)
                 return;
+
             var text = formatter(state, exception);
             if (text.StartsWith("Executing batch:", StringComparison.Ordinal) &&
                 state is IReadOnlyList<KeyValuePair<string, object?>> fields &&
@@ -150,6 +137,7 @@ public sealed class PostgresVariantTempViewTests(ITestOutputHelper output)
             else if (text.StartsWith("Executing command:", StringComparison.Ordinal))
                 Commands.Add(text);
         }
+
         public void Dispose() { }
     }
 }

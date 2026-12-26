@@ -255,20 +255,20 @@ public sealed class FromExpression
      internal object? RecursiveOwner { get; init; }
 
      /// <summary>Copies every source slot and applies the given overrides, falling back to the source's own.</summary>
-     private FromExpression(FromExpression source, string? tableName, string? schema, string? database, string? server, string? tableExpression, EntityBinding? sourceBinding = null)
+     private FromExpression(FromExpression source, string? tableName, string? schema, string? database, string? server, string? tableExpression, EntityBinding? sourceBinding = null, ITemporarySource? temporarySource = null, string? table = null, QueryCommand? subQuery = null, PivotExpression? pivot = null)
      {
-           Table = source.Table;
+           Table = table ?? source.Table;
            Schema = source.Schema;
            AttributeSchema = source.AttributeSchema;
           IsAutoMapped = source.IsAutoMapped;
           SourceIsInterface = source.SourceIsInterface;
-          SubQuery = source.SubQuery;
-          TemporarySource = source.TemporarySource;
+          SubQuery = subQuery ?? source.SubQuery;
+          TemporarySource = temporarySource ?? source.TemporarySource;
           SourceType = source.SourceType;
           ColumnShape = source.ColumnShape;
           HasColumnShape = source.HasColumnShape;
           TableFunction = source.TableFunction;
-          Pivot = source.Pivot;
+          Pivot = pivot ?? source.Pivot;
           LinqSource = source.LinqSource;
           RawSqlSource = source.RawSqlSource;
           XmlNodes = source.XmlNodes;
@@ -338,6 +338,29 @@ public sealed class FromExpression
      /// </summary>
      internal FromExpression WithSourceLock(LockClause @lock)
           => new(this, null, null, null, null, null) { SourceLock = @lock };
+
+     internal FromExpression WithTemporarySource(ITemporarySource temporarySource)
+          => new(this, null, null, null, null, null, temporarySource: temporarySource, table: temporarySource.Name);
+
+     internal FromExpression WithPhysicalTable(string table)
+          => new(this, null, null, null, null, null, table: table);
+
+     internal FromExpression WithRawSqlSource(RawSqlSourceExpression raw)
+          => new(this, raw, TableFunction, Pivot, XmlNodes);
+
+     internal FromExpression CloneForVariantExecution(Func<QueryCommand, QueryCommand> cloneQuery)
+     {
+          var result = this;
+          if (Pivot is not null)
+          {
+               var inner = Pivot.Inner?.CloneForVariantExecution(cloneQuery);
+               if (!ReferenceEquals(inner, Pivot.Inner))
+                    result = new(result, null, null, null, null, null, pivot: Pivot.WithInner(inner!));
+          }
+          if (SubQuery is not null)
+               result = new(result, null, null, null, null, null, subQuery: cloneQuery(SubQuery));
+          return result;
+     }
 
      // public override int GetHashCode()
      // {

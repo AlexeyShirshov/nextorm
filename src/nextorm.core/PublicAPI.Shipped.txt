@@ -1395,7 +1395,6 @@ NextORM.Core.DataContext.ExecuteRawAsync(string! sql, System.Collections.Generic
 NextORM.Core.DataContext.ExecuteRawAsync(string! sql, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> System.Threading.Tasks.Task<NextORM.Core.ProcedureResult!>!
 NextORM.Core.DataContext.ExecuteScalar<TResult>(NextORM.Core.IPreparedQueryCommand<TResult>! preparedQueryCommand, System.ReadOnlySpan<object?> params, bool throwIfNull) -> TResult?
 NextORM.Core.DataContext.ExecuteScalar<TResult>(NextORM.Core.IPreparedQueryCommand<TResult>! preparedQueryCommand, object![]? params, bool throwIfNull, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResult?>!
-NextORM.Core.DataContext.ExecuteVariantBatch(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants, System.Action<NextORM.Core.VariantTemporaryBatch!>! configure) -> NextORM.Core.BatchResult!
 NextORM.Core.DataContext.FillInsertValuesFromQueryFilters.get -> bool
 NextORM.Core.DataContext.FillInsertValuesFromQueryFilters.set -> void
 NextORM.Core.DataContext.First<TResult>(NextORM.Core.IPreparedQueryCommand<TResult>! preparedQueryCommand, System.ReadOnlySpan<object?> params) -> TResult
@@ -6129,18 +6128,6 @@ NextORM.Core.ValueConverter<TModel, TProvider>.ValueConverter() -> void
 NextORM.Core.ValueConverterAttribute
 NextORM.Core.ValueConverterAttribute.ConverterType.get -> System.Type!
 NextORM.Core.ValueConverterAttribute.ValueConverterAttribute(System.Type! converterType) -> void
-NextORM.Core.VariantTemporaryBatch
-NextORM.Core.VariantTemporaryBatch.AddQuery<TResult>(NextORM.Core.QueryCommand<TResult>! query) -> void
-NextORM.Core.VariantTemporaryBatch.Create<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
-NextORM.Core.VariantTemporaryBatch.CreateView<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
-NextORM.Core.VariantTemporaryBatch.Drop(string! logicalName) -> void
-NextORM.Core.VariantTemporaryBatch.From<TEntity>() -> NextORM.Core.EntityBuilder<TEntity>!
-NextORM.Core.VariantTemporaryBatch.Raw(string! sql) -> void
-NextORM.Core.VariantTemporaryBatch.Raw(string! sql, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> void
-NextORM.Core.VariantTemporaryBatch.Read<TEntity, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection) -> void
-NextORM.Core.VariantTemporaryBatch.ReadNested<TEntity, TIntermediate, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TIntermediate>!>! innerProjection, System.Linq.Expressions.Expression<System.Func<TIntermediate, TResult>!>! outerProjection) -> void
-NextORM.Core.VariantTemporaryBatch.Update<TEntity, TValue>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, TValue value, System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>! predicate) -> void
-NextORM.Core.VariantTemporaryBatch.Variant.get -> NextORM.Core.MappingVariant
 NextORM.Core.Vector
 NextORM.Core.Vector.Dimensions.get -> int
 NextORM.Core.Vector.Equals(NextORM.Core.Vector? other) -> bool

@@ -261,5 +261,4 @@ static NextORM.SqlServer.SqlServerSpatialFunctions.Intersects(this NextORM.SqlSe
 static NextORM.SqlServer.SqlServerSpatialFunctions.Intersects(this NextORM.SqlServer.SqlServerGeometry? left, NextORM.SqlServer.SqlServerGeometry? right) -> bool?
 static NextORM.SqlServer.SqlServerSpatialFunctions.Within(this NextORM.SqlServer.SqlServerGeography? left, NextORM.SqlServer.SqlServerGeography? right) -> bool?
 static NextORM.SqlServer.SqlServerSpatialFunctions.Within(this NextORM.SqlServer.SqlServerGeometry? left, NextORM.SqlServer.SqlServerGeometry? right) -> bool?
-static NextORM.SqlServer.SqlServerVariantVariables.For(NextORM.Core.VariantTemporaryBatch! batch) -> NextORM.SqlServer.SqlServerVariantVariables!
 static readonly NextORM.SqlServer.SqlServerDialect.Instance -> NextORM.SqlServer.SqlServerDialect!

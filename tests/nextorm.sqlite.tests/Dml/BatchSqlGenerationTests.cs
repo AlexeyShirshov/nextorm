@@ -212,22 +212,24 @@ public class BatchSqlGenerationTests
     }
 
     [Fact]
-    public void Batch_RawAfterResultQuery_ShouldThrow()
+    public void Batch_RawAfterResultQuery_ShouldRenderInSequence()
     {
         using var ctx = SqliteTestContext.Create();
 
+        // Issue #655: Raw may appear anywhere in the step sequence; only the single-result
+        // Query() terminal closes the batch to further statements.
         var afterQuery = ctx.CreateBatchBuilder();
         afterQuery.Query(ctx.From<ISimpleEntity>().Select(x => new { x.Id }));
         var actAfterQuery = () => afterQuery.Raw("drop table if exists archive");
 
         actAfterQuery.Should().Throw<InvalidOperationException>();
 
-        var afterAddQuery = ctx.CreateBatchBuilder();
-        afterAddQuery.AddQuery(ctx.From<ISimpleEntity>().Select(x => new { x.Id }));
-        var actAfterAddQuery = () => afterAddQuery.Raw("drop table if exists archive");
-
-        actAfterAddQuery.Should().Throw<InvalidOperationException>();
+        var afterAddQuery = ctx.CreateBatchBuilder()
+            .AddQuery(ctx.From<ISimpleEntity>().Select(x => new { x.Id }))
+            .Raw("drop table if exists archive");
+        afterAddQuery.ToSql().Should().Contain("drop table if exists archive");
     }
+
 
     [Fact]
     public void Batch_RawOnly_ShouldThrow()
