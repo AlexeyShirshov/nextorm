@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Driver-free surface proof (issue #461, S-461-DIALECT-REUSE): this project references only
+    the PostgreSQL SQL dialect package (nextorm.postgres.sql, transitively nextorm.core), so a
+    green run here proves the parameterized-SELECT surface needs no Npgsql directly or
+    transitively. Do not add provider (nextorm.postgres) references to this project.
+  -->
+  <ItemGroup>
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <ProjectReference Include="../../src/nextorm.postgres.sql/nextorm.postgres.sql.csproj" />
+  </ItemGroup>
+
+</Project>

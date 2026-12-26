@@ -437,7 +437,9 @@ internal static class SqlStringLiteralPolicies
         {
             ("nextorm.sqlite", "NextORM.Sqlite.SqliteDialect") => SqlStringLiteralPolicy.Sqlite,
             ("nextorm.sqlserver", "NextORM.SqlServer.SqlServerDialect") => SqlStringLiteralPolicy.SqlServer,
-            ("nextorm.postgres", "NextORM.Postgres.PostgresDialect") => SqlStringLiteralPolicy.Postgres,
+            // The PostgreSQL dialect lives in the driver-free nextorm.postgres.sql assembly
+            // (issue #461); its identity for this exact-type mapping moved with it.
+            ("nextorm.postgres.sql", "NextORM.Postgres.PostgresDialect") => SqlStringLiteralPolicy.Postgres,
             ("nextorm.mysql", "NextORM.MySql.MySqlDialect") => SqlStringLiteralPolicy.MySql,
             // MariaDB reuses the MySQL literal policy (see the plan's provider policy table) and its
             // dialect is sealed, so the exact-type mapping is stable.

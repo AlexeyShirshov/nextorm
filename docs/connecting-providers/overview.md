@@ -68,6 +68,7 @@ support matrix.
 | Direct libSQL connections or synchronized Turso replicas | [`nextorm.libsql`](libsql.md) |
 | Microsoft SQL Server or Azure SQL | [`nextorm.sqlserver`](sqlserver.md) |
 | PostgreSQL | [`nextorm.postgres`](postgres.md) |
+| Embedded PostgreSQL in your process, without Npgsql or a server | [`nextorm.pginline`](pginline.md) |
 | MySQL | [`nextorm.mysql`](mysql.md) |
 | MariaDB | [`nextorm.mariadb`](mariadb.md) |
 | ClickHouse | [`nextorm.clickhouse`](clickhouse.md) |
@@ -76,6 +77,8 @@ support matrix.
 | Read a local CSV file or XLSX worksheet | [`nextorm.file`](file.md) |
 | Read from an OData v4 service | [`nextorm.odata`](odata.md) |
 | In-memory queries and tests without a database | [`nextorm`](in-memory.md) |
+
+`nextorm.pginline` does not appear in the support matrix below: it executes a limited set of PostgreSQL shapes on an embedded engine. See [PgInline](pginline.md) for the supported shapes and limitations.
 
 For optional packages, see [`nextorm.entityframeworkcore`](../advanced/integration-efcore.md)
 for EF Core integration and [`nextorm.extensions`](../advanced/extensions-package.md) for extra query operators.
@@ -310,6 +313,7 @@ Follow a code for the feature description and provider support.
 - [libSQL](libsql.md)
 - [SQL Server](sqlserver.md)
 - [PostgreSQL](postgres.md)
+- [PgInline](pginline.md)
 - [MySQL](mysql.md)
 - [MariaDB](mariadb.md)
 - [ClickHouse](clickhouse.md)

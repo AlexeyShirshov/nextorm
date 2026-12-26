@@ -52,6 +52,24 @@ public sealed class DeleteReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     /// <summary>Builds the <c>DELETE ... RETURNING</c> command that becomes the body of a data-modifying CTE.</summary>
     internal MutationCommand BuildMutationCommand() => BuildCommand();
 
+    /// <summary>The returned projection, in result-set order; used by out-of-ADO.NET executors to materialise the returned rows.</summary>
+    internal SelectExpression[] ReturningSelectList => _selectList;
+
+    /// <summary>Whether the projection is a single scalar column; used by out-of-ADO.NET executors to materialise the returned rows.</summary>
+    internal bool ReturningOneColumn => _oneColumn;
+
+    /// <summary>Whether the builder writes rows into an <c>OUTPUT … INTO</c> target as well; refused by out-of-ADO.NET executors outside their slice.</summary>
+    internal bool HasOutputInto => _outputIntoTable is not null;
+
+    /// <summary>Whether the delete carries an explicit <c>Where(...)</c> predicate; used by out-of-ADO.NET executors that refuse an unbounded delete in their slice.</summary>
+    internal bool HasExplicitPredicate => _delete.HasExplicitPredicate;
+
+    /// <summary>Whether the delete is a full-table <c>All()</c> delete; used by out-of-ADO.NET executors that refuse it in their slice.</summary>
+    internal bool IsAll => _delete.IsAll;
+
+    /// <summary>Whether the delete is bounded by <c>Limit(...)</c> or ordering; used by out-of-ADO.NET executors that refuse it in their slice.</summary>
+    internal bool HasBoundedDelete => _delete.HasBoundedDelete;
+
     /// <summary>Executes the delete and returns the single removed row.</summary>
     /// <returns>The materialized row.</returns>
     /// <exception cref="InvalidOperationException">The delete removed no row, or more than one; use <see cref="ToList"/>.</exception>

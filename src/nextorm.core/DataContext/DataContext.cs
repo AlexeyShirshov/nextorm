@@ -836,6 +836,51 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     // LogParams and the three GetDbCommand overloads live in QueryExecutor (the execution axis).
 
     /// <summary>
+    /// Plans <paramref name="queryCommand"/> into the neutral (ADO-free) representation —
+    /// SQL text plus parameter descriptors — without creating any ADO.NET command object.
+    /// Internal seam for providers that execute outside ADO.NET; see
+    /// <see cref="QueryPlanner.PrepareNeutralQuery"/>.
+    /// </summary>
+    /// <param name="queryCommand">The command to plan.</param>
+    /// <param name="cancellationToken">Token used to cancel preparation.</param>
+    /// <returns>The neutral planning result.</returns>
+    internal NeutralPreparedQuery PrepareNeutralQuery(QueryCommand queryCommand, CancellationToken cancellationToken)
+        => _planner.PrepareNeutralQuery(queryCommand, cancellationToken);
+
+    /// <summary>
+    /// Plans <paramref name="queryCommand"/> into its SQL text and parameter descriptors without
+    /// creating any ADO.NET command object and without connecting: the statement is rendered per
+    /// call through the context's dialect, no plan-cache entry is read or written, and shapes the
+    /// neutral planner cannot represent (caller-owned raw SQL, temporary sources, data-modifying
+    /// or deferred-bulk CTEs, JSON document mode) are refused with
+    /// <see cref="NotSupportedException"/> instead of being approximated.
+    /// </summary>
+    /// <param name="queryCommand">The command to plan.</param>
+    /// <param name="cancellationToken">Token used to cancel preparation.</param>
+    /// <returns>The rendered SQL text and parameter descriptors.</returns>
+    /// <exception cref="NotSupportedException">The command shape is outside the neutral planning surface.</exception>
+    public PreparedSqlQuery PrepareSqlQuery(QueryCommand queryCommand, CancellationToken cancellationToken)
+    {
+        var neutral = PrepareNeutralQuery(queryCommand, cancellationToken);
+        return new PreparedSqlQuery(neutral.Sql, neutral.Parameters);
+    }
+
+    /// <summary>
+    /// Renders <paramref name="command"/> into the neutral (ADO-free) representation — SQL text
+    /// plus parameter descriptors — without creating any ADO.NET command object. Internal seam
+    /// for providers that execute mutations outside ADO.NET; the render is the same
+    /// <c>BuildMutationSql</c> funnel the ordinary mutation path uses, per call.
+    /// </summary>
+    /// <param name="command">The mutation command to render.</param>
+    /// <returns>The neutral planning result.</returns>
+    internal NeutralPreparedMutation PrepareNeutralMutation(MutationCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var (sql, parameters) = BuildMutationSql(command);
+        return new NeutralPreparedMutation(sql, parameters);
+    }
+
+    /// <summary>
     /// Prepares <paramref name="queryCommand"/> against the current dialect, optionally building a
     /// streaming enumerator and storing the plan in the cache. When <paramref name="storeInCache"/> is
     /// set, later calls can reuse the cached plan with separate parameter values for each invocation.

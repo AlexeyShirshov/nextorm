@@ -86,6 +86,15 @@ public sealed class DeleteBuilder<TEntity>
     /// <summary>The context the delete executes on; used by <see cref="DeleteReturningBuilder{TEntity, TResult}"/>.</summary>
     internal IDataContext DataContext => _dataContext;
 
+    /// <summary>Whether the caller supplied an explicit <c>Where(...)</c> predicate; used by out-of-ADO.NET executors (for example PgInline) that refuse an unbounded delete in their slice.</summary>
+    internal bool HasExplicitPredicate => _hasPredicate;
+
+    /// <summary>Whether the caller asked for a full-table delete with <c>All()</c>; used by out-of-ADO.NET executors that refuse it in their slice.</summary>
+    internal bool IsAll => _all;
+
+    /// <summary>Whether the delete is bounded by <c>Limit(...)</c> or ordering; used by out-of-ADO.NET executors that refuse a bounded delete in their slice.</summary>
+    internal bool HasBoundedDelete => _limit is not null || _ordered;
+
     /// <summary>
     /// Restricts the delete to the rows satisfying <paramref name="predicate"/>. The predicate is
     /// translated by the same expression pipeline as a <c>SELECT</c> <c>WHERE</c>; captured variables

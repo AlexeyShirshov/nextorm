@@ -775,3 +775,30 @@ var query = context.From<SomeRow>().Select(_ => new
 ## Rejecting SQL NULL (PostgreSQL 19+)
 
 In a query on a context configured for PostgreSQL 19+, use `SqlFunctions.Postgres.error_on_null(row.Amount)` to return a typed operand unchanged or raise PostgreSQL error `22004` if it is SQL NULL. Use an operand with a known PostgreSQL type, such as a typed column: an untyped NULL cannot resolve the polymorphic server signature. The function checks the operand itself, not individual fields within a composite value.
+
+## Forming PostgreSQL SQL without a driver (`nextorm.postgres.sql`)
+
+The PostgreSQL dialect (`PostgresDialect`, the pgvector value types `PgVector`/`PgHalfVector`/`PgSparseVector`/`PgBit`, and the range type names) also ships in `nextorm.postgres.sql`, an Npgsql-free package over `nextorm.core` only. `nextorm.postgres` depends on it, so existing consumers keep the same types and behavior unchanged; the package split only removes the driver from the dependency graph of whoever needs just the SQL. Its `PostgresSqlDataContext` is planning-only: it renders parameterized PostgreSQL statements and never connects.
+
+```csharp
+using var ctx = new PostgresSqlDataContext(new DataContextBuilder().UsePostgresSql());
+
+var prepared = ctx.PrepareSqlQuery(
+    ctx.From<Item>().Where(x => x.Id == 42 && x.Name == "alpha"),
+    CancellationToken.None);
+
+// prepared.Sql        -> parameterized PostgreSQL SELECT text (@name placeholders)
+// prepared.Parameters -> parameter descriptors (name + CLR value) in placeholder order
+```
+
+`PrepareSqlQuery` (on every database context, core API) renders through the context dialect without creating any ADO.NET command or parameter object and without storing anything in the shared plan cache; shapes the neutral planner cannot represent — caller-owned raw SQL, temporary sources, data-modifying or deferred-bulk CTEs, JSON document mode — are refused with `NotSupportedException` instead of being approximated. The planning-only context likewise refuses to connect or create an ADO.NET parameter, loudly and before any I/O: execution against a server stays with `PostgresDataContext` from `nextorm.postgres`. Pass a server version (`UsePostgresSql(builder, version)` or the context constructor) so version-gated SQL forms render only for engines that support them. The dialect's driver-flavored capability flags (Npgsql batching, streaming LOB accessors, stored-procedure mapping) describe the connected provider and are not execution-mode promises of this SQL-only package.
+
+## Embedded PostgreSQL with PgInline
+
+Install `nextorm.pginline` instead of `nextorm.postgres` and configure the context with
+`UsePgInline(dataDirectory)`, exactly like `UseSqlite(filepath)`: the context runs parameterized
+Nextorm queries, inserts, updates and deletes (with or without `RETURNING`) and context
+transactions on the embedded PostgreSQL engine in your own process, with no Npgsql connection.
+Multiple contexts for one directory share the one engine; results are buffered by the engine.
+For configuration, transactions, ownership, and limitations, see the
+[PgInline provider](pginline.md).

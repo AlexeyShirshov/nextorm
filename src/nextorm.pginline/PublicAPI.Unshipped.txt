@@ -1,0 +1,9 @@
+#nullable enable
+NextORM.Postgres.PgInlineDataContext
+NextORM.Postgres.PgInlineDataContext.PgInlineDataContext(string! dataDirectory, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+override NextORM.Postgres.PgInlineDataContext.CreateDbConnection(string? connectionString) -> System.Data.Common.DbConnection!
+override NextORM.Postgres.PgInlineDataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
+override NextORM.Postgres.PgInlineDataContext.Dialect.get -> NextORM.Core.ISqlDialect!
+override NextORM.Postgres.PgInlineDataContext.Dispose(bool disposing) -> void
+NextORM.Postgres.PgInlineDataContextOptionsBuilderExtensions
+static NextORM.Postgres.PgInlineDataContextOptionsBuilderExtensions.UsePgInline(this NextORM.Core.DataContextBuilder! builder, string! dataDirectory) -> NextORM.Core.DataContextBuilder!

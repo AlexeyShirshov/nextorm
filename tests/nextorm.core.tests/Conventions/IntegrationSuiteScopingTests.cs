@@ -53,6 +53,9 @@ public sealed class IntegrationSuiteScopingTests
         // Likewise an explicit libSQL context: the libSQL classes own a sqld fixture
         // (NEXTORM_LIBSQL_DIRECT) with no ITestProvider container suite, so the context is evidence.
         "LibSqlDataContext",
+        // The embedded PgInline context is likewise a real (in-process) PostgreSQL database.
+        "PgInlineDataContext",
+        "PgInlineDataContextOptionsBuilderExtensions",
     };
 
     private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Latest);

@@ -68,6 +68,7 @@ using IDataSession valkey = new DataContextBuilder()
 | Прямое подключение к libSQL или синхронизируемые реплики Turso | [`nextorm.libsql`](libsql.md) |
 | Microsoft SQL Server или Azure SQL | [`nextorm.sqlserver`](sqlserver.md) |
 | PostgreSQL | [`nextorm.postgres`](postgres.md) |
+| Встроенный PostgreSQL в вашем процессе, без Npgsql и сервера | [`nextorm.pginline`](pginline.md) |
 | MySQL | [`nextorm.mysql`](mysql.md) |
 | MariaDB | [`nextorm.mariadb`](mariadb.md) |
 | ClickHouse | [`nextorm.clickhouse`](clickhouse.md) |
@@ -76,6 +77,8 @@ using IDataSession valkey = new DataContextBuilder()
 | Чтение локального CSV или листа XLSX | [`nextorm.file`](file.md) |
 | Чтение из сервиса OData v4 | [`nextorm.odata`](odata.md) |
 | Запросы в памяти и тесты без базы данных | [`nextorm`](in-memory.md) |
+
+`nextorm.pginline` отсутствует в матрице поддержки ниже: он выполняет ограниченный набор форм PostgreSQL на встроенном движке. Поддерживаемые формы и ограничения см. на странице [PgInline](pginline.md).
 
 Дополнительные пакеты: [`nextorm.entityframeworkcore`](../advanced/integration-efcore.md)
 для интеграции с EF Core и [`nextorm.extensions`](../advanced/extensions-package.md) для дополнительных операторов запросов.
@@ -310,6 +313,7 @@ public class SqliteDataContext : DataContext
 - [libSQL](libsql.md)
 - [SQL Server](sqlserver.md)
 - [PostgreSQL](postgres.md)
+- [PgInline](pginline.md)
 - [MySQL](mysql.md)
 - [MariaDB](mariadb.md)
 - [ClickHouse](clickhouse.md)
