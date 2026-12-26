@@ -1,6 +1,6 @@
 # Executing statements in one batch
 
-> A physical batch sends several statements to the database as **one round trip on one server session**. Build an ordinary single-session batch with [`BatchExtensions.CreateBatchBuilder`](xref:NextORM.Core.BatchExtensions). With `AcrossBuckets(variants)` on the builder, one declaration sends one physical batch per connection group, so the call can span more than one session.
+> A physical SQL batch submits several statements through one driver call on one server session. The number of network round trips depends on the provider. Build a single-session batch with [`BatchExtensions.CreateBatchBuilder`](xref:NextORM.Core.BatchExtensions). With `AcrossBuckets(variants)`, one declaration submits one physical batch per connection group.
 
 **Prerequisites:** [Materializing a query into a table](20-create-table-as.md) · [Transactions](23-transactions.md) · [Provider overview](../connecting-providers/overview.md)
 
@@ -8,7 +8,7 @@
 
 Sending each statement as a separate command costs a round trip. With a connection-level pooler such as PgBouncer in `transaction` mode, the next query can also land on a different backend. If one statement prepares data for another, or a later query must see a mutation, separate commands can break that dependency.
 
-Keeping a client connection open does not by itself pin a server session. An explicit transaction does: PgBouncer pins a backend for the full `BEGIN … COMMIT`, which makes a transaction the right choice when several queries must read the table. If you only need to run statements in sequence and read the result, a **batch** keeps them on one session in one round trip without opening a transaction. The statements travel together, so each can see the preceding statement’s result.
+With PgBouncer in transaction mode, keeping a client connection open doesn't pin a server session. An explicit transaction pins a backend from `BEGIN` to `COMMIT`. If all statements fit in one PostgreSQL batch, you can use the batch's implicit transaction instead; later statements can see the effects of earlier ones on the same backend.
 
 Choose a batch form based on the result you need:
 
@@ -91,7 +91,7 @@ select id, total
  from __nextorm_temp_xxxxxxxx
 ```
 
-`ToBatchSql()` renders the batch without executing it. Each terminal (`ToList`, `First`, `Single`, `Count`, `Any`, `ToAsyncEnumerable`, …) executes it. If a lazy source reads another lazy source, nextorm materialises the tables in dependency order before running the read. It re-renders the read command on every execution, so the command is not stored in the plan cache (batch plans are not cached) and captured variables become parameters as usual.
+`ToBatchSql()` renders the batch without executing it. Terminals such as `ToList`, `First`, `Count`, and `Any` execute it. If a lazy source reads another lazy source, NextORM materializes the tables in dependency order before running the read. NextORM renders the lazy-source read on each execution, outside the ordinary query plan cache, so it binds the current captured values.
 
 `AsTempTable` is available exactly where `CreateTempTable` is — PostgreSQL, SQLite, MySQL and MariaDB; SQL Server (use `CreateTable` with a `#`-prefixed name), ClickHouse and the in-memory context reject it when the query renders.
 
@@ -186,7 +186,7 @@ On PostgreSQL the batch travels as one native `NpgsqlBatch` in a single exchange
 * `CreateTempTable(name, source, options?)` and `CreateTable(name, source, options?)` add materialisations, in order, any number. Options can be passed as `CreateTableOptions` or as a `CreateTableOptionsBuilder` callback (`o => o.DropExisting()`); a persistent `CreateTable` with `DropExisting` prepends a `DROP TABLE IF EXISTS` so the step replaces an existing table.
 * `Insert(insert)`, `Update(update)`, `Delete(delete)`, `Truncate(truncate)` and `Merge(merge)` add a side-effecting DML statement, in order, any number. They take the same builders as `ctx.CreateInsertBuilder<T>()`, `ctx.CreateUpdateBuilder<T>()`, `ctx.CreateDeleteBuilder<T>()`, `ctx.CreateTruncateBuilder<T>()` and `ctx.CreateMergeBuilder<T>()`; the builder's terminal (`Insert()`, `Update()`, …, `Merge()`) is never called — the batch runs it. `Merge(merge)` is the non-returning upsert step above: a merge that returns rows (`Returning(...)`) still enters a batch only through the capture form below.
 * `OutputIntoTableVariable(mutation, "@t", definitions)` adds a **capture** step: one statement that declares a table variable and writes the mutation's returned rows into it (`DECLARE @t TABLE (...); <DML> OUTPUT ... INTO @t (...)`). Unlike the fluent `Returning(...).OutputIntoTableVariable(...)` on the mutation itself, this form appends no automatic read-back and produces no result set of its own: the captured rows are read by the batch's own queries through `FromOutput<TResult>`/`FromOutputTable`, so they can be filtered, joined or aggregated before the batch returns them. SQL Server only; a name that is unknown or captured twice on the batch is refused when the batch is composed.
-* `Raw(sql)` adds a verbatim, side-effecting SQL step, in order, any number: the text is emitted unchanged and no parameters are bound. The parameterized overload `Raw(sql, parameters)` keeps the text verbatim and binds the supplied input parameters by name. Both forms follow the same ordering rule as the other side-effecting steps — they must precede `Query`/`AddQuery` (see [Raw steps](#raw-steps)).
+* `Raw(sql)` adds a SQL step without rewriting the text or binding parameters. `Raw(sql, parameters)` binds input parameters by name. Both forms can follow `AddQuery(...)`; neither can follow the terminal `Query(...)`. See [Raw steps](#raw-steps).
 * `Query<TResult>(query)` adds the single result-bearing query and returns the terminal; it must be the last statement. A second `Query`, or any statement after `Query`, throws `InvalidOperationException`. To carry several result sets use `AddQuery<TResult>` and `Execute`/`ExecuteAsync` instead (see [Multiple result sets](#multiple-result-sets)).
 * Every statement must be built from the batch's own context; a statement bound to a different `IDataContext` is rejected with `ArgumentException`.
 
@@ -246,7 +246,7 @@ declare @t table (id bigint, status nvarchar(50)); update orders set status = @p
 
 The capture emits no automatic read-back and adds no result set: the declaration travels with the mutation, and the composed query is an ordinary batch query step, so the whole operation is still one round trip.
 
-The SQL blocks above are the PostgreSQL rendering. By default `ToSql()` prints the statements on one line separated by `; `; enable `DataContextBuilder.UseMultilineBatchSql()` to render each statement on its own line, as shown here. `UseMultilineBatchSql()` controls only the **separation between statements** — it is not a clause-layout switch: the newline before `FROM`/`JOIN` inside each statement is emitted unconditionally by the statement writer (see [Limitations](../advanced/limitations.md)). SQL Server renders the same pair differently — there is no `CREATE TEMPORARY TABLE ... AS SELECT` and `CreateTempTable` throws `NotSupportedException`, so a temporary target is created with `CreateTable` and a `#`-prefixed name:
+By default, `ToSql()` separates statements with `; `. Enable `DataContextBuilder.UseMultilineBatchSql()` to put a newline between statements as in the examples. The setting doesn't change formatting within a statement. To create an empty typed temporary table on SQL Server, use [`CreateTempTable<T>`](#read-procedure-results-through-a-typed-temporary-table). To materialize query results on SQL Server, use `CreateTable` with a `#`-prefixed name. NextORM generates `SELECT … INTO`:
 
 ```sql
 -- SQL Server
@@ -427,17 +427,21 @@ fails without replacing it.
 
 ## Raw steps
 
-In an ordinary batch built with `CreateBatchBuilder()`, put `Raw(sql)` and other side-effecting steps before the first result-bearing `Query` or `AddQuery`. Adding a `Raw` step after either query throws `InvalidOperationException`, and a batch of `Raw` steps alone is rejected. `Raw` runs verbatim in that batch's session: it doesn't rewrite placeholders. The parameterless `Raw(sql)` form binds no parameters and doesn't validate placeholder-like tokens in the text; pass only trusted SQL. For the ordering and session scope of `Raw` in the explicit variant mode, see [Run one declaration for several mapping variants](#run-one-declaration-for-several-mapping-variants).
+You can put either `Raw` overload before, between, or after `AddQuery(...)` calls, with or without `AcrossBuckets(...)`. For example, the batch runs `AddQuery → Raw → AddQuery → Execute` in declaration order. `Query(...)` ends the declaration, so calling `Raw` after it throws `InvalidOperationException`. The batch must contain at least one result query.
 
-The parameterized overload `Raw(sql, parameters)`, available on `BatchBuilder` (including batches scoped with `AcrossBuckets(...)`), binds values by name without rewriting the text. You write the named placeholders in the SQL (for example `@p` on SQL Server, PostgreSQL and SQLite — use the named form your provider's driver accepts) and pass each value separately as a `ProcedureParameter`. Name each descriptor in the form that binds its placeholder for your provider: on SQL Server and PostgreSQL one leading prefix character is stripped and names compare case-insensitively, so `p`, `@p` and `@P` are the same effective name there; on SQLite the written prefix and case are part of the binding — `@p`, `$p` and `@P` are distinct — so use an explicit name matching the placeholder form in the SQL text, because an unprefixed SQLite name does not select one prefixed form (it matches any of them):
+Use `Raw` for SQL that doesn't return a result set. `Raw(sql)` sends the text verbatim in the batch's session. It doesn't bind parameters or validate placeholder-like tokens; pass only trusted SQL. The [raw SQL policy](14-raw-sql.md) also applies to batch steps.
+
+The parameterized overload `Raw(sql, parameters)` binds input values by name. With `AcrossBuckets(...)`, NextORM gives the bindings and their placeholders distinct names for each variant, using the same input values for all variants. Write named placeholders in the form your provider accepts and pass each value separately as a `ProcedureParameter`. SQL Server and PostgreSQL ignore one leading prefix character and compare names case-insensitively, so `p`, `@p`, and `@P` are equivalent. On SQLite, `@p`, `$p`, and `@P` are distinct. Use an explicit name that matches the placeholder in your SQL; an unprefixed name can match any prefix:
 
 ```csharp
 .Raw("insert into #r (id) exec dbo.my_proc @p", [new ProcedureParameter("p", 2)])
 ```
 
-Binding follows the same `ExecuteRaw` rules as a standalone raw command for the provider: `DbType`, `Size` and `TypeName` are applied per provider (universal `TypeName` support is not promised). Positional placeholders (`$1`, `?`) are outside this binding contract, and `SqlFunctions.Parameter` is not a substitute in a `Raw` step. Only `Input` parameters are accepted — `Output`, `InputOutput` and `ReturnValue` are rejected before the batch is sent. Names must be unique within one physical batch: if two bindings share one effective name under the provider's binding rules (SQL Server and PostgreSQL normalize one leading prefix character away and compare case-insensitively; on SQLite a written prefix is part of the binding and comparison is case-sensitive, so explicit `@p`, `$p` and `@P` are distinct bindings while an unprefixed name matches any prefixed form of the same name) and at least one comes from a parameterized `Raw` step — a duplicate in one list, across steps, against a generated typed `b{i}_…` name, or across variants sharing one connection — the batch is rejected before any SQL is sent, with the conflicting name in the message. On SQLite, a generated typed name renders as `$b{i}_…`: a raw binding with that same `$` form — or with no prefix — collides with it, while a raw binding of the same bare name under a different explicit prefix (for example `@b{i}_…`) is distinct and binds beside it. Reusing one placeholder with its single binding is not a collision, and the same name in a different physical batch is fine. In a variant batch, variants that share a connection therefore use disjoint parameter names, and each `configure` call captures its own variant's values. A batch containing a raw step — with or without parameters — never uses or stores a cached executable, and raw parameter values never take part in a cache key.
+Binding follows the provider's `ExecuteRaw` rules for `DbType`, `Size`, and `TypeName`. Use named input parameters only: positional placeholders (`$1`, `?`), `SqlFunctions.Parameter`, and non-input directions aren't supported in `Raw`.
 
-`Raw` participates in `ToSql()`, and in the multi-result `AddQuery`/`Execute` form it is one of the side-effecting steps that precede the queries. For `INSERT … EXEC` with bound parameters, see [Read procedure results through a typed temporary table](#read-procedure-results-through-a-typed-temporary-table).
+After variant-specific renaming, a raw binding must have a unique effective name within its physical batch. NextORM rejects collisions within one parameter list, across steps, or with a generated typed binding before it sends SQL. On SQLite, a generated typed binding `$b{i}_…` collides with a raw binding of the same name with `$` or no prefix, but not with `@b{i}_…`. Repeating a placeholder with one binding is allowed, as is reusing the same name in a different physical batch. A batch with a `Raw` step doesn't use or store a cached executable, and raw parameter values don't take part in a cache key.
+
+On a batch without `AcrossBuckets(...)`, `ToSql()` includes `Raw` steps in declaration order. For `INSERT … EXEC` with bound parameters, see [Read procedure results through a typed temporary table](#read-procedure-results-through-a-typed-temporary-table).
 
 ## Multiple result sets
 
@@ -467,7 +471,7 @@ foreach (var set in result)
 }
 ```
 
-The two queries go to the database as **one** batch — one round trip, one server session:
+On PostgreSQL, the two queries go to the database together on one server session:
 
 ```sql
 -- PostgreSQL
@@ -479,7 +483,7 @@ select id, status
  where (status = @b1_status)
 ```
 
-`AddQuery` returns the builder, so several calls chain. Every result query must follow the side-effecting statements: a materialisation or DML step added after the first `AddQuery` throws `InvalidOperationException`. `AddQuery` and `Query` are mutually exclusive — `Query` ends the batch, so a later `AddQuery` throws, and `Query` after `AddQuery` throws too. `Execute()`/`ExecuteAsync()` with no result query added throws `InvalidOperationException`.
+`AddQuery` returns the builder, so you can chain several calls and place `Raw` steps between them. In a batch without `AcrossBuckets(...)`, put typed materialization and DML steps before the first `AddQuery`; adding them later throws `InvalidOperationException`. `AddQuery` and the terminal `Query` are mutually exclusive. `Execute()` and `ExecuteAsync()` require at least one result query.
 
 ### Read the batch results
 
@@ -495,11 +499,11 @@ You can also read sets positionally through `BatchResult.Read<TResult>()`:
 
 `Read<TResult>()` is typed: the requested type must match the projected type of the next query. A mismatch throws `InvalidOperationException` **without consuming the set**, and reading past the final set throws the same exception.
 
-Choose either enumeration or positional reads; mixing them throws `InvalidOperationException`. `BatchResult` is **eager**: it buffers every set before `Execute()` returns and owns no reader or connection, so it is not disposable and does not stream. This buffering is the only difference from streaming `ProcedureResult`; the cursor API and one-shot traversal rules are the same. See [Multiple result sets](14-raw-sql.md#multiple-result-sets) for the full cursor contract.
+Choose either enumeration or positional reads; mixing them throws `InvalidOperationException`. `BatchResult` buffers every set before `Execute()` returns. It owns no reader or connection and doesn't need disposal. The set cursors follow the same one-shot traversal rules as [`ProcedureResult` cursors](14-raw-sql.md#multiple-result-sets).
 
 ### Interpret `RecordsAffected`
 
-`RecordsAffected` is one **driver total for the whole batch**: it combines rows affected by all DML statements, whether the provider sends them through a native `DbBatch` or as a `;`-joined command. It is not `ResultSetCount`, the number of materialized rows, or a sum computed by nextorm; the driver provides no per-statement breakdown.
+For one physical batch, `RecordsAffected` is the driver's total, with no per-statement breakdown. For buffered `AcrossBuckets(...)` execution across multiple connections, NextORM sums the group totals and returns `-1` if any total is unknown or the sum exceeds `Int32.MaxValue`. With `AsAsyncEnumerable()`, each variant's `BatchResult` reports the total for its whole connection group, not a per-variant count.
 
 Because the batch is eager, the value is fixed when `Execute()` or `ExecuteAsync()` returns. Reading the property never accesses the database and is safe at any time. As with [`ProcedureResult`](14-raw-sql.md#rows-affected-recordsaffected), `-1` means the total is unknown or unavailable (for example, when every statement is a query); `0` is a real total from DML that changed no rows. ClickHouse rejects batches entirely (see [Provider support](#provider-support)).
 
@@ -508,8 +512,7 @@ For a batch with a single result the `Query<TResult>` terminal still renders wit
 ## Prepare a batch for repeated execution
 
 Call `Prepare()` after `AddQuery(...)` or on the `BatchQuery<TResult>` returned by `Query(...)`.
-Nextorm renders SQL and builds the row mappers once. Preparation sends no SQL to the database.
-Each execution runs all statements in the batch using the context's current transaction.
+In an ordinary batch, NextORM renders SQL and builds the row mappers at preparation time. A deferred bulk-insert CTE with entity access policies is an exception: NextORM prepares the shape, then checks access and renders the batch again on each execution. Execution uses the context's current transaction when one is active. `Prepare()` isn't available on a builder scoped with `AcrossBuckets(...)`.
 
 Use `SqlFunctions.Parameter<T>(index)` in result queries to pass values that change between
 executions. Indices are zero-based and shared across the batch:
@@ -573,7 +576,7 @@ variant to `From<TEntity>(variant)` in that case. This build-time variant does n
 
 ```csharp
 var results = context.CreateBatchBuilder()
-    .CreateTempTable("work", context.From<SeedRow>().Select(row => row))
+    .CreateTempTable("work", context.From<SeedRow>(new MappingVariant("3")).Select(row => row))
     .Raw("INSERT INTO audit VALUES ('populated')")
     .Raw("UPDATE work SET Value = Value + 10")
     .AddQuery(context.From("work").Select(t => t.GetInt32("Value")))
@@ -592,14 +595,15 @@ batch, so same-named temporary objects and parameters of different variants do n
 `Raw` may appear anywhere in the step sequence — before, between, or after result queries — in
 scoped and unscoped batches. A scoped copy is returned by `AcrossBuckets(...)`; the original
 builder stays unscoped. `Prepare()` and `ToSql()` are not available on a scoped builder — use
-`Execute()`/`ExecuteAsync()`/`AsAsyncEnumerable()`. `OUTPUT INTO` captures and typed batch table
-variables run unscoped; scope the batch per variant when you need them fanned out.
+`Execute()`/`ExecuteAsync()`/`AsAsyncEnumerable()`. To use `OutputIntoTableVariable(...)`, typed
+table variables, or empty typed batch temporary tables across several variants, run a separate
+unscoped batch for each variant.
 
 Streaming form:
 
 ```csharp
 await foreach (var part in context.CreateBatchBuilder()
-                   .AddQuery(context.From<SeedRow>().Select(row => row.Value))
+                   .AddQuery(context.From<SeedRow>(new MappingVariant("3")).Select(row => row.Value))
                    .AcrossBuckets([new("3"), new("5")])
                    .AsAsyncEnumerable())
 {
@@ -614,7 +618,7 @@ view immediately before the read that consumes it and drops it right after, insi
 physical batch:
 
 ```csharp
-var view = context.From<Order>().Select(order => order).AsTempView();
+var view = context.From<Order>(new MappingVariant("3")).Select(order => order).AsTempView();
 var results = context.CreateBatchBuilder()
     .AddQuery(context.From(view).Select(row => row.GetInt32("id")))
     .AcrossBuckets([new("3"), new("5")])
@@ -631,7 +635,7 @@ Declare the deferred source once, outside the batch. Scoped execution materializ
 (drop, create, read) inside the one physical batch on PostgreSQL:
 
 ```csharp
-var source = context.From<Order>()
+var source = context.From<Order>(new MappingVariant("3"))
     .Select(order => new { value = order.Id })
     .AsTempTable();
 var results = context.CreateBatchBuilder()
@@ -665,15 +669,16 @@ follow it with one ordinary scoped table read in the same variant. With routed `
 tables (one matching row per variant):
 
 ```csharp
-var update = context.From<Target>()
-    .Join(context.From<Delta>(), (target, delta) => target.Id == delta.Id)
+var variant = new MappingVariant("3");
+var update = context.From<Target>(variant)
+    .Join(context.From<Delta>(variant), (target, delta) => target.Id == delta.Id)
     .CreateUpdateJoinBuilder()
     .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
     .Returning(row => new { row.Item1.Id, row.Item1.Value });
 var results = context.CreateBatchBuilder()
     .AddQuery(context.With("updated", update).From("updated")
         .Select(row => row.Value))
-    .AddQuery(context.From<Target>().Where(row => row.Value < 100)
+    .AddQuery(context.From<Target>(variant).Where(row => row.Value < 100)
         .Select(row => row.Value))
     .AcrossBuckets([new("3"), new("5")])
     .Execute();
@@ -690,13 +695,14 @@ To keep a copy of each variant's input rows, declare the temporary table creatio
 result, a derived read over the work table, and its drop in that order:
 
 ```csharp
-var update = context.From<Target>()
-    .Join(context.From<Delta>(), (target, delta) => target.Id == delta.Id)
+var variant = new MappingVariant("3");
+var update = context.From<Target>(variant)
+    .Join(context.From<Delta>(variant), (target, delta) => target.Id == delta.Id)
     .CreateUpdateJoinBuilder()
     .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
     .Returning(row => new { row.Item1.Id, row.Item1.Value });
 var results = context.CreateBatchBuilder()
-    .CreateTempTable("work", context.From<Target>().Select(row => row))
+    .CreateTempTable("work", context.From<Target>(variant).Select(row => row))
     .AddQuery(context.With("updated", update).From("updated")
         .Select(row => row.Value))
     .AddQuery(context.From(context.From("work")
@@ -730,6 +736,7 @@ var variables = SqlServerVariantVariables.For(batch);
 variables.DeclareInt("value", 303);
 variables.DeclareIntTable("rows");
 variables.InsertInt("rows", "value");
+variables.ReadIntTable("rows");
 batch.Raw("INSERT INTO #audit VALUES (@@SPID)");
 variables.SetInt("value", 313);
 variables.UpdateIntTable("rows", "value");
@@ -738,10 +745,10 @@ variables.ReadIntTable("rows");
 var results = batch.AcrossBuckets([new("3"), new("5")]).Execute();
 ```
 
-Read the scalar and table result sets in that order for each variant: `303`, `313`, `313`, then
+Read the initial table value, updated scalar, and updated table value for each variant: `303`, `313`, `313`, then
 `303`, `313`, `313` — the declared inputs are the same for every variant. Both variants share one
 physical batch and session. NextORM assigns distinct internal names to the managed variables of
-each variant copy; these variables expire at the end of the physical batch. `Raw` runs verbatim in
+each variant copy; these variables expire at the end of the physical batch. `Raw` runs in
 that same session and cannot refer to the variables by their logical names.
 
 ## Provider support
@@ -749,9 +756,9 @@ that same session and cannot refer to the variables by their logical names.
 | Provider | Mechanism |
 |---|---|
 | PostgreSQL | `NpgsqlBatch`; its implicit transaction pins one backend, which is exactly what a transaction-mode pooler needs. |
-| MySQL / MariaDB | `MySqlBatch`. |
+| MySQL / MariaDB | Ordinary batches use `MySqlBatch` when the connection supports it. Batches scoped with `AcrossBuckets(...)` use one `;`-joined command per connection group. MySqlConnector doesn't guarantee one network round trip for `MySqlBatch` on MySQL. |
 | SQLite | One `;`-joined command (no `DbBatch`). |
-| SQL Server | One `;`-joined command. `SqlBatch` is deliberately not used: it runs each command in its own scope, so a `#temp` created by one command would not be visible to the next. Name a session-scoped target with the `#` prefix and `CreateTable` (`CreateTempTable` has no `CREATE TEMPORARY TABLE ... AS SELECT` on SQL Server). |
+| SQL Server | One `;`-joined command. Use `CreateTable` with a `#`-prefixed name to materialize a query, or `CreateTempTable<T>` to declare an empty typed temporary table. |
 | ClickHouse | rejected — `NotSupportedException`. |
 | In-memory | rejected — `NotSupportedException`. |
 
@@ -843,13 +850,13 @@ longer in the source table. SQL Server supplies those values through `deleted`.
 
 ## Limitations
 
-* In an ordinary `CreateBatchBuilder()` batch, result-bearing queries are the last statements. Use the `Query<TResult>` terminal for one result or `AddQuery<TResult>` with `Execute`/`ExecuteAsync` for several. Side-effecting steps go before them. `Raw` steps may appear anywhere in the sequence, including between or after result queries; other side-effecting steps still precede the result queries in an unscoped batch, while a scoped batch executes the declared order for each variant.
-* Multi-result execution is **sequential and eager**: `BatchResult` yields its sets in the order the queries were added (through enumeration or `Read<TResult>()`), each set may be read once, and every set is fully buffered in memory before `Execute()`/`ExecuteAsync()` returns — there is no streaming and no random access. Only the single-result `BatchQuery<TResult>` terminal streams, through `ToAsyncEnumerable`.
-* A mutation added to a batch may not **return** rows to the client: `Returning()`/`ReturningIdentity()` terminals produce a different builder type and are not accepted by `Insert`/`Update`/`Delete`/`Merge`, which take only the non-returning builders. A returning builder is accepted only by the batch-scoped capture `OutputIntoTableVariable(...)`, which writes its rows into a table variable for the batch's own queries instead of returning them. A non-returning MERGE (the key upsert or a full branch form) enters a batch as a standalone step through `Merge(merge)`; a returning MERGE still enters only through capture. Raw SQL/DDL is expressible as a verbatim step through `Raw(sql)` — see [Raw steps](#raw-steps).
+* Use `Query<TResult>` as the last step, or use `AddQuery<TResult>` with `Execute` or `ExecuteAsync` to interleave results and [Raw steps](#raw-steps). Without `AcrossBuckets(...)`, put typed materialization and DML steps before the result queries. With `AcrossBuckets(...)`, the batch executes its steps in declaration order for each variant.
+* `BatchResult` buffers its sets and lets you read each set once in order. `BatchQuery<TResult>.ToAsyncEnumerable()` streams rows from one result query. For a scoped batch, `AsAsyncEnumerable()` yields one buffered `BatchResult` per variant in input order, after that variant's connection group finishes.
+* Standalone `Insert`, `Update`, `Delete`, and `Merge` steps take non-returning builders. On SQL Server, use `OutputIntoTableVariable(...)` to capture supported mutations, or `OutputInto(...)` to write to an existing table. Read the captured rows with a separate result query. For the supported PostgreSQL `UPDATE … RETURNING` CTE shape, see [Read updated rows in a PostgreSQL scoped batch](#read-updated-rows-in-a-postgresql-scoped-batch).
 * `ToSql()` shows the `;`-joined text without executing: on the single-result `BatchQuery<TResult>` terminal and on `BatchBuilder` for the multi-result `AddQuery`/`Execute` form (`BatchBuilder.ToSql()` renders the whole batch and requires at least one result step). On a `DbBatch` provider the statements are still sent as separate commands of one batch when the batch executes.
 * Batch execution is **not** routed through the query interceptors: their events carry a `DbCommand`, while a `DbBatch` command is a `DbBatchCommand`.
 * Only prepared `CreateBatchBuilder()` result queries accept `SqlFunctions.Parameter` runtime placeholders. Captured values can be bound in steps that support parameters. In a deferred temporary view, the definition is rendered from its source query; bind parameters in the reading query instead. `Raw(sql)` binds no parameters; parameterized `Raw(sql, parameters)` overload binds its input parameters by name (see [Raw steps](#raw-steps)).
-* Direct terminal calls assemble the batch plan each time. `Prepare()` assembles it once.
+* Direct terminal calls assemble the batch plan each time. To reuse an ordinary batch plan, see [Prepare a batch for repeated execution](#prepare-a-batch-for-repeated-execution).
 
 ## Features in this guide
 

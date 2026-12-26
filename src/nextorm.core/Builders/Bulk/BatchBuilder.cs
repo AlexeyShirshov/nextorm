@@ -64,14 +64,11 @@ internal interface ISourceReadBatch
 }
 
 /// <summary>
-/// Collects the statements of a batch: side-effecting statements (materialisations and DML) followed by
-/// one or more result-bearing queries. A single result can be added with the terminal
-/// <see cref="Query{TResult}(QueryCommand{TResult})"/>; several results can be added with <see cref="AddQuery{TResult}"/> and
-/// then materialised together with <see cref="Execute"/> (one network round trip, every result set
-/// read eagerly). Every statement is rendered with one shared parameter sequence (captured variables are
-    /// prefixed per statement), so placeholder names never collide.
-    /// </summary>
-    /// <remarks>Read-only providers can support asynchronous buffered query batches without SQL or side effects.</remarks>
+/// Collects the statements of a batch. Use <see cref="Query{TResult}(QueryCommand{TResult})"/>
+/// as the last step, or add result queries with <see cref="AddQuery{TResult}"/> and buffer them
+/// with <see cref="Execute"/>. Raw SQL steps can follow an <c>AddQuery</c> call.
+/// </summary>
+/// <remarks>Read-only providers can support asynchronous buffered query batches without SQL or side effects.</remarks>
 public sealed partial class BatchBuilder
 {
     private readonly IDataContext _context;
@@ -346,11 +343,11 @@ public sealed partial class BatchBuilder
     /// input into a raw statement. This overload binds no parameters and does not validate
     /// placeholder-like tokens in the text; use the parameterized overload to bind values by name.
     /// </summary>
-    /// <param name="sql">The statement text; it runs before the result-bearing queries.</param>
+    /// <param name="sql">The SQL statement to execute in declaration order. It must not return a result set.</param>
     /// <returns>This builder, for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="sql"/> is <see langword="null"/>, empty or whitespace.</exception>
     /// <exception cref="InvalidOperationException">The batch was ended with <see cref="Query{TResult}(QueryCommand{TResult})"/>.</exception>
-    /// <remarks>The batch must still end with at least one result-bearing query.</remarks>
+    /// <remarks>The batch must contain at least one result-bearing query.</remarks>
     public BatchBuilder Raw(string sql)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
@@ -362,12 +359,13 @@ public sealed partial class BatchBuilder
     }
 
     /// <summary>
-    /// Adds a verbatim, side-effecting raw SQL statement to the batch and binds
+    /// Adds a side-effecting raw SQL statement to the batch and binds
     /// <paramref name="parameters"/> by name, exactly as <c>ExecuteRaw</c> does for the provider:
     /// the caller writes the named placeholders in <paramref name="sql"/> (for example <c>@p</c> on
-    /// SQL Server, PostgreSQL and SQLite) and passes each value separately. The SQL text is rendered
-    /// exactly as given — placeholders are not rewritten, parsed or substituted — so use the named
-    /// form the provider driver accepts; positional placeholders are outside this binding contract.
+    /// SQL Server, PostgreSQL and SQLite) and passes each value separately. Use the named form the
+    /// provider driver accepts; positional placeholders are not supported. With
+    /// <c>AcrossBuckets(...)</c>, NextORM renames the bindings and their placeholders for each variant
+    /// and uses the same input values for all variants.
     /// Only <see cref="ParameterDirection.Input"/> parameters are accepted (the usual default input
     /// direction included); <see cref="ParameterDirection.Output"/>,
     /// <see cref="ParameterDirection.InputOutput"/> and <see cref="ParameterDirection.ReturnValue"/>
@@ -387,13 +385,12 @@ public sealed partial class BatchBuilder
     /// values never take part in any cache key. It may appear anywhere in the step sequence,
     /// and the batch must still contain at least one result-bearing query.
     /// </summary>
-    /// <param name="sql">The statement text with named placeholders; it runs before the result-bearing queries.</param>
+    /// <param name="sql">The SQL statement with named placeholders. It runs in declaration order and must not return a result set.</param>
     /// <param name="parameters">The input parameters referenced by name in <paramref name="sql"/>.</param>
     /// <returns>This builder, for chaining.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="parameters"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="sql"/> is <see langword="null"/>, empty or whitespace; a parameter name is empty, reserved or duplicated in the list; or a parameter direction other than <see cref="ParameterDirection.Input"/> is supplied.</exception>
     /// <exception cref="InvalidOperationException">The batch was ended with <see cref="Query{TResult}(QueryCommand{TResult})"/>.</exception>
-    /// <remarks>The batch must still end with at least one result-bearing query.</remarks>
     public BatchBuilder Raw(string sql, params IReadOnlyList<ProcedureParameter> parameters)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
@@ -620,8 +617,8 @@ public sealed partial class BatchBuilder
 
     /// <summary>
     /// Adds a result-bearing query without ending the batch, so several result sets can be carried by one
-    /// batch and materialised together by <see cref="Execute"/>. May be called repeatedly; every result
-    /// query must be added after all side-effecting statements.
+    /// batch and materialised together by <see cref="Execute"/>. You can place raw SQL steps between
+    /// calls. In an unscoped batch, add typed materialization and DML steps before the first result query.
     /// </summary>
     /// <typeparam name="TResult">The projected row type of the added query.</typeparam>
     /// <param name="query">The query whose rows form the next result set.</param>
