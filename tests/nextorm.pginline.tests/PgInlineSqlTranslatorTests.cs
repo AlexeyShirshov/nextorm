@@ -112,6 +112,22 @@ public class PgInlineSqlTranslatorTests
         unsigned.Should().Throw<NotSupportedException>().WithMessage("*System.UInt64[]*");
     }
 
+    [Theory]
+    [InlineData((byte)255, 21u, "00FF")]
+    [InlineData((sbyte)-128, 21u, "FF80")]
+    [InlineData((ushort)65535, 23u, "0000FFFF")]
+    public void ToPgParameter_ShouldBindSmallIntegersWithLosslessSignedTypes(object value, uint oid, string hex)
+    {
+        var parameter = PgInlineSqlTranslator.ToPgParameter(value);
+        parameter.TypeOid.Should().Be(oid);
+        parameter.Format.ToString().Should().Be("Binary");
+        // The pinned package exposes the wire format and OID but not the payload publicly.
+        var payload = (byte[])parameter.GetType()
+            .GetProperty("Payload", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(parameter)!;
+        Convert.ToHexString(payload).Should().Be(hex);
+    }
+
     private static void Check(object value, uint oid, string text)
     {
         var parameter = PgInlineSqlTranslator.ToPgParameter(value);

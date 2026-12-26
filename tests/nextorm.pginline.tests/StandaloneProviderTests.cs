@@ -66,6 +66,30 @@ public sealed class StandaloneProviderTests
         }
     }
 
+    [Theory]
+    [InlineData((byte)255, 255L)]
+    [InlineData((sbyte)-128, -128L)]
+    [InlineData((ushort)65535, 65535L)]
+    public void StandaloneProvider_ShouldCompareSmallIntegerParameterWithInt8(object value, long expected)
+    {
+        var directory = Directory.CreateTempSubdirectory("nextorm-pginline-small-int-");
+        try
+        {
+            using var context = (PgInlineDataContext)new DataContextBuilder()
+                .UsePgInline(directory.FullName)
+                .CreateDataContext();
+            context.Engine.Execute("create table small_integer_items (id bigint primary key)");
+            context.Engine.Execute($"insert into small_integer_items values ({expected - 1}), ({expected})");
+            var parameter = PgInlineSqlTranslator.ToPgParameter(value);
+            context.Engine.Scalar<long>("select id from small_integer_items where id = $1", [parameter])
+                .Should().Be(expected);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [SqlTable("standalone_arrays")]
     private sealed class ArrayItem
     {

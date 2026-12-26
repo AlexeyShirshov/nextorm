@@ -125,7 +125,10 @@ internal static class PgInlineSqlTranslator
     {
         null or DBNull => PgParameter.Null(PgInline.PgType.Unknown),
         bool boolean => PgParameter.Boolean(boolean),
+        byte uint8 => PgParameter.Int16(uint8),
+        sbyte int8 => PgParameter.Int16(int8),
         short int16 => PgParameter.Int16(int16),
+        ushort uint16 => PgParameter.Int32(uint16),
         int int32 => PgParameter.Int32(int32),
         long int64 => PgParameter.Int64(int64),
         uint uint32 => PgParameter.Oid(uint32),
