@@ -813,7 +813,7 @@ using var result = dataSession.ExecuteRaw(
     [ProcedureParameter.Table("rows", employees)]);
 ```
 
-On ClickHouse a scalar set is a native `Array(T)` and an entity set an `Array(Tuple(...))`; the server expands either with `arrayJoin`:
+On ClickHouse a scalar set is a native `Array(T)` and an entity set an `Array(Tuple(...))`; the server expands either with `arrayJoin`. A scalar set has a typed source — `FromArrayJoin` over the captured array — while an entity set is expanded by the raw SQL below:
 
 ```csharp
 public sealed class TvpRow
@@ -822,13 +822,12 @@ public sealed class TvpRow
     public string? Name { get; set; }
 }
 
-// scalar set -> select arrayJoin(@ids)
-using (var result = dataSession.ExecuteRaw(
-    "select arrayJoin(@ids) as value order by value",
-    [ProcedureParameter.Table("ids", new[] { 3, 1, 2 })]))
-{
-    var values = result.Read<int>();   // [1, 2, 3]
-}
+// scalar set -> typed arrayJoin source over the captured array
+var ids = new[] { 3, 1, 2 };
+var values = dataSession.FromArrayJoin(() => ids)
+    .OrderBy(r => r.Value)
+    .Select(r => r.Value)
+    .ToList();   // [1, 2, 3]
 
 // entity set -> select t.1, t.2 from (select arrayJoin(@rows) as t)
 using (var result = dataSession.ExecuteRaw(
@@ -843,7 +842,7 @@ using (var result = dataSession.ExecuteRaw(
 }
 ```
 
-ClickHouse has no stored procedures, so a table parameter is consumed by `ExecuteRaw`/`ExecuteRawAsync` SQL calling `arrayJoin` — `ExecuteProcedure` throws `NotSupportedException` there ([`SupportsStoredProcedures`](xref:NextORM.Core.ISqlDialect.SupportsStoredProcedures)). The provider sets the driver's explicit `ClickHouseType`, wrapping a nullable column in `Nullable(...)`, so a null element and an empty array round-trip; an empty set binds an empty array, and null elements, nullable columns and empty sets are covered by the provider tests. Only CLR types with a ClickHouse mapping are supported (the scalar column set: the integer types, `float`/`double`, `decimal` as `Decimal(38, 10)`, `bool`, `string`/`char`, `Guid`, `DateTime`/`DateTimeOffset`/`DateOnly`, an enum as its underlying number; `TimeOnly` binds as `String` formatted invariantly as `HH:mm:ss.fffffff`, `TimeSpan` as `Int64` in its mapped duration unit (ticks by default), and `byte[]` as `String`); any other column type throws `NotSupportedException`. A `decimal` column binds as `Decimal(38, 10)` by default or as the declared `Decimal(precision, scale)`. A scalar `sbyte`/`ushort`/`uint`/`ulong` binds as the native `Int8`/`UInt16`/`UInt32`/`UInt64` and `char` as `String`, the same ClickHouse type as the matching entity column. A `byte[]` column is bound as `String`, so the row reader materialises it as a `string`, not a `byte[]` — do not rely on a `byte[]` round-trip. The whole set is bound as one array parameter — this is not a streaming or binary bulk path, so keep very large sets on the provider's bulk-insert API.
+ClickHouse has no stored procedures, so an entity table parameter is consumed by `ExecuteRaw`/`ExecuteRawAsync` SQL calling `arrayJoin` — `ExecuteProcedure` throws `NotSupportedException` there ([`SupportsStoredProcedures`](xref:NextORM.Core.ISqlDialect.SupportsStoredProcedures)); a scalar set instead uses the typed `FromArrayJoin` source shown above, which binds the captured array as the same single array parameter. The provider sets the driver's explicit `ClickHouseType`, wrapping a nullable column in `Nullable(...)`, so a null element and an empty array round-trip; an empty set binds an empty array, and null elements, nullable columns and empty sets are covered by the provider tests. Only CLR types with a ClickHouse mapping are supported (the scalar column set: the integer types, `float`/`double`, `decimal` as `Decimal(38, 10)`, `bool`, `string`/`char`, `Guid`, `DateTime`/`DateTimeOffset`/`DateOnly`, an enum as its underlying number; `TimeOnly` binds as `String` formatted invariantly as `HH:mm:ss.fffffff`, `TimeSpan` as `Int64` in its mapped duration unit (ticks by default), and `byte[]` as `String`); any other column type throws `NotSupportedException`. A `decimal` column binds as `Decimal(38, 10)` by default or as the declared `Decimal(precision, scale)`. A scalar `sbyte`/`ushort`/`uint`/`ulong` binds as the native `Int8`/`UInt16`/`UInt32`/`UInt64` and `char` as `String`, the same ClickHouse type as the matching entity column. A `byte[]` column is bound as `String`, so the row reader materialises it as a `string`, not a `byte[]` — do not rely on a `byte[]` round-trip. The whole set is bound as one array parameter — this is not a streaming or binary bulk path, so keep very large sets on the provider's bulk-insert API.
 
 ### Mapping, parameters and caching
 

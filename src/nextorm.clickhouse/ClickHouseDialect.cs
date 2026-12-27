@@ -747,11 +747,13 @@ public class ClickHouseDialect : SqlDialectBase
     /// ClickHouse provides the <c>numbers</c>/<c>numbers_mt</c>, <c>zeros</c>/<c>zeros_mt</c> and
     /// <c>generateRandom</c> table functions plus the server/cluster table functions <c>url</c>,
     /// <c>s3</c>, <c>file</c>, <c>remote</c>, <c>remoteSecure</c>, <c>cluster</c> and
-    /// <c>clusterAllReplicas</c>.
+    /// <c>clusterAllReplicas</c>. <c>arrayJoin</c> is admitted as a FROM source as well; it is not a
+    /// table function, so <see cref="WrapTableFunction(string, string)"/> rewrites it into a subquery.
     /// </summary>
     public override bool SupportsTableFunction(string name) =>
         name is "numbers" or "numbers_mt" or "zeros" or "zeros_mt" or "generateRandom" or "values"
-            or "url" or "s3" or "file" or "remote" or "remoteSecure" or "cluster" or "clusterAllReplicas";
+            or "url" or "s3" or "file" or "remote" or "remoteSecure" or "cluster" or "clusterAllReplicas"
+            or "arrayJoin";
 
     /// <summary>ClickHouse renders the row-derived structure as the leading argument of <c>values</c>.</summary>
     public override bool SupportsResultSchema(TableFunctionSchema placement) => placement == TableFunctionSchema.LeadingArgument;
@@ -771,10 +773,14 @@ public class ClickHouseDialect : SqlDialectBase
     /// <c>numbers</c>/<c>numbers_mt</c> expose an unsigned <c>UInt64 number</c> column; cast it to
     /// <c>Int64</c> through a wrapping subquery to match <c>INumbersRow.Value</c>. The built-in
     /// <c>generateRandom</c> gets its fixed structure injected here and its <c>id</c> column cast the
-    /// same way.
+    /// same way. <c>arrayJoin</c> is a set-returning scalar function rather than a table function, so
+    /// the call is wrapped in a subquery that aliases the expanded element as <c>value</c>.
     /// </summary>
     public override string WrapTableFunction(string name, string call)
     {
+        if (name == "arrayJoin")
+            return $"(select {call} as value)";
+
         if (name is "numbers" or "numbers_mt")
             return $"(select toInt64(number) as number\n from {call})";
 

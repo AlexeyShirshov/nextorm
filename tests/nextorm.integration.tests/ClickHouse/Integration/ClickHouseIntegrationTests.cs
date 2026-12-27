@@ -1012,6 +1012,33 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     }
 
     [Fact]
+    public void FromArrayJoin_ShouldExpandCapturedArray()
+    {
+        var ids = new[] { 3, 1, 2 };
+
+        var values = _sut.DataSession
+            .FromArrayJoin(() => ids)
+            .OrderBy(r => r.Value)
+            .Select(r => r.Value)
+            .ToList();
+
+        values.Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
+    public void FromArrayJoin_EmptyArray_ShouldReturnNoRows()
+    {
+        var ids = Array.Empty<int>();
+
+        var values = _sut.DataSession
+            .FromArrayJoin(() => ids)
+            .Select(r => r.Value)
+            .ToList();
+
+        values.Should().BeEmpty();
+    }
+
+    [Fact]
     public void ArrayScalarFunctions_ShouldReturnValues()
     {
         // The untargeted array functions still return element types the row reader cannot

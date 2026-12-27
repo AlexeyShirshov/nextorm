@@ -676,6 +676,28 @@ select zero as `Value`
 В отличие от `numbers`, колонка `zero` имеет тип `UInt8`, который читатель строк материализует напрямую
 как `byte`, поэтому обёртка-приведение не нужна.
 
+`arrayJoin` — не табличная функция, но источником всё равно может быть отдельно захваченный массив:
+типизированный ярлык [`FromArrayJoin`](xref:NextORM.ClickHouse.ClickHouseTvfExtensions.FromArrayJoin``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{``0[]}}))
+(или `From(() => SqlFunctions.ClickHouse.array_join_source(ids))`) возвращает
+[`SqlFunctions.IArrayJoinRow<T>`](xref:NextORM.Core.SqlFunctions.IArrayJoinRow`1) с единственной
+колонкой `value`. Диалект оборачивает вызов с возвратом множества в подзапрос, именующий
+развёрнутый элемент:
+
+```csharp
+var ids = new[] { 3, 1, 2 };
+var rows = dataSession
+    .FromArrayJoin(() => ids)
+    .OrderBy(r => r.Value)
+    .Select(r => r.Value)
+    .ToList();
+```
+
+```sql
+select value
+ from (select arrayJoin(@ids) as value) as `t1`
+ order by value
+```
+
 `SqlFunctions.ClickHouse.generate_random`/`generate_random(seed)` — табличные функции тестовых данных
 ClickHouse, возвращающие [`SqlFunctions.IGenerateRandomRow`](xref:NextORM.Core.SqlFunctions.IGenerateRandomRow)
 (`id UInt64`, `value Float64`, `name String`). Собственная схема ClickHouse — строковый аргумент, а у
@@ -749,7 +771,7 @@ INSERT, — поэтому объявите собственную фабрик�
 PostgreSQL включает `generate_series`, `unnest`, `regexp_matches`, `regexp_split_to_table`,
 `jsonb_array_elements(_text)`, `jsonb_each(_text)`, `jsonb_object_keys`, `jsonb_path_query`, `ts_stat` и
 record-функции `jsonb_to_record`/`jsonb_to_recordset`; SQL Server включает `string_split`/`openjson`,
-ClickHouse включает `numbers`/`numbers_mt`, `zeros`/`zeros_mt`, `generateRandom`, `values` и
+ClickHouse включает `numbers`/`numbers_mt`, `zeros`/`zeros_mt`, `generateRandom`, `values`, `arrayJoin` и
 серверные/кластерные функции `url`/`s3`/`file`/`remote`/`remoteSecure`/`cluster`/`clusterAllReplicas`,
 SQLite включает `json_each`/`json_tree`/`fts5`, а любой другой провайдер отклоняет их с
 `NotSupportedException`. Пользовательская фабрика никогда не гейтится, но объявленная вызывающим

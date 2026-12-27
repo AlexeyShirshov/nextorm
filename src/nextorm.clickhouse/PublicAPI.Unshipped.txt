@@ -1,3 +1,5 @@
 #nullable enable
 *REMOVED*override NextORM.ClickHouse.ClickHouseDialect.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*override NextORM.ClickHouse.ClickHouseDialect.SupportsSelectWhereMinMax.get -> bool
+NextORM.ClickHouse.ClickHouseTvfExtensions
+static NextORM.ClickHouse.ClickHouseTvfExtensions.FromArrayJoin<T>(this NextORM.Core.IDataSession! dataSession, System.Linq.Expressions.Expression<System.Func<T[]!>!>! array) -> NextORM.Core.EntityBuilder<NextORM.Core.SqlFunctions.IArrayJoinRow<T>!>!

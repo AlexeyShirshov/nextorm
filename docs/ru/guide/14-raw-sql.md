@@ -825,7 +825,7 @@ using var result = dataSession.ExecuteRaw(
     [ProcedureParameter.Table("rows", employees)]);
 ```
 
-В ClickHouse скалярный набор — нативный `Array(T)`, а набор сущностей — `Array(Tuple(...))`; сервер разворачивает и то, и другое через `arrayJoin`:
+В ClickHouse скалярный набор — нативный `Array(T)`, а набор сущностей — `Array(Tuple(...))`; сервер разворачивает и то, и другое через `arrayJoin`. У скалярного набора есть типизированный источник — `FromArrayJoin` по захваченному массиву, а набор сущностей разворачивается сырым SQL ниже:
 
 ```csharp
 public sealed class TvpRow
@@ -834,13 +834,12 @@ public sealed class TvpRow
     public string? Name { get; set; }
 }
 
-// скалярный набор -> select arrayJoin(@ids)
-using (var result = dataSession.ExecuteRaw(
-    "select arrayJoin(@ids) as value order by value",
-    [ProcedureParameter.Table("ids", new[] { 3, 1, 2 })]))
-{
-    var values = result.Read<int>();   // [1, 2, 3]
-}
+// скалярный набор -> типизированный источник arrayJoin по захваченному массиву
+var ids = new[] { 3, 1, 2 };
+var values = dataSession.FromArrayJoin(() => ids)
+    .OrderBy(r => r.Value)
+    .Select(r => r.Value)
+    .ToList();   // [1, 2, 3]
 
 // набор сущностей -> select t.1, t.2 from (select arrayJoin(@rows) as t)
 using (var result = dataSession.ExecuteRaw(
@@ -855,7 +854,7 @@ using (var result = dataSession.ExecuteRaw(
 }
 ```
 
-В ClickHouse нет хранимых процедур, поэтому табличный параметр потребляется SQL из `ExecuteRaw`/`ExecuteRawAsync`, вызывающим `arrayJoin` — `ExecuteProcedure` там бросает `NotSupportedException` ([`SupportsStoredProcedures`](xref:NextORM.Core.ISqlDialect.SupportsStoredProcedures)). Провайдер задаёт драйверу явный `ClickHouseType`, оборачивая nullable-колонку в `Nullable(...)`, поэтому null-элемент и пустой массив переживают круговой путь; пустой набор связывается пустым массивом, а null-элементы, nullable-колонки и пустые наборы покрыты тестами провайдера. Поддерживаются только CLR-типы с маппингом на ClickHouse (набор скалярных колонок: целочисленные типы, `float`/`double`, `decimal` как `Decimal(38, 10)`, `bool`, `string`/`char`, `Guid`, `DateTime`/`DateTimeOffset`/`DateOnly`, перечисление как его базовое число; `TimeOnly` связывается как `String` в инвариантном формате `HH:mm:ss.fffffff`, `TimeSpan` — как `Int64` в объявленной единице длительности (по умолчанию тики), `byte[]` — как `String`); любой другой тип колонки бросает `NotSupportedException`. Колонка `decimal` связывается как `Decimal(38, 10)` по умолчанию либо как объявленный `Decimal(precision, scale)`. Скалярный `sbyte`/`ushort`/`uint`/`ulong` связывается как нативный `Int8`/`UInt16`/`UInt32`/`UInt64`, а `char` — как `String` — тот же тип ClickHouse, что и у соответствующей колонки сущности. Колонка `byte[]` связывается как `String`, поэтому читатель строк возвращает её как `string`, а не `byte[]` — не полагайтесь на круговой путь `byte[]`. Весь набор связывается одним параметром-массивом — это не потоковый и не бинарный bulk-путь, поэтому очень большие наборы оставляйте API массовой вставки провайдера.
+В ClickHouse нет хранимых процедур, поэтому табличный параметр-сущность потребляется SQL из `ExecuteRaw`/`ExecuteRawAsync`, вызывающим `arrayJoin` — `ExecuteProcedure` там бросает `NotSupportedException` ([`SupportsStoredProcedures`](xref:NextORM.Core.ISqlDialect.SupportsStoredProcedures)); скалярный набор вместо этого использует типизированный источник `FromArrayJoin` из примера выше, который связывает захваченный массив тем же единственным параметром-массивом. Провайдер задаёт драйверу явный `ClickHouseType`, оборачивая nullable-колонку в `Nullable(...)`, поэтому null-элемент и пустой массив переживают круговой путь; пустой набор связывается пустым массивом, а null-элементы, nullable-колонки и пустые наборы покрыты тестами провайдера. Поддерживаются только CLR-типы с маппингом на ClickHouse (набор скалярных колонок: целочисленные типы, `float`/`double`, `decimal` как `Decimal(38, 10)`, `bool`, `string`/`char`, `Guid`, `DateTime`/`DateTimeOffset`/`DateOnly`, перечисление как его базовое число; `TimeOnly` связывается как `String` в инвариантном формате `HH:mm:ss.fffffff`, `TimeSpan` — как `Int64` в объявленной единице длительности (по умолчанию тики), `byte[]` — как `String`); любой другой тип колонки бросает `NotSupportedException`. Колонка `decimal` связывается как `Decimal(38, 10)` по умолчанию либо как объявленный `Decimal(precision, scale)`. Скалярный `sbyte`/`ushort`/`uint`/`ulong` связывается как нативный `Int8`/`UInt16`/`UInt32`/`UInt64`, а `char` — как `String` — тот же тип ClickHouse, что и у соответствующей колонки сущности. Колонка `byte[]` связывается как `String`, поэтому читатель строк возвращает её как `string`, а не `byte[]` — не полагайтесь на круговой путь `byte[]`. Весь набор связывается одним параметром-массивом — это не потоковый и не бинарный bulk-путь, поэтому очень большие наборы оставляйте API массовой вставки провайдера.
 
 ### Сопоставление, параметры и кэширование
 

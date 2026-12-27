@@ -312,6 +312,7 @@ public class ClickHouseDialectTests
         Dialect.SupportsTableFunction("remoteSecure").Should().BeTrue();
         Dialect.SupportsTableFunction("cluster").Should().BeTrue();
         Dialect.SupportsTableFunction("clusterAllReplicas").Should().BeTrue();
+        Dialect.SupportsTableFunction("arrayJoin").Should().BeTrue();
         Dialect.SupportsTableFunction("merge").Should().BeFalse();
         Dialect.SupportsTableFunction("format").Should().BeFalse();
         Dialect.SupportsTableFunction("input").Should().BeFalse();
@@ -331,6 +332,8 @@ public class ClickHouseDialectTests
             .Should().Be("(select toInt64(id) as id, value, name\n from generateRandom('id UInt64, value Float64, name String'))");
         Dialect.WrapTableFunction("generateRandom", "generateRandom(@seed)")
             .Should().Be("(select toInt64(id) as id, value, name\n from generateRandom('id UInt64, value Float64, name String', @seed))");
+        Dialect.WrapTableFunction("arrayJoin", "arrayJoin(@ids)")
+            .Should().Be("(select arrayJoin(@ids) as value)");
     }
 
     [Fact]

@@ -1787,6 +1787,24 @@ public class SqlGenerationTests
     }
 
     [Fact]
+    public void TableFunction_ArrayJoinSource_ShouldEmitWrappedCall()
+    {
+        using var ctx = ClickHouseTestContext.Create();
+        var ids = new[] { 3, 1, 2 };
+
+        var command = Prepare(ctx, ctx
+            .FromArrayJoin(() => ids)
+            .OrderBy(r => r.Value)
+            .Select(r => r.Value));
+
+        Normalize(command.DbCommand.CommandText)
+            .Should().Contain("from (select arrayJoin(@ids) as value) as `t1`");
+        command.DbCommand.Parameters
+            .Cast<System.Data.Common.DbParameter>()
+            .Should().ContainSingle(p => p.Value is System.Array);
+    }
+
+    [Fact]
     public void TableFunction_Zeros_ShouldEmitCall()
     {
         using var ctx = ClickHouseTestContext.Create();

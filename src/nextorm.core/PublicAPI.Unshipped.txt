@@ -96,3 +96,7 @@ static NextORM.Core.PreparedSqlQuery.operator ==(NextORM.Core.PreparedSqlQuery? 
 static NextORM.Core.PreparedSqlQuery.operator !=(NextORM.Core.PreparedSqlQuery? left, NextORM.Core.PreparedSqlQuery? right) -> bool
 NextORM.Core.PreparedSqlQuery.Deconstruct(out string! Sql, out System.Collections.Generic.IReadOnlyList<NextORM.Core.Parameter!>! Parameters) -> void
 NextORM.Core.DataSession.PrepareSqlQuery(NextORM.Core.QueryCommand! queryCommand, System.Threading.CancellationToken cancellationToken) -> NextORM.Core.PreparedSqlQuery!
+NextORM.Core.SqlFunctions.IArrayJoinRow<T>
+NextORM.Core.SqlFunctions.IArrayJoinRow<T>.Value.get -> T
+NextORM.Core.SqlFunctions.IArrayJoinRow<T>.Value.set -> void
+NextORM.Core.ClickHouseFunctions.array_join_source<T>(T[]! array) -> NextORM.Core.TvfEntityBuilder<NextORM.Core.SqlFunctions.IArrayJoinRow<T>!>!

@@ -671,6 +671,28 @@ select zero as `Value`
 Unlike `numbers`, the `zero` column is `UInt8`, which the row reader materialises directly as `byte`,
 so no cast wrapper is needed.
 
+`arrayJoin` is not a table function, but a standalone captured array can still be the source: the
+typed [`FromArrayJoin`](xref:NextORM.ClickHouse.ClickHouseTvfExtensions.FromArrayJoin``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{``0[]}}))
+shortcut (or `From(() => SqlFunctions.ClickHouse.array_join_source(ids))`) returns
+[`SqlFunctions.IArrayJoinRow<T>`](xref:NextORM.Core.SqlFunctions.IArrayJoinRow`1) with the single
+`value` column. The dialect wraps the set-returning call in a subquery that aliases the expanded
+element:
+
+```csharp
+var ids = new[] { 3, 1, 2 };
+var rows = dataSession
+    .FromArrayJoin(() => ids)
+    .OrderBy(r => r.Value)
+    .Select(r => r.Value)
+    .ToList();
+```
+
+```sql
+select value
+ from (select arrayJoin(@ids) as value) as `t1`
+ order by value
+```
+
 `SqlFunctions.ClickHouse.generate_random`/`generate_random(seed)` are the ClickHouse test-data table
 functions returning [`SqlFunctions.IGenerateRandomRow`](xref:NextORM.Core.SqlFunctions.IGenerateRandomRow)
 (`id UInt64`, `value Float64`, `name String`). ClickHouse's own schema is a string argument and its
@@ -743,7 +765,7 @@ function — so use the helper only on the provider that defines it. The built-i
 `regexp_matches`, `regexp_split_to_table`, `jsonb_array_elements(_text)`, `jsonb_each(_text)`,
 `jsonb_object_keys`, `jsonb_path_query`, `ts_stat` and the record functions `jsonb_to_record`/`jsonb_to_recordset`; SQL
 Server enables `string_split`/`openjson`, ClickHouse enables `numbers`/`numbers_mt`,
-`zeros`/`zeros_mt`, `generateRandom`, `values` and the server/cluster functions
+`zeros`/`zeros_mt`, `generateRandom`, `values`, `arrayJoin` and the server/cluster functions
 `url`/`s3`/`file`/`remote`/`remoteSecure`/`cluster`/`clusterAllReplicas`, SQLite enables
 `json_each`/`json_tree`/`fts5`, and any other provider rejects them with `NotSupportedException`. A
 custom factory is never gated, but a caller-declared `ResultSchema` is gated by
