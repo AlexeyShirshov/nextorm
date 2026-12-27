@@ -324,6 +324,23 @@ public sealed class TvpRow
 `ClickHouse.Driver` (`ClickHouseClient`/`ClickHouseDataSource` — перегрузки `UseClickHouse`). Настройки клиента
 копируются для вставки; объект настроек вызывающего и настройки соединения никогда не мутируются.
 
+Встроенный путь вызывается обычным построителем массовой вставки; группа `ClickHouse(...)` задаёт параллелизм
+и сессию:
+
+```csharp
+var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.ClickHouse(new ClickHouseBulkInsertOptions
+    {
+        MaxDegreeOfParallelism = 4,
+    }))
+    .Values(new[]
+    {
+        new Order { CustomerId = 1, Total = 10m },
+        new Order { CustomerId = 2, Total = 20m },
+    })
+    .BulkInsert();
+// written == 2
+```
+
 - `ClickHouse(new ClickHouseBulkInsertOptions { ... })` несёт `MaxDegreeOfParallelism` и `UseSession`: `null`
   сохраняет настроенное значение/сессию, `true` требует фактический session id, а `false` явно запрашивает
   безсессионную нетемпоральную вставку. Параллелизм больше единицы нельзя сочетать с сессией (ClickHouse

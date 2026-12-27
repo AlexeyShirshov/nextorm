@@ -316,6 +316,23 @@ The native path is `ClickHouseClient.InsertBinaryAsync` through the context's ow
 settings are copied for the insert; the caller's settings object and the connection's settings are never
 mutated.
 
+The native path goes through the regular bulk insert builder; the `ClickHouse(...)` group sets parallelism
+and session:
+
+```csharp
+var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.ClickHouse(new ClickHouseBulkInsertOptions
+    {
+        MaxDegreeOfParallelism = 4,
+    }))
+    .Values(new[]
+    {
+        new Order { CustomerId = 1, Total = 10m },
+        new Order { CustomerId = 2, Total = 20m },
+    })
+    .BulkInsert();
+// written == 2
+```
+
 - `ClickHouse(new ClickHouseBulkInsertOptions { ... })` carries `MaxDegreeOfParallelism` and `UseSession`:
   `null` preserves the configured value/session, `true` requires an actual session id, and `false` explicitly
   requests a sessionless non-temporary insert. A parallelism above one cannot be combined with a session
