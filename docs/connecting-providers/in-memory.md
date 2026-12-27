@@ -11,7 +11,7 @@ With dependency injection:
 ```csharp
 using NextORM.Core;
 
-services.AddNextOrmContext<InMemoryDataSession>();
+services.AddNextOrmSession<InMemoryDataSession>();
 ```
 
 Or register the provider on a `DataSessionBuilder` (`DCX-003-MEM`):
@@ -25,20 +25,20 @@ using var ctx = (InMemoryDataSession)builder.CreateDataSession();
 
 Direct construction with `new InMemoryDataSession()` remains available and unchanged.
 
-Builder options for the in-memory context:
+Builder options for the in-memory session:
 
 | Option | Behavior |
 | --- | --- |
-| Logger factory (`UseLoggerFactory`), sensitive-data logging (`LogSensitiveData`), query cache (`UseQueryCache`) | **Applied** — snapshotted onto the created context. |
-| Interceptors and entity access policies (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Refused** — creation throws `InvalidOperationException`; the in-memory context evaluates expression trees in process and exposes no command or connection lifecycle to intercept. |
+| Logger factory (`UseLoggerFactory`), sensitive-data logging (`LogSensitiveData`), query cache (`UseQueryCache`) | **Applied** — snapshotted onto the created session. |
+| Interceptors and entity access policies (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Refused** — creation throws `InvalidOperationException`; the in-memory session evaluates expression trees in process and exposes no command or connection lifecycle to intercept. |
 | Command timeout (`UseCommandTimeout`) | **Refused** — there is no command to time out. |
 | Naming convention, identifier quoting, SQL keyword case, multiline batch SQL (`UseNamingConvention`, `UseQuotedIdentifiers`, `UseKeywordCase`, `UseMultilineBatchSql`) | **Refused** — no SQL is rendered; data is keyed by CLR entity type. |
-| Non-default eager-load mode, custom metadata/variant providers, routing topologies, sharding | **Refused** — not supported by this context. |
+| Non-default eager-load mode, custom metadata/variant providers, routing topologies, sharding | **Refused** — not supported by this session. |
 
-No configured option is silently ignored: a refused option fails context creation and names the
+No configured option is silently ignored: a refused option fails session creation and names the
 option. Options left at their defaults never block registration.
 
-To run a query, attach data to an in-memory context:
+To run a query, attach data to an in-memory session:
 
 ```csharp
 using NextORM.Core;
@@ -67,7 +67,7 @@ query expression tree over the data you attach to it.
 
 Unlike the SQL providers, [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) requires no connection string. Query metadata and select
 lists are shared process-wide with the SQL providers through [`DataSessionCache`](xref:NextORM.Core.DataSessionCache), while compiled
-delegates are per-instance (they capture the context they were compiled for).
+delegates are per-instance (they capture the session they were compiled for).
 
 Use it when you want:
 
@@ -79,7 +79,7 @@ It is not a SQL engine: it does not validate that a query would run on a real pr
 features are deliberately unsupported (see below).
 
 [`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) and [`WithAsyncData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IAsyncEnumerable{``0})) (`src/nextorm.core/Builders/InMemoryCommandBuilder.cs`) attach a
-collection to the context's `Data` dictionary keyed by entity type; [`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) takes an `IEnumerable<T>`
+collection to the session's `Data` dictionary keyed by entity type; [`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) takes an `IEnumerable<T>`
 and [`WithAsyncData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IAsyncEnumerable{``0})) an `IAsyncEnumerable<T>`. Both are no-ops for other providers.
 
 ```csharp
@@ -130,7 +130,7 @@ is `null`, never a substituted zero, so the same query returns the same shape on
 
 ## LOB streaming
 
-The scalar LOB terminals work on the in-memory provider. [`ToStream`](xref:NextORM.Core.QueryCommandExtensions.ToStream(NextORM.Core.QueryCommand{System.Byte[]},System.ReadOnlySpan{System.Object}))/`ToStreamAsync` return a `MemoryStream` over the single projected `byte[]`, and [`ToTextReader`](xref:NextORM.Core.QueryCommandExtensions.ToTextReader(NextORM.Core.QueryCommand{System.String},System.ReadOnlySpan{System.Object}))/`ToTextReaderAsync` a `StringReader` over the single projected `string`. The projection must be exactly one `byte[]`/`string` column. Only the first row is read; an empty result and a first value that is `NULL` both return `Stream.Null`/`TextReader.Null` (the in-memory scalar API does not distinguish them). The returned object is an ordinary BCL `MemoryStream`/`StringReader` owned by the caller — nothing on the context needs disposing. Because the value is already materialised, there is no O(buffer) benefit in memory. The multi-column [`ToDataReader`](xref:NextORM.Core.QueryCommandExtensions.ToDataReader``1(NextORM.Core.QueryCommand{``0},System.ReadOnlySpan{System.Object})) remains unsupported (`NotSupportedException`: no `DbDataReader`). See [Streaming large objects](../guide/28-large-objects.md).
+The scalar LOB terminals work on the in-memory provider. [`ToStream`](xref:NextORM.Core.QueryCommandExtensions.ToStream(NextORM.Core.QueryCommand{System.Byte[]},System.ReadOnlySpan{System.Object}))/`ToStreamAsync` return a `MemoryStream` over the single projected `byte[]`, and [`ToTextReader`](xref:NextORM.Core.QueryCommandExtensions.ToTextReader(NextORM.Core.QueryCommand{System.String},System.ReadOnlySpan{System.Object}))/`ToTextReaderAsync` a `StringReader` over the single projected `string`. The projection must be exactly one `byte[]`/`string` column. Only the first row is read; an empty result and a first value that is `NULL` both return `Stream.Null`/`TextReader.Null` (the in-memory scalar API does not distinguish them). The returned object is an ordinary BCL `MemoryStream`/`StringReader` owned by the caller — nothing on the session needs disposing. Because the value is already materialised, there is no O(buffer) benefit in memory. The multi-column [`ToDataReader`](xref:NextORM.Core.QueryCommandExtensions.ToDataReader``1(NextORM.Core.QueryCommand{``0},System.ReadOnlySpan{System.Object})) remains unsupported (`NotSupportedException`: no `DbDataReader`). See [Streaming large objects](../guide/28-large-objects.md).
 
 ## Unsupported
 

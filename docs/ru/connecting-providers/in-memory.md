@@ -11,7 +11,7 @@
 ```csharp
 using NextORM.Core;
 
-services.AddNextOrmContext<InMemoryDataSession>();
+services.AddNextOrmSession<InMemoryDataSession>();
 ```
 
 Или зарегистрируйте провайдер на `DataSessionBuilder` (`DCX-003-MEM`):
@@ -23,22 +23,22 @@ var builder = new DataSessionBuilder().UseInMemoryContext();
 using var ctx = (InMemoryDataSession)builder.CreateDataSession();
 ```
 
-Прямое создание контекста через `new InMemoryDataSession()` остаётся доступно и не изменяется.
+Прямое создание сессии через `new InMemoryDataSession()` остаётся доступно и не изменяется.
 
-Параметры построителя для контекста in-memory:
+Параметры построителя для in-memory сессии:
 
 | Параметр | Поведение |
 | --- | --- |
-| Фабрика логгеров (`UseLoggerFactory`), логирование чувствительных данных (`LogSensitiveData`), кэш запросов (`UseQueryCache`) | **Применяется** — снимок попадает в созданный контекст. |
-| Перехватчики и политики доступа к сущностям (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Отклоняется** — создание завершается `InvalidOperationException`; контекст in-memory вычисляет деревья выражений внутри процесса и не открывает жизненный цикл команды или соединения, который можно перехватывать. |
+| Фабрика логгеров (`UseLoggerFactory`), логирование чувствительных данных (`LogSensitiveData`), кэш запросов (`UseQueryCache`) | **Применяется** — снимок попадает в созданную сессию. |
+| Перехватчики и политики доступа к сущностям (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Отклоняется** — создание завершается `InvalidOperationException`; in-memory сессия вычисляет деревья выражений внутри процесса и не открывает жизненный цикл команды или соединения, который можно перехватывать. |
 | Тайм-аут команды (`UseCommandTimeout`) | **Отклоняется** — команды для тайм-аута нет. |
 | Соглашение об именовании, кавычки идентификаторов, регистр ключевых слов SQL, многострочный батч-SQL (`UseNamingConvention`, `UseQuotedIdentifiers`, `UseKeywordCase`, `UseMultilineBatchSql`) | **Отклоняется** — SQL не рендерится; данные адресуются типом CLR-сущности. |
-| Нестандартный режим eager-load, собственные провайдеры метаданных/вариантов, топологии маршрутизации, шардинг | **Отклоняется** — не поддерживается этим контекстом. |
+| Нестандартный режим eager-load, собственные провайдеры метаданных/вариантов, топологии маршрутизации, шардинг | **Отклоняется** — не поддерживается этой сессией. |
 
-Никакой настроенный параметр не теряется молча: отклонённый параметр завершает создание контекста
+Никакой настроенный параметр не теряется молча: отклонённый параметр завершает создание сессии
 и называет параметр. Параметры, оставленные по умолчанию, никогда не блокируют регистрацию.
 
-Чтобы выполнить запрос, добавьте данные в контекст:
+Чтобы выполнить запрос, добавьте данные в in-memory сессию:
 
 ```csharp
 using NextORM.Core;
@@ -67,7 +67,7 @@ var ids = ctx.From<SimpleEntity>()
 
 В отличие от SQL-провайдеров, [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) не требует строки подключения. Метаданные запросов и списки
 выборки являются общими для процесса с SQL-провайдерами через [`DataSessionCache`](xref:NextORM.Core.DataSessionCache), тогда как скомпилированные
-делегаты привязаны к экземпляру (они захватывают контекст, для которого были скомпилированы).
+делегаты привязаны к экземпляру (они захватывают сессию, для которой были скомпилированы).
 
 Используйте его, когда вы хотите:
 
@@ -79,7 +79,7 @@ var ids = ctx.From<SimpleEntity>()
 возможностей намеренно не поддерживаются (см. ниже).
 
 [`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) и [`WithAsyncData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IAsyncEnumerable{``0})) (`src/nextorm.core/Builders/InMemoryCommandBuilder.cs`) присоединяют
-коллекцию к словарю `Data` контекста с ключом по типу сущности; [`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) принимает `IEnumerable<T>`,
+коллекцию к словарю `Data` сессии с ключом по типу сущности; [`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) принимает `IEnumerable<T>`,
 а [`WithAsyncData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IAsyncEnumerable{``0})) — `IAsyncEnumerable<T>`. Оба являются пустыми операциями для других провайдеров.
 
 ```csharp
@@ -131,7 +131,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 
 ## Потоковое чтение LOB
 
-Скалярные LOB-терминалы работают на провайдере in-memory. [`ToStream`](xref:NextORM.Core.QueryCommandExtensions.ToStream(NextORM.Core.QueryCommand{System.Byte[]},System.ReadOnlySpan{System.Object}))/`ToStreamAsync` возвращают `MemoryStream` над единственной спроецированной колонкой `byte[]`, а [`ToTextReader`](xref:NextORM.Core.QueryCommandExtensions.ToTextReader(NextORM.Core.QueryCommand{System.String},System.ReadOnlySpan{System.Object}))/`ToTextReaderAsync` — `StringReader` над единственной спроецированной `string`. Проекция должна быть ровно одной колонкой `byte[]`/`string`. Читается только первая строка; пустой результат и `NULL` в первом значении оба возвращают `Stream.Null`/`TextReader.Null` (скалярный API in-memory их не различает). Возвращённый объект — обычный BCL `MemoryStream`/`StringReader`, принадлежащий вызывающему, — на контексте освобождать нечего. Поскольку значение уже материализовано, выигрыша O(буфера) в памяти нет. Многоколоночный [`ToDataReader`](xref:NextORM.Core.QueryCommandExtensions.ToDataReader``1(NextORM.Core.QueryCommand{``0},System.ReadOnlySpan{System.Object})) остаётся неподдерживаемым (`NotSupportedException`: нет `DbDataReader`). См. [Потоковое чтение больших объектов](../guide/28-large-objects.md).
+Скалярные LOB-терминалы работают на провайдере in-memory. [`ToStream`](xref:NextORM.Core.QueryCommandExtensions.ToStream(NextORM.Core.QueryCommand{System.Byte[]},System.ReadOnlySpan{System.Object}))/`ToStreamAsync` возвращают `MemoryStream` над единственной спроецированной колонкой `byte[]`, а [`ToTextReader`](xref:NextORM.Core.QueryCommandExtensions.ToTextReader(NextORM.Core.QueryCommand{System.String},System.ReadOnlySpan{System.Object}))/`ToTextReaderAsync` — `StringReader` над единственной спроецированной `string`. Проекция должна быть ровно одной колонкой `byte[]`/`string`. Читается только первая строка; пустой результат и `NULL` в первом значении оба возвращают `Stream.Null`/`TextReader.Null` (скалярный API in-memory их не различает). Возвращённый объект — обычный BCL `MemoryStream`/`StringReader`, принадлежащий вызывающему, — на сессии освобождать нечего. Поскольку значение уже материализовано, выигрыша O(буфера) в памяти нет. Многоколоночный [`ToDataReader`](xref:NextORM.Core.QueryCommandExtensions.ToDataReader``1(NextORM.Core.QueryCommand{``0},System.ReadOnlySpan{System.Object})) остаётся неподдерживаемым (`NotSupportedException`: нет `DbDataReader`). См. [Потоковое чтение больших объектов](../guide/28-large-objects.md).
 
 ## Не поддерживается
 
