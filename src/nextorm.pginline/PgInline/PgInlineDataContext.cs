@@ -27,6 +27,7 @@ public class PgInlineDataContext : DataContext
     private static readonly System.Reflection.MethodInfo GetValueMethod = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetValue))!;
     private static readonly System.Reflection.MethodInfo IsDBNullMethod = typeof(IDataRecord).GetMethod(nameof(IDataRecord.IsDBNull))!;
     private static readonly System.Reflection.MethodInfo GetInt32Method = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetInt32))!;
+    private static readonly System.Reflection.MethodInfo GetInt64Method = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetInt64))!;
 
     private static readonly EngineRefCount<PgInlinePostgresExecutor> SharedExecutors = new(
         static dataDirectory => new PgInlinePostgresExecutor(dataDirectory),
@@ -80,6 +81,23 @@ public class PgInlineDataContext : DataContext
     {
         var type = Nullable.GetUnderlyingType(column.PropertyType) ?? column.PropertyType;
         var element = type.IsArray ? type.GetElementType()! : type;
+        if (column.Converter is null && type == typeof(int) && IsTypedCountColumn(column))
+        {
+            // PostgreSQL reports count(*) as bigint (OID 20), while the typed CommonFunctions.count
+            // projection destinations an int. Read the wide scalar and narrow it checked instead of
+            // asking PgInline to decode OID 20 directly as Int32.
+            var countOrdinal = Expression.Constant(column.Index);
+            Expression countGetter = Expression.ConvertChecked(
+                Expression.Call(param, GetInt64Method, countOrdinal), typeof(int));
+            if (type != column.PropertyType)
+                countGetter = Expression.Convert(countGetter, column.PropertyType);
+
+            if (column.Nullable || column.DefaultOnNull)
+                return Expression.Condition(Expression.Call(param, IsDBNullMethod, countOrdinal),
+                    Expression.Default(column.PropertyType), countGetter);
+            return countGetter;
+        }
+
         if (column.Converter is not null || (type != typeof(ushort)
             && (!element.IsGenericType || element.GetGenericTypeDefinition() != typeof(Range<>))))
             return base.MapColumnExpression(column, param);
@@ -101,6 +119,21 @@ public class PgInlineDataContext : DataContext
             return Expression.Condition(Expression.Call(param, IsDBNullMethod, ordinal),
                 Expression.Default(column.PropertyType), getter);
         return getter;
+    }
+
+    private static bool IsTypedCountColumn(SelectExpression column)
+    {
+        Expression? expression = column.Expression;
+        while (expression is UnaryExpression
+            { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary)
+            expression = unary.Operand;
+
+        return expression is MethodCallExpression call
+            && call.Method.ReturnType == typeof(int)
+            && call.Method.DeclaringType == typeof(CommonFunctions)
+            && call.Method.Name == nameof(CommonFunctions.count)
+            && call.Method.GetParameters() is [{ ParameterType: var parameterType }]
+            && parameterType == typeof(object[]);
     }
 
     /// <summary>Creates a new <c>PgInlineDbConnection</c> over this context's engine.</summary>
