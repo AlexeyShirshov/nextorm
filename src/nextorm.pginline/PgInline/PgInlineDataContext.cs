@@ -26,6 +26,7 @@ public class PgInlineDataContext : DataContext
 {
     private static readonly System.Reflection.MethodInfo GetValueMethod = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetValue))!;
     private static readonly System.Reflection.MethodInfo IsDBNullMethod = typeof(IDataRecord).GetMethod(nameof(IDataRecord.IsDBNull))!;
+    private static readonly System.Reflection.MethodInfo GetInt32Method = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetInt32))!;
 
     private static readonly EngineRefCount<PgInlinePostgresExecutor> SharedExecutors = new(
         static dataDirectory => new PgInlinePostgresExecutor(dataDirectory),
@@ -79,12 +80,23 @@ public class PgInlineDataContext : DataContext
     {
         var type = Nullable.GetUnderlyingType(column.PropertyType) ?? column.PropertyType;
         var element = type.IsArray ? type.GetElementType()! : type;
-        if (column.Converter is not null || !element.IsGenericType
-            || element.GetGenericTypeDefinition() != typeof(Range<>))
+        if (column.Converter is not null || (type != typeof(ushort)
+            && (!element.IsGenericType || element.GetGenericTypeDefinition() != typeof(Range<>))))
             return base.MapColumnExpression(column, param);
 
         var ordinal = Expression.Constant(column.Index);
-        var getter = Expression.Convert(Expression.Call(param, GetValueMethod, ordinal), column.PropertyType);
+        Expression getter;
+        if (type == typeof(ushort))
+        {
+            getter = Expression.ConvertChecked(Expression.Call(param, GetInt32Method, ordinal), type);
+            if (type != column.PropertyType)
+                getter = Expression.Convert(getter, column.PropertyType);
+        }
+        else
+        {
+            getter = Expression.Convert(Expression.Call(param, GetValueMethod, ordinal), column.PropertyType);
+        }
+
         if (column.Nullable || column.DefaultOnNull)
             return Expression.Condition(Expression.Call(param, IsDBNullMethod, ordinal),
                 Expression.Default(column.PropertyType), getter);

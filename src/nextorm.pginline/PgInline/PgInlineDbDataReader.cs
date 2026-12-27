@@ -78,7 +78,12 @@ internal sealed class PgInlineDbDataReader : DbDataReader
     public override bool GetBoolean(int ordinal) => CurrentRow.GetBoolean(ordinal);
 
     /// <inheritdoc/>
-    public override byte GetByte(int ordinal) => checked((byte)CurrentRow.GetInt32(ordinal));
+    public override byte GetByte(int ordinal)
+    {
+        var row = CurrentRow;
+        var value = GetTypeOid(ordinal) == 21 ? row.GetInt16(ordinal) : row.GetInt32(ordinal);
+        return checked((byte)value);
+    }
 
     /// <inheritdoc/>
     public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length)
