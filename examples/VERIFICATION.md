@@ -1,5 +1,43 @@
 ﻿# Examples verification report
 
+## Package update to 1.3.0 (2026-12-27)
+
+All seven examples in `nextorm.slnx` built in Release without warnings or errors.
+The three NativeAOT provider projects and `oc-report` resolved the published Nextorm
+`1.3.0` packages. The comparison apps used source projects by default. Aviasales
+also built with `NextormBenchmarkUseLocalProjects=false` and resolved `nextorm`
+and `nextorm.postgres` at `1.3.0`.
+
+`oc-report` ran the three-day report on the synthetic SQLite dataset and exited
+with code `0`.
+
+The Aviasales demo database was restored into the `wslc` container
+`nextorm-examples-aviasales` (volume `nextorm-examples-aviasales-data`, port
+`15441`) from the official `demo-20250901-3m.sql.gz` dump
+(`bookings.version()` = `PostgresPro 2025-09-01 (91 days)`, 21758 flights).
+Against it, the comparison app matched linq2db on all queries (10/10, exit 0),
+and the `nextorm.aotexamples.postgres.aviasales` probe on the published `1.3.0`
+packages completed 10/10 in JIT and as a NativeAOT binary with identical row
+digests.
+
+AdventureWorks was restored into the `wslc` container
+`nextorm-examples-adventureworks` (volume
+`nextorm-examples-adventureworks-data`, port `11434`) from the official
+`AdventureWorks2022.bak` (31465 `Sales.SalesOrderHeader` rows). Against it, the
+comparison app matched linq2db on all queries (11/11, exit 0), and the
+`nextorm.aotexamples.mssql.adventureworks` probe on the published `1.3.0`
+packages completed 11/11 in JIT and as a NativeAOT binary with identical row
+digests.
+
+The ClickHouse dataset was restored into the `wslc` container
+`nextorm-examples-clickhouse` (volume `nextorm-examples-clickhouse-data`, HTTP
+port `18124`) from the official `hits_v1.tsv.xz` (8873898 rows). Against it, the
+comparison app matched linq2db on all queries (9/9, exit 0), and the
+`nextorm.aotexamples.clickhouse.analytics` probe on the published `1.3.0`
+packages completed 9/9 in JIT and as a NativeAOT binary. The `Sessions` digest
+varies between runs (including JIT vs JIT): the query has no total order, so
+row order is not deterministic; the row count (100) is stable.
+
 ## Comparison queries use generated repositories (2026-11-23)
 
 The Nextorm queries in the three comparison projects now use the generated `RepositoryContext`
