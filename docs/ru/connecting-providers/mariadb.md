@@ -14,9 +14,9 @@ using NextORM.Core;
 using NextORM.MariaDb;
 
 var builder = new DataSessionBuilder()
-    .UseMariaDb("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
+    .UseMariaDbSession("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
 
-using var ctx = builder.CreateDataSession();   // IDataSession
+using var session = builder.CreateDataSession();   // IDataSession
 ```
 
 Также можно создать контекст напрямую:
@@ -25,7 +25,7 @@ using var ctx = builder.CreateDataSession();   // IDataSession
 using NextORM.Core;
 using NextORM.MariaDb;
 
-using IDataSession ctx = new MariaDbDataSession(
+using IDataSession session = new MariaDbDataSession(
     "Server=localhost;Database=app;User ID=app;Password=secret", new DataSessionBuilder());
 ```
 
@@ -70,7 +70,7 @@ bulk `Returning*` и поиск по векторам (11.7 и новее). На
 
 ```csharp
 // Явная 13.0+: UPDATE ... RETURNING включён.
-using var ctx = new MariaDbDataSession(
+using var session = new MariaDbDataSession(
     "Server=localhost;Database=app;...", new DataSessionBuilder(), new Version(13, 0));
 ```
 
@@ -143,8 +143,8 @@ DDL таблицы, колонки и индекса выше управляет
 ## Операции над множествами
 
 ```csharp
-ctx.From<ISimpleEntity>().Select(x => x.Id).IntersectAll(ctx.From<ISimpleEntity>().Select(x => x.Id));
-ctx.From<ISimpleEntity>().Select(x => x.Id).ExceptAll(ctx.From<ISimpleEntity>().Select(x => x.Id));
+session.From<ISimpleEntity>().Select(x => x.Id).IntersectAll(session.From<ISimpleEntity>().Select(x => x.Id));
+session.From<ISimpleEntity>().Select(x => x.Id).ExceptAll(session.From<ISimpleEntity>().Select(x => x.Id));
 ```
 
 ```sql

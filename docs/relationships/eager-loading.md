@@ -8,7 +8,7 @@
 To load each matching order with its items, use the parent and child keys:
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .Where(o => o.CustomerId == customerId)
     .LoadWith(o => o.Items, c => c.From<OrderItem>(), o => o.Id, i => i.OrderId)
     .OrderBy(o => o.Id)
@@ -95,7 +95,7 @@ public EntityBuilder<TEntity> LoadWith<TChild>(
 ```
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .Where(o => o.CustomerId == customerId)
     .LoadWith(o => o.Items)                                   // declared one-to-many
     .LoadWith(o => o.Customer, c => c.From<Customer>())       // declared many-to-one
@@ -165,7 +165,7 @@ The mode is resolved when `LoadWith` runs; the load specification is otherwise u
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlite(connection)
+    .UseSqliteSession(connection)
     .UseEagerLoadMode(EagerLoadMode.SingleQuery);
 using var dataSession = builder.CreateDataSession();
 ```
@@ -228,7 +228,7 @@ When `ToListAsync`/`ToArrayAsync` is cancelled, the token is checked between key
 By default `LoadWith` uses the split shape above — two or more round trips, one per key chunk. Pass `EagerLoadMode.SingleQuery` as the last argument to `LoadWith` (the mode applies to the whole builder), or configure the context-wide default with `UseEagerLoadMode(EagerLoadMode.SingleQuery)`, to fetch the parents and every declared collection with **one** denormalized command instead:
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .Where(o => o.CustomerId == customerId)
     .LoadWith(o => o.Items, c => c.From<OrderItem>(), o => o.Id, i => i.OrderId,
         EagerLoadMode.SingleQuery)
@@ -269,7 +269,7 @@ Split stays the default: prefer it when the chunked child result is smaller than
 A child query is an ordinary `EntityBuilder<TChild>`, so it can declare its own `LoadWith` and the loader recurses: `Root → Mids → Leaves → Tips …` is loaded level by level, to any finite depth. Nothing about the declaration changes — each `LoadWith` still names one parent collection, one child factory and two key selectors — and the same assignment rule, ordering guarantee and null-key rule apply at every level.
 
 ```csharp
-var roots = ctx.From<Root>()
+var roots = session.From<Root>()
     .LoadWith(
         r => r.Mids,
         c => c.From<Mid>()
@@ -373,7 +373,7 @@ A read-only member is not mapped as a database column, so initializing it does n
 A collection member can be declared **only once** per query. Calling `LoadWith` twice for the same member throws [`InvalidOperationException`](xref:System.InvalidOperationException), because the two declarations would execute two child queries for the same collection and the later assignment would discard the earlier load. Declare each member at most once and use distinct members to load several collections:
 
 ```csharp
-ctx.From<Order>()
+session.From<Order>()
     .LoadWith(o => o.Items, c => c.From<OrderItem>(), o => o.Id, i => i.OrderId)
     .LoadWith(o => o.Payments, c => c.From<Payment>(), o => o.Id, p => p.OrderId); // a different member
 ```

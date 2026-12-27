@@ -17,13 +17,13 @@ Declare the filter where the entity's mapping is configured with `From<T>`. The 
 > The examples on this page use a `Document` entity mapped to `documents(id, tenant_id, is_deleted)` and an `Attachment` entity mapped to `attachments(id, document_id, is_deleted)`. `Document` declares a soft-delete filter keyed `"soft-delete"` and a tenant filter keyed `"tenant"` that reads the tenant id from `c.Properties["tenant"]`; `Attachment` declares an anonymous soft-delete filter; the write examples use an `ArchivedDocument` entity mapped to `archived_documents(id, tenant_id, is_deleted)` as the `INSERT … SELECT` target.
 
 ```csharp
-ctx.From<Document>(m => m.HasQueryFilter(d => !d.IsDeleted));
+session.From<Document>(m => m.HasQueryFilter(d => !d.IsDeleted));
 ```
 
 The context-aware overload receives the executing [`IDataSession`](xref:NextORM.Core.IDataSession) as a second parameter, so the filter can read per-context state:
 
 ```csharp
-ctx.From<Document>(m => m.HasQueryFilter((d, c) => d.TenantId == (int)c.Properties["tenant"]));
+session.From<Document>(m => m.HasQueryFilter((d, c) => d.TenantId == (int)c.Properties["tenant"]));
 ```
 
 [`EntityMetadataBuilder<T>`](xref:NextORM.Core.EntityMetadataBuilder`1) exposes the anonymous overloads plus the keyed one:
@@ -41,7 +41,7 @@ A repeated anonymous call adds another predicate; all anonymous filters declared
 Give a filter a **key** so it can be targeted individually by `IgnoreFilters`:
 
 ```csharp
-ctx.From<Document>(m => m
+session.From<Document>(m => m
     .HasQueryFilter("soft-delete", (d, c) => !d.IsDeleted)
     .HasQueryFilter("tenant", (d, c) => d.TenantId == (int)c.Properties["tenant"]));
 ```
@@ -49,7 +49,7 @@ ctx.From<Document>(m => m
 Both predicates are then `and`-ed into every read of `Document`; the tenant value is a bound parameter, not an inlined literal:
 
 ```csharp
-var ids = ctx.From<Document>()
+var ids = session.From<Document>()
     .Where(d => d.Id == 10)
     .Select(d => d.Id)
     .ToList();
@@ -179,7 +179,7 @@ Rules that follow from the above:
 For example, ignoring only the soft-delete filter while keeping tenant scoping:
 
 ```csharp
-var deleted = ctx.From<Document>()
+var deleted = session.From<Document>()
     .IgnoreFilters(["soft-delete"])
     .Where(d => d.IsDeleted)
     .Select(d => d.Id)
@@ -223,7 +223,7 @@ A filter is attached to the entity type and is injected wherever that type appea
 For example, the filter of a joined entity is injected into that join's `ON`, while the filter of the main source stays in `WHERE`:
 
 ```csharp
-var rows = ctx.From<Attachment>()
+var rows = session.From<Attachment>()
     .Join<Document>((a, d) => a.DocumentId == d.Id)
     .Select(p => p.Item1.Id)
     .ToList();
@@ -246,8 +246,8 @@ select t1.id
 A subquery prepared as part of an outer query is filtered the same way:
 
 ```csharp
-var rows = ctx.From<Document>()
-    .Select(d => new { d.Id, sid = ctx.From<Attachment>()
+var rows = session.From<Document>()
+    .Select(d => new { d.Id, sid = session.From<Attachment>()
         .Where(a => a.DocumentId == d.Id)
         .Select(a => a.Id)
         .First() })
@@ -289,19 +289,19 @@ A filter declared for the target entity applies to a mutation of that entity exa
 | `CreateDeleteBuilder<T>().All()` | explicit full-table delete: **no** filter is applied |
 | `CreateUpdateJoinBuilder(...)` / join `Delete()` | the target (first table) and every joined source are filtered |
 
-For the key forms, the filter is `and`-ed to the key equality, so `ctx.Delete(entity)` returns `0` if the filter excludes that key. The filter is injected into the mutation's prepared condition, so the rendered SQL reflects the effective filter set. Unlike a read, a mutation is neither prepared nor plan-cached, so there is no plan key for the filter to take part in.
+For the key forms, the filter is `and`-ed to the key equality, so `session.Delete(entity)` returns `0` if the filter excludes that key. The filter is injected into the mutation's prepared condition, so the rendered SQL reflects the effective filter set. Unlike a read, a mutation is neither prepared nor plan-cached, so there is no plan key for the filter to take part in.
 
 [`UpdateBuilder<T>`](xref:NextORM.Core.UpdateBuilder`1), [`DeleteBuilder<T>`](xref:NextORM.Core.DeleteBuilder`1) and [`UpdateJoinBuilder<TProjection>`](xref:NextORM.Core.UpdateJoinBuilder`1) expose the same four `IgnoreFilters` overloads as the read builder and with the same semantics (type-only, key-only, key-and-type intersection, empty is a no-op). Unlike the read builder, which returns a copy, a DML builder is stateful: the call applies to the statement being built and repeated calls accumulate:
 
 ```csharp
 // Ignore only the soft-delete filter; the tenant filter still applies.
-ctx.CreateDeleteBuilder<Document>()
+session.CreateDeleteBuilder<Document>()
     .IgnoreFilters(["soft-delete"])
     .Where(d => d.IsDeleted)
     .Delete();
 
 // Ignore every target filter, then update only the named column.
-ctx.CreateUpdateBuilder<Document>()
+session.CreateUpdateBuilder<Document>()
     .IgnoreFilters()
     .Set(d => d.Archived, true)
     .Update();
@@ -339,13 +339,13 @@ An `INSERT` never carries a target filter; an `INSERT … SELECT` filters only i
 
 ```csharp
 // A target INSERT is never filtered; the written row is validated instead.
-ctx.CreateInsertBuilder<Document>()
+session.CreateInsertBuilder<Document>()
     .Values(new Document { Id = 1, TenantId = 1, IsDeleted = false })
     .Insert();
 
 // INSERT … SELECT filters its source as a read and pre-checks the written rows.
-ctx.CreateInsertBuilder<ArchivedDocument>()
-    .Values(ctx.From<Document>().Where(d => d.Id > 0), d => new { d.Id, d.TenantId, d.IsDeleted })
+session.CreateInsertBuilder<ArchivedDocument>()
+    .Values(session.From<Document>().Where(d => d.Id > 0), d => new { d.Id, d.TenantId, d.IsDeleted })
     .Insert();
 ```
 
@@ -380,7 +380,7 @@ A multi-row or bulk write is not atomic either. A synchronous bulk source is val
 `IgnoreFilters` on the [`InsertBuilder<T>`](xref:NextORM.Core.InsertBuilder`1), [`BulkInsertBuilder<T>`](xref:NextORM.Core.BulkInsertBuilder`1) and [`MergeBuilder<T>`](xref:NextORM.Core.MergeBuilder`1) disables the corresponding filters from validation too, with the same four overloads and semantics as the read builder:
 
 ```csharp
-ctx.CreateInsertBuilder<Document>()
+session.CreateInsertBuilder<Document>()
     .IgnoreFilters(["soft-delete"])
     .Values(document)
     .Insert();
@@ -398,7 +398,7 @@ A write is filtered on two sides, and they are independent:
 For the full `MERGE` form (SQL Server, PostgreSQL) the target predicate is injected into the `MERGE ... ON` condition and — on SQL Server, which has the arm — appended to every `WHEN NOT MATCHED BY SOURCE` branch. A target row hidden by the filter is therefore never matched, never updated and never deleted by the merge, including its delete arm. The SQL Server key upsert renders as the same `MERGE` form and takes the same predicate, so it is filtered too.
 
 ```csharp
-ctx.CreateMergeBuilder<Document>()
+session.CreateMergeBuilder<Document>()
     .Using(new Document { Id = 1, TenantId = 1, IsDeleted = true })
     .OnKeys()
     .WhenMatched().ThenUpdate()
@@ -452,11 +452,11 @@ With **no filter** configured the write path is unchanged: no predicate is added
 A filter can also be declared as a **builder function** instead of a predicate: a `Func<EntityBuilder<T>, IDataSession, EntityBuilder<T>>`. nextorm invokes it **once, while the query plan is built**, passing the live [`IDataSession`](xref:NextORM.Core.IDataSession); the function calls `Where` on the fresh builder and nextorm merges **only** that predicate into the main source `WHERE` or the join `ON`, exactly like a predicate filter.
 
 ```csharp
-ctx.From<Document>(m => m.HasQueryFilter(
+session.From<Document>(m => m.HasQueryFilter(
     (b, c) => b.Where(d => d.TenantId == (int)c.Properties["tenant"])));
 
 // Keyed form — the function occupies the same slot as a predicate filter.
-ctx.From<Document>(m => m.HasQueryFilter(
+session.From<Document>(m => m.HasQueryFilter(
     "tenant", (b, c) => b.Where(d => d.TenantId == (int)c.Properties["tenant"])));
 ```
 
@@ -488,7 +488,7 @@ The function runs **only when the plan is built**, so a runtime value must be re
 
 ```csharp
 // Rejected: `tenant` is snapshotted before the Where call, so it would be frozen into the plan.
-ctx.From<Document>(m => m.HasQueryFilter((b, c) =>
+session.From<Document>(m => m.HasQueryFilter((b, c) =>
 {
     var tenant = (int)c.Properties["tenant"];
     return b.Where(d => d.TenantId == tenant);
@@ -559,7 +559,7 @@ using var loggerFactory = LoggerFactory.Create(builder => builder
     .AddFilter("NextORM.QueryFilters", LogLevel.Warning)
     .AddConsole());
 
-var ctx = new SqliteDataSession(builder => builder.UseLoggerFactory(loggerFactory));
+var session = new SqliteDataSession(builder => builder.UseLoggerFactory(loggerFactory));
 ```
 
 Composition over the untyped source may precede `BindEntity`: predicates, sorting, grouping, paging, filter scope and source modifiers are carried onto the bound builder; a join, projection, eager load, query component, array join or named window still throws `InvalidOperationException`. Another source shape, or binding to `TableAlias`, throws `NotSupportedException`; a `null` source or column collection throws `ArgumentNullException`, and a `null`/blank entry throws `ArgumentException` (an empty collection is allowed, and the receiver is not mutated — a new typed builder is returned). `WithSql`, `PrepareFromSql` and `ExecuteRaw` are unchanged and do not take part, and the in-memory provider still rejects a raw source.

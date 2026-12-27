@@ -14,16 +14,16 @@ using NextORM.Core;
 using NextORM.SqlServer;
 
 var builder = new DataSessionBuilder()
-    .UseSqlServer("Server=localhost;Database=app;Trusted_Connection=True;TrustServerCertificate=True");
-using var ctx = builder.CreateDataSession();
+    .UseSqlServerSession("Server=localhost;Database=app;Trusted_Connection=True;TrustServerCertificate=True");
+using var session = builder.CreateDataSession();
 ```
 
-To reuse a caller-owned connection, pass it to `UseSqlServer`:
+To reuse a caller-owned connection, pass it to `UseSqlServerSession`:
 
 ```csharp
 using var connection = new Microsoft.Data.SqlClient.SqlConnection("Server=localhost;Database=app;...");
-var builder = new DataSessionBuilder().UseSqlServer(connection);
-using var ctx = builder.CreateDataSession();
+var builder = new DataSessionBuilder().UseSqlServerSession(connection);
+using var session = builder.CreateDataSession();
 ```
 
 You can also construct the context directly:
@@ -32,7 +32,7 @@ You can also construct the context directly:
 using NextORM.Core;
 using NextORM.SqlServer;
 
-using IDataSession ctx = new SqlServerDataSession(
+using IDataSession session = new SqlServerDataSession(
     "Server=localhost;Database=app;...", new DataSessionBuilder());
 ```
 
@@ -68,11 +68,11 @@ exposes `option (maxrecursion n)` to raise the default depth.
 ## Paging: `TOP` and `OFFSET … FETCH`
 
 ```csharp
-ctx.From<ISimpleEntity>().Limit(5).Select(x => x.Id);
+session.From<ISimpleEntity>().Limit(5).Select(x => x.Id);
 // select top(5) id
 // from simple_entity
 
-ctx.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);
+session.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);
 // select id
 // from simple_entity order by (select null as anyorder)
 // offset 10 rows
@@ -84,7 +84,7 @@ injects the constant sort `(select null as anyorder)` ([`GetPagingOrderBy`](xref
 `offset m rows` and no `fetch`. When the query already has an `ORDER BY`, nothing is injected.
 
 ```csharp
-ctx.From<ISimpleEntity>().Offset(10).OrderBy(x => x.Id).Select(x => x.Id);
+session.From<ISimpleEntity>().Offset(10).OrderBy(x => x.Id).Select(x => x.Id);
 // ... order by id offset 10 rows
 ```
 
@@ -97,8 +97,8 @@ sent or cached. T-SQL accepts `WITH TIES` with `TOP`, not with `OFFSET … FETCH
 ## Aggregates and scalar functions
 
 ```csharp
-var count = ctx.From<IComplexEntity>().Select(x => SqlFunctions.Sql.count_big());        // count_big(*)
-var std   = ctx.From<IComplexEntity>().Select(x => SqlFunctions.Sql.stdev((double)x.Id)); // stdev(...)
+var count = session.From<IComplexEntity>().Select(x => SqlFunctions.Sql.count_big());        // count_big(*)
+var std   = session.From<IComplexEntity>().Select(x => SqlFunctions.Sql.stdev((double)x.Id)); // stdev(...)
 ```
 
 `count_big` / `count_big_distinct` render `count_big(...)`; plain `count`/`count_distinct` render
@@ -144,7 +144,7 @@ full-text index on the column. `SqlFunctions.Sql.iif(condition, whenTrue, whenFa
 ([`Iif`](xref:NextORM.Core.ISqlDialect.Iif), spelled through [`IIifRenderer.Render`](xref:NextORM.Core.IIifRenderer.Render(System.String,System.String,System.String))) and
 `SqlFunctions.SqlServer.choose(index, ...)` renders `choose(...)` ([`SupportsChoose`](xref:NextORM.Core.ISqlDialect.SupportsChoose)); the
 specialized `SqlFunctions.SqlServer.iif` spelling still works by inheritance. Locking table hints ([`SupportsTableHints`](xref:NextORM.Core.ISqlDialect.SupportsTableHints)) render as `WITH (hint, ...)` after the
-source (after its alias when one is present): `ctx.From<IComplexEntity>(o => o.WithTableHint("nolock"))` emits
+source (after its alias when one is present): `session.From<IComplexEntity>(o => o.WithTableHint("nolock"))` emits
 `from complex_entity with (nolock)`, and an aliased source emits `... as [t1] with (nolock)`. Row locking reuses the same mechanism:
 `ForUpdate`/`ForShare` ([`Lock`](xref:NextORM.Core.ISqlDialect.Lock),
 [`ILockRenderer.UsesTableHints`](xref:NextORM.Core.ILockRenderer.UsesTableHints)) attach `with (updlock)`/
@@ -219,10 +219,10 @@ stay on the same surface. See the
 public sealed class CteNumberRow { public int n { get; set; } }
 
 var anchor = e.Where(s => s.Id == 1).Select(s => new CteNumberRow { n = s.Id });
-var step = ctx.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });
+var step = session.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });
 var body = anchor.UnionAll(step);
 
-var sql = ctx.WithRecursive("nums", body, 100).From("nums")
+var sql = session.WithRecursive("nums", body, 100).From("nums")
     .Select(t => new CteNumberRow { n = t["n"].AsInt });
 ```
 
@@ -305,12 +305,12 @@ A `decimal` column's precision/scale comes from `[DecimalPrecision]` or the flue
 A single `byte[]` or `string` column can be read as a `Stream`/`TextReader` without loading the value into managed memory. SqlClient implements `GetStream`/`GetTextReader` for `varbinary(max)` and `nvarchar(max)`; the streaming mode requires `CommandBehavior.SequentialAccess` (without it the value is buffered), which nextorm sets on the LOB path:
 
 ```csharp
-await using var stream = ctx.From<BinaryEntity>()
+await using var stream = session.From<BinaryEntity>()
     .Where(x => x.Id == 1)
     .Select(x => x.Payload)
     .ToStream();          // opens the reader with CommandBehavior.SequentialAccess
 
-using var reader = ctx.From<Document>()
+using var reader = session.From<Document>()
     .Where(x => x.Id == 1)
     .Select(x => x.Body)
     .ToTextReader();
@@ -406,7 +406,7 @@ edition is equally a library-side declaration: it never alters a column.
 The shared nearest-neighbor API works with a `Vector` property mapped to SQL Server `VECTOR(n)`. The
 dimension is part of the database schema and must be declared there; nextorm does not infer it for
 automatic DDL. Vector-distance and vector-search capabilities require a caller-declared SQL Server
-major version of at least 17. The version is not probed, so the ordinary unversioned `UseSqlServer`
+major version of at least 17. The version is not probed, so the ordinary unversioned `UseSqlServerSession`
 overload does not enable them.
 
 Select the `VECTOR_SEARCH` grammar explicitly when configuring the builder; the choice is not inferred
@@ -416,9 +416,9 @@ from the major version:
 using NextORM.Core;
 using NextORM.SqlServer;
 
-var builder = new DataSessionBuilder().UseSqlServer(
+var builder = new DataSessionBuilder().UseSqlServerSession(
     connectionString, new Version(17, 0), SqlServerVectorSearchSyntax.TopN);
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
 `SqlServerVectorSearchSyntax.TopN` emits `TOP (k)` and `TOP_N = k` in the `VECTOR_SEARCH` call. Choose

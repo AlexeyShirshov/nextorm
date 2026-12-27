@@ -45,10 +45,10 @@ public sealed class PreparationLogger : IQueryPreparationInterceptor
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlite("app.db")
+    .UseSqliteSession("app.db")
     .AddPreparationInterceptor(new PreparationLogger());
 
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
 Чтобы получать интерцептор из контейнера зависимостей (DI), зарегистрируйте реализацию как сервис и вызовите `AddInterceptor<T>()` в конфигурации контекста:
@@ -56,8 +56,8 @@ using var ctx = builder.CreateDataSession();
 ```csharp
 services.AddScoped<PreparationLogger>();
 
-services.AddNextOrmContext(builder => builder
-    .UseSqlite(connectionString)
+services.AddNextOrmSession(b => b
+    .UseSqliteSession(connectionString)
     .AddInterceptor<PreparationLogger>());
 ```
 
@@ -108,10 +108,10 @@ public sealed class TimingInterceptor : IQueryInterceptor
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlite("app.db")
+    .UseSqliteSession("app.db")
     .AddInterceptor(new TimingInterceptor());
 
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
 Чтобы получать интерцептор из DI, зарегистрируйте его тип и вызовите `AddInterceptor<T>()`:
@@ -119,12 +119,12 @@ using var ctx = builder.CreateDataSession();
 ```csharp
 services.AddScoped<TimingInterceptor>();
 
-services.AddNextOrmContext(builder => builder
-    .UseSqlite(connectionString)
+services.AddNextOrmSession(b => b
+    .UseSqliteSession(connectionString)
     .AddInterceptor<TimingInterceptor>());
 ```
 
-Чтобы добавить экземпляр в один уже созданный контекст, вызовите `ctx.AddInterceptor(new TimingInterceptor())` на `DataSession`. В интерфейсе `IDataSession` этого метода нет.
+Чтобы добавить экземпляр в один уже созданный контекст, вызовите `session.AddInterceptor(new TimingInterceptor())` на `DataSession`. В интерфейсе `IDataSession` этого метода нет.
 
 ## Интерцептор соединения
 
@@ -158,10 +158,10 @@ public sealed class AuditConnectionInterceptor : IConnectionInterceptor
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlite("app.db")
+    .UseSqliteSession("app.db")
     .AddInterceptor(new AuditConnectionInterceptor());
 
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
 Чтобы получать интерцептор из DI, зарегистрируйте его тип и вызовите `AddInterceptor<T>()`:
@@ -169,12 +169,12 @@ using var ctx = builder.CreateDataSession();
 ```csharp
 services.AddScoped<AuditConnectionInterceptor>();
 
-services.AddNextOrmContext(builder => builder
-    .UseSqlite(connectionString)
+services.AddNextOrmSession(b => b
+    .UseSqliteSession(connectionString)
     .AddInterceptor<AuditConnectionInterceptor>());
 ```
 
-Чтобы добавить экземпляр в один уже созданный контекст, вызовите `ctx.AddInterceptor(new AuditConnectionInterceptor())` на `DataSession`. В интерфейсе `IDataSession` этого метода нет.
+Чтобы добавить экземпляр в один уже созданный контекст, вызовите `session.AddInterceptor(new AuditConnectionInterceptor())` на `DataSession`. В интерфейсе `IDataSession` этого метода нет.
 
 ## Правила регистрации
 

@@ -15,7 +15,7 @@ dotnet add package nextorm.pginline
 
 ## Configure the context
 
-`UsePgInline(dataDirectory)` works exactly like `UseSqlite(filepath)` for SQLite: pass the
+`UsePgInline(dataDirectory)` works exactly like `UseSqliteSession(filepath)` for SQLite: pass the
 embedded engine's data directory (created when missing) to the builder, and the created
 [`PgInlineDataSession`](xref:NextORM.Postgres.PgInlineDataSession) executes the ordinary fluent
 API against the embedded engine in your process. No separate executor object and no
@@ -23,11 +23,11 @@ API against the embedded engine in your process. No separate executor object and
 you execute a mapped query.
 
 ```csharp
-using var ctx = new DataSessionBuilder()
+using var session = new DataSessionBuilder()
     .UsePgInline(dataDirectory)
     .CreateDataSession();
 
-var rows = ctx.From<Item>().Where(x => x.Id == 42).ToList();
+var rows = session.From<Item>().Where(x => x.Id == 42).ToList();
 ```
 
 The statement text and parameter values come through the same PostgreSQL planner as the Npgsql
@@ -39,18 +39,18 @@ context, and results are buffered by the engine rather than streamed.
 ## Insert, update and delete with RETURNING
 
 ```csharp
-var names = ctx.CreateInsertBuilder<Item>()
+var names = session.CreateInsertBuilder<Item>()
     .Values(new Item { Id = 44, Name = "gamma", Price = 3.5m, Active = true })
     .Returning(x => x.Name)
     .ToList();
 
-var updatedNames = ctx.CreateUpdateBuilder<Item>()
+var updatedNames = session.CreateUpdateBuilder<Item>()
     .Set(x => x.Name, newName)
     .Where(x => x.Id == targetId)
     .Returning(x => x.Name)
     .ToList();
 
-var deletedNames = ctx.CreateDeleteBuilder<Item>()
+var deletedNames = session.CreateDeleteBuilder<Item>()
     .Where(x => x.Id == targetId)
     .Returning(x => x.Name)
     .ToList();
@@ -61,14 +61,14 @@ var deletedNames = ctx.CreateDeleteBuilder<Item>()
 Transactions are the ordinary context transactions on the engine session owned by the context:
 
 ```csharp
-var transactions = (ITransactionManager)ctx;
+var transactions = (ITransactionManager)session;
 using (var transaction = transactions.BeginTransaction())
 {
-    ctx.CreateInsertBuilder<Item>()
+    session.CreateInsertBuilder<Item>()
         .Values(new Item { Id = 44, Name = "gamma", Price = 3.5m, Active = true })
         .Insert();
 
-    var seen = ctx.From<Item>().Where(x => x.Id == 44).ToList(); // sees the uncommitted row
+    var seen = session.From<Item>().Where(x => x.Id == 44).ToList(); // sees the uncommitted row
     transaction.Commit(); // or transaction.Rollback()
 }
 ```

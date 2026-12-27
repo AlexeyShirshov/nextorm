@@ -5,7 +5,7 @@
 `nextorm.sqlserver` adds Microsoft SQL Server and Azure SQL support to
 [Nextorm](https://github.com/AlexeyShirshov/nextorm) — a zero-SQL object-relational mapper for .NET that
 turns typed C# queries into SQL and materializes rows without change tracking. The package supplies the
-T-SQL dialect and the `UseSqlServer` builder extension over `Microsoft.Data.SqlClient`.
+T-SQL dialect and the `UseSqlServerSession` builder extension over `Microsoft.Data.SqlClient`.
 
 ## Installation
 
@@ -28,7 +28,7 @@ using NextORM.Core;
 using NextORM.SqlServer;
 
 var builder = new DataSessionBuilder()
-    .UseSqlServer("Server=localhost;Database=app;User Id=app;Password=secret;TrustServerCertificate=true");
+    .UseSqlServerSession("Server=localhost;Database=app;User Id=app;Password=secret;TrustServerCertificate=true");
 using var dataSession = builder.CreateDataSession();
 
 await foreach (var row in dataSession.From<IOrder>()
@@ -51,7 +51,7 @@ public interface IOrder
 }
 ```
 
-Identifiers are bracket-quoted and values are bound as `@name` parameters. `UseSqlServer` also accepts
+Identifiers are bracket-quoted and values are bound as `@name` parameters. `UseSqlServerSession` also accepts
 an open `DbConnection`, including one owned by an ambient transaction.
 
 ## Good to know

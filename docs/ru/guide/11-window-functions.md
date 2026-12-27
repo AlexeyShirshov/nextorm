@@ -428,17 +428,17 @@ MySQL, SQLite и ClickHouse отклоняют оконную форму чер�
 производному источнику.
 
 ```csharp
-var numbered = ctx.From<Invoice>().OrderBy(i => i.DueDate).Index().ToList();
+var numbered = session.From<Invoice>().OrderBy(i => i.DueDate).Index().ToList();
 // numbered[0].Item — первый счёт; numbered[0].Index == 1
 
 // Пагинация до нумерации: страница и есть логическая последовательность, поэтому она
 // перенумеровывается с 1.
-var pageFirst = ctx.From<Invoice>().OrderBy(i => i.DueDate).Page(3, 2)
+var pageFirst = session.From<Invoice>().OrderBy(i => i.DueDate).Page(3, 2)
     .SelectIndexed((i, position) => new { i.Id, Position = position }).ToList();
 // ids 3,4,5 -> позиции 1,2,3
 
 // Пагинация после нумерации: позиции остаются позициями полной упорядоченной последовательности.
-var pageLast = ctx.From<Invoice>().OrderBy(i => i.DueDate).Index().Page(3, 2).ToList();
+var pageLast = session.From<Invoice>().OrderBy(i => i.DueDate).Index().Page(3, 2).ToList();
 // ids 3,4,5 -> позиции 3,4,5
 ```
 

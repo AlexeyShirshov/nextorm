@@ -58,9 +58,9 @@
 
 Например, запрос выбирает `Id` каждой сущности и возвращает строки списком:
 ```csharp
-using var ctx = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
+using var session = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 
-var rows = await ctx.From<ISimpleEntity>()
+var rows = await session.From<ISimpleEntity>()
     .Select(x => x.Id)
     .ToListAsync();
 ```
@@ -78,7 +78,7 @@ for (var i = 0; i < 2; i++)
 {
     var entityId = i;
 
-    var row = await ctx.From<ISimpleEntity>()
+    var row = await session.From<ISimpleEntity>()
         .Where(entity => entity.Id == entityId)
         .Select(entity => new { Id = (long)entity.Id })
         .FirstOrDefaultAsync();
@@ -103,27 +103,27 @@ public IPreparedStreamingQueryCommand<TResult> PrepareStreaming(PrepareOptions o
 По умолчанию оба метода переиспользуют одну базовую команду на соединение. `PrepareOptions.Cache` задаёт политику переиспользования. Каждый терминал принимает `IDataSession` первым аргументом: команду можно выполнить в другом контексте того же провайдера.
 
 ```csharp
-var prepared = ctx.From<ISimpleEntity>()
+var prepared = session.From<ISimpleEntity>()
     .Select(x => x.Id)
     .PrepareBuffered();
 
 // Terminal methods declared on IPreparedBufferedQueryCommand<TResult>.
-List<int> all = prepared.ToList(ctx);
-int first = prepared.First(ctx);
-List<int> asyncAll = await prepared.ToListAsync(ctx);
-int? scalar = prepared.ExecuteScalar(ctx, throwIfNull: false);
+List<int> all = prepared.ToList(session);
+int first = prepared.First(session);
+List<int> asyncAll = await prepared.ToListAsync(session);
+int? scalar = prepared.ExecuteScalar(session, throwIfNull: false);
 ```
 
 Одну и ту же команду можно повторно выполнять с разными значениями параметров времени выполнения:
 
 ```csharp
-var byId = ctx.From<ISimpleEntity>()
+var byId = session.From<ISimpleEntity>()
     .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
     .Select(x => x.Id)
     .PrepareBuffered();
 
-var one = await byId.FirstAsync(ctx, 42);    // 42 fills norm_p0
-var many = await byId.ToListAsync(ctx, 43);  // same prepared command, new value
+var one = await byId.FirstAsync(session, 42);    // 42 fills norm_p0
+var many = await byId.ToListAsync(session, 43);  // same prepared command, new value
 ```
 
 ### `PrepareOptions` и `PreparedCommandCache`
@@ -150,14 +150,14 @@ public readonly record struct PrepareOptions
 
 ```csharp
 // Буферизация, одна команда на соединение (безаргументная форма).
-var cached = ctx.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
+var cached = session.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
 
 // Буферизация, свежая команда на каждое выполнение.
-var fresh = ctx.From<ISimpleEntity>().Select(x => x.Id)
+var fresh = session.From<ISimpleEntity>().Select(x => x.Id)
     .PrepareBuffered(new PrepareOptions { Cache = PreparedCommandCache.None });
 
 // Потоковая передача, одна команда на соединение.
-var streamed = ctx.From<ISimpleEntity>().Select(x => x.Id)
+var streamed = session.From<ISimpleEntity>().Select(x => x.Id)
     .PrepareStreaming();
 ```
 
@@ -179,15 +179,15 @@ var streamed = ctx.From<ISimpleEntity>().Select(x => x.Id)
 
 ```csharp
 // Буферизация по умолчанию: перечислитель не создаётся.
-var buffered = ctx.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
-buffered.ToList(ctx); // fine
+var buffered = session.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
+buffered.ToList(session); // fine
 
 // Потоковая передача: единственный способ получить потоковую подготовленную команду.
-var streaming = ctx.From<ISimpleEntity>()
+var streaming = session.From<ISimpleEntity>()
     .Select(x => x.Id)
     .PrepareStreaming();
 
-await foreach (var id in streaming.ToAsyncEnumerable(ctx))
+await foreach (var id in streaming.ToAsyncEnumerable(session))
 {
     Console.WriteLine(id);
 }
@@ -198,13 +198,13 @@ await foreach (var id in streaming.ToAsyncEnumerable(ctx))
 Оба метода вызывают планировщик с `storeInCache: false`:
 
 ```csharp
-ctx.PurgeQueryCache();
+session.PurgeQueryCache();
 
-var prepared = ctx.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
-prepared.ToList(ctx); // executes, but adds no plan-cache entry
+var prepared = session.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
+prepared.ToList(session); // executes, but adds no plan-cache entry
 
 // A later implicit terminal builds its own plan.
-var implicitRows = ctx.From<ISimpleEntity>().Select(x => x.Id).ToList();
+var implicitRows = session.From<ISimpleEntity>().Select(x => x.Id).ToList();
 ```
 
 ## Область действия кэша планов и его очистка
@@ -219,17 +219,17 @@ var implicitRows = ctx.From<ISimpleEntity>().Select(x => x.Id).ToList();
 Чтобы очистить общие SQL-планы, дождитесь завершения активных операций и вызовите следующий метод на SQL-контексте:
 
 ```csharp
-ctx.PurgeQueryCache();
+session.PurgeQueryCache();
 ```
 
 У остальных кэшей другая область действия. Метаданные, списки выборки, скомпилированные делегаты выражений и аксессоры для списков `IN` общие для всего процесса. Кэш выражений в памяти относится к конкретному экземпляру контекста, потому что его записи захватывают сам контекст:
 
 ```csharp
-using var ctx = new InMemoryDataSession();
+using var session = new InMemoryDataSession();
 
-ReferenceEquals(ctx.Metadata, DataSessionCache.Metadata);                 // true  (process-wide)
-ReferenceEquals(ctx.SelectListCache, DataSessionCache.SelectListCache);   // true  (process-wide)
-ReferenceEquals(ctx.ExpressionsCache, DataSessionCache.ExpressionsCache); // false (per instance)
+ReferenceEquals(session.Metadata, DataSessionCache.Metadata);                 // true  (process-wide)
+ReferenceEquals(session.SelectListCache, DataSessionCache.SelectListCache);   // true  (process-wide)
+ReferenceEquals(session.ExpressionsCache, DataSessionCache.ExpressionsCache); // false (per instance)
 ```
 
 ## Управление кэшем
@@ -244,12 +244,12 @@ ReferenceEquals(ctx.ExpressionsCache, DataSessionCache.ExpressionsCache); // fal
 
 ```csharp
 var builder = new DataSessionBuilder().UseQueryCache(false);
-using var ctx = new SqliteDataSession("Data Source=app.db", builder); // каждый терминал пересобирает план
+using var session = new SqliteDataSession("Data Source=app.db", builder); // каждый терминал пересобирает план
 
 new DataSessionBuilder().UseCacheSlidingExpiration(TimeSpan.FromMinutes(10)); // ленивое вытеснение, на процесс
 
 DataSessionCache.Clear(); // очистить общие кэши и кэш планов
-ctx.PurgeQueryCache();    // очистить общие SQL-планы и локальные данные кэша запросов
+session.PurgeQueryCache();    // очистить общие SQL-планы и локальные данные кэша запросов
 ```
 
 ## Захваченные коллекции `in`/`Contains`
@@ -263,15 +263,15 @@ ctx.PurgeQueryCache();    // очистить общие SQL-планы и ло�
 ```csharp
 var values = new long[] { 1 };
 
-var first = ctx.GetPreparedQueryCommand(
-    ctx.From<IComplexEntity>().Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id),
+var first = session.GetPreparedQueryCommand(
+    session.From<IComplexEntity>().Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id),
     createEnumerator: false, storeInCache: true, CancellationToken.None);
 // one parameter: p0
 
 values = new long[] { 2, 3 };
 
-var second = ctx.GetPreparedQueryCommand(
-    ctx.From<IComplexEntity>().Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id),
+var second = session.GetPreparedQueryCommand(
+    session.From<IComplexEntity>().Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id),
     createEnumerator: false, storeInCache: true, CancellationToken.None);
 // two parameters: p0, p1
 ```

@@ -78,10 +78,10 @@ To apply an instance:
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlite("app.db")
-    .AddEntityAccessPolicy(new ReadOnlyOrderPolicy(ctx => /* check caller */ false));
+    .UseSqliteSession("app.db")
+    .AddEntityAccessPolicy(new ReadOnlyOrderPolicy(session => /* check caller */ false));
 
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
 To resolve policies from dependency injection (DI), register your implementation as a service and call `AddEntityAccessPolicy<T>()` or `AddEntityAccessPolicy(Type)`; the instance is resolved once per context creation:
@@ -89,8 +89,8 @@ To resolve policies from dependency injection (DI), register your implementation
 ```csharp
 services.AddScoped<ReadOnlyOrderPolicy>();
 
-services.AddNextOrmContext(builder => builder
-    .UseSqlite(connectionString)
+services.AddNextOrmSession(b => b
+    .UseSqliteSession(connectionString)
     .AddEntityAccessPolicy<ReadOnlyOrderPolicy>());
 ```
 

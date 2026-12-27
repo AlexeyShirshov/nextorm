@@ -15,13 +15,13 @@ using NextORM.MySql;
 
 // Из строки подключения.
 var builder = new DataSessionBuilder()
-    .UseMySql("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
+    .UseMySqlSession("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
 
 // Из существующего соединения, принадлежащего вызывающему коду.
 using var connection = new MySqlConnector.MySqlConnection("Server=localhost;Database=app");
-var byConnection = new DataSessionBuilder().UseMySql(connection);
+var byConnection = new DataSessionBuilder().UseMySqlSession(connection);
 
-using var ctx = builder.CreateDataSession();   // IDataSession
+using var session = builder.CreateDataSession();   // IDataSession
 ```
 
 Также можно создать контекст напрямую (именно так поступают тесты провайдера):
@@ -30,7 +30,7 @@ using var ctx = builder.CreateDataSession();   // IDataSession
 using NextORM.Core;
 using NextORM.MySql;
 
-using IDataSession ctx = new MySqlDataSession(
+using IDataSession session = new MySqlDataSession(
     "Server=localhost;Database=app;User ID=app;Password=secret", new DataSessionBuilder());
 ```
 
@@ -39,7 +39,7 @@ using IDataSession ctx = new MySqlDataSession(
 Диалект преобразует сложение строк в C# в вызов `concat(...)`:
 
 ```csharp
-var query = ctx.From<ISimpleEntity>().Select(x => new { Label = "id:" + x.Id });
+var query = session.From<ISimpleEntity>().Select(x => new { Label = "id:" + x.Id });
 ```
 
 Сгенерированный SQL:
@@ -55,8 +55,8 @@ select concat('id:', id) as `Label`
 ограничения числа строк:
 
 ```csharp
-ctx.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
-ctx.From<ISimpleEntity>().Offset(10).Select(x => x.Id);    // limit 18446744073709551615 offset 10
+session.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
+session.From<ISimpleEntity>().Offset(10).Select(x => x.Id);    // limit 18446744073709551615 offset 10
 ```
 
 ## Обзор
@@ -122,7 +122,7 @@ NUL или другой непечатаемый ASCII-символ раздел
 указан MySQL/MariaDB. При этом не создаётся маркер параметра или некорректный SQL, а значение не выводится.
 
 ```csharp
-var query = ctx.From<IComplexEntity>().Where(e => e.String == "O'Brien").Select(e => e.Id);
+var query = session.From<IComplexEntity>().Where(e => e.String == "O'Brien").Select(e => e.Id);
 ```
 
 ```sql
@@ -135,7 +135,7 @@ select `Id` as `Id`
 Константный `SEPARATOR` сохраняет литеральную форму:
 
 ```csharp
-var names = ctx.From<IComplexEntity>().Select(e => SqlFunctions.Sql.string_agg(e.String, ","));
+var names = session.From<IComplexEntity>().Select(e => SqlFunctions.Sql.string_agg(e.String, ","));
 ```
 
 ```sql

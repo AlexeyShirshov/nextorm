@@ -4,7 +4,7 @@
 
 `nextorm.postgres` adds PostgreSQL support to [Nextorm](https://github.com/AlexeyShirshov/nextorm) — a
 zero-SQL object-relational mapper for .NET that turns typed C# queries into SQL and materializes rows
-without change tracking. The package supplies the PostgreSQL dialect and the `UsePostgres` builder
+without change tracking. The package supplies the PostgreSQL dialect and the `UsePostgresSession` builder
 extension over `Npgsql`.
 
 ## Installation
@@ -28,7 +28,7 @@ using NextORM.Core;
 using NextORM.Postgres;
 
 var builder = new DataSessionBuilder()
-    .UsePostgres("Host=localhost;Database=app;Username=app;Password=secret");
+    .UsePostgresSession("Host=localhost;Database=app;Username=app;Password=secret");
 using var dataSession = builder.CreateDataSession();
 
 await foreach (var row in dataSession.From<IOrder>()
@@ -52,7 +52,7 @@ public interface IOrder
 ```
 
 Values are bound as `@name` parameters, which Npgsql rewrites to native positional placeholders.
-`UsePostgres` also accepts an open `DbConnection`.
+`UsePostgresSession` also accepts an open `DbConnection`.
 
 ## Good to know
 

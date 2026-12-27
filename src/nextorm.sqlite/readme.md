@@ -4,7 +4,7 @@
 
 `nextorm.sqlite` adds SQLite support to [Nextorm](https://github.com/AlexeyShirshov/nextorm) — a
 zero-SQL object-relational mapper for .NET that turns typed C# queries into SQL and materializes rows
-without change tracking. The package supplies the SQLite dialect and the `UseSqlite` builder extension
+without change tracking. The package supplies the SQLite dialect and the `UseSqliteSession` builder extension
 over `Microsoft.Data.Sqlite`.
 
 ## Installation
@@ -36,7 +36,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 using NextORM.Core;
 using NextORM.Sqlite;
 
-var builder = new DataSessionBuilder().UseSqlite("app.db");
+var builder = new DataSessionBuilder().UseSqliteSession("app.db");
 using var dataSession = builder.CreateDataSession();
 
 await foreach (var row in dataSession.From<IOrder>()
@@ -59,7 +59,7 @@ public interface IOrder
 }
 ```
 
-Values are bound as `$name` parameters and paging renders `limit`/`offset`. `UseSqlite` also accepts an
+Values are bound as `$name` parameters and paging renders `limit`/`offset`. `UseSqliteSession` also accepts an
 open `DbConnection` when you want to own the connection yourself.
 
 ## Good to know

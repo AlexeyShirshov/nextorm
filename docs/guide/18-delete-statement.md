@@ -20,14 +20,14 @@ Each terminal issues one command. nextorm does not track changes and does not pr
 
 Use `Where(...).Delete()` or `Where(...).DeleteAsync()` when you already have a
 query and only need the number of affected rows. Start the query with
-`ctx.From<TEntity>()` or a repository such as `app.Orders`:
+`session.From<TEntity>()` or a repository such as `app.Orders`:
 
 ```csharp
-var deleted = ctx.From<ISimpleEntity>()
+var deleted = session.From<ISimpleEntity>()
     .Where(x => x.Id == 1)
     .Delete();
 
-await ctx.From<ISimpleEntity>()
+await session.From<ISimpleEntity>()
     .Where(x => x.Age > 10)
     .DeleteAsync(cancellationToken);
 ```
@@ -44,7 +44,7 @@ combine the predicates with `and`.
 Use an explicit delete builder when you need `.ToSql()` to inspect the generated
 DELETE without executing it, `.Returning(...)` to get the deleted rows on
 supported providers, or `.All()` to delete every row in one statement. Start the
-builder with `ctx.CreateDeleteBuilder<TEntity>()` or `app.Orders.MakeDelete()`.
+builder with `session.CreateDeleteBuilder<TEntity>()` or `app.Orders.MakeDelete()`.
 
 * Values captured in the predicate become parameters (`x => x.Id == id` renders `id = @id`); inline literals are emitted verbatim, exactly as in a query `WHERE`.
 * `Delete()`/`DeleteAsync()` return the affected-row count (`0` when nothing matched). ClickHouse reports no count (its mutation returns none).
@@ -98,7 +98,7 @@ To delete every row, add the explicit `All()` marker. This makes a full-table de
 Combining `Where` and `All` throws `InvalidOperationException`:
 
 ```csharp
-ctx.CreateDeleteBuilder<ISimpleEntity>().All().Delete();   // delete from simple_entity
+session.CreateDeleteBuilder<ISimpleEntity>().All().Delete();   // delete from simple_entity
 ```
 
 ## Clear a table in batches
@@ -132,8 +132,8 @@ To delete an entity by key, pass it to the context's `Delete` extension. The ope
 entity's declared key (`[Key]`/`.Key()`) and binds the key equality as a parameter:
 
 ```csharp
-ctx.Delete(new SimpleEntity { Id = 1 });          // delete from simple_entity where id = @p0
-await ctx.DeleteAsync(new SimpleEntity { Id = 1 });
+session.Delete(new SimpleEntity { Id = 1 });          // delete from simple_entity where id = @p0
+await session.DeleteAsync(new SimpleEntity { Id = 1 });
 ```
 
 ```sql
@@ -148,9 +148,9 @@ the predicate, or from the entity in the key form. A predicate without that equa
 `All()` delete — throws before SQL instead of naming the default table:
 
 ```csharp
-ctx.CreateDeleteBuilder<Order>().Where(x => x.Tenant == tenant).Delete();   // routed by the predicate
-ctx.Delete(new Order { Id = 1 });                                          // routed by the instance
-ctx.CreateDeleteBuilder<Order>().All().ToSql();                            // throws: no bucket to name
+session.CreateDeleteBuilder<Order>().Where(x => x.Tenant == tenant).Delete();   // routed by the predicate
+session.Delete(new Order { Id = 1 });                                          // routed by the instance
+session.CreateDeleteBuilder<Order>().All().ToSql();                            // throws: no bucket to name
 ```
 
 The bucket table, its shard and the placement rules are described in
@@ -162,7 +162,7 @@ A [global query filter](../advanced/query-filters.md) declared for the deleted e
 the statement's `WHERE` condition:
 
 * predicate form — `delete from ... where <predicate> and <filter>`;
-* key form — `delete from ... where <pk> = @p and <filter>`, so `ctx.Delete(entity)` removes nothing when
+* key form — `delete from ... where <pk> = @p and <filter>`, so `session.Delete(entity)` removes nothing when
   the filter excludes that key.
 
 `All()` explicitly deletes every row and is **never** filtered. A joined delete filters the target (the
@@ -173,7 +173,7 @@ ignore all filters, filters for an entity type, a filter key, or the intersectio
 call changes builder state, and repeated calls accumulate:
 
 ```csharp
-ctx.CreateDeleteBuilder<Document>()
+session.CreateDeleteBuilder<Document>()
     .IgnoreFilters(["soft-delete"])   // keep tenant scoping, drop soft-delete
     .Where(d => d.IsDeleted)
     .Delete();
@@ -199,12 +199,12 @@ To read the rows that the command removes, use `Returning()` or `Returning(proje
 uses its native `RETURNING`/`OUTPUT` form; read the result with `Single()` or `ToList()`:
 
 ```csharp
-var removed = ctx.CreateDeleteBuilder<ISimpleEntity>()
+var removed = session.CreateDeleteBuilder<ISimpleEntity>()
     .Where(x => x.Age > 10)
     .Returning(x => new { x.Id, x.Name })
     .ToList();
 
-var one = ctx.CreateDeleteBuilder<ISimpleEntity>()
+var one = session.CreateDeleteBuilder<ISimpleEntity>()
     .Where(x => x.Id == 1)
     .Returning()
     .Single();
@@ -260,7 +260,7 @@ you're working directly with the provider context or need to inspect the SQL:
 
 ```csharp
 app.Orders.Truncate();
-ctx.CreateTruncateBuilder<ISimpleEntity>().Execute();
+session.CreateTruncateBuilder<ISimpleEntity>().Execute();
 ```
 
 These operations return the driver's non-query result (`int`, or `Task<int>` for
@@ -275,7 +275,7 @@ in the chain is the target. The delete matches the join condition and any `Where
 joins are supported.
 
 ```csharp
-var removed = await ctx.From<ISimpleEntity>()
+var removed = await session.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)
     .Where(p => p.Item2.String == "archived")
     .DeleteAsync(cancellationToken);
@@ -312,7 +312,7 @@ delete from simple_entity as "t1" using complex_entity as "t2" where cast(t1.id 
 * A joined side may be a CTE, whose declaration is hoisted before the `DELETE` (PostgreSQL `with c as (…) delete from <t> as "t1" using c as "t2" where …`); the target stays the first physical table and the CTE may sit on any join position. See [Common table expressions](10-cte.md).
 
 ```csharp
-var all = await ctx.From<IOrder>()
+var all = await session.From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .Where(p => p.Item2.Tier == "gold")
     .CreateDeleteJoinBuilder()
@@ -351,8 +351,8 @@ is never plan-cached. See [Common table expressions](10-cte.md).
 ### Delete based on a CTE
 
 ```csharp
-var e = ctx.From<IComplexEntity>();
-var scope = ctx.With("c", e.Where(x => x.Id > 0).Select(x => new { x.Id }));
+var e = session.From<IComplexEntity>();
+var scope = session.With("c", e.Where(x => x.Id > 0).Select(x => new { x.Id }));
 
 var removed = e
     .Join(scope.From("c"), (t, c) => t.Id == c["id"].AsInt)

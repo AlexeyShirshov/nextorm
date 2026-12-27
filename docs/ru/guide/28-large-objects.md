@@ -47,10 +47,10 @@ public static Task<TextReader> ToTextReaderAsync(this QueryCommand<string> comma
 ## Использование
 
 ```csharp
-using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
+using var session = new DataSessionBuilder().UsePostgresSession(connectionString).CreateDataSession();
 
 // BLOB
-await using var stream = ctx.From<BinaryEntity>()
+await using var stream = session.From<BinaryEntity>()
     .Where(x => x.Id == 1)
     .Select(x => x.Payload)
     .ToStream();                         // reader открыт с CommandBehavior.SequentialAccess
@@ -61,7 +61,7 @@ while ((read = await stream.ReadAsync(buffer)) > 0)
     await destination.WriteAsync(buffer.AsMemory(0, read));
 
 // CLOB
-using var reader = ctx.From<Document>()
+using var reader = session.From<Document>()
     .Where(x => x.Id == 1)
     .Select(x => x.Body)
     .ToTextReader();
@@ -75,7 +75,7 @@ while ((n = await reader.ReadAsync(chars, 0, chars.Length)) > 0)
 Асинхронная форма открывает команду на базе; свои параметры передавайте в завершающем списке `params`:
 
 ```csharp
-Stream stream = await ctx.From<BinaryEntity>()
+Stream stream = await session.From<BinaryEntity>()
     .Where(x => x.Id == id)
     .Select(x => x.Payload)
     .ToStreamAsync(cancellationToken, id);
@@ -92,7 +92,7 @@ Stream stream = await ctx.From<BinaryEntity>()
 3. Считайте handle недействительным сразу после перехода `MoveNext`. Не полагайтесь на поведение при его последующем использовании: PostgreSQL может вернуть байты **следующей** строки, SQL Server бросает `ObjectDisposedException`, а SQLite возвращает конец потока в конце blob'а. Единственная гарантия — устаревший handle не вернёт данные прочитанной строки.
 
 ```csharp
-await foreach (var row in ctx.From("documents")
+await foreach (var row in session.From("documents")
     .Where(t => t.GetInt32("id") == id)
     .Select(t => new { Id = t.GetInt32("id"), Data = t.GetStream("data") })
     .ToAsyncEnumerable(cancellationToken))
@@ -172,7 +172,7 @@ public static Task<DbDataReader> ToDataReaderAsync<TResult>(this QueryCommand<TR
 ```
 
 ```csharp
-using var reader = ctx.From<Document>()
+using var reader = session.From<Document>()
     .Where(x => x.Id == id)
     .Select(x => new { x.Id, x.Body })
     .ToDataReader(id);

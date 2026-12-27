@@ -19,7 +19,7 @@
 
 Установите `nextorm.libsql` и импортируйте `NextORM.LibSql`. `UseLibSql` настраивает `LibSqlDataSession` на базе ADO.NET-драйвера Turso. Вызов `UseSqlite` и аккаунт Turso Cloud не нужны. Для автономного файла SQLite без удалённого сервера используйте [провайдер SQLite](sqlite.md).
 
-При [внедрении зависимостей](../getting-started/04-dependency-injection.md) зарегистрируйте `services.AddNextOrmContext(builder => builder.UseLibSql(connectionString))` и получите `IDataSession` из области видимости. Для вызовов `Sync` и `Push` приведите контекст к `LibSqlDataSession`.
+При [внедрении зависимостей](../getting-started/04-dependency-injection.md) зарегистрируйте `services.AddNextOrmSession(b => b.UseLibSql(connectionString))` и получите `IDataSession` из области видимости. Для вызовов `Sync` и `Push` приведите сессию к `LibSqlDataSession`.
 
 ## Прямой SQL к sqld
 

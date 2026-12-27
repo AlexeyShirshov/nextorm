@@ -15,7 +15,7 @@ Public query-component operators built entirely on the `nextorm.core` extension 
 ```csharp
 using NextORM.Extensions;
 
-var cmd = ctx.From<Order>()
+var cmd = session.From<Order>()
     .SelectWhereMin(x => x.Amount)
     .Select(x => new { x.Id, x.Amount });
 ```
@@ -25,7 +25,7 @@ using NextORM.Core;
 using NextORM.Extensions;
 
 // No explicit GroupBy: the aggregate-free, row-dependent parts of the projection become the keys.
-var byCustomer = ctx.From<Order>()
+var byCustomer = session.From<Order>()
     .SelectGroup(x => new { x.CustomerId, Total = SqlFunctions.Sql.sum(x.Amount) })
     .ToList();
 ```

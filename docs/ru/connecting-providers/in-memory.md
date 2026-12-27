@@ -20,7 +20,7 @@ services.AddNextOrmSession<InMemoryDataSession>();
 using NextORM.Core;
 
 var builder = new DataSessionBuilder().UseInMemoryContext();
-using var ctx = (InMemoryDataSession)builder.CreateDataSession();
+using var session = (InMemoryDataSession)builder.CreateDataSession();
 ```
 
 Прямое создание сессии через `new InMemoryDataSession()` остаётся доступно и не изменяется.
@@ -43,14 +43,14 @@ using var ctx = (InMemoryDataSession)builder.CreateDataSession();
 ```csharp
 using NextORM.Core;
 
-using var ctx = new InMemoryDataSession();
-ctx.From<SimpleEntity>().WithData(new[]
+using var session = new InMemoryDataSession();
+session.From<SimpleEntity>().WithData(new[]
 {
     new SimpleEntity { Id = 1 },
     new SimpleEntity { Id = 2 },
 });
 
-var ids = ctx.From<SimpleEntity>()
+var ids = session.From<SimpleEntity>()
     .Where(it => it.Id == 1)
     .Select(it => new { it.Id })
     .SingleOrDefault();
@@ -83,7 +83,7 @@ var ids = ctx.From<SimpleEntity>()
 а [`WithAsyncData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IAsyncEnumerable{``0})) — `IAsyncEnumerable<T>`. Оба являются пустыми операциями для других провайдеров.
 
 ```csharp
-ctx.From<SimpleEntity>().WithAsyncData(GetRows());
+session.From<SimpleEntity>().WithAsyncData(GetRows());
 
 static async IAsyncEnumerable<SimpleEntity> GetRows()
 {
@@ -101,7 +101,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 |---|---|
 | Проекция: анонимная, примитив/скаляр, `Tuple` | `InMemoryTests.SelectPrimitive_ShouldReturnData`, `TestTuples` |
 | [`Where`](xref:NextORM.Core.EntityBuilder`1.Where(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})), включая `==` по nullable и захваченным значениям | `InMemoryTests.TestWhere`, `Contains_ShouldFilterData` |
-| Подзапрос, используемый как источник `FROM` (`ctx.From(subQuery)`) | `InMemoryTests.TestWhere_Subquery` |
+| Подзапрос, используемый как источник `FROM` (`session.From(subQuery)`) | `InMemoryTests.TestWhere_Subquery` |
 | Буферизованные и асинхронные источники ([`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) / [`WithAsyncData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IAsyncEnumerable{``0}))) | `InMemoryTests.TestAsync` |
 | Потоковая передача с [`Pipeline`](xref:NextORM.Core.QueryCommand`1.Pipeline(System.Object[])), с соблюдением отмены | `InMemoryTests.TestFetch`, `TestFetch_PipelineStopsOnCancellation` |
 | [`Limit`](xref:NextORM.Core.Paging.Limit) / [`Offset`](xref:NextORM.Core.Paging.Offset) / [`First`](xref:NextORM.Core.EntityBuilderExtensions.First``1(NextORM.Core.EntityBuilder{``0})) / [`Single`](xref:NextORM.Core.EntityBuilderExtensions.Single``1(NextORM.Core.EntityBuilder{``0})) и их формы `OrDefault` | `InMemoryTests.Top_ShouldLimitData`, `First_ShouldReturnFirst`, `Single_ShouldReturnSingle` |
@@ -114,7 +114,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 | [`GroupBy`](xref:NextORM.Core.EntityBuilder`1.GroupBy``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})) / [`Having`](xref:NextORM.Core.EntityBuilder`1.Having(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})) с агрегатами по группам (буферизованные источники) | `InMemoryTests.GroupBy_ShouldAggregatePerGroup`, `GroupBy_Having_ShouldFilterGroups`, `GroupBy_Avg_ShouldAggregatePerGroup`, `GroupBy_OrderByColumn_ShouldSortGroups` |
 | Set-операции `UNION` / `UNION ALL` / `INTERSECT` / `INTERSECT ALL` / `EXCEPT` / `EXCEPT ALL` | `InMemoryTests.Union_ShouldRemoveDuplicates`, `UnionAll_ShouldKeepDuplicates`, `Intersect_ShouldReturnOnlyCommonRows`, `Except_ShouldReturnOnlyLeftRows`, `SetOperations_WhenChained_ShouldApplyLeftToRight` |
 | [`Last`](xref:NextORM.Core.EntityBuilderExtensions.Last``1(NextORM.Core.EntityBuilder{``0})) / [`LastOrDefault`](xref:NextORM.Core.EntityBuilderExtensions.LastOrDefault``1(NextORM.Core.EntityBuilder{``0})) по упорядоченному запросу (обратный `ORDER BY`) | `InMemoryTests.Last_ShouldReturnLastOrderedRow`, `LastOrDefault_ShouldReturnLastOrderedRow` |
-| Буферизованный подзапрос-источник (`ctx.From(cmd)`) с синхронной материализацией и агрегатами | `InMemoryTests.SubquerySource_SyncToList_ShouldReturnRows`, `SubquerySource_Count_ShouldReturnRowCount`, `SetOperation_AsSubquery_Count_ShouldReturnRowCount` |
+| Буферизованный подзапрос-источник (`session.From(cmd)`) с синхронной материализацией и агрегатами | `InMemoryTests.SubquerySource_SyncToList_ShouldReturnRows`, `SubquerySource_Count_ShouldReturnRowCount`, `SetOperation_AsSubquery_Count_ShouldReturnRowCount` |
 | [`SelectMany`](xref:NextORM.Core.EntityBuilder`1.SelectMany``1(System.Linq.Expressions.Expression{System.Func{`0,System.Collections.Generic.IEnumerable{``0}}})) (разворот, коррелированный) и [`GroupJoin`](xref:NextORM.Core.EntityBuilder`1.GroupJoin``3(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``1}},System.Linq.Expressions.Expression{System.Func{``0,``1}},System.Linq.Expressions.Expression{System.Func{`0,System.Collections.Generic.IEnumerable{``0},``2}})) (сгруппированные строки внутренней стороны) | `InMemorySelectManyTests.SelectMany_Correlated_ShouldFlattenPerRow`, `GroupJoin_ShouldGroupInnerRows` |
 
 Провайдер in-memory разделяет тот же fluent-API `EntityBuilder<T>`, что и SQL-провайдеры, поэтому один и тот же объект запроса
@@ -141,7 +141,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
   Табличную функцию базы данных нельзя вычислить в процессе.
 
   ```csharp
-  var act = () => ctx
+  var act = () => session
       .From(() => Tvf.SimpleTvf())
       .Select(it => new { it.Id })
       .ToList();
@@ -153,7 +153,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
   `Equals`/`GetHashCode`. Спроецируйте анонимный тип или тип-значение, либо переопределите равенство.
 
   ```csharp
-  ctx.From<SimpleEntity>().Distinct().ToList();
+  session.From<SimpleEntity>().Distinct().ToList();
   // NotSupportedException: "DISTINCT is not supported by the in-memory provider for projection type ..."
   ```
 

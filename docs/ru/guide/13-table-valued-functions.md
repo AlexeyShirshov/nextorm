@@ -1,7 +1,7 @@
 # Табличные функции
 
 > Объявляйте табличную функцию базы данных как runtime-дескриптор и запрашивайте её как источник
-> `FROM`, соединения или APPLY через `ctx.From(() => Db.MyTvf(...))`, сопоставляя её строки как любую
+> `FROM`, соединения или APPLY через `session.From(() => Db.MyTvf(...))`, сопоставляя её строки как любую
 > другую сущность.
 
 **Предварительные требования:** [Сущности и метаданные](../getting-started/03-entities-and-metadata.md) · [Соединения](04-joins.md) · [Группировка и агрегаты](05-grouping-and-aggregates.md)
@@ -211,8 +211,8 @@ var second = Build().PrepareBuffered();  // захватывает новое з
 
 ## Запрос функции
 
-Передавайте вызов фабрики непосредственно в `ctx.From(() => ...)`. Лямбда-выражение сохраняет вызов
-и его аргументы; `ctx.From(Tvf.ById(5))` получает только дескриптор, в котором исходного вызова уже нет. См.
+Передавайте вызов фабрики непосредственно в `session.From(() => ...)`. Лямбда-выражение сохраняет вызов
+и его аргументы; `session.From(Tvf.ById(5))` получает только дескриптор, в котором исходного вызова уже нет. См.
 [Несвязанные цепочки и захваченные дескрипторы](#несвязанные-цепочки-и-захваченные-дескрипторы).
 
 Обычную цепочку построителя можно составить внутри лямбда-выражения. nextorm повторно применяет
@@ -382,7 +382,7 @@ var builder = dataSession.From(() => Tvf.ById(id).As(row => new RowDto { Id = ro
 var descriptor = Tvf.ById(5);
 descriptor.Where(r => r.Id > 0).ToCommand();
 // InvalidOperationException: The builder composes an unbound table-valued-function source and carries
-// no data context; consume it with ctx.From(...) before any context-dependent operation.
+// no data context; consume it with session.From(...) before any context-dependent operation.
 ```
 
 **Захваченный дескриптор** — переменная, хранящая результат вызова фабрики — отклоняется по имени,

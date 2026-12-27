@@ -13,16 +13,16 @@ using NextORM.Core;
 using NextORM.SqlServer;
 
 var builder = new DataSessionBuilder()
-    .UseSqlServer("Server=localhost;Database=app;Trusted_Connection=True;TrustServerCertificate=True");
-using var ctx = builder.CreateDataSession();
+    .UseSqlServerSession("Server=localhost;Database=app;Trusted_Connection=True;TrustServerCertificate=True");
+using var session = builder.CreateDataSession();
 ```
 
-Передайте существующий `DbConnection` в `UseSqlServer`, если приложению нужно управлять сроком его жизни:
+Передайте существующий `DbConnection` в `UseSqlServerSession`, если приложению нужно управлять сроком его жизни:
 
 ```csharp
 using var connection = new Microsoft.Data.SqlClient.SqlConnection("Server=localhost;Database=app;...");
-var builder = new DataSessionBuilder().UseSqlServer(connection);
-using var ctx = builder.CreateDataSession();
+var builder = new DataSessionBuilder().UseSqlServerSession(connection);
+using var session = builder.CreateDataSession();
 ```
 
 Можно также создать контекст напрямую:
@@ -31,7 +31,7 @@ using var ctx = builder.CreateDataSession();
 using NextORM.Core;
 using NextORM.SqlServer;
 
-using IDataSession ctx = new SqlServerDataSession(
+using IDataSession session = new SqlServerDataSession(
     "Server=localhost;Database=app;...", new DataSessionBuilder());
 ```
 
@@ -68,11 +68,11 @@ using IDataSession ctx = new SqlServerDataSession(
 ## Разбиение на страницы: `TOP` и `OFFSET … FETCH`
 
 ```csharp
-ctx.From<ISimpleEntity>().Limit(5).Select(x => x.Id);
+session.From<ISimpleEntity>().Limit(5).Select(x => x.Id);
 // select top(5) id
 // from simple_entity
 
-ctx.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);
+session.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);
 // select id
 // from simple_entity order by (select null as anyorder)
 // offset 10 rows
@@ -84,7 +84,7 @@ SQL Server отклоняет `OFFSET`/`FETCH` без `ORDER BY`, поэтому
 `offset m rows` и без `fetch`. Когда у запроса уже есть `ORDER BY`, ничего не внедряется.
 
 ```csharp
-ctx.From<ISimpleEntity>().Offset(10).OrderBy(x => x.Id).Select(x => x.Id);
+session.From<ISimpleEntity>().Offset(10).OrderBy(x => x.Id).Select(x => x.Id);
 // ... order by id offset 10 rows
 ```
 
@@ -98,8 +98,8 @@ ties.
 ## Агрегаты и скалярные функции
 
 ```csharp
-var count = ctx.From<IComplexEntity>().Select(x => SqlFunctions.Sql.count_big());        // count_big(*)
-var std   = ctx.From<IComplexEntity>().Select(x => SqlFunctions.Sql.stdev((double)x.Id)); // stdev(...)
+var count = session.From<IComplexEntity>().Select(x => SqlFunctions.Sql.count_big());        // count_big(*)
+var std   = session.From<IComplexEntity>().Select(x => SqlFunctions.Sql.stdev((double)x.Id)); // stdev(...)
 ```
 
 `count_big` / `count_big_distinct` формируют `count_big(...)`; обычные `count`/`count_distinct` — `count(...)`.
@@ -171,7 +171,7 @@ XQuery и SQL-тип обязаны быть строковыми литерал
 `IXmlNodesRow.Value` проецируется скалярными методами выше (операнд обязан быть колонкой внешней строки,
 XQuery — строковым литералом).
 Блокирующие табличные хинты ([`SupportsTableHints`](xref:NextORM.Core.ISqlDialect.SupportsTableHints)) добавляются как `WITH (hint, ...)` после
-источника (после его псевдонима, если он есть): `ctx.From<IComplexEntity>(o => o.WithTableHint("nolock"))` даёт `from complex_entity with (nolock)`,
+источника (после его псевдонима, если он есть): `session.From<IComplexEntity>(o => o.WithTableHint("nolock"))` даёт `from complex_entity with (nolock)`,
 а источник с псевдонимом — `... as [t1] with (nolock)`.
 Блокировка строк использует тот же механизм: `ForUpdate`/`ForShare`
 ([`Lock`](xref:NextORM.Core.ISqlDialect.Lock),
@@ -225,10 +225,10 @@ XQuery — строковым литералом).
 public sealed class CteNumberRow { public int n { get; set; } }
 
 var anchor = e.Where(s => s.Id == 1).Select(s => new CteNumberRow { n = s.Id });
-var step = ctx.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });
+var step = session.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });
 var body = anchor.UnionAll(step);
 
-var sql = ctx.WithRecursive("nums", body, 100).From("nums")
+var sql = session.WithRecursive("nums", body, 100).From("nums")
     .Select(t => new CteNumberRow { n = t["n"].AsInt });
 ```
 
@@ -314,12 +314,12 @@ var total = result.Read<int>()[0];   // 6
 буферизуется. nextorm включает этот режим для LOB:
 
 ```csharp
-await using var stream = ctx.From<BinaryEntity>()
+await using var stream = session.From<BinaryEntity>()
     .Where(x => x.Id == 1)
     .Select(x => x.Payload)
     .ToStream();          // открывает DbDataReader с CommandBehavior.SequentialAccess
 
-using var reader = ctx.From<Document>()
+using var reader = session.From<Document>()
     .Where(x => x.Id == 1)
     .Select(x => x.Body)
     .ToTextReader();
@@ -425,7 +425,7 @@ nextorm не генерирует DDL колонок, поэтому перев�
 Общий API поиска ближайших соседей работает со свойством `Vector`, отображённым на SQL Server
 `VECTOR(n)`. Размерность задаётся в схеме базы и должна быть объявлена явно; nextorm не выводит её для
 автоматического DDL. Возможности векторного расстояния и поиска требуют, чтобы вызывающий код объявил
-major-версию SQL Server не ниже 17. Версия не опрашивается, поэтому обычная перегрузка `UseSqlServer`
+major-версию SQL Server не ниже 17. Версия не опрашивается, поэтому обычная перегрузка `UseSqlServerSession`
 без версии эти возможности не включает.
 
 Выберите грамматику `VECTOR_SEARCH` явно при настройке builder; она не выводится из major-версии:
@@ -434,9 +434,9 @@ major-версию SQL Server не ниже 17. Версия не опрашив
 using NextORM.Core;
 using NextORM.SqlServer;
 
-var builder = new DataSessionBuilder().UseSqlServer(
+var builder = new DataSessionBuilder().UseSqlServerSession(
     connectionString, new Version(17, 0), SqlServerVectorSearchSyntax.TopN);
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
 `SqlServerVectorSearchSyntax.TopN` выдаёт `TOP (k)` и `TOP_N = k` в вызове `VECTOR_SEARCH`.

@@ -8,7 +8,7 @@
 
 Установите `nextorm.mongodb` и импортируйте `NextORM.MongoDB`. Передайте в `UseMongoDB` объект `IMongoDatabase` из драйвера MongoDB: он определяет, в какой базе NextORM читает и записывает документы. Клиентом владеет приложение; освобождение контекста NextORM не освобождает клиент.
 
-При [внедрении зависимостей](../getting-started/04-dependency-injection.md) зарегистрируйте провайдер через `services.AddNextOrmContext(builder => builder.UseMongoDB(database))`, где `database` получена из общего клиента. Получайте `IDataSession` из области видимости.
+При [внедрении зависимостей](../getting-started/04-dependency-injection.md) зарегистрируйте провайдер через `services.AddNextOrmSession(b => b.UseMongoDB(database))`, где `database` получена из общего клиента. Получайте `IDataSession` из области видимости.
 
 ## Базы данных, коллекции и типы C#
 

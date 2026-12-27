@@ -19,7 +19,7 @@ A sync endpoint isn't necessarily the endpoint that accepts direct SQL. A plain 
 
 Install `nextorm.libsql` and import `NextORM.LibSql`. `UseLibSql` configures a `LibSqlDataSession` using the Turso ADO.NET driver. You don't need `UseSqlite` or a Turso Cloud account. For a standalone SQLite file without a remote endpoint, use the [SQLite provider](sqlite.md).
 
-If you use [dependency injection](../getting-started/04-dependency-injection.md), register `services.AddNextOrmContext(builder => builder.UseLibSql(connectionString))` and resolve `IDataSession` from the scope. For `Sync` and `Push`, cast that context to `LibSqlDataSession`.
+If you use [dependency injection](../getting-started/04-dependency-injection.md), register `services.AddNextOrmSession(b => b.UseLibSql(connectionString))` and resolve `IDataSession` from the scope. For `Sync` and `Push`, cast that session to `LibSqlDataSession`.
 
 ## Run SQL directly against sqld
 

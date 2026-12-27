@@ -422,16 +422,16 @@ the source's final ordering. `SelectIndexed`/`WhereIndexed` expose that position
 predicate; the engine renders it as `row_number() over (order by ...)` over a derived source.
 
 ```csharp
-var numbered = ctx.From<Invoice>().OrderBy(i => i.DueDate).Index().ToList();
+var numbered = session.From<Invoice>().OrderBy(i => i.DueDate).Index().ToList();
 // numbered[0].Item is the first invoice; numbered[0].Index == 1
 
 // Page before numbering: the page is the logical sequence, so it is renumbered from 1.
-var pageFirst = ctx.From<Invoice>().OrderBy(i => i.DueDate).Page(3, 2)
+var pageFirst = session.From<Invoice>().OrderBy(i => i.DueDate).Page(3, 2)
     .SelectIndexed((i, position) => new { i.Id, Position = position }).ToList();
 // ids 3,4,5 -> positions 1,2,3
 
 // Page after numbering: the positions stay those of the full ordered sequence.
-var pageLast = ctx.From<Invoice>().OrderBy(i => i.DueDate).Index().Page(3, 2).ToList();
+var pageLast = session.From<Invoice>().OrderBy(i => i.DueDate).Index().Page(3, 2).ToList();
 // ids 3,4,5 -> positions 3,4,5
 ```
 

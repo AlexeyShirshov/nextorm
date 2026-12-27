@@ -14,7 +14,7 @@
 Ordinary `LoadWith` loads **every** matching child for each parent and leaves navigation order to the child query. When the child query carries its own paging (`Take`/`Skip`, exposed as `Limit`/`Offset`/`Page`), nextorm treats that paging as **per parent** instead of as one global limit over the whole child result:
 
 ```csharp
-var parents = ctx.From<Order>()
+var parents = session.From<Order>()
     .LoadWith(o => o.Items,
         c => c.From<OrderItem>().OrderBy(i => i.CreatedAt).Offset(1).Limit(2), // the 2nd and 3rd item of each order
         o => o.Id, i => i.OrderId)
@@ -76,7 +76,7 @@ junction row have been discarded.
 Parent paging and child paging are separate bounds on separate sources. `.Offset(...)`/`.Limit(...)` applied to the outer builder still select the parent rows; the child page is resolved per parent afterwards and never changes the parent set:
 
 ```csharp
-var parents = ctx.From<Order>()
+var parents = session.From<Order>()
     .LoadWith(o => o.Items, c => c.From<OrderItem>().OrderBy(i => i.CreatedAt).Limit(2), o => o.Id, i => i.OrderId)
     .OrderBy(o => o.Id)
     .Offset(10)   // root: parents 11..20

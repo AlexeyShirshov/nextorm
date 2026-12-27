@@ -8,7 +8,7 @@ Use `nextorm.mongodb` to query and change documents in a single mapped collectio
 
 Install `nextorm.mongodb` and import `NextORM.MongoDB`. Pass an `IMongoDatabase` from the MongoDB driver to `UseMongoDB`. The database you pass determines where NextORM reads and writes documents. Your application owns the client; disposing a NextORM context doesn't dispose it.
 
-If you use [dependency injection](../getting-started/04-dependency-injection.md), register the provider with `services.AddNextOrmContext(builder => builder.UseMongoDB(database))`, where `database` comes from your shared client. Resolve `IDataSession` from the scope.
+If you use [dependency injection](../getting-started/04-dependency-injection.md), register the provider with `services.AddNextOrmSession(b => b.UseMongoDB(database))`, where `database` comes from your shared client. Resolve `IDataSession` from the scope.
 
 ## Databases, collections, and C# types
 

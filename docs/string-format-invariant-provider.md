@@ -17,7 +17,7 @@ The provider argument may be written in the natural C# way, `CultureInfo.Invaria
 The following example shows the accepted overload forms:
 
 ```csharp
-var rows = ctx.From<Order>()
+var rows = session.From<Order>()
     .Select(o => new
     {
         // No provider: always accepted.

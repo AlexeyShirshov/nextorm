@@ -161,7 +161,7 @@ reference, request both levels:
 ```csharp
 var withLines = await orders
     .LoadWith(order => order.Lines,
-        ctx => ctx.From<Line>().LoadWith(line => line.Product))
+        session => session.From<Line>().LoadWith(line => line.Product))
     .ToCommand()
     .ToListAsync();
 ```

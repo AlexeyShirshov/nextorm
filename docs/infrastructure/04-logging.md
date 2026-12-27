@@ -21,11 +21,11 @@ using var loggerFactory = LoggerFactory.Create(builder =>
 });
 
 var builder = new DataSessionBuilder()
-    .UseSqlite("app.db")
+    .UseSqliteSession("app.db")
     .UseLoggerFactory(loggerFactory)
     .LogSensitiveData(false);
 
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
 ## The three loggers
@@ -54,7 +54,7 @@ Buffered terminals ([`ToList`](xref:NextORM.Core.EntityBuilderExtensions.ToList`
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlServer(connectionString)
+    .UseSqlServerSession(connectionString)
     .UseLoggerFactory(loggerFactory)
     .LogSensitiveData(true); // includes parameter values in the output
 ```

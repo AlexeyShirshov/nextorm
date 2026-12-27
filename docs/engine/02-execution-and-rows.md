@@ -33,7 +33,7 @@ All terminals have synchronous and asynchronous forms (`ToList`/`ToListAsync`, `
 
 Buffered and streamed terminals reuse the same plan; they differ in when rows are materialized. Serializing terminals bypass the row mapper entirely.
 
-Aggregate terminals are declared on the entity builder (`ctx.From<T>()`) and take the entity selector; `Count()` and `LongCount()` take no selector. `ToDataReader`, `ToStream`, `ToTextReader`, and `Pipeline` are declared on the `QueryCommand<TResult>` returned by `Select`.
+Aggregate terminals are declared on the entity builder (`session.From<T>()`) and take the entity selector; `Count()` and `LongCount()` take no selector. `ToDataReader`, `ToStream`, `ToTextReader`, and `Pipeline` are declared on the `QueryCommand<TResult>` returned by `Select`.
 
 Mutation builders (`CreateInsertBuilder`/`CreateUpdateBuilder`/`CreateDeleteBuilder`/`CreateMergeBuilder`/`CreateBulkInsertBuilder`) follow the same distinction from the other side. `ToSql()` renders a statement without executing it; `Insert()`/`Update()`/`Delete()`/`Merge()`/`BulkInsert()` execute it. See the Guide pages linked from [builder entry points](index.md#builder-entry-points).
 

@@ -1,7 +1,7 @@
 # Table-valued functions
 
 > Declare a database table-valued function as a runtime descriptor and query it as a `FROM`, join or
-> APPLY source with `ctx.From(() => Db.MyTvf(...))`, mapping its rows like any other entity.
+> APPLY source with `session.From(() => Db.MyTvf(...))`, mapping its rows like any other entity.
 
 **Prerequisites:** [Entities and metadata](../getting-started/03-entities-and-metadata.md) · [Joins](04-joins.md) · [Grouping and aggregates](05-grouping-and-aggregates.md)
 
@@ -208,8 +208,8 @@ later query on the same context.
 
 ## Querying a function
 
-Pass the factory call directly to `ctx.From(() => ...)`. This lambda retains the call and its arguments;
-`ctx.From(Tvf.ById(5))` receives only the descriptor, which no longer carries the call. See
+Pass the factory call directly to `session.From(() => ...)`. This lambda retains the call and its arguments;
+`session.From(Tvf.ById(5))` receives only the descriptor, which no longer carries the call. See
 [Unbound chains and captured descriptors](#unbound-chains-and-captured-descriptors) for related cases.
 
 You can compose a normal builder chain inside the lambda. nextorm reapplies supported builder-returning
@@ -380,7 +380,7 @@ written into the descriptor:
 var descriptor = Tvf.ById(5);
 descriptor.Where(r => r.Id > 0).ToCommand();
 // InvalidOperationException: The builder composes an unbound table-valued-function source and carries
-// no data context; consume it with ctx.From(...) before any context-dependent operation.
+// no data context; consume it with session.From(...) before any context-dependent operation.
 ```
 
 A **captured descriptor** — a variable holding the result of a factory call — is rejected by name,

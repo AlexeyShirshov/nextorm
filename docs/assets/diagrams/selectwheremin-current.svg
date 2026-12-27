@@ -19,7 +19,7 @@
 
   <rect x="390" y="105" width="1100" height="78" rx="14" fill="#121e32" stroke="#344763" stroke-width="1.5"/>
   <text x="415" y="129" class="small" fill="#7ee0b4" font-weight="700">Код пользователя</text>
-  <text x="415" y="158" class="mono" font-size="20">ctx.From&lt;Order&gt;().SelectWhereMin(x =&gt; x.Price).ToCommand()</text>
+  <text x="415" y="158" class="mono" font-size="20">session.From&lt;Order&gt;().SelectWhereMin(x =&gt; x.Price).ToCommand()</text>
   <text x="1510" y="151" class="body muted">Здесь SQL ещё нет</text>
   <path d="M940 183 V211" fill="none" stroke="#8da2c0" stroke-width="2.5" marker-end="url(#arrow)"/>
 

@@ -15,7 +15,7 @@ dotnet add package nextorm.pginline
 
 ## Настройте контекст
 
-`UsePgInline(dataDirectory)` работает точно так же, как `UseSqlite(filepath)` для SQLite: передайте
+`UsePgInline(dataDirectory)` работает точно так же, как `UseSqliteSession(filepath)` для SQLite: передайте
 каталог данных встроенного движка (создаётся при отсутствии) в билдер — созданный
 [`PgInlineDataSession`](xref:NextORM.Postgres.PgInlineDataSession) выполняет обычный fluent API
 на встроенном движке в вашем процессе. Отдельный объект-executor и planning-контекст
@@ -23,11 +23,11 @@ dotnet add package nextorm.pginline
 сопоставленного запроса.
 
 ```csharp
-using var ctx = new DataSessionBuilder()
+using var session = new DataSessionBuilder()
     .UsePgInline(dataDirectory)
     .CreateDataSession();
 
-var rows = ctx.From<Item>().Where(x => x.Id == 42).ToList();
+var rows = session.From<Item>().Where(x => x.Id == 42).ToList();
 ```
 
 Текст оператора и значения параметров проходят через тот же планировщик PostgreSQL, что и путь
@@ -39,18 +39,18 @@ Npgsql, но исполнение обращается только к API дв�
 ## Вставка, обновление и удаление с RETURNING
 
 ```csharp
-var names = ctx.CreateInsertBuilder<Item>()
+var names = session.CreateInsertBuilder<Item>()
     .Values(new Item { Id = 44, Name = "gamma", Price = 3.5m, Active = true })
     .Returning(x => x.Name)
     .ToList();
 
-var updatedNames = ctx.CreateUpdateBuilder<Item>()
+var updatedNames = session.CreateUpdateBuilder<Item>()
     .Set(x => x.Name, newName)
     .Where(x => x.Id == targetId)
     .Returning(x => x.Name)
     .ToList();
 
-var deletedNames = ctx.CreateDeleteBuilder<Item>()
+var deletedNames = session.CreateDeleteBuilder<Item>()
     .Where(x => x.Id == targetId)
     .Returning(x => x.Name)
     .ToList();
@@ -61,14 +61,14 @@ var deletedNames = ctx.CreateDeleteBuilder<Item>()
 Транзакции — обычные транзакции контекста на сессии движка, которой владеет контекст:
 
 ```csharp
-var transactions = (ITransactionManager)ctx;
+var transactions = (ITransactionManager)session;
 using (var transaction = transactions.BeginTransaction())
 {
-    ctx.CreateInsertBuilder<Item>()
+    session.CreateInsertBuilder<Item>()
         .Values(new Item { Id = 44, Name = "gamma", Price = 3.5m, Active = true })
         .Insert();
 
-    var seen = ctx.From<Item>().Where(x => x.Id == 44).ToList(); // видит незакоммиченную строку
+    var seen = session.From<Item>().Where(x => x.Id == 44).ToList(); // видит незакоммиченную строку
     transaction.Commit(); // или transaction.Rollback()
 }
 ```

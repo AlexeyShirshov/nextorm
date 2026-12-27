@@ -24,13 +24,13 @@
 действительно нужно обновить всю таблицу.
 
 ```csharp
-var updated = ctx.CreateUpdateBuilder<ISimpleEntity>()
+var updated = session.CreateUpdateBuilder<ISimpleEntity>()
     .Set(x => x.Name, "renamed")
     .Set(x => x.Age, 42)
     .Where(x => x.Id == 1)
     .Update();
 
-await ctx.CreateUpdateBuilder<ISimpleEntity>()
+await session.CreateUpdateBuilder<ISimpleEntity>()
     .Set(x => x.Name, "renamed")
     .Where(x => x.Age > 10)
     .UpdateAsync(cancellationToken);
@@ -66,7 +66,7 @@ await ctx.CreateUpdateBuilder<ISimpleEntity>()
 записывает сразу все mapped-колонки сущности, кроме ключа, identity и computed:
 
 ```csharp
-ctx.CreateUpdateBuilder<ISimpleEntity>()
+session.CreateUpdateBuilder<ISimpleEntity>()
     .Set(entity)
     .Where(x => x.Id == entity.Id)
     .Update();
@@ -81,7 +81,7 @@ ctx.CreateUpdateBuilder<ISimpleEntity>()
 таблицу:
 
 ```csharp
-ctx.CreateUpdateBuilder<ISimpleEntity>().Set(x => x.Archived, true).Update();   // update simple_entity set archived = @p0
+session.CreateUpdateBuilder<ISimpleEntity>().Set(x => x.Archived, true).Update();   // update simple_entity set archived = @p0
 ```
 
 Если у сущности объявлены [глобальные фильтры запроса](../advanced/query-filters.md), предикат всё равно
@@ -101,7 +101,7 @@ ctx.CreateUpdateBuilder<ISimpleEntity>().Set(x => x.Archived, true).Update();   
 состояние, а повторные вызовы накапливаются:
 
 ```csharp
-ctx.CreateUpdateBuilder<Document>()
+session.CreateUpdateBuilder<Document>()
     .IgnoreFilters(["soft-delete"])   // оставляем фильтр тенанта, убираем soft-delete
     .Set(d => d.Archived, true)
     .Where(d => d.IsDeleted)
@@ -118,8 +118,8 @@ ctx.CreateUpdateBuilder<Document>()
 записывая все колонки, кроме ключа, identity и computed, и рендеря равенство по ключу параметром:
 
 ```csharp
-ctx.Update(new SimpleEntity { Id = 1, Name = "renamed" });   // update simple_entity set name = @p0 where id = @p1
-await ctx.UpdateAsync(new SimpleEntity { Id = 1, Name = "renamed" });
+session.Update(new SimpleEntity { Id = 1, Name = "renamed" });   // update simple_entity set name = @p0 where id = @p1
+await session.UpdateAsync(new SimpleEntity { Id = 1, Name = "renamed" });
 ```
 
 Тип сущности должен объявлять ключ; иначе вызов бросает `InvalidOperationException`.
@@ -130,8 +130,8 @@ await ctx.UpdateAsync(new SimpleEntity { Id = 1, Name = "renamed" });
 форме; update без того и другого падает до SQL, вместо того чтобы писать в таблицу по умолчанию:
 
 ```csharp
-ctx.CreateUpdateBuilder<Order>().Set(x => x.Total, 10m).Where(x => x.Tenant == tenant).Update();
-ctx.Update(new Order { Id = 1, Total = 10m });   // по экземпляру
+session.CreateUpdateBuilder<Order>().Set(x => x.Total, 10m).Where(x => x.Tenant == tenant).Update();
+session.Update(new Order { Id = 1, Total = 10m });   // по экземпляру
 ```
 
 Чтобы выполнить тот же типизированный update в каждом бакете (или в выбранных бакетах), не разрешая
@@ -149,13 +149,13 @@ ctx.Update(new Order { Id = 1, Total = 10m });   // по экземпляру
 провайдера, читаются через `Single()`/`ToList()`:
 
 ```csharp
-var updated = ctx.CreateUpdateBuilder<ISimpleEntity>()
+var updated = session.CreateUpdateBuilder<ISimpleEntity>()
     .Set(x => x.Archived, true)
     .Where(x => x.Age > 10)
     .Returning(x => new { x.Id, x.Name })
     .ToList();
 
-var one = ctx.CreateUpdateBuilder<ISimpleEntity>()
+var one = session.CreateUpdateBuilder<ISimpleEntity>()
     .Set(x => x.Archived, true)
     .Where(x => x.Id == 1)
     .Returning()
@@ -204,7 +204,7 @@ public sealed class UpdateImages
 читать любую присоединённую таблицу:
 
 ```csharp
-var updated = ctx.From<IOrder>()
+var updated = session.From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .CreateUpdateJoinBuilder()
     .Set(p => p.Item1.Status, "priority")
@@ -236,7 +236,7 @@ item, чьё mapped-свойство — многоколоночный `Range<T
 как тело модифицирующего CTE через `With(имя, update)`:
 
 ```csharp
-var updated = ctx.From<IOrder>()
+var updated = session.From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .CreateUpdateJoinBuilder()
     .Set(p => p.Item1.Status, "priority")
@@ -254,7 +254,7 @@ update orders as "t1" set status = @p0 from customers as "t2" where t1.customer_
 алиасами (`__s1_*`, `__s2_*`, …):
 
 ```csharp
-var whole = ctx.From<IOrder>()
+var whole = session.From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .CreateUpdateJoinBuilder()
     .Set(p => p.Item1.Status, "priority")
@@ -273,9 +273,9 @@ var whole = ctx.From<IOrder>()
 первая (физическая) таблица.
 
 ```csharp
-var recent = ctx.With("recent", ctx.From<IOrder>().Where(o => o.Id > 1000).Select(o => new { o.Id }));
+var recent = session.With("recent", session.From<IOrder>().Where(o => o.Id > 1000).Select(o => new { o.Id }));
 
-var updated = ctx.From<IOrder>()
+var updated = session.From<IOrder>()
     .Join(recent.From("recent"), (o, r) => o.Id == r.GetInt64("id"))
     .CreateUpdateJoinBuilder()
     .Set(p => p.Item1.Status, "priority")

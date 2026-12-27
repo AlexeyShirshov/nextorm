@@ -39,15 +39,15 @@ using var supplied = new SqliteConnection("Data Source=app.db");
 using var reused = new SqliteDataSession(supplied, new DataSessionBuilder());
 
 // Те же варианты через builder:
-var builderA = new DataSessionBuilder().UseSqlite("app.db");
-var builderB = new DataSessionBuilder().UseSqlite(supplied);
+var builderA = new DataSessionBuilder().UseSqliteSession("app.db");
+var builderB = new DataSessionBuilder().UseSqliteSession(supplied);
 ```
 
 [`ConnectionString`](xref:NextORM.Core.DataSession.ConnectionString) возвращает строку, с которой был создан контекст, либо собственную [`ConnectionString`](xref:NextORM.Core.DataSession.ConnectionString) переданного соединения, когда контекст был создан из соединения:
 
 ```csharp
-using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
-ctx.ConnectionString; // "Data Source=:memory:"
+using var session = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
+session.ConnectionString; // "Data Source=:memory:"
 
 using var supplied = new SqliteConnection("Data Source=:memory:");
 using var ctx2 = new SqliteDataSession(supplied, new DataSessionBuilder());
@@ -59,11 +59,11 @@ ctx2.ConnectionString; // supplied.ConnectionString
 [`GetConnection`](xref:NextORM.Core.DataSession.GetConnection) создаёт соединение при первом обращении и возвращает **тот же** экземпляр при каждом последующем вызове. [`EnsureConnectionOpen`](xref:NextORM.Core.DataSession.EnsureConnectionOpen) открывает его, если оно закрыто; `EnsureConnectionOpenAsync(CancellationToken)` — отменяемая асинхронная форма. Например, повторные вызовы возвращают один экземпляр:
 
 ```csharp
-using var ctx = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
+using var session = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 
-ctx.EnsureConnectionOpen();
+session.EnsureConnectionOpen();
 
-bool same = ReferenceEquals(ctx.GetConnection(), ctx.GetConnection()); // true
+bool same = ReferenceEquals(session.GetConnection(), session.GetConnection()); // true
 ```
 
 Поскольку соединение переиспользуется, переданное соединение — это способ сохранить базу данных, привязанную к соединению, живой. База данных SQLite `:memory:` привязана к своему соединению, поэтому таблица, созданная через переданное соединение, видна контексту только потому, что контекст работает именно на этом соединении:
@@ -79,8 +79,8 @@ using (var setup = supplied.CreateCommand())
     setup.ExecuteNonQuery();
 }
 
-using var ctx = new SqliteDataSession(supplied, new DataSessionBuilder());
-var rows = ctx.From<ISimpleEntity>().Select(x => x.Id).ToList(); // [42]
+using var session = new SqliteDataSession(supplied, new DataSessionBuilder());
+var rows = session.From<ISimpleEntity>().Select(x => x.Id).ToList(); // [42]
 ```
 
 ## Правила освобождения
@@ -99,9 +99,9 @@ owned.Dispose();
 
 using var supplied = new SqliteConnection("Data Source=:memory:");
 supplied.Open();
-using (var ctx = new SqliteDataSession(supplied, new DataSessionBuilder()))
+using (var session = new SqliteDataSession(supplied, new DataSessionBuilder()))
 {
-    ctx.EnsureConnectionOpen();
+    session.EnsureConnectionOpen();
 }
 // supplied.State == ConnectionState.Open
 ```
@@ -124,8 +124,8 @@ public interface IConnectionManager
 [`DataSession`](xref:NextORM.Core.DataSession) реализует его, поэтому приведение контекста даёт то же соединение, что и публичный [`GetConnection`](xref:NextORM.Core.DataSession.GetConnection):
 
 ```csharp
-using var ctx = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
-bool same = ReferenceEquals(((IConnectionManager)ctx).GetConnection(), ctx.GetConnection()); // true
+using var session = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
+bool same = ReferenceEquals(((IConnectionManager)session).GetConnection(), session.GetConnection()); // true
 ```
 
 ## Транзакции
@@ -146,8 +146,8 @@ in-memory её не реализует. Полный гайд — [Транза�
 Задайте общий для контекста дефолт через [`UseCommandTimeout`](xref:NextORM.Core.DataSessionBuilder.UseCommandTimeout(System.Int32)); он применяется ко всем командам `SELECT`, DML и `ExecuteScalar` создаваемых builder'ом контекстов:
 
 ```csharp
-using var ctx = new DataSessionBuilder()
-    .UseSqlite("app.db")
+using var session = new DataSessionBuilder()
+    .UseSqliteSession("app.db")
     .UseCommandTimeout(15)
     .CreateDataSession();
 ```
@@ -155,12 +155,12 @@ using var ctx = new DataSessionBuilder()
 Переопределите его для отдельного запроса через `WithCommandTimeout(seconds)` на builder'е или на построенной команде ([`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1), [`EntityBuilder`](xref:NextORM.Core.EntityBuilder) и [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1)):
 
 ```csharp
-var ids = ctx.From<ISimpleEntity>()
+var ids = session.From<ISimpleEntity>()
     .WithCommandTimeout(5)          // только этот запрос
     .Select(x => x.Id)
     .ToList();
 
-var slowIds = ctx.From<ISimpleEntity>()
+var slowIds = session.From<ISimpleEntity>()
     .Select(x => x.Id)
     .WithCommandTimeout(120)        // и на QueryCommand<T>
     .ToList();

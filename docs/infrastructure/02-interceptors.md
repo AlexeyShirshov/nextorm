@@ -45,10 +45,10 @@ To register an instance, call `AddPreparationInterceptor` on the builder before 
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlite("app.db")
+    .UseSqliteSession("app.db")
     .AddPreparationInterceptor(new PreparationLogger());
 
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
 To resolve the interceptor from dependency injection (DI), register the implementation as a service and call `AddInterceptor<T>()` in the context configuration:
@@ -56,8 +56,8 @@ To resolve the interceptor from dependency injection (DI), register the implemen
 ```csharp
 services.AddScoped<PreparationLogger>();
 
-services.AddNextOrmContext(builder => builder
-    .UseSqlite(connectionString)
+services.AddNextOrmSession(b => b
+    .UseSqliteSession(connectionString)
     .AddInterceptor<PreparationLogger>());
 ```
 
@@ -108,10 +108,10 @@ To apply an instance to every context the builder creates, call `AddInterceptor`
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlite("app.db")
+    .UseSqliteSession("app.db")
     .AddInterceptor(new TimingInterceptor());
 
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
 To resolve the interceptor from DI, register its type and use `AddInterceptor<T>()`:
@@ -119,12 +119,12 @@ To resolve the interceptor from DI, register its type and use `AddInterceptor<T>
 ```csharp
 services.AddScoped<TimingInterceptor>();
 
-services.AddNextOrmContext(builder => builder
-    .UseSqlite(connectionString)
+services.AddNextOrmSession(b => b
+    .UseSqliteSession(connectionString)
     .AddInterceptor<TimingInterceptor>());
 ```
 
-To register an instance for one existing context, call `ctx.AddInterceptor(new TimingInterceptor())` on a `DataSession`. This method isn't part of `IDataSession`.
+To register an instance for one existing context, call `session.AddInterceptor(new TimingInterceptor())` on a `DataSession`. This method isn't part of `IDataSession`.
 
 ## A connection interceptor
 
@@ -158,10 +158,10 @@ To apply an instance to every context the builder creates, call `AddInterceptor`
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlite("app.db")
+    .UseSqliteSession("app.db")
     .AddInterceptor(new AuditConnectionInterceptor());
 
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
 To resolve the interceptor from DI, register its type and use `AddInterceptor<T>()`:
@@ -169,12 +169,12 @@ To resolve the interceptor from DI, register its type and use `AddInterceptor<T>
 ```csharp
 services.AddScoped<AuditConnectionInterceptor>();
 
-services.AddNextOrmContext(builder => builder
-    .UseSqlite(connectionString)
+services.AddNextOrmSession(b => b
+    .UseSqliteSession(connectionString)
     .AddInterceptor<AuditConnectionInterceptor>());
 ```
 
-To register an instance for one existing context, call `ctx.AddInterceptor(new AuditConnectionInterceptor())` on a `DataSession`. This method isn't part of `IDataSession`.
+To register an instance for one existing context, call `session.AddInterceptor(new AuditConnectionInterceptor())` on a `DataSession`. This method isn't part of `IDataSession`.
 
 ## Registration rules
 

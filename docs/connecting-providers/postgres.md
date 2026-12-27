@@ -12,17 +12,17 @@ Use a connection string when the context should create and own its connection:
 using NextORM.Core;
 using NextORM.Postgres;
 
-var builder = new DataSessionBuilder().UsePostgres(
+var builder = new DataSessionBuilder().UsePostgresSession(
     "Host=localhost;Database=app;Username=app;Password=secret");
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
-To reuse a caller-owned connection, pass it to `UsePostgres`:
+To reuse a caller-owned connection, pass it to `UsePostgresSession`:
 
 ```csharp
 using var connection = new Npgsql.NpgsqlConnection("Host=localhost;Database=app;...");
-var builder = new DataSessionBuilder().UsePostgres(connection);
-using var ctx = builder.CreateDataSession();
+var builder = new DataSessionBuilder().UsePostgresSession(connection);
+using var session = builder.CreateDataSession();
 ```
 
 You can also construct the context directly:
@@ -31,7 +31,7 @@ You can also construct the context directly:
 using NextORM.Core;
 using NextORM.Postgres;
 
-using IDataSession ctx = new PostgresDataSession(
+using IDataSession session = new PostgresDataSession(
     "Host=localhost;Database=app;...", new DataSessionBuilder());
 ```
 
@@ -168,8 +168,8 @@ public sealed class Postgres93DataSession : PostgresDataSession
 ## Paging
 
 ```csharp
-ctx.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
-ctx.From<ISimpleEntity>().Offset(10).Select(x => x.Id);    // offset 10
+session.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
+session.From<ISimpleEntity>().Offset(10).Select(x => x.Id);    // offset 10
 ```
 
 ```sql
@@ -185,7 +185,7 @@ does not require an injected sort, no `ORDER BY` is added.
 ## Coalesce, date parts and aggregates
 
 ```csharp
-var query = ctx.From<IComplexEntity>()
+var query = session.From<IComplexEntity>()
     .Select(x => new
     {
         Fallback = x.String ?? "",
@@ -199,8 +199,8 @@ select coalesce(somestring, '') as "Fallback", extract(year from dt) as "Year"
 ```
 
 ```csharp
-var stdev = ctx.From<IComplexEntity>().Select(x => SqlFunctions.Sql.stdev((double)x.Id));  // stddev(...)
-var varp  = ctx.From<IComplexEntity>().Select(x => SqlFunctions.Sql.varp((double)x.Id));   // var_pop(...)
+var stdev = session.From<IComplexEntity>().Select(x => SqlFunctions.Sql.stdev((double)x.Id));  // stddev(...)
+var varp  = session.From<IComplexEntity>().Select(x => SqlFunctions.Sql.varp((double)x.Id));   // var_pop(...)
 ```
 
 `count` and `count_big` both render `count(*)`, because PostgreSQL's `count` already returns a 64-bit
@@ -216,9 +216,9 @@ on the number of elements:
 ```csharp
 var ids = new long[] { 1, 2, 3 };
 
-ctx.From<IComplexEntity>().Where(e => SqlFunctions.Postgres.any(e.Id, ids));      // (id = any(@p0))
-ctx.From<IComplexEntity>().Where(e => e.Id == SqlFunctions.Postgres.any(ids));    // id = any(@p0)
-ctx.From<IComplexEntity>().Where(e => e.Id == SqlFunctions.Postgres.any(SqlFunctions.Parameter<long[]>(0))); // id = any(@norm_p0)
+session.From<IComplexEntity>().Where(e => SqlFunctions.Postgres.any(e.Id, ids));      // (id = any(@p0))
+session.From<IComplexEntity>().Where(e => e.Id == SqlFunctions.Postgres.any(ids));    // id = any(@p0)
+session.From<IComplexEntity>().Where(e => e.Id == SqlFunctions.Postgres.any(SqlFunctions.Parameter<long[]>(0))); // id = any(@norm_p0)
 ```
 
 ```sql
@@ -287,7 +287,7 @@ constructors and `empty_range<T>()`) lives on
 ```csharp
 var window = new Range<int>(15, 25);   // [15,25)
 
-ctx.From<IReservation>()
+session.From<IReservation>()
     .Where(e => SqlFunctions.Postgres.overlaps(e.During, window))
     .Select(e => e.Id)
     .ToList();                          // (during && @p0)
@@ -314,13 +314,13 @@ using System.Text.Json;
 
 var document = JsonDocument.Parse("""{"name":"Alice","tags":["a","b"]}""");
 
-using var ctx = new PostgresDataSession(connectionString, new DataSessionBuilder());
-ctx.From<IComplexEntity>()
+using var session = new PostgresDataSession(connectionString, new DataSessionBuilder());
+session.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.json_get_text(SqlFunctions.Parameter<JsonDocument>(0), "name") == "Alice")
     .Select(e => e.Id)
     .ToList(document);
 
-ctx.From<IComplexEntity>()
+session.From<IComplexEntity>()
     .Select(e => SqlFunctions.Postgres.jsonb_agg(e.String));   // jsonb_agg(somestring)
 ```
 
@@ -361,7 +361,7 @@ result schema is rendered as the alias column-definition list from the caller's 
 [`SupportsResultSchema(TableFunctionSchema)`](xref:NextORM.Core.ISqlDialect.SupportsResultSchema(NextORM.Core.TableFunctionSchema))):
 
 ```csharp
-ctx.From<IComplexEntity>()
+session.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Select(e => new
     {
@@ -389,7 +389,7 @@ PostgreSQL treats `NULL` as the largest value, so `ORDER BY … DESC` puts the `
 shared test suite avoids depending on this; the provider test pins it explicitly.
 
 ```csharp
-var r = ctx.From<IComplexEntity>()
+var r = session.From<IComplexEntity>()
     .OrderByDescending(it => it.Int)
     .Select(it => new { it.Id })
     .ToList();
@@ -403,7 +403,7 @@ PostgreSQL has native `NULLS FIRST`/`NULLS LAST`, so [`NullsPosition`](xref:Next
 is `true`:
 
 ```csharp
-var r = ctx.From<IComplexEntity>()
+var r = session.From<IComplexEntity>()
     .OrderBy(it => it.Int, NullsPosition.Last)
     .Select(it => new { it.Id })
     .ToList();
@@ -422,12 +422,12 @@ binds once. See [Sorting and paging](../guide/06-sorting-and-paging.md#null-orde
 A single `byte[]` or `string` column can be read as a `Stream`/`TextReader` without loading the value into managed memory. Npgsql implements `GetStream`/`GetTextReader` for `bytea` and `text`, so PostgreSQL is one of the three providers that support the LOB terminals in this release (alongside SQL Server and SQLite):
 
 ```csharp
-await using var stream = ctx.From<BinaryEntity>()
+await using var stream = session.From<BinaryEntity>()
     .Where(x => x.Id == 1)
     .Select(x => x.Payload)
     .ToStream();          // opens the reader with CommandBehavior.SequentialAccess
 
-using var reader = ctx.From<Document>()
+using var reader = session.From<Document>()
     .Where(x => x.Id == 1)
     .Select(x => x.Body)
     .ToTextReader();
@@ -781,10 +781,10 @@ In a query on a context configured for PostgreSQL 19+, use `SqlFunctions.Postgre
 The PostgreSQL dialect (`PostgresDialect`, the pgvector value types `PgVector`/`PgHalfVector`/`PgSparseVector`/`PgBit`, and the range type names) also ships in `nextorm.postgres.sql`, an Npgsql-free package over `nextorm.core` only. `nextorm.postgres` depends on it, so existing consumers keep the same types and behavior unchanged; the package split only removes the driver from the dependency graph of whoever needs just the SQL. Its `PostgresSqlDataSession` is planning-only: it renders parameterized PostgreSQL statements and never connects.
 
 ```csharp
-using var ctx = new PostgresSqlDataSession(new DataSessionBuilder().UsePostgresSql());
+using var session = new PostgresSqlDataSession(new DataSessionBuilder().UsePostgresSql());
 
-var prepared = ctx.PrepareSqlQuery(
-    ctx.From<Item>().Where(x => x.Id == 42 && x.Name == "alpha"),
+var prepared = session.PrepareSqlQuery(
+    session.From<Item>().Where(x => x.Id == 42 && x.Name == "alpha"),
     CancellationToken.None);
 
 // prepared.Sql        -> parameterized PostgreSQL SELECT text (@name placeholders)
@@ -796,7 +796,7 @@ var prepared = ctx.PrepareSqlQuery(
 ## Embedded PostgreSQL with PgInline
 
 Install `nextorm.pginline` instead of `nextorm.postgres` and configure the context with
-`UsePgInline(dataDirectory)`, exactly like `UseSqlite(filepath)`: the context runs parameterized
+`UsePgInline(dataDirectory)`, exactly like `UseSqliteSession(filepath)`: the context runs parameterized
 Nextorm queries, inserts, updates and deletes (with or without `RETURNING`) and context
 transactions on the embedded PostgreSQL engine in your own process, with no Npgsql connection.
 Multiple contexts for one directory share the one engine; results are buffered by the engine.

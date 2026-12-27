@@ -36,7 +36,7 @@
 
 ## Типы, используемые в примерах
 
-В сниппетах ниже `ctx` — уже созданный SQL-контекст данных, а `connectionString` — его строка соединения; объявления и фрагменты использования показаны отдельно.
+В сниппетах ниже `session` — уже созданная SQL-сессия данных, а `connectionString` — его строка соединения; объявления и фрагменты использования показаны отдельно.
 
 ```csharp declarations
 using NextORM.Core;
@@ -89,7 +89,7 @@ public static class Udf
 ```
 
 ```csharp example
-var value = ctx.From<Player>()
+var value = session.From<Player>()
     .Where(p => p.Id == 2)
     .Select(p => Udf.ToUpper(p.Name!))
     .First();
@@ -117,7 +117,7 @@ public sealed class PrefixedNamingConvention : INamingConvention
 ```csharp example
 var builder = new DataSessionBuilder()
     .UseNamingConvention(new PrefixedNamingConvention())
-    .UseSqlite(connectionString);
+    .UseSqliteSession(connectionString);
 ```
 
 См. [Сущности и метаданные](../getting-started/03-entities-and-metadata.md#соглашения-об-именовании).
@@ -140,7 +140,7 @@ public sealed class StatusConverter : ValueConverter<Status, string>
 
 ```csharp example
 // fluent:
-ctx.From<Order>(m => m.Property(x => x.Status).HasConversion(new StatusConverter()));
+session.From<Order>(m => m.Property(x => x.Status).HasConversion(new StatusConverter()));
 ```
 
 `ConvertToProvider` выполняется на путях записи и параметров (модель → провайдер, включая параметры запроса); `ConvertFromProvider` — при чтении строк (провайдер → модель). Если `ConvertsNulls` равно false, базовый `NULL` отображается в `null` без вызова преобразователя, поэтому nullable-свойство остаётся null. Подробности: [Преобразователи значений и JSON-колонки](../infrastructure/03-value-converters.md).
@@ -150,7 +150,7 @@ ctx.From<Order>(m => m.Property(x => x.Status).HasConversion(new StatusConverter
 Присоединяет предикат к типу сущности; он применяется к каждому запросу по этой сущности. Перегрузки принимают `Expression<Func<T,bool>>`, `Expression<Func<T,IDataSession,bool>>`, именованные варианты и делегаты-трансформеры построителя.
 
 ```csharp example
-ctx.From<Player>(m => m.HasQueryFilter(p => p.IsActive));
+session.From<Player>(m => m.HasQueryFilter(p => p.IsActive));
 ```
 
 Фильтры применяются при обычной подготовке запроса. Флаги обхода и полный список перегрузок описаны в [Глобальные фильтры запросов](query-filters.md).
@@ -179,7 +179,7 @@ public sealed class AuditConnectionInterceptor : IConnectionInterceptor
 
 ```csharp example
 var builder = new DataSessionBuilder()
-    .UseSqlite(connectionString)
+    .UseSqliteSession(connectionString)
     .AddInterceptor(new TimingInterceptor())
     .AddInterceptor(new AuditConnectionInterceptor());
 ```
@@ -191,7 +191,7 @@ var builder = new DataSessionBuilder()
 Компонент запроса позволяет стороннему пакету добавить структурное поведение в построение запроса без изменения ядра под каждый оператор, без friend-доступа, без глобального реестра и без сырого SQL. Он несёт собственную идентичность слота, логику подготовки/валидации и обработчик структурного построения, и присоединяется через [`WithComponent`](xref:NextORM.Core.EntityBuilder`1.WithComponent(NextORM.Core.IQueryComponent)).
 
 ```csharp example
-var rows = ctx.From<Player>()
+var rows = session.From<Player>()
     .ActiveOnly()          // обычный метод-расширение из пакета
     .ToList();
 ```
@@ -310,7 +310,7 @@ public static class ActiveOnlyExtensions
 ```csharp example
 using NextORM.Extensions;
 
-var rows = ctx.From<Player>()
+var rows = session.From<Player>()
     .SelectWhereMax(p => p.Score)
     .ToList();
 ```
@@ -323,7 +323,7 @@ var rows = ctx.From<Player>()
 using NextORM.Core;
 using NextORM.Extensions;
 
-var rows = ctx.From<Order>()
+var rows = session.From<Order>()
     .SelectGroup(o => new { o.CustomerId, Total = SqlFunctions.Sql.sum(o.Amount) })
     .ToList();
 ```
@@ -371,7 +371,7 @@ public sealed class MyPostgresDataSession : PostgresDataSession
 ```
 
 ```csharp example
-using var ctx = new MyPostgresDataSession(connectionString, new DataSessionBuilder(), customDialect);
+using var session = new MyPostgresDataSession(connectionString, new DataSessionBuilder(), customDialect);
 ```
 
 Кэш планов ключуется по типу контекста, поэтому заводите отдельный подкласс `DataSession` на каждый диалект. Та же форма работает для `MyClickHouseDataSession : ClickHouseDataSession`.

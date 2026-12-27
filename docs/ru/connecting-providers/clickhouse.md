@@ -14,9 +14,9 @@ using NextORM.Core;
 using NextORM.ClickHouse;
 
 var builder = new DataSessionBuilder()
-    .UseClickHouse("Host=localhost;Port=8123;Username=default;Password=secret;Database=app");
+    .UseClickHouseSession("Host=localhost;Port=8123;Username=default;Password=secret;Database=app");
 
-using var ctx = builder.CreateDataSession();   // IDataSession
+using var session = builder.CreateDataSession();   // IDataSession
 ```
 
 Также можно создать контекст напрямую:
@@ -25,7 +25,7 @@ using var ctx = builder.CreateDataSession();   // IDataSession
 using NextORM.Core;
 using NextORM.ClickHouse;
 
-using IDataSession ctx = new ClickHouseDataSession(
+using IDataSession session = new ClickHouseDataSession(
     "Host=localhost;Username=default;Database=app", new DataSessionBuilder());
 ```
 
@@ -40,7 +40,7 @@ using IDataSession ctx = new ClickHouseDataSession(
 Диалект преобразует сложение строк в C# в вызов `concat(...)`:
 
 ```csharp
-var query = ctx.From<ISimpleEntity>().Select(x => new { Label = "id:" + x.Id });
+var query = session.From<ISimpleEntity>().Select(x => new { Label = "id:" + x.Id });
 ```
 
 Сгенерированный SQL:
@@ -215,7 +215,7 @@ ClickHouse не поддерживает рекурсивные CTE, поэто�
 версионированный конструктор (перегрузки с строкой подключения и с внешним соединением):
 
 ```csharp
-using var ctx = new ClickHouseDataSession(
+using var session = new ClickHouseDataSession(
     new Version(25, 9),
     "Host=localhost;Username=default;Database=app",
     new DataSessionBuilder());
@@ -290,18 +290,18 @@ ORDER BY id;
 ClickHouse эмулирует табличный параметр нативным массивом, связываемым через `ProcedureParameter.Table<T>` ([`SupportsTableValuedParameters`](xref:NextORM.Core.ISqlDialect.SupportsTableValuedParameters) равно `true`): скалярный тип строки связывается как `Array(T)`, а тип-сущность — как `Array(Tuple(col1, col2, ...))`, и сервер разворачивает массив через `arrayJoin`. Провайдер задаёт драйверу явный `ClickHouseType` (оборачивая nullable-колонку в `Nullable(...)`), потому что драйвер выводит non-nullable тип из CLR-значения и иначе не смог бы сериализовать null-элемент или пустой массив. Столбец `decimal` связывается как объявленный `Decimal(p, s)` (из `[DecimalPrecision(p, s)]` или fluent-отображения) либо как `Decimal(38, 10)`, если ничего не объявлено.
 
 ```csharp
-using var ctx = new ClickHouseDataSession(
+using var session = new ClickHouseDataSession(
     "Host=localhost;Username=default;Database=app", new DataSessionBuilder());
 
 // Скалярный набор: типизированный источник arrayJoin по захваченному массиву.
 var ids = new[] { 3, 1, 2 };
-var values = ctx.FromArrayJoin(() => ids)
+var values = session.FromArrayJoin(() => ids)
     .OrderBy(r => r.Value)
     .Select(r => r.Value)
     .ToList();   // [1, 2, 3]
 
 // Набор сущностей: select t.1, t.2 from (select arrayJoin(@rows) as t).
-using var entity = ctx.ExecuteRaw(
+using var entity = session.ExecuteRaw(
     "select t.1 as Id, t.2 as Name from (select arrayJoin(@rows) as t) order by Id",
     [ProcedureParameter.Table("rows", new[]
     {
@@ -329,7 +329,7 @@ public sealed class TvpRow
 и сессию:
 
 ```csharp
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.ClickHouse(new ClickHouseBulkInsertOptions
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.ClickHouse(new ClickHouseBulkInsertOptions
     {
         MaxDegreeOfParallelism = 4,
     }))

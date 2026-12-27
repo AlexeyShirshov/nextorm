@@ -480,14 +480,14 @@ select id, Calc
 
 ```csharp
 // прямо: вся коллекция на родителя
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .OrderBy(p => p.Id)
     .Select(p => new { p.Id, p.Comments })
     .ToList();
 
 // адаптер: фильтрация, упорядочивание и страница коллекции каждого родителя до проекции
 var pageSize = 2;
-var digest = ctx.From<Post>()
+var digest = session.From<Post>()
     .OrderBy(p => p.Id)
     .Select(p => new
     {

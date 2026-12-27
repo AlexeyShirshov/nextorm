@@ -236,10 +236,10 @@ using NextORM.Valkey;
 using Valkey.Glide;
 
 var builder = new DataSessionBuilder().UseValkey(client, ownsClient: false);
-using var ctx = builder.CreateDataSession();   // ValkeyDataSession поверх зарегистрированного клиента
+using var session = builder.CreateDataSession();   // ValkeyDataSession поверх зарегистрированного клиента
 ```
 
-При внедрении зависимостей зарегистрируйте `services.AddNextOrmContext(builder => builder.UseValkey(client, ownsClient: false))`
+При внедрении зависимостей зарегистрируйте `services.AddNextOrmSession(b => b.UseValkey(client, ownsClient: false))`
 и получайте `IDataSession` из области видимости. Прямое создание контекста остаётся доступно и не изменяется.
 
 Параметры построителя для контекста Valkey:

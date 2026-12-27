@@ -56,7 +56,7 @@ public class Task
 or the fluent mapping:
 
 ```csharp
-ctx.From<Task>(b => b
+session.From<Task>(b => b
     .Table("tasks")
     .Property(x => x.Estimate).Duration(DurationUnit.Seconds).HasColumnName("estimate"));
 ```
@@ -75,7 +75,7 @@ Project or filter a mapped duration property like any other column. In a compari
 ```csharp
 // Reads the stored integer in the declared unit on SQL Server/SQLite/ClickHouse,
 // and the native interval/TIME on PostgreSQL/MySQL/MariaDB.
-var overdue = ctx.From<Task>()
+var overdue = session.From<Task>()
     .Where(x => x.Estimate > TimeSpan.FromMinutes(5))
     .Select(x => new { x.Id, x.Estimate })
     .ToList();

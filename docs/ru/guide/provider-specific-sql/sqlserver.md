@@ -186,11 +186,11 @@ MariaDB поддерживает ту же клаузу на системно-в
 `NextORM.SqlServer`; добавьте `using NextORM.SqlServer;`, чтобы их использовать. Результат — нетипизированный
 источник: группирующие колонки и колонки-значения выбираются по имени через `TableAlias`. Операторы
 применяются к табличному выражению, поэтому источником может быть простая таблица/сущность,
-табличная функция или производный запрос (`ctx.From(derivedQuery)`); фильтры и прочие модификаторы
+табличная функция или производный запрос (`session.From(derivedQuery)`); фильтры и прочие модификаторы
 применяются к результату (а для производного источника — внутри самого запроса).
 
 ```csharp
-var rows = ctx.From<Sales>()
+var rows = session.From<Sales>()
     .Pivot(PivotAggregate.Sum, s => s.Margin, s => s.Quarter, PivotValue.Create("1"), PivotValue.Create("2"))
     .Select(t => new
     {
@@ -200,7 +200,7 @@ var rows = ctx.From<Sales>()
     })
     .ToList();
 
-var stacked = ctx.From<Quarterly>()
+var stacked = session.From<Quarterly>()
     .Unpivot("value", "quarter", UnpivotColumn.Create("q1"), UnpivotColumn.Create("q2"))
     .Select(t => new { Quarter = t.GetString("quarter"), Value = t.GetNullableDecimal("value") })
     .ToList();
@@ -226,7 +226,7 @@ PostgreSQL и SQLite / `` `1` `` в MySQL и ClickHouse. Точка — лите
 вычисляемые aggregate/`FOR`-колонки (эквивалент разворота CTE):
 
 ```csharp
-var orderMargins = ctx.From<OrderDetail>()
+var orderMargins = session.From<OrderDetail>()
     .Join<OrderHeader>((d, h) => d.OrderId == h.OrderId)
     .Where(p => SqlFunctions.Sql.extract("year", p.Item2.OrderDate) == 2013)
     .Select(p => new
@@ -236,7 +236,7 @@ var orderMargins = ctx.From<OrderDetail>()
         Margin = p.Item1.LineTotal - p.Item3.StandardCost * p.Item1.OrderQty
     });
 
-var byQuarter = ctx.From(orderMargins)
+var byQuarter = session.From(orderMargins)
     .Pivot(PivotAggregate.Sum, m => m.Margin, m => m.QuarterNum,
         PivotValue.Create("1"), PivotValue.Create("2"), PivotValue.Create("3"), PivotValue.Create("4"))
     .OrderBy(t => t.GetString("CategoryName"))
@@ -268,7 +268,7 @@ order by CategoryName
 один раз, а список `IN (...)` выводят из этой проекции:
 
 ```csharp
-var typed = ctx.From<Sales>()
+var typed = session.From<Sales>()
     .Pivot(PivotAggregate.Sum, s => s.Margin, s => s.Quarter,
         (s, pivot) => new
         {
@@ -303,7 +303,7 @@ select category, [Q1], [Q2]
 нужен явный `Select`.
 
 ```csharp
-var byQuarter = ctx.From(orderMargins)   // производный запрос (join + вычисляемые Margin/FOR-колонки)
+var byQuarter = session.From(orderMargins)   // производный запрос (join + вычисляемые Margin/FOR-колонки)
     .Pivot(PivotAggregate.Sum, m => m.Margin, m => m.QuarterNum,
         (m, pivot) => new { m.Category, Q4 = pivot.Value<decimal?>("4") })
     .Select(m => new { m.Category, m.Q4 })
@@ -318,7 +318,7 @@ SQL Server **исключает** ячейку источника со знач�
 смоделировать это исключение.
 
 ```csharp
-var stacked = ctx.From<Quarterly>()
+var stacked = session.From<Quarterly>()
     .Unpivot(
         (m, unpivot) => new
         {
@@ -351,7 +351,7 @@ nullable; неверное имя или несовместимый тип яч�
 
 **Варианты и границы.** Типизированные операторы покрывают те же внутренние источники, что и
 нетипизированные — обычную таблицу/сущность, **табличную функцию** или производный запрос, поэтому
-`ctx.From(() => Db.MyTvf()).Pivot(...)` разворачивает вызов функции так же, как таблицу.
+`session.From(() => Db.MyTvf()).Pivot(...)` разворачивает вызов функции так же, как таблицу.
 Строки значений остаются **идентификаторами, проверяемыми во время выполнения** (сырыми именами, всегда безопасно квотируемыми, как выше): опечатка или отсутствующее значение не
 проверяются на этапе компиляции, поэтому её колонка всё равно попадает в SQL, а ячейка, которой не
 соответствует ни одна строка источника, даёт SQL `NULL` (объявляйте ячейку nullable). По-настоящему

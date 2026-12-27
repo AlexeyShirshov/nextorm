@@ -19,7 +19,7 @@ using var session = new DataSessionBuilder()
 
 ## Compatible provider registration
 
-MongoDB and Valkey use the retained factory. Supply the database from your
+MongoDB and Valkey take their client from your application. Pass the database from your
 shared MongoDB client or your connected standalone GLIDE client, respectively:
 
 
@@ -33,13 +33,12 @@ using IDataSession valkey = new DataSessionBuilder()
     .CreateDataSession();
 ```
 
-`CreateDataSession()` returns `IDataSession`, which already implements
-`IDataSession`: assigning it doesn't create a second provider or client owner.
-MongoDB doesn't dispose the client; `ownsClient: false` leaves ownership of
-the Valkey client with you. In DI, keep `AddNextOrmContext`, resolve
-`IDataSession` in scope, and pass that same object as `IDataSession`.
-`UseMongoDB` and `UseValkey` don't set `SessionFactory`: they don't work with
-`CreateDataSession()` or enable direct resolution through `AddNextOrmSession`.
+`CreateDataSession()` returns `IDataSession`: assigning it doesn't create a second
+provider or client owner. MongoDB doesn't dispose the client; `ownsClient: false`
+leaves ownership of the Valkey client with you. Both providers set `SessionFactory`,
+so they work with `CreateDataSession()` and with `AddNextOrmSession` in DI: resolve
+`IDataSession` in scope and pass that same object as `IDataSession`. The compatibility
+registrations `AddNextOrmContext` / `AddKeyedNextOrmContext` remain available and unchanged.
 See [Migrate to the Session API](../getting-started/06-data-session-migration.md).
 
 ## Overview
@@ -102,14 +101,14 @@ For example, configure a SQLite context with the builder:
 using NextORM.Core;
 using NextORM.Sqlite;      // or nextorm.sqlserver / nextorm.postgres
 
-var builder = new DataSessionBuilder().UseSqlite("app.db");   // provider-specific overload
-using var ctx = builder.CreateDataSession();                   // returns IDataSession
+var builder = new DataSessionBuilder().UseSqliteSession("app.db");   // provider-specific overload
+using var session = builder.CreateDataSession();                   // returns IDataSession
 ```
 
 With dependency injection:
 
 ```csharp
-services.AddNextOrmContext(builder => builder.UseSqlite("app.db"));
+services.AddNextOrmSession(b => b.UseSqliteSession("app.db"));
 ```
 
 See [Dependency injection](../getting-started/04-dependency-injection.md) for keyed and generic

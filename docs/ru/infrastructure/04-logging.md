@@ -21,11 +21,11 @@ using var loggerFactory = LoggerFactory.Create(builder =>
 });
 
 var builder = new DataSessionBuilder()
-    .UseSqlite("app.db")
+    .UseSqliteSession("app.db")
     .UseLoggerFactory(loggerFactory)
     .LogSensitiveData(false);
 
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
 ## Три логгера
@@ -54,7 +54,7 @@ using var ctx = builder.CreateDataSession();
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlServer(connectionString)
+    .UseSqlServerSession(connectionString)
     .UseLoggerFactory(loggerFactory)
     .LogSensitiveData(true); // включает значения параметров в вывод
 ```

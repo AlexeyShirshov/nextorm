@@ -127,7 +127,7 @@ select cardinality(@norm_p1) as "N"
 
 `trim_array` returns a shortened copy of a one-dimensional array, and the multi-array `unnest`, the
 `WITH ORDINALITY` and the `generate_subscripts` forms expand arrays into rows. The six set-returning
-members are `FROM` sources: call them inside `ctx.From(() => ...)` and project the members of their row
+members are `FROM` sources: call them inside `session.From(() => ...)` and project the members of their row
 interface. The single-array `unnest(array)` source (`IUnnestRow<T>`, the `unnest` column) is described in
 [Table-valued functions](../guide/13-table-valued-functions.md#built-in-table-functions).
 

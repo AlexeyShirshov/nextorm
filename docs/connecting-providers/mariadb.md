@@ -14,9 +14,9 @@ using NextORM.Core;
 using NextORM.MariaDb;
 
 var builder = new DataSessionBuilder()
-    .UseMariaDb("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
+    .UseMariaDbSession("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
 
-using var ctx = builder.CreateDataSession();   // IDataSession
+using var session = builder.CreateDataSession();   // IDataSession
 ```
 
 You can also construct the context directly:
@@ -25,7 +25,7 @@ You can also construct the context directly:
 using NextORM.Core;
 using NextORM.MariaDb;
 
-using IDataSession ctx = new MariaDbDataSession(
+using IDataSession session = new MariaDbDataSession(
     "Server=localhost;Database=app;User ID=app;Password=secret", new DataSessionBuilder());
 ```
 
@@ -69,7 +69,7 @@ version with the context constructor's `Version` parameter. Unlike PostgreSQL, a
 
 ```csharp
 // Explicit 13.0+: `UPDATE ... RETURNING` is enabled.
-using var ctx = new MariaDbDataSession(
+using var session = new MariaDbDataSession(
     "Server=localhost;Database=app;...", new DataSessionBuilder(), new Version(13, 0));
 ```
 
@@ -139,8 +139,8 @@ The table, column, and index DDL above is application-managed; nextorm does not 
 ## Set operations
 
 ```csharp
-ctx.From<ISimpleEntity>().Select(x => x.Id).IntersectAll(ctx.From<ISimpleEntity>().Select(x => x.Id));
-ctx.From<ISimpleEntity>().Select(x => x.Id).ExceptAll(ctx.From<ISimpleEntity>().Select(x => x.Id));
+session.From<ISimpleEntity>().Select(x => x.Id).IntersectAll(session.From<ISimpleEntity>().Select(x => x.Id));
+session.From<ISimpleEntity>().Select(x => x.Id).ExceptAll(session.From<ISimpleEntity>().Select(x => x.Id));
 ```
 
 ```sql

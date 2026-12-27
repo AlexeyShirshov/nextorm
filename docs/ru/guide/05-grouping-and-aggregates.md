@@ -228,7 +228,7 @@ var direct  = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.avg
 (`.SelectGroup<TEntity, TResult>(...)`) или опускайте их. Квартальный пример:
 
 ```csharp
-ctx.From<Product>()
+session.From<Product>()
    .SelectGroup(p => new
    {
        ProductID        = p.Item1.ProductId,

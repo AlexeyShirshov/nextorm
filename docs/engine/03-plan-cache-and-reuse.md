@@ -58,9 +58,9 @@ The `params object[]` (or `ReadOnlySpan<object?>`) accepted by these terminals s
 
 For example, this query selects each entity's `Id` and returns the rows in a list:
 ```csharp
-using var ctx = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
+using var session = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 
-var rows = await ctx.From<ISimpleEntity>()
+var rows = await session.From<ISimpleEntity>()
     .Select(x => x.Id)
     .ToListAsync();
 ```
@@ -78,7 +78,7 @@ for (var i = 0; i < 2; i++)
 {
     var entityId = i;
 
-    var row = await ctx.From<ISimpleEntity>()
+    var row = await session.From<ISimpleEntity>()
         .Where(entity => entity.Id == entityId)
         .Select(entity => new { Id = (long)entity.Id })
         .FirstOrDefaultAsync();
@@ -103,27 +103,27 @@ public IPreparedStreamingQueryCommand<TResult> PrepareStreaming(PrepareOptions o
 By default, both methods reuse one underlying command per connection. Set `PrepareOptions.Cache` to change that policy. Every terminal takes `IDataSession` as its first argument, so you can execute the command against another context of the same provider.
 
 ```csharp
-var prepared = ctx.From<ISimpleEntity>()
+var prepared = session.From<ISimpleEntity>()
     .Select(x => x.Id)
     .PrepareBuffered();
 
 // Terminal methods declared on IPreparedBufferedQueryCommand<TResult>.
-List<int> all = prepared.ToList(ctx);
-int first = prepared.First(ctx);
-List<int> asyncAll = await prepared.ToListAsync(ctx);
-int? scalar = prepared.ExecuteScalar(ctx, throwIfNull: false);
+List<int> all = prepared.ToList(session);
+int first = prepared.First(session);
+List<int> asyncAll = await prepared.ToListAsync(session);
+int? scalar = prepared.ExecuteScalar(session, throwIfNull: false);
 ```
 
 The same command can be re-executed with different runtime parameter values:
 
 ```csharp
-var byId = ctx.From<ISimpleEntity>()
+var byId = session.From<ISimpleEntity>()
     .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
     .Select(x => x.Id)
     .PrepareBuffered();
 
-var one = await byId.FirstAsync(ctx, 42);    // 42 fills norm_p0
-var many = await byId.ToListAsync(ctx, 43);  // same prepared command, new value
+var one = await byId.FirstAsync(session, 42);    // 42 fills norm_p0
+var many = await byId.ToListAsync(session, 43);  // same prepared command, new value
 ```
 
 ### `PrepareOptions` and `PreparedCommandCache`
@@ -149,14 +149,14 @@ public readonly record struct PrepareOptions
 These examples configure buffered and streaming prepared queries:
 ```csharp
 // Buffered, one command per connection (the parameterless form).
-var cached = ctx.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
+var cached = session.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
 
 // Buffered, a fresh command per execution.
-var fresh = ctx.From<ISimpleEntity>().Select(x => x.Id)
+var fresh = session.From<ISimpleEntity>().Select(x => x.Id)
     .PrepareBuffered(new PrepareOptions { Cache = PreparedCommandCache.None });
 
 // Streaming, one command per connection.
-var streamed = ctx.From<ISimpleEntity>().Select(x => x.Id)
+var streamed = session.From<ISimpleEntity>().Select(x => x.Id)
     .PrepareStreaming();
 ```
 
@@ -178,15 +178,15 @@ This separation allows concurrent use across connections: the same prepared obje
 
 ```csharp
 // Buffered default: no enumerator is created.
-var buffered = ctx.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
-buffered.ToList(ctx); // fine
+var buffered = session.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
+buffered.ToList(session); // fine
 
 // Streaming: the only way to get a streamable prepared command.
-var streaming = ctx.From<ISimpleEntity>()
+var streaming = session.From<ISimpleEntity>()
     .Select(x => x.Id)
     .PrepareStreaming();
 
-await foreach (var id in streaming.ToAsyncEnumerable(ctx))
+await foreach (var id in streaming.ToAsyncEnumerable(session))
 {
     Console.WriteLine(id);
 }
@@ -197,13 +197,13 @@ await foreach (var id in streaming.ToAsyncEnumerable(ctx))
 Both methods call the planner with `storeInCache: false`:
 
 ```csharp
-ctx.PurgeQueryCache();
+session.PurgeQueryCache();
 
-var prepared = ctx.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
-prepared.ToList(ctx); // executes, but adds no plan-cache entry
+var prepared = session.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
+prepared.ToList(session); // executes, but adds no plan-cache entry
 
 // A later implicit terminal builds its own plan.
-var implicitRows = ctx.From<ISimpleEntity>().Select(x => x.Id).ToList();
+var implicitRows = session.From<ISimpleEntity>().Select(x => x.Id).ToList();
 ```
 
 ## Plan-cache scope and purging
@@ -218,17 +218,17 @@ The implicit SQL plan cache is shared within the process. To reuse a plan, conte
 To clear the shared SQL plans, call the following method on a SQL context after active database operations finish:
 
 ```csharp
-ctx.PurgeQueryCache();
+session.PurgeQueryCache();
 ```
 
 Other caches use different sharing scopes. Metadata, select lists, compiled expression delegates, and in-list accessors are process-wide. The in-memory expression cache belongs to each context instance because its entries capture that context:
 
 ```csharp
-using var ctx = new InMemoryDataSession();
+using var session = new InMemoryDataSession();
 
-ReferenceEquals(ctx.Metadata, DataSessionCache.Metadata);                 // true  (process-wide)
-ReferenceEquals(ctx.SelectListCache, DataSessionCache.SelectListCache);   // true  (process-wide)
-ReferenceEquals(ctx.ExpressionsCache, DataSessionCache.ExpressionsCache); // false (per instance)
+ReferenceEquals(session.Metadata, DataSessionCache.Metadata);                 // true  (process-wide)
+ReferenceEquals(session.SelectListCache, DataSessionCache.SelectListCache);   // true  (process-wide)
+ReferenceEquals(session.ExpressionsCache, DataSessionCache.ExpressionsCache); // false (per instance)
 ```
 
 ## Cache controls
@@ -243,12 +243,12 @@ On a SQL context, `PurgeQueryCache()` clears the shared implicit SQL plans and t
 
 ```csharp
 var builder = new DataSessionBuilder().UseQueryCache(false);
-using var ctx = new SqliteDataSession("Data Source=app.db", builder); // every terminal rebuilds its plan
+using var session = new SqliteDataSession("Data Source=app.db", builder); // every terminal rebuilds its plan
 
 new DataSessionBuilder().UseCacheSlidingExpiration(TimeSpan.FromMinutes(10)); // lazy eviction, process-wide
 
 DataSessionCache.Clear(); // drop the process-wide caches and the plan cache
-ctx.PurgeQueryCache();    // clear shared SQL plans and local query artifacts
+session.PurgeQueryCache();    // clear shared SQL plans and local query artifacts
 ```
 
 ## Captured `in`/`Contains` collections
@@ -262,15 +262,15 @@ This example builds a plan for one value, then rebuilds for two values after the
 ```csharp
 var values = new long[] { 1 };
 
-var first = ctx.GetPreparedQueryCommand(
-    ctx.From<IComplexEntity>().Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id),
+var first = session.GetPreparedQueryCommand(
+    session.From<IComplexEntity>().Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id),
     createEnumerator: false, storeInCache: true, CancellationToken.None);
 // one parameter: p0
 
 values = new long[] { 2, 3 };
 
-var second = ctx.GetPreparedQueryCommand(
-    ctx.From<IComplexEntity>().Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id),
+var second = session.GetPreparedQueryCommand(
+    session.From<IComplexEntity>().Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id),
     createEnumerator: false, storeInCache: true, CancellationToken.None);
 // two parameters: p0, p1
 ```

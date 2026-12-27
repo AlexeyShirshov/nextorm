@@ -37,7 +37,7 @@ public sealed class Order
 или через fluent-конфигурацию:
 
 ```csharp
-ctx.From<Order>(b => b
+session.From<Order>(b => b
     .Table("orders")
     .Property(x => x.Status).HasConversion(new StatusConverter()));
 ```
@@ -101,7 +101,7 @@ public sealed class InvariantStringConverter : IPropertyValueConverter
 Прямая реализация подключается так же, как типизированная, любой из форм:
 
 ```csharp
-ctx.From<Order>(b => b
+session.From<Order>(b => b
     .Table("orders")
     .Property(x => x.Payload).HasConversion(new InvariantStringConverter()));
 ```
@@ -198,7 +198,7 @@ b.Property(x => x.Address).JsonColumn(o =>
 `DateTimeOffset` конвертера не требуют — `System.Text.Json` пишет их как ISO 8601:
 
 ```csharp
-ctx.CreateInsertBuilder<Customer>()
+session.CreateInsertBuilder<Customer>()
     .Values(new Customer
     {
         Id = 1,
@@ -230,7 +230,7 @@ camelCase задайте `JsonNamingPolicy.CamelCase`. Значение JSON в 
 обратно в модель:
 
 ```csharp
-var customer = ctx.From<Customer>().Where(x => x.Id == 1).ToList().Single();
+var customer = session.From<Customer>().Where(x => x.Id == 1).ToList().Single();
 // customer.Address.City      == "Berlin"
 // customer.Address.Lines     == ["a", "b"]
 // customer.Address.UpdatedAt == 2026-09-25T12:34:56+00:00
@@ -255,7 +255,7 @@ select id, address
 проекциях, и в сравнениях. Скалярная проекция материализует модель, а не представление провайдера:
 
 ```csharp
-var addresses = ctx.From<Customer>().Select(x => x.Address).ToList();
+var addresses = session.From<Customer>().Select(x => x.Address).ToList();
 ```
 
 Константа в сравнении с JSON-колонкой сериализуется в представление провайдера до биндинга параметра,
@@ -264,7 +264,7 @@ var addresses = ctx.From<Customer>().Select(x => x.Address).ToList();
 
 ```csharp
 var berlin = new Address { City = "Berlin", Lines = [], UpdatedAt = DateTimeOffset.UnixEpoch };
-ctx.From<Customer>().Where(x => x.Address == berlin).ToList();
+session.From<Customer>().Where(x => x.Address == berlin).ToList();
 ```
 
 ```sql
@@ -312,7 +312,7 @@ select id, address
 INSERT передаёт представление провайдера связанным параметром:
 
 ```csharp
-ctx.CreateInsertBuilder<Order>()
+session.CreateInsertBuilder<Order>()
     .Values(new Order { Id = 1, Status = Status.Active })
     .Insert();
 ```
@@ -325,7 +325,7 @@ insert into orders (id, status) values (@p0, @p1)
 перечисления. Константа в списке `SET` конвертируется так же:
 
 ```csharp
-ctx.CreateUpdateBuilder<Order>()
+session.CreateUpdateBuilder<Order>()
     .Set(x => x.Status, Status.Closed)
     .Where(x => x.Id == 1)
     .Update();
@@ -340,7 +340,7 @@ update orders set status = @p0 where id = 1
 Движок читает колонку как представление провайдера и выполняет `ConvertFromProvider` в приложении:
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .Where(x => x.Id == 1)
     .ToList();
 ```
@@ -359,7 +359,7 @@ select id, status
 хранимое представление:
 
 ```csharp
-ctx.From<Order>().Where(x => x.Status == Status.Active).ToList();
+session.From<Order>().Where(x => x.Status == Status.Active).ToList();
 ```
 
 ```sql
@@ -373,7 +373,7 @@ select id, status
 
 ```csharp
 var state = Status.Active;
-ctx.From<Order>().Where(x => new[] { state, Status.Closed }.Contains(x.Status)).ToList();
+session.From<Order>().Where(x => new[] { state, Status.Closed }.Contains(x.Status)).ToList();
 ```
 
 ```sql
@@ -394,7 +394,7 @@ select id, status
 Скалярная проекция конвертируемого свойства материализует модель, а не provider-представление:
 
 ```csharp
-ctx.From<Order>().Where(x => x.Id == 1).Select(x => x.Status).ToList();
+session.From<Order>().Where(x => x.Id == 1).Select(x => x.Status).ToList();
 ```
 
 ```sql

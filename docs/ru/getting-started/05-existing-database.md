@@ -77,7 +77,7 @@
    using var connection = new SqliteConnection(settings.ToString());
    connection.Open();
 
-   var builder = new DataSessionBuilder().UseSqlite(connection);
+   var builder = new DataSessionBuilder().UseSqliteSession(connection);
    using var dataSession = builder.CreateDataSession();
    var shop = new ShopRepositoryContext(dataSession);
    Console.WriteLine(await shop.Products.CountAsync(CancellationToken.None));
@@ -111,7 +111,7 @@
    public sealed class ShopMigrationsDesignTime : IMigrationDesignTimeFactory
    {
        public MigrationDesignTime CreateMigrationDesignTime() => new(
-           new DataSessionBuilder().UseSqlite(),
+           new DataSessionBuilder().UseSqliteSession(),
            [typeof(Products)],
            new MigrationToolSettings(
                MigrationProviderKind.Sqlite, "migrations/sqlite", "snapshots/sqlite"));

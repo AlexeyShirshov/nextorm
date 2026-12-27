@@ -505,7 +505,7 @@ var sql = dataSession.From<ISimpleEntity>()
 * **`null` / empty / whitespace table name.** A `null`, empty, or whitespace-only table name passed
   through a `string`-typed value is rejected at the call site with `ArgumentNullException` (`null`)
   or `ArgumentException` (`""` / whitespace-only), `ParamName == "table"`, identical to the explicit
-  `ctx.From(table)` form. To make the intended overload explicit, pass a cast or a typed variable.
+  `session.From(table)` form. To make the intended overload explicit, pass a cast or a typed variable.
 * **Invalid all-null pair.** The untyped all-`null` pair `joined.Join<T>(null, null)` compiles: overload
   resolution binds it to the pre-existing two-argument
   `Join<TJoinEntity>(Cte<TJoinEntity>, Expression<…>)` overload, which then rejects the null CTE with

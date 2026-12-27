@@ -43,7 +43,7 @@ public sealed class Order : IOrder
 Identity- и computed-колонки исключаются автоматически, поэтому указываются только записываемые.
 
 ```csharp
-using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
+using var session = new DataSessionBuilder().UsePostgresSession(connectionString).CreateDataSession();
 
 var orders = new[]
 {
@@ -53,7 +53,7 @@ var orders = new[]
 };
 
 // Auto в PostgreSQL берёт нативный COPY; у остальных провайдеров путь определяется опциями
-var written = ctx.CreateBulkInsertBuilder<IOrder>().Values(orders).BulkInsert();
+var written = session.CreateBulkInsertBuilder<IOrder>().Values(orders).BulkInsert();
 // written == 3
 ```
 
@@ -83,7 +83,7 @@ var written = ctx.CreateBulkInsertBuilder<IOrder>().Values(orders).BulkInsert();
 
 ```csharp
 // оставить SQL-батч даже там, где доступна нативная загрузка
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.Mode(BulkInsertMode.Portable))
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.Mode(BulkInsertMode.Portable))
     .Values(orders)
     .BulkInsert();
 ```
@@ -110,7 +110,7 @@ var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.Mode(BulkInsertMode.Por
 // любой IAsyncEnumerable<IOrder> — Channel-ридер, асинхронный цикл постраничного чтения, EF AsAsyncEnumerable(), ...
 IAsyncEnumerable<IOrder> ordersStream = ...;
 
-await ctx.CreateBulkInsertBuilder<IOrder>()
+await session.CreateBulkInsertBuilder<IOrder>()
     .Values(ordersStream)
     .BulkInsertAsync(cancellationToken);
 ```
@@ -151,7 +151,7 @@ await ctx.CreateBulkInsertBuilder<IOrder>()
 `[SqlTable]`-маппинга:
 
 ```csharp
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.Table("archive", "orders_2024"))
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.Table("archive", "orders_2024"))
     .Values(orders)
     .BulkInsert();
 ```
@@ -167,7 +167,7 @@ Override имеет приоритет над маппингом `[SqlTable]`/`T
 
 ```csharp
 // оставить замапленную таблицу и переопределить только её схему
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.Schema("archive"))
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.Schema("archive"))
     .Values(orders)
     .BulkInsert();
 ```
@@ -192,7 +192,7 @@ var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.Schema("archive"))
 создаёт и не удаляет таблицу и не открывает неявную транзакцию.
 
 ```csharp
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o
         .TargetKind(BulkInsertTargetKind.LocalTemporary)
         .Table("#orders_stage"))
     .Values(orders)
@@ -213,27 +213,27 @@ var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o
 
 ```csharp
 // только ключи — ReturningKey<TKey>() читает ключевую колонку из метаданных
-IReadOnlyList<int> ids = ctx.CreateBulkInsertBuilder<IOrder>()
+IReadOnlyList<int> ids = session.CreateBulkInsertBuilder<IOrder>()
     .Values(orders)
     .ReturningKey<int>()
     .ToList();
 // ids = [1, 2, 3]
 
 // проекция на каждую записанную строку
-var rows = ctx.CreateBulkInsertBuilder<IOrder>()
+var rows = session.CreateBulkInsertBuilder<IOrder>()
     .Values(orders)
     .Returning(o => new { o.Id, o.CustomerId })
     .ToList();
 // rows = [ { Id = 1, CustomerId = 1 }, { Id = 2, CustomerId = 2 }, ... ]
 
 // проекция одного скаляра
-IReadOnlyList<int> customerIds = ctx.CreateBulkInsertBuilder<IOrder>()
+IReadOnlyList<int> customerIds = session.CreateBulkInsertBuilder<IOrder>()
     .Values(orders)
     .Returning(o => o.CustomerId)
     .ToList();
 
 // асинхронно
-IReadOnlyList<int> keys = await ctx.CreateBulkInsertBuilder<IOrder>()
+IReadOnlyList<int> keys = await session.CreateBulkInsertBuilder<IOrder>()
     .Values(ordersStream)
     .ReturningKey<int>()
     .ToListAsync(cancellationToken);
@@ -243,7 +243,7 @@ IReadOnlyList<int> keys = await ctx.CreateBulkInsertBuilder<IOrder>()
 > его не обещают). Связывайте строки по бизнес-ключу, а не по позиции:
 
 ```csharp
-var idByCustomer = ctx.CreateBulkInsertBuilder<IOrder>()
+var idByCustomer = session.CreateBulkInsertBuilder<IOrder>()
     .Values(orders)
     .Returning(o => new { o.CustomerId, o.Id })
     .ToList()
@@ -268,7 +268,7 @@ fluent-колбэк `BulkInsertOptionsBuilder`:
 ```csharp
 var written = 0;
 
-await ctx.CreateBulkInsertBuilder<IOrder>(o => o
+await session.CreateBulkInsertBuilder<IOrder>(o => o
         .MaxBatchSize(1_000)                                 // строк на утверждение
         .MaxParameters(20_000)                               // параметров на утверждение
         .NotifyAfter(10_000, (total, _) => written = total)) // вызывается с накопленным числом
@@ -294,7 +294,7 @@ nextorm освобождает только созданные им ресурс
 ```csharp
 using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-await ctx.CreateBulkInsertBuilder<IOrder>(o => o
+await session.CreateBulkInsertBuilder<IOrder>(o => o
         .ProgressCancellationTokenSource(budget)
         .NotifyAfter(10_000, (total, token) => Report(total, token)))
     .Values(ordersStream)
@@ -313,7 +313,7 @@ await ctx.CreateBulkInsertBuilder<IOrder>(o => o
 делят один дедлайн.
 
 ```csharp
-var written = await ctx.CreateBulkInsertBuilder<IOrder>(o => o.Timeout(TimeSpan.FromMinutes(2)))
+var written = await session.CreateBulkInsertBuilder<IOrder>(o => o.Timeout(TimeSpan.FromMinutes(2)))
     .Values(ordersStream)
     .BulkInsertAsync(cancellationToken);
 ```
@@ -337,10 +337,10 @@ var pinned = new[]
     new Order { Id = 9001, CustomerId = 1, Total = 5m },
     new Order { Id = 9002, CustomerId = 2, Total = 6m },
 };
-ctx.CreateBulkInsertBuilder<IOrder>(o => o.KeepIdentity()).Values(pinned).BulkInsert();
+session.CreateBulkInsertBuilder<IOrder>(o => o.KeepIdentity()).Values(pinned).BulkInsert();
 
 // батч, повторяющий 9001: дубликат пропускается, остальные строки пишутся
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.KeepIdentity().IgnoreDuplicates())
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.KeepIdentity().IgnoreDuplicates())
     .Values([
         new Order { Id = 9001, CustomerId = 1, Total = 5m },   // конфликт -> пропуск
         new Order { Id = 9003, CustomerId = 3, Total = 7m },   // записана
@@ -378,21 +378,21 @@ var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.KeepIdentity().IgnoreDu
 
 ## Использование возвращённых строк в зависимых вставках PostgreSQL
 
-Передайте возвращающий bulk-билдер в `ctx.With`. С опцией `IgnoreDuplicates` метод `From` читает
+Передайте возвращающий bulk-билдер в `session.With`. С опцией `IgnoreDuplicates` метод `From` читает
 только строки, которые PostgreSQL действительно вставил. Чтобы записать данные в две зависимые
 таблицы, добавьте одну вставку как ещё один CTE, а исходный CTE передайте во внешнюю вставку:
 
 ```csharp
-var inserted = ctx.With("inserted", ctx.CreateBulkInsertBuilder<IOperation>(
+var inserted = session.With("inserted", session.CreateBulkInsertBuilder<IOperation>(
         o => o.IgnoreDuplicates())
     .Values(operations)
     .Returning(x => new { x.Id }));
 
-var queue = ctx.CreateInsertBuilder<IQueueEntry>()
+var queue = session.CreateInsertBuilder<IQueueEntry>()
     .Values(inserted.From("inserted"), x => new { OperationId = x.Id })
     .Returning(x => x.OperationId);
 
-await ctx.CreateInsertBuilder<IOutboxEntry>()
+await session.CreateInsertBuilder<IOutboxEntry>()
     .Values(inserted.With("enqueue", queue).From("inserted"),
         x => new { OperationId = x.Id })
     .InsertAsync(cancellationToken);
@@ -409,7 +409,7 @@ PostgreSQL выполняет все три записи одним SQL-опер
 портируемом `INSERT ... VALUES`. По умолчанию они выключены — как `SqlBulkCopyOptions.Default`:
 
 ```csharp
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o
         .TableLock()          // SqlBulkCopyOptions.TableLock
         .CheckConstraints()   // SqlBulkCopyOptions.CheckConstraints
         .KeepNulls()          // SqlBulkCopyOptions.KeepNulls
@@ -442,7 +442,7 @@ var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o
 портируемыми:
 
 ```csharp
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.SqlServer(new SqlServerBulkInsertOptions
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.SqlServer(new SqlServerBulkInsertOptions
     {
         UseInternalTransaction = true,
     }))
@@ -463,7 +463,7 @@ var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.SqlServer(new SqlServer
 Нативные опции ClickHouse — вторая типизированная группа, применяемая к `InsertBinaryAsync`:
 
 ```csharp
-var written = await ctx.CreateBulkInsertBuilder<IOrder>(o => o.ClickHouse(new ClickHouseBulkInsertOptions
+var written = await session.CreateBulkInsertBuilder<IOrder>(o => o.ClickHouse(new ClickHouseBulkInsertOptions
     {
         MaxDegreeOfParallelism = 4,
     }))
@@ -489,10 +489,10 @@ var written = await ctx.CreateBulkInsertBuilder<IOrder>(o => o.ClickHouse(new Cl
 открывая соединение:
 
 ```csharp
-var sql = ctx.CreateBulkInsertBuilder<IOrder>().Values(orders).ToSql();
+var sql = session.CreateBulkInsertBuilder<IOrder>().Values(orders).ToSql();
 // insert into orders (customer_id, total) values (@p0, @p1), (@p2, @p3), (@p4, @p5)
 
-var returningSql = ctx.CreateBulkInsertBuilder<IOrder>().Values(orders).ReturningKey<int>().ToSql();
+var returningSql = session.CreateBulkInsertBuilder<IOrder>().Values(orders).ReturningKey<int>().ToSql();
 // insert into orders (customer_id, total) values (@p0, @p1), ... returning id
 ```
 
@@ -502,8 +502,8 @@ var returningSql = ctx.CreateBulkInsertBuilder<IOrder>().Values(orders).Returnin
 колбэк `BulkInsertOptionsBuilder`:
 
 ```csharp
-ctx.CreateBulkInsertBuilder<IOrder>(new BulkInsertOptions { MaxBatchSize = 1_000, IgnoreDuplicates = true });
-ctx.CreateBulkInsertBuilder<IOrder>(o => o.MaxBatchSize(1_000).IgnoreDuplicates());
+session.CreateBulkInsertBuilder<IOrder>(new BulkInsertOptions { MaxBatchSize = 1_000, IgnoreDuplicates = true });
+session.CreateBulkInsertBuilder<IOrder>(o => o.MaxBatchSize(1_000).IgnoreDuplicates());
 ```
 
 | Опция | Метод builder | Действие |

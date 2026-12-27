@@ -47,10 +47,10 @@ Provider support differs: only some providers offer database-backed streaming, w
 ## Usage
 
 ```csharp
-using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
+using var session = new DataSessionBuilder().UsePostgresSession(connectionString).CreateDataSession();
 
 // BLOB
-await using var stream = ctx.From<BinaryEntity>()
+await using var stream = session.From<BinaryEntity>()
     .Where(x => x.Id == 1)
     .Select(x => x.Payload)
     .ToStream();                         // reader opened with CommandBehavior.SequentialAccess
@@ -61,7 +61,7 @@ while ((read = await stream.ReadAsync(buffer)) > 0)
     await destination.WriteAsync(buffer.AsMemory(0, read));
 
 // CLOB
-using var reader = ctx.From<Document>()
+using var reader = session.From<Document>()
     .Where(x => x.Id == 1)
     .Select(x => x.Body)
     .ToTextReader();
@@ -75,7 +75,7 @@ while ((n = await reader.ReadAsync(chars, 0, chars.Length)) > 0)
 The async form opens the command against the database; bring your own parameters through the trailing `params` list:
 
 ```csharp
-Stream stream = await ctx.From<BinaryEntity>()
+Stream stream = await session.From<BinaryEntity>()
     .Where(x => x.Id == id)
     .Select(x => x.Payload)
     .ToStreamAsync(cancellationToken, id);
@@ -92,7 +92,7 @@ Follow these rules for each row:
 3. Treat the handle as invalid as soon as `MoveNext` advances. Do not rely on what happens if you use it afterward: PostgreSQL may return the **next** row's bytes, SQL Server throws `ObjectDisposedException`, and SQLite returns end-of-stream at the end of the blob. The only guarantee is that a stale handle never returns the row's data.
 
 ```csharp
-await foreach (var row in ctx.From("documents")
+await foreach (var row in session.From("documents")
     .Where(t => t.GetInt32("id") == id)
     .Select(t => new { Id = t.GetInt32("id"), Data = t.GetStream("data") })
     .ToAsyncEnumerable(cancellationToken))
@@ -172,7 +172,7 @@ public static Task<DbDataReader> ToDataReaderAsync<TResult>(this QueryCommand<TR
 ```
 
 ```csharp
-using var reader = ctx.From<Document>()
+using var reader = session.From<Document>()
     .Where(x => x.Id == id)
     .Select(x => new { x.Id, x.Body })
     .ToDataReader(id);

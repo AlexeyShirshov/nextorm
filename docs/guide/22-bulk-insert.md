@@ -41,7 +41,7 @@ public sealed class Order : IOrder
 Identity and computed columns are excluded automatically, so you only supply the writable ones.
 
 ```csharp
-using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
+using var session = new DataSessionBuilder().UsePostgresSession(connectionString).CreateDataSession();
 
 var orders = new[]
 {
@@ -51,7 +51,7 @@ var orders = new[]
 };
 
 // Auto on PostgreSQL takes native COPY; on the other providers the path follows the supplied options
-var written = ctx.CreateBulkInsertBuilder<IOrder>().Values(orders).BulkInsert();
+var written = session.CreateBulkInsertBuilder<IOrder>().Values(orders).BulkInsert();
 // written == 3
 ```
 
@@ -82,7 +82,7 @@ defaults to `Auto` on every provider:
 
 ```csharp
 // keep the SQL-batch path even where a native load is available
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.Mode(BulkInsertMode.Portable))
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.Mode(BulkInsertMode.Portable))
     .Values(orders)
     .BulkInsert();
 ```
@@ -108,7 +108,7 @@ A source streams only when you pass an `IAsyncEnumerable<TEntity>` **and** finis
 // any IAsyncEnumerable<IOrder> — a Channel reader, an async paging loop, EF's AsAsyncEnumerable(), ...
 IAsyncEnumerable<IOrder> ordersStream = ...;
 
-await ctx.CreateBulkInsertBuilder<IOrder>()
+await session.CreateBulkInsertBuilder<IOrder>()
     .Values(ordersStream)
     .BulkInsertAsync(cancellationToken);
 ```
@@ -147,7 +147,7 @@ in full first. nextorm reads the source exactly once and never disposes it. See
 shape can be copied into a differently named table without a second `[SqlTable]` mapping:
 
 ```csharp
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.Table("archive", "orders_2024"))
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.Table("archive", "orders_2024"))
     .Values(orders)
     .BulkInsert();
 ```
@@ -163,7 +163,7 @@ The table, schema and database can also be addressed independently, without rest
 
 ```csharp
 // keep the mapped table, override only its schema
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.Schema("archive"))
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.Schema("archive"))
     .Values(orders)
     .BulkInsert();
 ```
@@ -186,7 +186,7 @@ context's own connection and, where the provider has one, the same session. next
 the table and opens no implicit transaction.
 
 ```csharp
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o
         .TargetKind(BulkInsertTargetKind.LocalTemporary)
         .Table("#orders_stage"))
     .Values(orders)
@@ -207,27 +207,27 @@ terminals are `ToList()` / `ToListAsync()`.
 
 ```csharp
 // keys only — ReturningKey<TKey>() reads the key column declared in metadata
-IReadOnlyList<int> ids = ctx.CreateBulkInsertBuilder<IOrder>()
+IReadOnlyList<int> ids = session.CreateBulkInsertBuilder<IOrder>()
     .Values(orders)
     .ReturningKey<int>()
     .ToList();
 // ids = [1, 2, 3]
 
 // a projection per written row
-var rows = ctx.CreateBulkInsertBuilder<IOrder>()
+var rows = session.CreateBulkInsertBuilder<IOrder>()
     .Values(orders)
     .Returning(o => new { o.Id, o.CustomerId })
     .ToList();
 // rows = [ { Id = 1, CustomerId = 1 }, { Id = 2, CustomerId = 2 }, ... ]
 
 // a single scalar projection
-IReadOnlyList<int> customerIds = ctx.CreateBulkInsertBuilder<IOrder>()
+IReadOnlyList<int> customerIds = session.CreateBulkInsertBuilder<IOrder>()
     .Values(orders)
     .Returning(o => o.CustomerId)
     .ToList();
 
 // async
-IReadOnlyList<int> keys = await ctx.CreateBulkInsertBuilder<IOrder>()
+IReadOnlyList<int> keys = await session.CreateBulkInsertBuilder<IOrder>()
     .Values(ordersStream)
     .ReturningKey<int>()
     .ToListAsync(cancellationToken);
@@ -237,7 +237,7 @@ IReadOnlyList<int> keys = await ctx.CreateBulkInsertBuilder<IOrder>()
 > `OUTPUT` promises it). Correlate rows by a business key, not by position:
 
 ```csharp
-var idByCustomer = ctx.CreateBulkInsertBuilder<IOrder>()
+var idByCustomer = session.CreateBulkInsertBuilder<IOrder>()
     .Values(orders)
     .Returning(o => new { o.CustomerId, o.Id })
     .ToList()
@@ -262,7 +262,7 @@ fluent `BulkInsertOptionsBuilder` callback:
 ```csharp
 var written = 0;
 
-await ctx.CreateBulkInsertBuilder<IOrder>(o => o
+await session.CreateBulkInsertBuilder<IOrder>(o => o
         .MaxBatchSize(1_000)                                 // rows per statement
         .MaxParameters(20_000)                               // bound parameters per statement
         .NotifyAfter(10_000, (total, _) => written = total)) // called with the cumulative count
@@ -288,7 +288,7 @@ callback returns:
 ```csharp
 using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-await ctx.CreateBulkInsertBuilder<IOrder>(o => o
+await session.CreateBulkInsertBuilder<IOrder>(o => o
         .ProgressCancellationTokenSource(budget)
         .NotifyAfter(10_000, (total, token) => Report(total, token)))
     .Values(ordersStream)
@@ -305,7 +305,7 @@ connection acquisition, setup, source enumeration, every batch, the driver work 
 it is never reset per batch, so a slow source and a slow driver share one deadline.
 
 ```csharp
-var written = await ctx.CreateBulkInsertBuilder<IOrder>(o => o.Timeout(TimeSpan.FromMinutes(2)))
+var written = await session.CreateBulkInsertBuilder<IOrder>(o => o.Timeout(TimeSpan.FromMinutes(2)))
     .Values(ordersStream)
     .BulkInsertAsync(cancellationToken);
 ```
@@ -330,10 +330,10 @@ var pinned = new[]
     new Order { Id = 9001, CustomerId = 1, Total = 5m },
     new Order { Id = 9002, CustomerId = 2, Total = 6m },
 };
-ctx.CreateBulkInsertBuilder<IOrder>(o => o.KeepIdentity()).Values(pinned).BulkInsert();
+session.CreateBulkInsertBuilder<IOrder>(o => o.KeepIdentity()).Values(pinned).BulkInsert();
 
 // insert a batch that repeats 9001: the duplicate is skipped, the other rows are written
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.KeepIdentity().IgnoreDuplicates())
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.KeepIdentity().IgnoreDuplicates())
     .Values([
         new Order { Id = 9001, CustomerId = 1, Total = 5m },   // conflicts -> skipped
         new Order { Id = 9003, CustomerId = 3, Total = 7m },   // written
@@ -371,21 +371,21 @@ var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.KeepIdentity().IgnoreDu
 
 ## Use returned rows in dependent PostgreSQL inserts
 
-Pass the returning bulk insert to `ctx.With`. With `IgnoreDuplicates`, `From` exposes only the rows
+Pass the returning bulk insert to `session.With`. With `IgnoreDuplicates`, `From` exposes only the rows
 that PostgreSQL actually inserted. To feed two dependent writes, add one as another CTE and use the
 original CTE as the source of the outer insert:
 
 ```csharp
-var inserted = ctx.With("inserted", ctx.CreateBulkInsertBuilder<IOperation>(
+var inserted = session.With("inserted", session.CreateBulkInsertBuilder<IOperation>(
         o => o.IgnoreDuplicates())
     .Values(operations)
     .Returning(x => new { x.Id }));
 
-var queue = ctx.CreateInsertBuilder<IQueueEntry>()
+var queue = session.CreateInsertBuilder<IQueueEntry>()
     .Values(inserted.From("inserted"), x => new { OperationId = x.Id })
     .Returning(x => x.OperationId);
 
-await ctx.CreateInsertBuilder<IOutboxEntry>()
+await session.CreateInsertBuilder<IOutboxEntry>()
     .Values(inserted.With("enqueue", queue).From("inserted"),
         x => new { OperationId = x.Id })
     .InsertAsync(cancellationToken);
@@ -402,7 +402,7 @@ The native `SqlBulkCopy` path exposes four flags that the PostgreSQL `COPY` path
 `INSERT ... VALUES` path cannot express. They are off by default, matching `SqlBulkCopyOptions.Default`:
 
 ```csharp
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o
         .TableLock()          // SqlBulkCopyOptions.TableLock
         .CheckConstraints()   // SqlBulkCopyOptions.CheckConstraints
         .KeepNulls()          // SqlBulkCopyOptions.KeepNulls
@@ -434,7 +434,7 @@ ignored.
 SQL Server-specific native options live in a typed group, so they cannot be mistaken for portable ones:
 
 ```csharp
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.SqlServer(new SqlServerBulkInsertOptions
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.SqlServer(new SqlServerBulkInsertOptions
     {
         UseInternalTransaction = true,
     }))
@@ -455,7 +455,7 @@ own provider is accepted by its **result**, not by the presence of a driver flag
 ClickHouse native options are a second typed group, applied to `InsertBinaryAsync`:
 
 ```csharp
-var written = await ctx.CreateBulkInsertBuilder<IOrder>(o => o.ClickHouse(new ClickHouseBulkInsertOptions
+var written = await session.CreateBulkInsertBuilder<IOrder>(o => o.ClickHouse(new ClickHouseBulkInsertOptions
     {
         MaxDegreeOfParallelism = 4,
     }))
@@ -481,10 +481,10 @@ client.
 opening a connection:
 
 ```csharp
-var sql = ctx.CreateBulkInsertBuilder<IOrder>().Values(orders).ToSql();
+var sql = session.CreateBulkInsertBuilder<IOrder>().Values(orders).ToSql();
 // insert into orders (customer_id, total) values (@p0, @p1), (@p2, @p3), (@p4, @p5)
 
-var returningSql = ctx.CreateBulkInsertBuilder<IOrder>().Values(orders).ReturningKey<int>().ToSql();
+var returningSql = session.CreateBulkInsertBuilder<IOrder>().Values(orders).ReturningKey<int>().ToSql();
 // insert into orders (customer_id, total) values (@p0, @p1), ... returning id
 ```
 
@@ -494,8 +494,8 @@ Write options are passed to `CreateBulkInsertBuilder<TEntity>` — as a `BulkIns
 concisely, through the `BulkInsertOptionsBuilder` callback:
 
 ```csharp
-ctx.CreateBulkInsertBuilder<IOrder>(new BulkInsertOptions { MaxBatchSize = 1_000, IgnoreDuplicates = true });
-ctx.CreateBulkInsertBuilder<IOrder>(o => o.MaxBatchSize(1_000).IgnoreDuplicates());
+session.CreateBulkInsertBuilder<IOrder>(new BulkInsertOptions { MaxBatchSize = 1_000, IgnoreDuplicates = true });
+session.CreateBulkInsertBuilder<IOrder>(o => o.MaxBatchSize(1_000).IgnoreDuplicates());
 ```
 
 | Option | Builder method | Effect |

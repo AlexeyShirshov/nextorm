@@ -19,7 +19,7 @@ using var session = new DataSessionBuilder()
 
 ## Совместимая регистрация провайдера
 
-MongoDB и Valkey используют прежнюю фабрику. Передайте базу из общего клиента
+MongoDB и Valkey получают клиент от приложения. Передайте базу из общего клиента
 MongoDB или подключённый standalone-клиент GLIDE соответственно:
 
 
@@ -33,14 +33,13 @@ using IDataSession valkey = new DataSessionBuilder()
     .CreateDataSession();
 ```
 
-`CreateDataSession()` возвращает `IDataSession`, который уже реализует
-`IDataSession`: преобразование не создаёт ни второй провайдер, ни владельца
-клиента. MongoDB не освобождает клиент; для Valkey `ownsClient: false`
-оставляет клиента у вызывающего кода. В DI сохраняйте `AddNextOrmContext`,
-разрешайте `IDataSession` в области и передавайте тот же объект как `IDataSession`.
-`UseMongoDB` и `UseValkey` не заполняют `SessionFactory`: они не работают
-с `CreateDataSession()` и не дают прямого разрешения через `AddNextOrmSession`.
-См. [переход на Session API](../getting-started/06-data-session-migration.md).
+`CreateDataSession()` возвращает `IDataSession`: преобразование не создаёт ни второй
+провайдер, ни владельца клиента. MongoDB не освобождает клиент; для Valkey
+`ownsClient: false` оставляет клиента у вызывающего кода. Оба провайдера заполняют
+`SessionFactory`, поэтому работают с `CreateDataSession()` и с `AddNextOrmSession`
+в DI: разрешайте `IDataSession` в области и передавайте тот же объект как `IDataSession`.
+Совместимые регистрации `AddNextOrmContext` / `AddKeyedNextOrmContext` остаются
+доступны и не изменяются. См. [переход на Session API](../getting-started/06-data-session-migration.md).
 
 ## Обзор
 
@@ -102,14 +101,14 @@ SQLite, PostgreSQL, SQL Server, MySQL, MariaDB и ClickHouse также прин
 using NextORM.Core;
 using NextORM.Sqlite;      // или nextorm.sqlserver / nextorm.postgres
 
-var builder = new DataSessionBuilder().UseSqlite("app.db");   // перегрузка для конкретного провайдера
-using var ctx = builder.CreateDataSession();                   // возвращает IDataSession
+var builder = new DataSessionBuilder().UseSqliteSession("app.db");   // перегрузка для конкретного провайдера
+using var session = builder.CreateDataSession();                   // возвращает IDataSession
 ```
 
 Для регистрации через внедрение зависимостей используйте:
 
 ```csharp
-services.AddNextOrmContext(builder => builder.UseSqlite("app.db"));
+services.AddNextOrmSession(b => b.UseSqliteSession("app.db"));
 ```
 
 См. [Внедрение зависимостей](../getting-started/04-dependency-injection.md): там описаны регистрации

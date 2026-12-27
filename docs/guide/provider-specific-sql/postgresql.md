@@ -565,7 +565,7 @@ never makes the overload ambiguous. `binary_quantize` names its result type expl
 type lives in the provider assembly: `SqlFunctions.Postgres.binary_quantize<PgVector, PgBit>(x.Value)`.
 
 ```csharp
-var nearest = ctx.From<Document>()
+var nearest = session.From<Document>()
     .OrderBy(x => SqlFunctions.Postgres.cosine_distance(x.Embedding, target))
     .Limit(10)
     .Select(x => new { x.Id, Distance = SqlFunctions.Postgres.cosine_distance(x.Embedding, target) });
@@ -585,7 +585,7 @@ the mapped property; the query-vector type must match that property. `PgBit` rem
 PostgreSQL-only bit-distance markers, not this shared metric set. For example:
 
 ```csharp
-var nearest = ctx.From<Document>()
+var nearest = session.From<Document>()
     .VectorSearch(x => x.Embedding, new Vector(new[] { 1f, 2f, 3f }),
         VectorDistanceMetric.Cosine, topK: 10, mode: VectorSearchMode.Approximate)
     .ToList();

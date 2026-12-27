@@ -575,7 +575,7 @@ CLR не может его представить. Столбец `bit` в Postg
 `SqlFunctions.Postgres.binary_quantize<PgVector, PgBit>(x.Value)`.
 
 ```csharp
-var nearest = ctx.From<Document>()
+var nearest = session.From<Document>()
     .OrderBy(x => SqlFunctions.Postgres.cosine_distance(x.Embedding, target))
     .Limit(10)
     .Select(x => new { x.Id, Distance = SqlFunctions.Postgres.cosine_distance(x.Embedding, target) });
@@ -596,7 +596,7 @@ Server: `VectorSearchResult<TEntity>` содержит найденную `Entit
 строками, но не для общего набора метрик. Например:
 
 ```csharp
-var nearest = ctx.From<Document>()
+var nearest = session.From<Document>()
     .VectorSearch(x => x.Embedding, new Vector(new[] { 1f, 2f, 3f }),
         VectorDistanceMetric.Cosine, topK: 10, mode: VectorSearchMode.Approximate)
     .ToList();

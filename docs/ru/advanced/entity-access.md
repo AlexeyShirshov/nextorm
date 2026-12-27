@@ -78,10 +78,10 @@ public sealed class NoDeletePolicy : IEntityAccessPolicy
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlite("app.db")
-    .AddEntityAccessPolicy(new ReadOnlyOrderPolicy(ctx => /* проверка прав */ false));
+    .UseSqliteSession("app.db")
+    .AddEntityAccessPolicy(new ReadOnlyOrderPolicy(session => /* проверка прав */ false));
 
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 ```
 
 Чтобы получать политики из контейнера внедрения зависимостей (DI), зарегистрируйте реализацию как сервис и вызовите `AddEntityAccessPolicy<T>()` или `AddEntityAccessPolicy(Type)`; экземпляр разрешается один раз на создание контекста:
@@ -89,8 +89,8 @@ using var ctx = builder.CreateDataSession();
 ```csharp
 services.AddScoped<ReadOnlyOrderPolicy>();
 
-services.AddNextOrmContext(builder => builder
-    .UseSqlite(connectionString)
+services.AddNextOrmSession(b => b
+    .UseSqliteSession(connectionString)
     .AddEntityAccessPolicy<ReadOnlyOrderPolicy>());
 ```
 

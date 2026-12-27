@@ -8,7 +8,7 @@
 Чтобы загрузить каждый подходящий заказ вместе с позициями, укажите ключ родителя и ключ ребёнка:
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .Where(o => o.CustomerId == customerId)
     .LoadWith(o => o.Items, c => c.From<OrderItem>(), o => o.Id, i => i.OrderId)
     .OrderBy(o => o.Id)
@@ -95,7 +95,7 @@ public EntityBuilder<TEntity> LoadWith<TChild>(
 ```
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .Where(o => o.CustomerId == customerId)
     .LoadWith(o => o.Items)                                   // объявленная 1:N
     .LoadWith(o => o.Customer, c => c.From<Customer>())       // объявленная N:1
@@ -171,7 +171,7 @@ var orders = ctx.From<Order>()
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlite(connection)
+    .UseSqliteSession(connection)
     .UseEagerLoadMode(EagerLoadMode.SingleQuery);
 using var dataSession = builder.CreateDataSession();
 ```
@@ -240,7 +240,7 @@ select id, order_id, name
 По умолчанию `LoadWith` использует split-форму выше: родительский запрос и отдельный дочерний запрос для каждого пакета ключей требуют двух или более обращений к базе данных. Передайте `EagerLoadMode.SingleQuery` последним аргументом `LoadWith` (режим действует на весь билдер) или задайте режим контекста через `UseEagerLoadMode(EagerLoadMode.SingleQuery)`, чтобы получить родителей и все объявленные коллекции **за одно обращение к базе данных**:
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .Where(o => o.CustomerId == customerId)
     .LoadWith(o => o.Items, c => c.From<OrderItem>(), o => o.Id, i => i.OrderId,
         EagerLoadMode.SingleQuery)
@@ -294,7 +294,7 @@ Split остаётся режимом по умолчанию: выбирайт�
 На каждом уровне объявление по-прежнему указывает коллекцию родителя, фабрику дочернего запроса и два селектора ключей. Для всех уровней сохраняются те же правила назначения, порядок и обработка ключей `null`.
 
 ```csharp
-var roots = ctx.From<Root>()
+var roots = session.From<Root>()
     .LoadWith(
         r => r.Mids,
         c => c.From<Mid>()
@@ -398,7 +398,7 @@ Read-only член не отображается на колонку БД, по�
 Член коллекции можно объявить **только один раз** на запрос. Повторный вызов `LoadWith` для того же члена бросает [`InvalidOperationException`](xref:System.InvalidOperationException): два объявления выполнили бы два дочерних запроса для одной коллекции, и позднее присваивание отбросило бы раннюю загрузку. Объявляйте каждый член не более одного раза и используйте разные члены для загрузки нескольких коллекций:
 
 ```csharp
-ctx.From<Order>()
+session.From<Order>()
     .LoadWith(o => o.Items, c => c.From<OrderItem>(), o => o.Id, i => i.OrderId)
     .LoadWith(o => o.Payments, c => c.From<Payment>(), o => o.Id, p => p.OrderId); // другой член
 ```

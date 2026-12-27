@@ -5,7 +5,7 @@
 `nextorm.clickhouse` adds ClickHouse support to [Nextorm](https://github.com/AlexeyShirshov/nextorm) — a
 zero-SQL object-relational mapper for .NET that turns typed C# queries into SQL and materializes rows
 without change tracking. The package supplies the ClickHouse dialect, ClickHouse-only fluent members and
-the `UseClickHouse` builder extension over the official `ClickHouse.Driver`.
+the `UseClickHouseSession` builder extension over the official `ClickHouse.Driver`.
 
 ## Installation
 
@@ -28,7 +28,7 @@ using NextORM.Core;
 using NextORM.ClickHouse;
 
 var builder = new DataSessionBuilder()
-    .UseClickHouse("Host=localhost;Port=8123;Database=app;Username=default;Password=secret");
+    .UseClickHouseSession("Host=localhost;Port=8123;Database=app;Username=default;Password=secret");
 using var dataSession = builder.CreateDataSession();
 
 await foreach (var row in dataSession.From<IOrder>()
@@ -52,7 +52,7 @@ public interface IOrder
 ```
 
 Values are bound as `@name` parameters, which the driver rewrites to ClickHouse's native
-`{name:Type}` form; identifiers are backtick-quoted. `UseClickHouse` also accepts an open `DbConnection`.
+`{name:Type}` form; identifiers are backtick-quoted. `UseClickHouseSession` also accepts an open `DbConnection`.
 
 ## Good to know
 

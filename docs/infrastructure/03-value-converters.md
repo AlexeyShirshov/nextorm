@@ -36,7 +36,7 @@ public sealed class Order
 or fluently:
 
 ```csharp
-ctx.From<Order>(b => b
+session.From<Order>(b => b
     .Table("orders")
     .Property(x => x.Status).HasConversion(new StatusConverter()));
 ```
@@ -99,7 +99,7 @@ class (see [Null handling](#null-handling)).
 A direct implementation is attached exactly like a typed one, through either form:
 
 ```csharp
-ctx.From<Order>(b => b
+session.From<Order>(b => b
     .Table("orders")
     .Property(x => x.Payload).HasConversion(new InvariantStringConverter()));
 ```
@@ -194,7 +194,7 @@ Inserting a row serializes the mapped object into the document stored in the col
 `DateTimeOffset` need no converter — `System.Text.Json` writes them as ISO 8601:
 
 ```csharp
-ctx.CreateInsertBuilder<Customer>()
+session.CreateInsertBuilder<Customer>()
     .Values(new Customer
     {
         Id = 1,
@@ -227,7 +227,7 @@ Reading is the reverse: the column is planned like any other, and the client des
 back into the model:
 
 ```csharp
-var customer = ctx.From<Customer>().Where(x => x.Id == 1).ToList().Single();
+var customer = session.From<Customer>().Where(x => x.Id == 1).ToList().Single();
 // customer.Address.City      == "Berlin"
 // customer.Address.Lines     == ["a", "b"]
 // customer.Address.UpdatedAt == 2026-09-25T12:34:56+00:00
@@ -252,7 +252,7 @@ A JSON-mapped property is planned like any other converted column, so it also wo
 comparisons. A scalar projection materializes the model, not the provider value:
 
 ```csharp
-var addresses = ctx.From<Customer>().Select(x => x.Address).ToList();
+var addresses = session.From<Customer>().Select(x => x.Address).ToList();
 ```
 
 A constant compared against a JSON column is serialized to its provider representation before it is
@@ -261,7 +261,7 @@ column, text equality on a text column):
 
 ```csharp
 var berlin = new Address { City = "Berlin", Lines = [], UpdatedAt = DateTimeOffset.UnixEpoch };
-ctx.From<Customer>().Where(x => x.Address == berlin).ToList();
+session.From<Customer>().Where(x => x.Address == berlin).ToList();
 ```
 
 ```sql
@@ -308,7 +308,7 @@ guide and show PostgreSQL output; other dialects differ only in keyword casing a
 An insert sends the provider representation as a bound parameter:
 
 ```csharp
-ctx.CreateInsertBuilder<Order>()
+session.CreateInsertBuilder<Order>()
     .Values(new Order { Id = 1, Status = Status.Active })
     .Insert();
 ```
@@ -321,7 +321,7 @@ insert into orders (id, status) values (@p0, @p1)
 in a `SET` list is converted the same way:
 
 ```csharp
-ctx.CreateUpdateBuilder<Order>()
+session.CreateUpdateBuilder<Order>()
     .Set(x => x.Status, Status.Closed)
     .Where(x => x.Id == 1)
     .Update();
@@ -336,7 +336,7 @@ update orders set status = @p0 where id = 1
 The engine reads the column as the provider representation and runs `ConvertFromProvider` in the application:
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .Where(x => x.Id == 1)
     .ToList();
 ```
@@ -355,7 +355,7 @@ A constant compared against a converted column is converted as well, so the pred
 representation:
 
 ```csharp
-ctx.From<Order>().Where(x => x.Status == Status.Active).ToList();
+session.From<Order>().Where(x => x.Status == Status.Active).ToList();
 ```
 
 ```sql
@@ -369,7 +369,7 @@ by element into an `in` list:
 
 ```csharp
 var state = Status.Active;
-ctx.From<Order>().Where(x => new[] { state, Status.Closed }.Contains(x.Status)).ToList();
+session.From<Order>().Where(x => new[] { state, Status.Closed }.Contains(x.Status)).ToList();
 ```
 
 ```sql
@@ -390,7 +390,7 @@ the test keeps its normal SQL.
 A scalar projection of a converted property materializes the model value, not the provider value:
 
 ```csharp
-ctx.From<Order>().Where(x => x.Id == 1).Select(x => x.Status).ToList();
+session.From<Order>().Where(x => x.Id == 1).Select(x => x.Status).ToList();
 ```
 
 ```sql

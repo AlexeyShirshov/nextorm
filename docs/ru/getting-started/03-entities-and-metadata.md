@@ -214,7 +214,7 @@ var rows = dataSession.From<ISimpleRow>()
 ```csharp
 var builder = new DataSessionBuilder()
     .UseNamingConvention(SnakeCaseNamingConvention.Instance)
-    .UseSqlite(connection);
+    .UseSqliteSession(connection);
 ```
 
 или для отдельной команды через `WithNamingConvention(…)` (доступно на [`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1) и
@@ -352,7 +352,7 @@ var query = dataSession.From("complex_entity")
 ```csharp
 var builder = new DataSessionBuilder()
     .UseQuotedIdentifiers()
-    .UseSqlite(connection);
+    .UseSqliteSession(connection);
 ```
 
 или на отдельном запросе через `WithQuotedIdentifiers()` (есть на [`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1)

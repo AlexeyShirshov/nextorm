@@ -25,7 +25,7 @@
 [`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateMergeBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) записывает набор строк-источника в таблицу и позволяет базе по объявленному ключу решить: обновить существующую строку или вставить новую. Источник — одна сущность или батч, ключ совпадения разрешается из маппинга сущности через `OnKeys()`, и обе ветки — `WhenMatchedUpdate()` (присвоить все не-key записываемые колонки из источника) и `WhenNotMatchedInsert()` — обязательны:
 
 ```csharp
-ctx.CreateMergeBuilder<ISimpleEntity>()
+session.CreateMergeBuilder<ISimpleEntity>()
     .Using(new SimpleEntity { Id = 1, Name = "a" })   // или Using(new[] { e1, e2 })
     .OnKeys()
     .WhenMatchedUpdate()
@@ -68,8 +68,8 @@ merge into simple_entity as target using (values (@p0, @p1)) as source (id, name
 [`WhenMatched()`](xref:NextORM.Core.MergeBuilder`1.WhenMatched) / [`WhenNotMatched()`](xref:NextORM.Core.MergeBuilder`1.WhenNotMatched) / [`WhenNotMatchedBySource()`](xref:NextORM.Core.MergeBuilder`1.WhenNotMatchedBySource) расширяют тот же билдер до общего много-веточного `MERGE` на провайдерах, которые рендерят его нативно (SQL Server, PostgreSQL; сервер 15+). Каждая ветка завершается действием, и ветки выполняются в порядке объявления:
 
 ```csharp
-ctx.CreateMergeBuilder<IDest>()
-    .Using(source)                            // сущность, батч или запрос: Using(ctx.From<IDest>().Where(...))
+session.CreateMergeBuilder<IDest>()
+    .Using(source)                            // сущность, батч или запрос: Using(session.From<IDest>().Where(...))
     .OnKeys()                                 // или .On((t, s) => t.Id == s.Id && s.Age > 0)
     .WhenMatched().ThenUpdate()               // или .WhenMatched((t, s) => t.Name != s.Name).ThenUpdate()
     .WhenNotMatched().ThenInsert()            // или .WhenNotMatched((t, s) => s.Age > 0).ThenInsert()
@@ -90,7 +90,7 @@ merge into dest as target using (values (@p0, @p1)) as source (id, name) on targ
 
 ```csharp
 // не поддерживается: Total — computed, поэтому источник VALUES не объявляет колонку Total
-ctx.CreateMergeBuilder<IDest>()
+session.CreateMergeBuilder<IDest>()
     .Using(new Dest { Name = "a" })
     .On((t, s) => t.Name == s.Name && s.Total > 0)
     .WhenMatched().ThenUpdate()
@@ -98,8 +98,8 @@ ctx.CreateMergeBuilder<IDest>()
     .ToSql();   // NotSupportedException
 
 // поддерживается: источник-запрос проецирует всю строку, включая Total
-ctx.CreateMergeBuilder<IDest>()
-    .Using(ctx.From<IDest>())
+session.CreateMergeBuilder<IDest>()
+    .Using(session.From<IDest>())
     .On((t, s) => t.Name == s.Name && s.Total > 0)
     .WhenMatched().ThenUpdate()
     .WhenNotMatched().ThenInsert()
@@ -116,7 +116,7 @@ ctx.CreateMergeBuilder<IDest>()
 | In-memory | — (только key upsert) | — | — | — | — |
 | ClickHouse | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` |
 
-`Using(ctx.From<T>().Where(...))`, `Using(QueryCommand<T>)` или `Using(IQueryable<TEntity>)` — нативный queryable из того же контекста данных, включая сам репозиторий, — задаёт строки серверным запросом (`USING (<select>) AS source`) вместо батча `VALUES`; источник-запрос принимает только форма полного `MERGE`. Статический тип выбирает маршрут: тот же объект, переданный как `IEnumerable<TEntity>`, — это клиентский батч. Ненативные queryable-источники или источники из другого контекста отклоняются до чтения любых строк, а ограничения полного `MERGE` vs key-upsert для источника-запроса сохраняются.
+`Using(session.From<T>().Where(...))`, `Using(QueryCommand<T>)` или `Using(IQueryable<TEntity>)` — нативный queryable из того же контекста данных, включая сам репозиторий, — задаёт строки серверным запросом (`USING (<select>) AS source`) вместо батча `VALUES`; источник-запрос принимает только форма полного `MERGE`. Статический тип выбирает маршрут: тот же объект, переданный как `IEnumerable<TEntity>`, — это клиентский батч. Ненативные queryable-источники или источники из другого контекста отклоняются до чтения любых строк, а ограничения полного `MERGE` vs key-upsert для источника-запроса сохраняются.
 
 При активном [глобальном фильтре запросов](../advanced/query-filters.md) полный `MERGE` подмешивает предикат цели в условие `MERGE ... ON` и в каждую ветку `WHEN NOT MATCHED BY SOURCE` (SQL Server), поэтому строка цели, скрытая фильтром, никогда не сопоставляется, не обновляется и не удаляется. Форма должна быть настоящим много-веточным `MERGE` (реальные ветки `WhenMatched()`/`WhenNotMatched()`); `.On(...)` не превращает key-upsert-сокращение в эту форму. Key upsert на провайдере, который не может выразить предикат (`ON CONFLICT` / `ON DUPLICATE KEY` / in-memory), **отказывает** с `NotSupportedException` до любой мутации, и предикат никогда не отбрасывается молча; `IgnoreFilters()` восстанавливает нативный upsert. Отказ по возможности/форме происходит до любого чтения, а merge с источником-запросом может сначала выполнить pre-check-чтение источника, прежде чем отказ по трансляции/рендерингу. На поддерживаемой форме полного `MERGE` каждая ветка — включая update-only и delete-only — проверяет входящие строки источника по фильтрам цели и бросает `QueryFilterException` до мутации (см. [Изоляция цели записи](../advanced/query-filters.md#изоляция-цели-записи) и [INSERT и MERGE (проверка)](../advanced/query-filters.md#insert-и-merge-проверка)).
 
@@ -125,7 +125,7 @@ ctx.CreateMergeBuilder<IDest>()
 [`Returning()`](xref:NextORM.Core.MergeBuilder`1.Returning) и [`Returning(x => new { ... })`](xref:NextORM.Core.MergeBuilder`1.Returning``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})) материализуют слитые строки через выходную клаузу провайдера. Читаются через `Single()`/`SingleAsync()`/`ToList()`/`ToListAsync()`:
 
 ```csharp
-var rows = ctx.CreateMergeBuilder<IDest>()
+var rows = session.CreateMergeBuilder<IDest>()
     .Using(source)
     .OnKeys()
     .WhenMatched().ThenUpdate()
@@ -154,7 +154,7 @@ merge into dest as target using (values (@p0, @p1)) as source (id, name) on targ
 В SQL Server подключите `NextORM.SqlServer` и выберите сопоставленные колонки для захвата через `Returning(...)`:
 
 ```csharp
-var result = ctx.CreateMergeBuilder<IMergeEntity>()
+var result = session.CreateMergeBuilder<IMergeEntity>()
     .Using(sourceRows).OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert()
     .Returning(row => new { row.Id, row.Name });
 
@@ -247,7 +247,7 @@ public MergeBuilder<TEntity> ThenInsert(Expression<Func<TEntity, object?>> assig
 
 ```csharp
 // key upsert
-ctx.CreateMergeBuilder<IDest>()
+session.CreateMergeBuilder<IDest>()
     .Using(new Dest { Id = 1, Name = "a", Age = 5 })
     .OnKeys()
     .WhenMatchedUpdate((target, source) => new { Name = source.Name, Age = target.Age + 1 })
@@ -255,7 +255,7 @@ ctx.CreateMergeBuilder<IDest>()
     .Merge();
 
 // полный MERGE: те же перегрузки на действиях веток
-ctx.CreateMergeBuilder<IDest>()
+session.CreateMergeBuilder<IDest>()
     .Using(source)
     .OnKeys()
     .WhenMatched().ThenUpdate((target, source) => new { Name = source.Name, Age = target.Age + 1 })
@@ -313,7 +313,7 @@ ctx.CreateMergeBuilder<IDest>()
 [`ToSql()`](xref:NextORM.Core.MergeBuilder`1.ToSql) рендерит параметризованный SQL, который выполнил бы `Merge()`, не открывая соединение:
 
 ```csharp
-var sql = ctx.CreateMergeBuilder<ISimpleEntity>()
+var sql = session.CreateMergeBuilder<ISimpleEntity>()
     .Using(new SimpleEntity { Id = 1, Name = "a" })
     .OnKeys()
     .WhenMatchedUpdate()
@@ -334,7 +334,7 @@ insert into simple_entity (id, name) values (@p0, @p1) on conflict (id) do updat
 
 ```csharp
 var variant = new MappingVariant("tenant_a");
-ctx.CreateMergeBuilder<Order>(variant)
+session.CreateMergeBuilder<Order>(variant)
     .Using(order)
     .OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert()
     .Merge();
@@ -344,9 +344,9 @@ ctx.CreateMergeBuilder<Order>(variant)
 источника и выдаёт ошибку, если вариант не задан. Обрабатывайте по одному бакету за раз:
 
 ```csharp
-foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
+foreach (var entitiesPerBucket in session.GroupByBucket(orders))
 {
-    ctx.CreateMergeBuilder<Order>(entitiesPerBucket.Variant)
+    session.CreateMergeBuilder<Order>(entitiesPerBucket.Variant)
         .Using(entitiesPerBucket.Rows)
         .OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert()
         .Merge();
@@ -380,7 +380,7 @@ foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
 * **Значения — параметры.** Значение источника никогда не встраивается в SQL; константы становятся именованными параметрами (`@p0`, `$p0`, ...) и переносятся вместе со строками `VALUES`, как в `INSERT`. Правая часть присваивания подчиняется тому же правилу: её константы и замыкания — связанные параметры всей инструкции, а не каждой затронутой строки.
 * **Ветки выполняются в порядке объявления.** SQL Server и PostgreSQL вычисляют клаузы `WHEN` сверху вниз; к строке применяется первая подходящая клауза.
 * **Условие `WHEN NOT MATCHED BY SOURCE` на SQL Server — только по target.** `MERGE` в SQL Server не предоставляет в этой клаузе алиас источника, поэтому условие может ссылаться только на строку target.
-* **Источник — серверный запрос.** `Using(ctx.From<T>().Where(...))` / `Using(QueryCommand<T>)` принимает только форма полного `MERGE`; key-upsert-провайдеры откатываются к батчу `VALUES`.
+* **Источник — серверный запрос.** `Using(session.From<T>().Where(...))` / `Using(QueryCommand<T>)` принимает только форма полного `MERGE`; key-upsert-провайдеры откатываются к батчу `VALUES`.
 * **PostgreSQL 15+ — серверная предпосылка.** nextorm не обнаруживает и не настраивает версию сервера и не читает её; он рендерит общий `MERGE` только по флагам возможностей диалекта, а более старый сервер отклоняет саму инструкцию. Клиентской защиты «PostgreSQL < 15 отказывает» нет.
 * **Мутации не готовятся и не кладутся в кэш планов.** Оптимизация в nextorm нацелена только на read-only запросы (`PrepareBuffered`, неявный кэш планов, бенчмарки); merge всегда рендерит и выполняет одну команду за вызов.
 * **Число затронутых строк.** `Merge()`/`MergeAsync()` возвращают число строк, которое сообщает провайдер.

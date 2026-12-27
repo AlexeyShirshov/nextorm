@@ -210,11 +210,11 @@ the native T-SQL `PIVOT` operator and
 namespace; add `using NextORM.SqlServer;` to use them. The result is an untyped source:
 select the grouping columns and the pivoted columns by name through `TableAlias`. The operators apply to
 a table expression, so the source may be a plain table/entity, a table-valued function or a derived
-query (`ctx.From(derivedQuery)`); filters and other modifiers belong to the reshaped result (or, for a
+query (`session.From(derivedQuery)`); filters and other modifiers belong to the reshaped result (or, for a
 derived source, inside the derived query).
 
 ```csharp
-var rows = ctx.From<Sales>()
+var rows = session.From<Sales>()
     .Pivot(PivotAggregate.Sum, s => s.Margin, s => s.Quarter, PivotValue.Create("1"), PivotValue.Create("2"))
     .Select(t => new
     {
@@ -224,7 +224,7 @@ var rows = ctx.From<Sales>()
     })
     .ToList();
 
-var stacked = ctx.From<Quarterly>()
+var stacked = session.From<Quarterly>()
     .Unpivot("value", "quarter", UnpivotColumn.Create("q1"), UnpivotColumn.Create("q2"))
     .Select(t => new { Quarter = t.GetString("quarter"), Value = t.GetNullableDecimal("value") })
     .ToList();
@@ -249,7 +249,7 @@ A derived query can be the pivoted source, which lets the `PIVOT` input carry jo
 aggregate/`FOR` columns (the equivalent of pivoting a CTE):
 
 ```csharp
-var orderMargins = ctx.From<OrderDetail>()
+var orderMargins = session.From<OrderDetail>()
     .Join<OrderHeader>((d, h) => d.OrderId == h.OrderId)
     .Where(p => SqlFunctions.Sql.extract("year", p.Item2.OrderDate) == 2013)
     .Select(p => new
@@ -259,7 +259,7 @@ var orderMargins = ctx.From<OrderDetail>()
         Margin = p.Item1.LineTotal - p.Item3.StandardCost * p.Item1.OrderQty
     });
 
-var byQuarter = ctx.From(orderMargins)
+var byQuarter = session.From(orderMargins)
     .Pivot(PivotAggregate.Sum, m => m.Margin, m => m.QuarterNum,
         PivotValue.Create("1"), PivotValue.Create("2"), PivotValue.Create("3"), PivotValue.Create("4"))
     .OrderBy(t => t.GetString("CategoryName"))
@@ -291,7 +291,7 @@ that declare the result members and the CLR cell type of each pivoted column onc
 `IN (...)` list from that projection:
 
 ```csharp
-var typed = ctx.From<Sales>()
+var typed = session.From<Sales>()
     .Pivot(PivotAggregate.Sum, s => s.Margin, s => s.Quarter,
         (s, pivot) => new
         {
@@ -324,7 +324,7 @@ composes further: `Where`/`OrderBy`/`Select` on the result, a further `From(...)
 as a CTE. As for every derived source, materializing it needs an explicit `Select`.
 
 ```csharp
-var byQuarter = ctx.From(orderMargins)   // a derived query (join + computed Margin/FOR columns)
+var byQuarter = session.From(orderMargins)   // a derived query (join + computed Margin/FOR columns)
     .Pivot(PivotAggregate.Sum, m => m.Margin, m => m.QuarterNum,
         (m, pivot) => new { m.Category, Q4 = pivot.Value<decimal?>("4") })
     .Select(m => new { m.Category, m.Q4 })
@@ -338,7 +338,7 @@ SQL Server **excludes** a source cell whose value is `NULL`, so the stacked resu
 than `columns × source rows`; declare the value cell nullable to model that exclusion.
 
 ```csharp
-var stacked = ctx.From<Quarterly>()
+var stacked = session.From<Quarterly>()
     .Unpivot(
         (m, unpivot) => new
         {
@@ -369,7 +369,7 @@ whole) instead of emitting wrong SQL.
 
 **Variants and boundaries.** The typed operators cover the same inner sources as the untyped ones — a
 plain table/entity, a **table-valued function** or a derived query, so
-`ctx.From(() => Db.MyTvf()).Pivot(...)` reshapes the function call exactly like a table.
+`session.From(() => Db.MyTvf()).Pivot(...)` reshapes the function call exactly like a table.
 The declared value strings stay **runtime identifiers** (raw names, always safely quoted as above): a
 typo or an absent value is not validated at
 compile time, so its column is still rendered and a cell that no source row matches materializes as SQL

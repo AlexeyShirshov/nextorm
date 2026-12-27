@@ -42,7 +42,7 @@ public sealed class LedgerMigrations : IMigrationDesignTimeFactory
     {
         var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
         topology.AddShard("west", "Host=west.invalid;Database=ledger");
-        var options = new DataSessionBuilder().UsePostgres().UseSharding(topology);
+        var options = new DataSessionBuilder().UsePostgresSession().UseSharding(topology);
 
         return new MigrationDesignTime(options, [typeof(LedgerEntry)],
             new MigrationToolSettings(MigrationProviderKind.Postgres,

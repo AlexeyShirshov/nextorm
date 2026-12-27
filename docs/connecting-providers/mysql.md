@@ -15,13 +15,13 @@ using NextORM.MySql;
 
 // From a connection string.
 var builder = new DataSessionBuilder()
-    .UseMySql("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
+    .UseMySqlSession("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
 
 // From an existing, caller-owned connection.
 using var connection = new MySqlConnector.MySqlConnection("Server=localhost;Database=app");
-var byConnection = new DataSessionBuilder().UseMySql(connection);
+var byConnection = new DataSessionBuilder().UseMySqlSession(connection);
 
-using var ctx = builder.CreateDataSession();   // IDataSession
+using var session = builder.CreateDataSession();   // IDataSession
 ```
 
 You can also construct the context directly (this is what the provider tests do):
@@ -30,7 +30,7 @@ You can also construct the context directly (this is what the provider tests do)
 using NextORM.Core;
 using NextORM.MySql;
 
-using IDataSession ctx = new MySqlDataSession(
+using IDataSession session = new MySqlDataSession(
     "Server=localhost;Database=app;User ID=app;Password=secret", new DataSessionBuilder());
 ```
 
@@ -39,7 +39,7 @@ using IDataSession ctx = new MySqlDataSession(
 The dialect translates C# string addition to `concat(...)`:
 
 ```csharp
-var query = ctx.From<ISimpleEntity>().Select(x => new { Label = "id:" + x.Id });
+var query = session.From<ISimpleEntity>().Select(x => new { Label = "id:" + x.Id });
 ```
 
 The generated SQL is:
@@ -54,8 +54,8 @@ select concat('id:', id) as `Label`
 Use `Page` to set both the limit and offset, or `Offset` when you need an offset without a limit:
 
 ```csharp
-ctx.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
-ctx.From<ISimpleEntity>().Offset(10).Select(x => x.Id);    // limit 18446744073709551615 offset 10
+session.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
+session.From<ISimpleEntity>().Offset(10).Select(x => x.Id);    // limit 18446744073709551615 offset 10
 ```
 
 ## Overview
@@ -121,7 +121,7 @@ NUL-containing or otherwise non-printable-ASCII separator fails closed with `Not
 naming MySQL/MariaDB — no placeholder, no invalid SQL, and the value is never echoed.
 
 ```csharp
-var query = ctx.From<IComplexEntity>().Where(e => e.String == "O'Brien").Select(e => e.Id);
+var query = session.From<IComplexEntity>().Where(e => e.String == "O'Brien").Select(e => e.Id);
 ```
 
 ```sql
@@ -134,7 +134,7 @@ select `Id` as `Id`
 A constant `SEPARATOR` keeps the literal form:
 
 ```csharp
-var names = ctx.From<IComplexEntity>().Select(e => SqlFunctions.Sql.string_agg(e.String, ","));
+var names = session.From<IComplexEntity>().Select(e => SqlFunctions.Sql.string_agg(e.String, ","));
 ```
 
 ```sql

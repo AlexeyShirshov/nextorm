@@ -301,7 +301,7 @@ The builder is immutable — each operation returns a new builder — and its te
 `ExecuteAsync(CancellationToken = default)` (`Task<int>`):
 
 ```csharp
-var builder = ctx.CreateSqliteFts5CommandBuilder("article_fts");
+var builder = session.CreateSqliteFts5CommandBuilder("article_fts");
 
 // Render without touching the database.
 var statement = builder.AutoMerge(4).ToSql();
@@ -355,7 +355,7 @@ connection.CreateFunction<byte[]?, long>("rank", static matchInfo =>
     return score;
 });
 
-using var dataSession = new DataSessionBuilder().UseSqlite(connection).CreateDataSession();
+using var dataSession = new DataSessionBuilder().UseSqliteSession(connection).CreateDataSession();
 
 var rows = dataSession.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", "hello"))

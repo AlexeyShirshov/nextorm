@@ -22,12 +22,12 @@
 Приведите контекст к роли и используйте методы `BeginTransaction*` в стиле ADO.NET; фиксируйте или откатывайте полученной [`DbTransaction`](https://learn.microsoft.com/dotnet/api/system.data.common.dbtransaction):
 
 ```csharp
-using var ctx = new PostgresDataSession(connectionString, new DataSessionBuilder());
-var transactions = (ITransactionManager)ctx;
+using var session = new PostgresDataSession(connectionString, new DataSessionBuilder());
+var transactions = (ITransactionManager)session;
 
 await using var tx = await transactions.BeginTransactionAsync();
-ctx.CreateInsertBuilder<IOrder>().Values(new Order { Id = 42, Total = 10m }).Insert();
-ctx.From<IOrder>().Where(x => x.Id == 42).ToList(); // видит незакоммиченную строку
+session.CreateInsertBuilder<IOrder>().Values(new Order { Id = 42, Total = 10m }).Insert();
+session.From<IOrder>().Where(x => x.Id == 42).ToList(); // видит незакоммиченную строку
 await tx.CommitAsync();
 ```
 
@@ -55,12 +55,12 @@ await efTx.RollbackAsync();                                    // nextorm сбр
 Переиспользуемый метод не должен предполагать, что транзакция принадлежит ему. [`TryBeginTransaction`](xref:NextORM.Core.ITransactionManager.TryBeginTransaction(System.Data.Common.DbTransaction@)) начинает её, только если активной нет, и никогда не падает, если она уже есть:
 
 ```csharp
-var transactions = (ITransactionManager)ctx;
+var transactions = (ITransactionManager)session;
 
 var started = transactions.TryBeginTransaction(out var tx);   // при started == false в tx — активная транзакция
 try
 {
-    // ... запись через ctx ...
+    // ... запись через session ...
     if (started) tx!.Commit();
 }
 catch
@@ -112,7 +112,7 @@ await payment.ChargeAsync(order, cancellationToken);
 транзакцию. Роль предоставляет все три операции ADO.NET, каждую с асинхронным близнецом:
 
 ```csharp
-var transactions = (ITransactionManager)ctx;
+var transactions = (ITransactionManager)session;
 
 await using var tx = await transactions.BeginTransactionAsync();
 await transactions.CreateSavepointAsync("before_batch");

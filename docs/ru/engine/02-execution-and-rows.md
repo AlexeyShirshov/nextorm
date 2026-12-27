@@ -33,7 +33,7 @@
 
 Буферизованные и потоковые терминалы используют один план, но материализуют строки в разное время. Сериализующие терминалы не используют преобразователь строк.
 
-Агрегатные терминалы объявлены на построителе сущности (`ctx.From<T>()`) и принимают селектор; `Count()` и `LongCount()` обходятся без него. `ToDataReader`, `ToStream`, `ToTextReader` и `Pipeline` объявлены на `QueryCommand<TResult>`, который возвращает `Select`.
+Агрегатные терминалы объявлены на построителе сущности (`session.From<T>()`) и принимают селектор; `Count()` и `LongCount()` обходятся без него. `ToDataReader`, `ToStream`, `ToTextReader` и `Pipeline` объявлены на `QueryCommand<TResult>`, который возвращает `Select`.
 
 Построители мутаций (`CreateInsertBuilder`/`CreateUpdateBuilder`/`CreateDeleteBuilder`/`CreateMergeBuilder`/`CreateBulkInsertBuilder`) работают по тому же принципу. `ToSql()` формирует оператор, не исполняя его; `Insert()`/`Update()`/`Delete()`/`Merge()`/`BulkInsert()` запускают его выполнение. Описание этих операций см. в главах Руководства, перечисленных в разделе [точки входа построителей](index.md#точки-входа-построителей).
 

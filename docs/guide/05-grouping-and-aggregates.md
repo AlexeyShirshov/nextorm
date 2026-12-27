@@ -226,7 +226,7 @@ flat result type. The projection is typed on the source entity: call it with bot
 (`.SelectGroup<TEntity, TResult>(...)`) or omit them. A quarterly example:
 
 ```csharp
-ctx.From<Product>()
+session.From<Product>()
    .SelectGroup(p => new
    {
        ProductID        = p.Item1.ProductId,

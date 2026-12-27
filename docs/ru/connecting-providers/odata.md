@@ -163,7 +163,7 @@ GET /odata/Orders?$filter=Lines/any(n0:(n0/Quantity gt 10))
 ```csharp
 var withLines = await orders
     .LoadWith(order => order.Lines,
-        ctx => ctx.From<Line>().LoadWith(line => line.Product))
+        session => session.From<Line>().LoadWith(line => line.Product))
     .ToCommand()
     .ToListAsync();
 ```

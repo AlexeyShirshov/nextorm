@@ -8,22 +8,22 @@
 
 Выберите перегрузку со строкой подключения, если контекст должен сам создать соединение и владеть
 им. Передайте существующий `DbConnection`, если им владеет приложение. В первом примере используется
-путь к файлу; в сборках `DEBUG` `UseSqlite(string)` также проверяет, что файл существует:
+путь к файлу; в сборках `DEBUG` `UseSqliteSession(string)` также проверяет, что файл существует:
 
 ```csharp
 using NextORM.Core;
 using NextORM.Sqlite;
 
-var builder = new DataSessionBuilder().UseSqlite("app.db");
-using var ctx = builder.CreateDataSession();
+var builder = new DataSessionBuilder().UseSqliteSession("app.db");
+using var session = builder.CreateDataSession();
 ```
 
 Чтобы повторно использовать соединение, которым владеет вызывающий код, передайте его явно:
 
 ```csharp
 using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
-var builder = new DataSessionBuilder().UseSqlite(connection);
-using var ctx = builder.CreateDataSession();
+var builder = new DataSessionBuilder().UseSqliteSession(connection);
+using var session = builder.CreateDataSession();
 ```
 
 Можно также создать контекст напрямую:
@@ -32,7 +32,7 @@ using var ctx = builder.CreateDataSession();
 using NextORM.Core;
 using NextORM.Sqlite;
 
-using IDataSession ctx = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
+using IDataSession session = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 ```
 
 ## Обзор
@@ -76,7 +76,7 @@ using IDataSession ctx = new SqliteDataSession("Data Source=app.db", new DataSes
 что и обычные формы.
 
 ```csharp
-var stddev = ctx.From<IComplexEntity>()
+var stddev = session.From<IComplexEntity>()
     .Select(x => SqlFunctions.Sql.stdev((double)x.Id))
     .First();
 ```
@@ -89,7 +89,7 @@ select stdev(cast(id as double precision))
 ## Части даты, coalesce и `LIKE`
 
 ```csharp
-var query = ctx.From<IComplexEntity>()
+var query = session.From<IComplexEntity>()
     .Select(x => new
     {
         Year = x.Datetime!.Value.Year,
@@ -109,8 +109,8 @@ select cast(strftime('%Y', dt) as integer) as 'Year', ifnull(somestring, '') as 
 ## Разбиение на страницы
 
 ```csharp
-ctx.From<IComplexEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
-ctx.From<IComplexEntity>().Offset(10).Select(x => x.Id);    // limit -1 offset 10
+session.From<IComplexEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
+session.From<IComplexEntity>().Offset(10).Select(x => x.Id);    // limit -1 offset 10
 ```
 
 ```sql
@@ -130,7 +130,7 @@ select id
 с `NotSupportedException`.
 
 ```csharp
-ctx.From<IComplexEntity>()
+session.From<IComplexEntity>()
     .Select(x => new
     {
         Json = SqlFunctions.Sqlite.json_extract<string>(x.String, "$.name"),
@@ -177,7 +177,7 @@ ctx.From<IComplexEntity>()
 ```csharp
 var query = "hello";
 
-var rows = ctx.From<Article>()
+var rows = session.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", query))
     .OrderBy(x => x.RowId)
     .Select(x => new
@@ -202,7 +202,7 @@ order by rowid
 источник (`From(() => ...)`):
 
 ```csharp
-var rows = ctx
+var rows = session
     .From(() => SqlFunctions.Sqlite.MatchTable<Article>("article_fts", query))
     .OrderBy(x => x.RowId)
     .Select(x => new { x.RowId, x.Title })
@@ -234,7 +234,7 @@ connection.CreateFunction<byte[]?, long>("rank", static matchInfo =>
 ```
 
 ```csharp
-var scores = ctx.From<Article>()
+var scores = session.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", "hello"))
     .Select(x => new
     {
@@ -265,7 +265,7 @@ FTS5 используйте SQLite-построитель команд `IDataSes
 отклоняется, если оно null, пустое, состоит из пробелов или содержит символ NUL.
 
 ```csharp
-var builder = ctx.CreateSqliteFts5CommandBuilder("article_fts");
+var builder = session.CreateSqliteFts5CommandBuilder("article_fts");
 var sql = builder.AutoMerge(4).ToSql();
 // INSERT INTO "article_fts" ("article_fts", "rank") VALUES ('automerge', 4)
 var affected = builder.Optimize().Execute();
@@ -290,8 +290,8 @@ SQL, и база данных отклоняет их во время выпол
 
 ```csharp
 // Throws Microsoft.Data.Sqlite.SqliteException when executed.
-await ctx.From<ISimpleEntity>()
-    .Where(it => it.Id == SqlFunctions.Sql.any(ctx.From<IComplexEntity>().Select(c => c.Id)))
+await session.From<ISimpleEntity>()
+    .Where(it => it.Id == SqlFunctions.Sql.any(session.From<IComplexEntity>().Select(c => c.Id)))
     .Select(it => it.Id)
     .ToListAsync();
 ```

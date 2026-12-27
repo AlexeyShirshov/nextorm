@@ -40,7 +40,7 @@ public class Reservation
 The default inclusivity is `[)` (lower inclusive, upper exclusive) — the PostgreSQL default for a discrete range. Pass it explicitly, or use the fluent [`EntityPropertyBuilder<T>.RangeColumns(...)`](xref:NextORM.Core.EntityPropertyBuilder`1.RangeColumns(System.String,System.String,System.Boolean,System.Boolean)):
 
 ```csharp
-ctx.From<Reservation>(b => b
+session.From<Reservation>(b => b
     .Table("reservation")
     .Property(x => x.During).RangeColumns("during_lower", "during_upper", lowerInclusive: false, upperInclusive: true));
 ```
@@ -52,11 +52,11 @@ Both columns must be nullable so an unbounded side can be stored as `NULL`.
 A pair property reads and writes like any other property. Writing a `Range<int>(1, 10)` stores `1` and `10` in the two columns; reading rebuilds `new Range<int>(lower, upper, …, lowerIsNull, upperIsNull, …)` with the mapping's inclusivity:
 
 ```csharp
-ctx.CreateInsertBuilder<Reservation>()
+session.CreateInsertBuilder<Reservation>()
     .Values(new Reservation { Id = 1, During = new Range<int>(1, 10) })
     .Insert();
 
-var r = ctx.From<Reservation>().Where(x => x.Id == 1).Single();
+var r = session.From<Reservation>().Where(x => x.Id == 1).Single();
 // r.During.Lower == 1, r.During.Upper == 10,
 // r.During.LowerInclusive == true, r.During.UpperInclusive == false (from the mapping)
 ```
@@ -81,7 +81,7 @@ Writes go through the entity-value forms (`Values(entity)` / `Set(entity)`); see
 PostgreSQL range operators are translated into comparisons over the two mapped columns. For a constant `Range<T>` argument, nextorm binds the bounds as parameters; an unbounded bound short-circuits its corresponding comparison.
 
 ```csharp
-var overlapping = ctx.From<Reservation>()
+var overlapping = session.From<Reservation>()
     .Where(x => SqlFunctions.Postgres.overlaps(x.During, new Range<int>(5, 15)))
     .Select(x => x.Id)
     .ToList();

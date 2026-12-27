@@ -8,22 +8,22 @@
 
 Choose the connection-string overload when the context should create and own the connection. Pass an
 existing `DbConnection` when your application owns it. The first example uses a file path; in `DEBUG`
-builds, `UseSqlite(string)` also checks that the file exists:
+builds, `UseSqliteSession(string)` also checks that the file exists:
 
 ```csharp
 using NextORM.Core;
 using NextORM.Sqlite;
 
-var builder = new DataSessionBuilder().UseSqlite("app.db");
-using var ctx = builder.CreateDataSession();
+var builder = new DataSessionBuilder().UseSqliteSession("app.db");
+using var session = builder.CreateDataSession();
 ```
 
 To reuse a caller-owned connection, pass the connection instead:
 
 ```csharp
 using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
-var builder = new DataSessionBuilder().UseSqlite(connection);
-using var ctx = builder.CreateDataSession();
+var builder = new DataSessionBuilder().UseSqliteSession(connection);
+using var session = builder.CreateDataSession();
 ```
 
 You can also construct the context directly:
@@ -32,7 +32,7 @@ You can also construct the context directly:
 using NextORM.Core;
 using NextORM.Sqlite;
 
-using IDataSession ctx = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
+using IDataSession session = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 ```
 
 ## Overview
@@ -75,7 +75,7 @@ throwing on a non-nullable `double`. A one-row population result is still `0.0`,
 collapsed by `DISTINCT` follow the same cardinality rule as the plain forms.
 
 ```csharp
-var stddev = ctx.From<IComplexEntity>()
+var stddev = session.From<IComplexEntity>()
     .Select(x => SqlFunctions.Sql.stdev((double)x.Id))
     .First();
 ```
@@ -88,7 +88,7 @@ select stdev(cast(id as double precision))
 ## Date parts, coalesce and `LIKE`
 
 ```csharp
-var query = ctx.From<IComplexEntity>()
+var query = session.From<IComplexEntity>()
     .Select(x => new
     {
         Year = x.Datetime!.Value.Year,
@@ -108,8 +108,8 @@ appropriate wildcards.
 ## Paging
 
 ```csharp
-ctx.From<IComplexEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
-ctx.From<IComplexEntity>().Offset(10).Select(x => x.Id);    // limit -1 offset 10
+session.From<IComplexEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
+session.From<IComplexEntity>().Offset(10).Select(x => x.Id);    // limit -1 offset 10
 ```
 
 ```sql
@@ -129,7 +129,7 @@ the date helpers, the math-extension functions and the FTS3/FTS4/FTS5 full-text 
 providers reject every member of the surface with a `NotSupportedException`.
 
 ```csharp
-ctx.From<IComplexEntity>()
+session.From<IComplexEntity>()
     .Select(x => new
     {
         Json = SqlFunctions.Sqlite.json_extract<string>(x.String, "$.name"),
@@ -176,7 +176,7 @@ bound as a parameter when it is a run-time value and inlined as a literal when i
 ```csharp
 var query = "hello";
 
-var rows = ctx.From<Article>()
+var rows = session.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", query))
     .OrderBy(x => x.RowId)
     .Select(x => new
@@ -201,7 +201,7 @@ FTS5 also has a table-valued `FROM` form, `MatchTable`, which composes like any 
 (`From(() => ...)`):
 
 ```csharp
-var rows = ctx
+var rows = session
     .From(() => SqlFunctions.Sqlite.MatchTable<Article>("article_fts", query))
     .OrderBy(x => x.RowId)
     .Select(x => new { x.RowId, x.Title })
@@ -233,7 +233,7 @@ connection.CreateFunction<byte[]?, long>("rank", static matchInfo =>
 ```
 
 ```csharp
-var scores = ctx.From<Article>()
+var scores = session.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", "hello"))
     .Select(x => new
     {
@@ -265,7 +265,7 @@ statements — not scalar or table-valued functions and not part of `SqlFunction
 is rejected if it is null, empty, whitespace or contains a NUL character.
 
 ```csharp
-var builder = ctx.CreateSqliteFts5CommandBuilder("article_fts");
+var builder = session.CreateSqliteFts5CommandBuilder("article_fts");
 var sql = builder.AutoMerge(4).ToSql();
 // INSERT INTO "article_fts" ("article_fts", "rank") VALUES ('automerge', 4)
 var affected = builder.Optimize().Execute();
@@ -289,8 +289,8 @@ during translation.
 
 ```csharp
 // Throws Microsoft.Data.Sqlite.SqliteException when executed.
-await ctx.From<ISimpleEntity>()
-    .Where(it => it.Id == SqlFunctions.Sql.any(ctx.From<IComplexEntity>().Select(c => c.Id)))
+await session.From<ISimpleEntity>()
+    .Where(it => it.Id == SqlFunctions.Sql.any(session.From<IComplexEntity>().Select(c => c.Id)))
     .Select(it => it.Id)
     .ToListAsync();
 ```

@@ -48,13 +48,13 @@ nextorm разрешает связи только из **объявленных
 Principal-сторона объявляет навигацию-коллекцию и внешний ключ на зависимом типе:
 
 ```csharp
-ctx.From<Order>(b => b.HasMany(o => o.Items, i => i.OrderId));
+session.From<Order>(b => b.HasMany(o => o.Items, i => i.OrderId));
 ```
 
 Dependent-сторона объявляет навигацию-ссылку и внешний ключ на **своём** типе:
 
 ```csharp
-ctx.From<OrderItem>(b => b.HasOne(i => i.Order, i => i.OrderId));
+session.From<OrderItem>(b => b.HasOne(i => i.Order, i => i.OrderId));
 ```
 
 Principal-ключ берётся из существующих метаданных ключа principal-типа (`[Key]`, [`EntityPropertyBuilder<T>.Key()`](xref:NextORM.Core.EntityPropertyBuilder`1) или конвенция `Id`/`<TypeName>Id`), поэтому обе стороны сходятся в пару one-to-many/many-to-one. Principal-ключ по умолчанию — **весь** ключ в порядке метаданных сущности: каждый компонент ключа, а не только первый.
@@ -196,8 +196,8 @@ public sealed class Order
 > **Примечание.** Чтобы загрузить дочерние строки через `JoinInto`, объявите свойство-коллекцию в родительском типе. Для произвольной формы результата используйте явное соединение и соберите коллекции самостоятельно.
 
 ```csharp
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items)
+var orders = session.From<Order>()
+    .JoinInto(session.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items)
     .ToList();
 ```
 
@@ -255,27 +255,27 @@ public EntityBuilder<TEntity> JoinInto<TChild, TKey>(
 
 ```csharp
 // 1. коллекция, LEFT
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto<OrderItem>((o, i) => o.Id == i.OrderId, o => o.Items)
     .ToList();
 
 // 2. коллекция, явный вид
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto<OrderItem>((o, i) => o.Id == i.OrderId, o => o.Items, JoinType.Inner)
     .ToList();
 
 // 3. ссылка, LEFT — TChild : class
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto<Invoice>((o, i) => o.Id == i.OrderId, o => o.Invoice)
     .ToList();
 
 // 4. ссылка, явный вид — TChild : class
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto<Invoice>((o, i) => o.Id == i.OrderId, o => o.Invoice, JoinType.Left)
     .ToList();
 
 // 5. явные ключи — всегда LEFT
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto<OrderItem, int>((o, i) => o.Id == i.OrderId, o => o.Items, o => o.Id, i => i.OrderId)
     .ToList();
 ```
@@ -287,29 +287,29 @@ var orders = ctx.From<Order>()
 Семейство с явным источником — те же пять форм с дочерним источником первым аргументом:
 
 ```csharp
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items)
+var orders = session.From<Order>()
+    .JoinInto(session.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items)
     .ToList();
 
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items, JoinType.Inner)
+var orders = session.From<Order>()
+    .JoinInto(session.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items, JoinType.Inner)
     .ToList();
 
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<Invoice>(), (o, i) => o.Id == i.OrderId, o => o.Invoice)
+var orders = session.From<Order>()
+    .JoinInto(session.From<Invoice>(), (o, i) => o.Id == i.OrderId, o => o.Invoice)
     .ToList();
 
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<Invoice>(), (o, i) => o.Id == i.OrderId, o => o.Invoice, JoinType.Left,
+var orders = session.From<Order>()
+    .JoinInto(session.From<Invoice>(), (o, i) => o.Id == i.OrderId, o => o.Invoice, JoinType.Left,
         j => j.SuppressCartesianWarning())
     .ToList();
 
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items, o => o.Id, i => i.OrderId)
+var orders = session.From<Order>()
+    .JoinInto(session.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items, o => o.Id, i => i.OrderId)
     .ToList();
 ```
 
-Вызов без источника — **в точности** этот вызов с голым источником `ctx.From<TChild>()`: форма без источника сама разрешает этот источник и затем делегирует, передавая предикат, вид соединения и опции без изменений. SQL, план и результаты совпадают, поэтому для голого источника оба семейства взаимозаменяемы. Оставляйте явную форму, когда дочерний источник — не простой mapping сущности: например, сырое имя таблицы или CTE существует только на дочернем билдере.
+Вызов без источника — **в точности** этот вызов с голым источником `session.From<TChild>()`: форма без источника сама разрешает этот источник и затем делегирует, передавая предикат, вид соединения и опции без изменений. SQL, план и результаты совпадают, поэтому для голого источника оба семейства взаимозаменяемы. Оставляйте явную форму, когда дочерний источник — не простой mapping сущности: например, сырое имя таблицы или CTE существует только на дочернем билдере.
 
 `JoinInto` по умолчанию — **`LEFT`**: родитель без детей сохраняется с пустой коллекцией. Перегрузки с явным видом соединения принимают только [`JoinType.Inner`](xref:NextORM.Core.JoinType) и [`JoinType.Left`](xref:NextORM.Core.JoinType); `Inner` отбрасывает бездетных родителей.
 
@@ -317,7 +317,7 @@ var orders = ctx.From<Order>()
 
 Дочерний источник разрешается один раз, в момент объявления соединения:
 
-- **сконфигурированный mapping** побеждает конвенцию — если `From<Child>(…)` уже сконфигурировал mapping ребёнка (например, имя таблицы), форма без источника соединяет именно его, в точности как голый явный `ctx.From<Child>()`;
+- **сконфигурированный mapping** побеждает конвенцию — если `From<Child>(…)` уже сконфигурировал mapping ребёнка (например, имя таблицы), форма без источника соединяет именно его, в точности как голый явный `session.From<Child>()`;
 - **неразрешимый** тип ребёнка падает **на вызове `JoinInto(...)`**, с тем же типом исключения и тем же сообщением, что и сам `From<TChild>()`; билдер не возвращается, поэтому ошибка не всплывает позже на `ToList()`;
 - **`null`-предикат** бросает `ArgumentNullException` с `paramName: "predicate"` **до** разрешения дочернего источника и **до** вызова лямбды опций, поэтому ни сломанный mapping ребёнка, ни бросающая лямбда не могут замаскировать ошибку аргумента;
 - **`null`-селектор навигации или ключа** ведёт себя в точности как в форме с явным источником: те же проверки в том же порядке, те же исключения.
@@ -329,7 +329,7 @@ var orders = ctx.From<Order>()
 Каждая из десяти форм принимает завершающий аргумент `Action<JoinOptions>? options`. Лямбда выполняется **ровно один раз** на вызов `JoinInto`, а исключение, брошенное внутри неё, пробрасывается без изменений. Если аргумент опущен или равен `null`, лямбда не вызывается вовсе. Объект опций не сохраняется: его значения копируются в результирующее соединение.
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto<OrderItem>((o, i) => o.Id == i.OrderId, o => o.Items, JoinType.Left,
         j => j.SuppressCartesianWarning())
     .ToList();
@@ -363,15 +363,15 @@ public EntityBuilder<TEntity> JoinInto<TChild>(
 ```
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto(o => o.Invoice)                     // ссылка: заполняет Order.Invoice
     .ToList();
 
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto(o => o.Items)                       // коллекция: заполняет Order.Items
     .ToList();
 
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto(o => o.Items, (o, i) => i.Active)   // дополнительный фильтр, всё ещё LEFT join
     .ToList();
 ```
@@ -389,14 +389,14 @@ var orders = ctx.From<Order>()
 Связь one-to-one объявляется с principal-ключом на родителе и уникальным внешним ключом на ребёнке; уникальность внешнего ключа — это **доверие на этапе объявления**: ядро не проверяет ни схему, ни данные и не создаёт ограничение уникальности, поэтому при построении она не валидируется:
 
 ```csharp
-ctx.From<Order>(b => b.HasOneToOne(o => o.Invoice, o => o.Id, i => i.OrderId));
+session.From<Order>(b => b.HasOneToOne(o => o.Invoice, o => o.Id, i => i.OrderId));
 ```
 
 Загрузка использует перегрузки `JoinInto` по навигации-ссылке, которые присваивают единственного соединённого ребёнка ссылочному члену родителя:
 
 ```csharp
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<Invoice>(), (o, i) => o.Id == i.OrderId, o => o.Invoice)
+var orders = session.From<Order>()
+    .JoinInto(session.From<Invoice>(), (o, i) => o.Id == i.OrderId, o => o.Invoice)
     .ToList();
 ```
 
@@ -411,9 +411,9 @@ select t1.id, t1.name, t2.id, t2.order_id, t2.total
 `JoinOptions.OneToOne<TParent, TChild, TKey>(parentKey, childForeignKey)` настраивает связь локально через лямбду опций `JoinInto` (те же два селектора), когда она не объявлена, полностью заменяя объявленные метаданные для этого вызова:
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto(
-        ctx.From<Invoice>(),
+        session.From<Invoice>(),
         (o, i) => o.Id == i.OrderId,
         o => o.Invoice,
         j => j.OneToOne<Order, Invoice, int>(o => o.Id, i => i.OrderId))
@@ -427,7 +427,7 @@ var orders = ctx.From<Order>()
 Связь many-to-many объявляется с явной сущностью-junction (связкой) — ядро её никогда не выводит. `HasManyThrough` принимает навигацию-коллекцию, ключи обеих principal-сторон и два внешних ключа junction, ссылающихся на них:
 
 ```csharp
-ctx.From<Post>(b => b.HasManyThrough<Tag, TagLink, int, int>(
+session.From<Post>(b => b.HasManyThrough<Tag, TagLink, int, int>(
     p => p.Tags,      // навигация-коллекция на principal
     p => p.Id,        // родительский ключ
     l => l.PostId,    // внешний ключ junction на родительский ключ
@@ -438,9 +438,9 @@ ctx.From<Post>(b => b.HasManyThrough<Tag, TagLink, int, int>(
 Каждый внешний ключ junction должен совпадать по типу с ключом, на который он ссылается. Загрузка использует перегрузку `JoinInto` по коллекции с локальной конфигурацией `JoinOptions.ManyToMany` (те же четыре селектора), которая полностью заменяет объявленные метаданные для этого вызова:
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .JoinInto(
-        ctx.From<Tag>(),
+        session.From<Tag>(),
         (p, t) => t.Active,
         p => p.Tags,
         j => j.ManyToMany<Post, Tag, TagLink, int, int>(

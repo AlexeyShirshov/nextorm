@@ -77,7 +77,7 @@ reads the schema and writes C# files; it doesn't create or migrate the database.
    using var connection = new SqliteConnection(settings.ToString());
    connection.Open();
 
-   var builder = new DataSessionBuilder().UseSqlite(connection);
+   var builder = new DataSessionBuilder().UseSqliteSession(connection);
    using var dataSession = builder.CreateDataSession();
    var shop = new ShopRepositoryContext(dataSession);
    Console.WriteLine(await shop.Products.CountAsync(CancellationToken.None));
@@ -111,7 +111,7 @@ start its migration history with a baseline snapshot instead of an Initial SQL m
    public sealed class ShopMigrationsDesignTime : IMigrationDesignTimeFactory
    {
        public MigrationDesignTime CreateMigrationDesignTime() => new(
-           new DataSessionBuilder().UseSqlite(),
+           new DataSessionBuilder().UseSqliteSession(),
            [typeof(Products)],
            new MigrationToolSettings(
                MigrationProviderKind.Sqlite, "migrations/sqlite", "snapshots/sqlite"));

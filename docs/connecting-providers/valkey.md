@@ -229,10 +229,10 @@ using NextORM.Valkey;
 using Valkey.Glide;
 
 var builder = new DataSessionBuilder().UseValkey(client, ownsClient: false);
-using var ctx = builder.CreateDataSession();   // ValkeyDataSession over the registered client
+using var session = builder.CreateDataSession();   // ValkeyDataSession over the registered client
 ```
 
-With dependency injection, register `services.AddNextOrmContext(builder => builder.UseValkey(client, ownsClient: false))`
+With dependency injection, register `services.AddNextOrmSession(b => b.UseValkey(client, ownsClient: false))`
 and resolve `IDataSession` from the scope. Direct construction remains available and unchanged.
 
 Builder options for the Valkey context:

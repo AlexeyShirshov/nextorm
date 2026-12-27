@@ -465,14 +465,14 @@ per-parent pipeline:
 
 ```csharp
 // direct: the whole per-parent collection
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .OrderBy(p => p.Id)
     .Select(p => new { p.Id, p.Comments })
     .ToList();
 
 // adapter: filter, order and page each parent's collection before projecting it
 var pageSize = 2;
-var digest = ctx.From<Post>()
+var digest = session.From<Post>()
     .OrderBy(p => p.Id)
     .Select(p => new
     {

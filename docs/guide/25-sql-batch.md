@@ -22,12 +22,12 @@ Choose a batch form based on the result you need:
 Materialising and immediately reading back is a common case but not the only one. `ToTempTable("recent_orders")` creates the table, so it can be read back with `From("recent_orders")`:
 
 ```csharp
-ctx.From<IOrder>()
+session.From<IOrder>()
     .Where(x => x.Total > minTotal)
     .Select(x => new { x.Id, x.Total })
     .ToTempTable("recent_orders");
 
-var orders = ctx.From("recent_orders")
+var orders = session.From("recent_orders")
     .Select(t => new { Id = t.GetInt32("id"), Total = t.GetDecimal("total") })
     .ToList();
 ```
@@ -35,11 +35,11 @@ var orders = ctx.From("recent_orders")
 Those are **two commands**, which a connection-level pooler can route to different backends, making the read fail with `relation "…" does not exist`. The materialisation and the reading query go into one batch instead:
 
 ```csharp
-var orders = ctx.CreateBatchBuilder()
-    .CreateTempTable("recent_orders", ctx.From<IOrder>()
+var orders = session.CreateBatchBuilder()
+    .CreateTempTable("recent_orders", session.From<IOrder>()
         .Where(x => x.Total > minTotal)
         .Select(x => new { x.Id, x.Total }))
-    .Query(ctx.From("recent_orders")
+    .Query(session.From("recent_orders")
         .Select(t => new { Id = t.GetInt32("id"), Total = t.GetDecimal("total") }))
     .ToList();
 ```
@@ -69,12 +69,12 @@ select id, total
 A lazy temporary table from [`AsTempTable`](20-create-table-as.md#lazy-temporary-tables-astemptable) expresses this batch declaratively. Building the source executes nothing; reading it through `From(...)` compiles the materialisation and the read into one batch. This is useful when you read the same materialisation more than once or across terminal calls: each read materialises it again, so a pooler cannot route the read to a backend without the table.
 
 ```csharp
-var source = ctx.From<IOrder>()
+var source = session.From<IOrder>()
     .Where(x => x.Total > minTotal)
     .Select(x => new { x.Id, x.Total })
     .AsTempTable();   // nothing executed
 
-var orders = ctx.From(source)   // DROP + CREATE TEMP + read, one batch
+var orders = session.From(source)   // DROP + CREATE TEMP + read, one batch
     .Select(t => new { Id = t.GetInt32("id"), Total = t.GetDecimal("total") })
     .ToList();
 ```
@@ -97,7 +97,7 @@ select id, total
 
 ## Building a batch directly
 
-`ctx.CreateBatchBuilder()` returns a `BatchBuilder` for more than one statement, a side-effecting DML or raw SQL step, or an explicit order.
+`session.CreateBatchBuilder()` returns a `BatchBuilder` for more than one statement, a side-effecting DML or raw SQL step, or an explicit order.
 
 The diagram shows how a terminal call or a prepared handle runs the batch in one driver call, while `ToSql()` previews the SQL without sending it.
 
@@ -106,10 +106,10 @@ The diagram shows how a terminal call or a prepared handle runs the batch in one
 Materialisation + read:
 
 ```csharp
-var rows = ctx.CreateBatchBuilder()
-    .CreateTempTable("recent_orders", ctx.From<IOrder>().Where(x => x.Total > minTotal).Select(x => new { x.Id, x.Total }))
-    .CreateTempTable("recent_ids", ctx.From("recent_orders").Select(t => new { Id = t.GetInt32("id") }))
-    .Query(ctx.From("recent_ids").Select(t => new { Id = t.GetInt32("id") }))
+var rows = session.CreateBatchBuilder()
+    .CreateTempTable("recent_orders", session.From<IOrder>().Where(x => x.Total > minTotal).Select(x => new { x.Id, x.Total }))
+    .CreateTempTable("recent_ids", session.From("recent_orders").Select(t => new { Id = t.GetInt32("id") }))
+    .Query(session.From("recent_ids").Select(t => new { Id = t.GetInt32("id") }))
     .ToList();
 ```
 
@@ -127,10 +127,10 @@ select id
 Replacing a persistent table — `CreateTable` with `DropExisting` drops it first, so the step can run again instead of failing on the second run:
 
 ```csharp
-var rows = ctx.CreateBatchBuilder()
-    .CreateTable("order_archive", ctx.From<IOrder>().Select(x => new { x.Id, x.Total }),
+var rows = session.CreateBatchBuilder()
+    .CreateTable("order_archive", session.From<IOrder>().Select(x => new { x.Id, x.Total }),
         o => o.DropExisting())
-    .Query(ctx.From("order_archive").Select(t => new { Id = t.GetInt32("id") }))
+    .Query(session.From("order_archive").Select(t => new { Id = t.GetInt32("id") }))
     .ToList();
 ```
 
@@ -148,9 +148,9 @@ select id
 Mutation + read — the query observes the update on the same session:
 
 ```csharp
-var updated = ctx.CreateBatchBuilder()
-    .Update(ctx.CreateUpdateBuilder<IOrder>().Set(x => x.Status, "shipped").Where(x => x.Id == id))
-    .Query(ctx.From<IOrder>().Where(x => x.Id == id).Select(x => new { x.Id, x.Status }))
+var updated = session.CreateBatchBuilder()
+    .Update(session.CreateUpdateBuilder<IOrder>().Set(x => x.Status, "shipped").Where(x => x.Id == id))
+    .Query(session.From<IOrder>().Where(x => x.Id == id).Select(x => new { x.Id, x.Status }))
     .ToList();
 ```
 
@@ -165,11 +165,11 @@ select id, status
 Upsert + read — a typed upsert step writes the rows and the trailing query reads their final state on the same session. `Merge(merge)` takes the same `MergeBuilder` as a standalone upsert (see [Data merging](21-merge-statement.md)); the builder's own `Merge()` terminal is never called — the batch runs the statement. The mapping variant the builder was created with is preserved (a bucket variant writes that bucket's table), and source values are bound parameters, never interpolated into the SQL text:
 
 ```csharp
-var rows = ctx.CreateBatchBuilder()
-    .Merge(ctx.CreateMergeBuilder<IOrder>()
+var rows = session.CreateBatchBuilder()
+    .Merge(session.CreateMergeBuilder<IOrder>()
         .Using(new Order { Id = id, Status = "shipped" })
         .OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert())
-    .Query(ctx.From<IOrder>().Where(x => x.Id == id).Select(x => new { x.Id, x.Status }))
+    .Query(session.From<IOrder>().Where(x => x.Id == id).Select(x => new { x.Id, x.Status }))
     .ToList();
 ```
 
@@ -184,7 +184,7 @@ select id, status
 On PostgreSQL the batch travels as one native `NpgsqlBatch` in a single exchange on one backend session, so later steps see earlier writes; with no explicit transaction open, its implicit transaction rolls the whole physical batch back when a step fails — no caller-managed transaction is required.
 
 * `CreateTempTable(name, source, options?)` and `CreateTable(name, source, options?)` add materialisations, in order, any number. Options can be passed as `CreateTableOptions` or as a `CreateTableOptionsBuilder` callback (`o => o.DropExisting()`); a persistent `CreateTable` with `DropExisting` prepends a `DROP TABLE IF EXISTS` so the step replaces an existing table.
-* `Insert(insert)`, `Update(update)`, `Delete(delete)`, `Truncate(truncate)` and `Merge(merge)` add a side-effecting DML statement, in order, any number. They take the same builders as `ctx.CreateInsertBuilder<T>()`, `ctx.CreateUpdateBuilder<T>()`, `ctx.CreateDeleteBuilder<T>()`, `ctx.CreateTruncateBuilder<T>()` and `ctx.CreateMergeBuilder<T>()`; the builder's terminal (`Insert()`, `Update()`, …, `Merge()`) is never called — the batch runs it. `Merge(merge)` is the non-returning upsert step above: a merge that returns rows (`Returning(...)`) still enters a batch only through the capture form below.
+* `Insert(insert)`, `Update(update)`, `Delete(delete)`, `Truncate(truncate)` and `Merge(merge)` add a side-effecting DML statement, in order, any number. They take the same builders as `session.CreateInsertBuilder<T>()`, `session.CreateUpdateBuilder<T>()`, `session.CreateDeleteBuilder<T>()`, `session.CreateTruncateBuilder<T>()` and `session.CreateMergeBuilder<T>()`; the builder's terminal (`Insert()`, `Update()`, …, `Merge()`) is never called — the batch runs it. `Merge(merge)` is the non-returning upsert step above: a merge that returns rows (`Returning(...)`) still enters a batch only through the capture form below.
 * `OutputIntoTableVariable(mutation, "@t", definitions)` adds a **capture** step: one statement that declares a table variable and writes the mutation's returned rows into it (`DECLARE @t TABLE (...); <DML> OUTPUT ... INTO @t (...)`). Unlike the fluent `Returning(...).OutputIntoTableVariable(...)` on the mutation itself, this form appends no automatic read-back and produces no result set of its own: the captured rows are read by the batch's own queries through `FromOutput<TResult>`/`FromOutputTable`, so they can be filtered, joined or aggregated before the batch returns them. SQL Server only; a name that is unknown or captured twice on the batch is refused when the batch is composed.
 * `Raw(sql)` adds a SQL step without rewriting the text or binding parameters. `Raw(sql, parameters)` binds input parameters by name. Both forms can follow `AddQuery(...)`; neither can follow the terminal `Query(...)`. See [Raw steps](#raw-steps).
 * `Query<TResult>(query)` adds the single result-bearing query and returns the terminal; it must be the last statement. A second `Query`, or any statement after `Query`, throws `InvalidOperationException`. To carry several result sets use `AddQuery<TResult>` and `Execute`/`ExecuteAsync` instead (see [Multiple result sets](#multiple-result-sets)).
@@ -201,7 +201,7 @@ sample data from the [SQLite quickstart](../getting-started/02-quickstart.md), r
 against an empty `customers` table:
 
 ```csharp
-var rows = ctx.CreateBatchBuilder()
+var rows = session.CreateBatchBuilder()
     .Insert<ICustomer>(insert => insert
         .Values(customers, customer => new { customer.Id, customer.Name }))
     .Query(db => db.From<ICustomer>()
@@ -221,9 +221,9 @@ public sealed class CapturedOrder
     public string? Status { get; set; }
 }
 
-var batch = ctx.CreateBatchBuilder();
+var batch = session.CreateBatchBuilder();
 batch.OutputIntoTableVariable(
-    ctx.CreateUpdateBuilder<IOrder>()
+    session.CreateUpdateBuilder<IOrder>()
         .Set(x => x.Status, "shipped")
         .Where(x => x.Id == id)
         .Returning(x => new CapturedOrder { Id = x.Id, Status = x.Status }),
@@ -264,10 +264,10 @@ Add an ordinary query on the same table with the same context:
 
 ```csharp
 const string target = "capture_log";
-var batch = ctx.CreateBatchBuilder();
-batch.OutputInto(ctx.CreateInsertBuilder<ISimpleEntity>()
+var batch = session.CreateBatchBuilder();
+batch.OutputInto(session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Id, id).Returning(x => new { x.Id }).OutputInto(target));
-var rows = batch.Query(ctx.From(target)
+var rows = batch.Query(session.From(target)
     .Where(row => row.GetInt32("id") >= minimumId)
     .Select(row => row.GetInt32("id"))).ToList();
 ```
@@ -301,13 +301,13 @@ of `T`. To override the declaration without changing the entity mapping, use
 Use the returned handle only with the batch that declared it. Add declarations and writes
 before the first `Query` or `AddQuery`.
 
-The following example assumes `ctx` is a SQL Server data context and `dbo.MyProc`
+The following example assumes `session` is a SQL Server data session and `dbo.MyProc`
 takes an `int` input named `@p` and returns a single row with two `int` columns
 containing `@p` and `@p + 10`, in that order. To combine that result with literal
 values and rows from a query, add the three inserts to the same batch:
 
 ```csharp
-var batch = ctx.CreateBatchBuilder();
+var batch = session.CreateBatchBuilder();
 var variable = batch.DeclareTableVariable<BatchRow>("r");
 var insert = batch.InsertInto(variable, x => new { x.Id, x.Value });
 insert.FromProcedure("dbo.MyProc",
@@ -397,7 +397,7 @@ For a `dbo.MyProc` that accepts `@p int` and returns a result set with compatibl
 in the same batch:
 
 ```csharp
-var batch = ctx.CreateBatchBuilder();
+var batch = session.CreateBatchBuilder();
 var table = batch.CreateTempTable<ProcRow>("#r", schema =>
     schema.Property(x => x.Total).DecimalPrecision(18, 2));
 batch.InsertInto(table, x => new { x.Id, x.Total })
@@ -451,10 +451,10 @@ A batch may carry **more than one** result-bearing query. Add each one with `Add
 record OrderTotal(int Id, decimal Total);
 record OrderLine(int Id, string Status);
 
-var result = ctx.CreateBatchBuilder()
-    .AddQuery(ctx.From<IOrder>().Where(x => x.Status == "open")
+var result = session.CreateBatchBuilder()
+    .AddQuery(session.From<IOrder>().Where(x => x.Status == "open")
         .Select(x => new OrderTotal(x.Id, x.Total)))
-    .AddQuery(ctx.From<IOrder>().Where(x => x.Status == "shipped")
+    .AddQuery(session.From<IOrder>().Where(x => x.Status == "shipped")
         .Select(x => new OrderLine(x.Id, x.Status)))
     .Execute();
 
@@ -518,11 +518,11 @@ Use `SqlFunctions.Parameter<T>(index)` in result queries to pass values that cha
 executions. Indices are zero-based and shared across the batch:
 
 ```csharp
-var prepared = ctx.CreateBatchBuilder()
-    .AddQuery(ctx.From<IOrder>()
+var prepared = session.CreateBatchBuilder()
+    .AddQuery(session.From<IOrder>()
         .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
         .Select(x => x.Id))
-    .AddQuery(ctx.From<IOrder>()
+    .AddQuery(session.From<IOrder>()
         .Where(x => x.Id == SqlFunctions.Parameter<int>(1))
         .Select(x => x.Total))
     .Prepare();
@@ -779,7 +779,7 @@ lets a later query in the same batch read that variable. The capture step
 itself returns no result set; in these examples, `batch.Query(...).ToList()`
 executes the batch and returns the rows from its final query.
 
-Both examples assume that `ctx` is a SQL Server context with mappings for
+Both examples assume that `session` is a SQL Server session with mappings for
 `OrderLine` (`Id` and `OrderId` as `int`, `Status` as `nvarchar(30)`) and
 `Order` (`Id` as `int`, `Status` as a string). The first input to `Join` is
 the mutation target (`Item1`); the second is the source (`Item2`).
@@ -790,14 +790,14 @@ Mark the lines of ready orders as `Packed`, skipping lines already marked
 `Packed`, and read the IDs and new status of the lines that changed:
 
 ```csharp
-var linesToPack = ctx.From<OrderLine>()
-    .Join(ctx.From<Order>(), (line, order) => line.OrderId == order.Id)
+var linesToPack = session.From<OrderLine>()
+    .Join(session.From<Order>(), (line, order) => line.OrderId == order.Id)
     .Where(p => p.Item2.Status == "Ready" && p.Item1.Status != "Packed");
 var update = linesToPack.CreateUpdateJoinBuilder()
     .Set(p => p.Item1.Status, "Packed")
     .Returning(p => new { p.Item1.Id, p.Item1.Status });
 
-var batch = ctx.CreateBatchBuilder();
+var batch = session.CreateBatchBuilder();
 batch.OutputIntoTableVariable(update, "@changed", "id int, status nvarchar(30)");
 
 var changed = batch.Query(batch.FromOutputTable("@changed")
@@ -815,13 +815,13 @@ Delete the lines of cancelled orders and read the IDs and status they had
 before deletion:
 
 ```csharp
-var linesToDelete = ctx.From<OrderLine>()
-    .Join(ctx.From<Order>(), (line, order) => line.OrderId == order.Id)
+var linesToDelete = session.From<OrderLine>()
+    .Join(session.From<Order>(), (line, order) => line.OrderId == order.Id)
     .Where(p => p.Item2.Status == "Cancelled");
 var delete = linesToDelete.CreateDeleteJoinBuilder()
     .Returning(p => new { p.Item1.Id, p.Item1.Status });
 
-var batch = ctx.CreateBatchBuilder();
+var batch = session.CreateBatchBuilder();
 batch.OutputIntoTableVariable(delete, "@removed", "id int, status nvarchar(30)");
 
 var removed = batch.Query(batch.FromOutputTable("@removed")

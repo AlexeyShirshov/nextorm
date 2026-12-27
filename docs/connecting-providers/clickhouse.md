@@ -14,9 +14,9 @@ using NextORM.Core;
 using NextORM.ClickHouse;
 
 var builder = new DataSessionBuilder()
-    .UseClickHouse("Host=localhost;Port=8123;Username=default;Password=secret;Database=app");
+    .UseClickHouseSession("Host=localhost;Port=8123;Username=default;Password=secret;Database=app");
 
-using var ctx = builder.CreateDataSession();   // IDataSession
+using var session = builder.CreateDataSession();   // IDataSession
 ```
 
 You can also construct the context directly:
@@ -25,7 +25,7 @@ You can also construct the context directly:
 using NextORM.Core;
 using NextORM.ClickHouse;
 
-using IDataSession ctx = new ClickHouseDataSession(
+using IDataSession session = new ClickHouseDataSession(
     "Host=localhost;Username=default;Database=app", new DataSessionBuilder());
 ```
 
@@ -40,7 +40,7 @@ using IDataSession ctx = new ClickHouseDataSession(
 The dialect translates C# string addition to `concat(...)`:
 
 ```csharp
-var query = ctx.From<ISimpleEntity>().Select(x => new { Label = "id:" + x.Id });
+var query = session.From<ISimpleEntity>().Select(x => new { Label = "id:" + x.Id });
 ```
 
 The generated SQL is:
@@ -208,7 +208,7 @@ server, declare it through the versioned constructor (the connection-string and 
 overloads both accept it):
 
 ```csharp
-using var ctx = new ClickHouseDataSession(
+using var session = new ClickHouseDataSession(
     new Version(25, 9),
     "Host=localhost;Username=default;Database=app",
     new DataSessionBuilder());
@@ -281,18 +281,18 @@ for the mode requirements and limits.
 ClickHouse emulates a table-valued parameter with a native array bound through `ProcedureParameter.Table<T>` ([`SupportsTableValuedParameters`](xref:NextORM.Core.ISqlDialect.SupportsTableValuedParameters) is `true`): a scalar row type binds as `Array(T)` and an entity row type as `Array(Tuple(col1, col2, ...))`, and the server expands the array with `arrayJoin`. The provider sets the driver's explicit `ClickHouseType` (wrapping a nullable column in `Nullable(...)`) because the driver infers a non-nullable type from a CLR value and would otherwise fail to serialize a null element or an empty array. A `decimal` column binds as the declared `Decimal(p, s)` (from `[DecimalPrecision(p, s)]` or the fluent mapping) or `Decimal(38, 10)` when none is declared.
 
 ```csharp
-using var ctx = new ClickHouseDataSession(
+using var session = new ClickHouseDataSession(
     "Host=localhost;Username=default;Database=app", new DataSessionBuilder());
 
 // scalar set -> typed arrayJoin source over the captured array
 var ids = new[] { 3, 1, 2 };
-var values = ctx.FromArrayJoin(() => ids)
+var values = session.FromArrayJoin(() => ids)
     .OrderBy(r => r.Value)
     .Select(r => r.Value)
     .ToList();   // [1, 2, 3]
 
 // entity set -> select t.1, t.2 from (select arrayJoin(@rows) as t)
-using var entity = ctx.ExecuteRaw(
+using var entity = session.ExecuteRaw(
     "select t.1 as Id, t.2 as Name from (select arrayJoin(@rows) as t) order by Id",
     [ProcedureParameter.Table("rows", new[]
     {
@@ -321,7 +321,7 @@ The native path goes through the regular bulk insert builder; the `ClickHouse(..
 and session:
 
 ```csharp
-var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.ClickHouse(new ClickHouseBulkInsertOptions
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.ClickHouse(new ClickHouseBulkInsertOptions
     {
         MaxDegreeOfParallelism = 4,
     }))

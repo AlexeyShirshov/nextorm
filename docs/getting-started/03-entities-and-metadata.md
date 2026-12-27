@@ -218,7 +218,7 @@ default. A naming convention translates them to the database's spelling - for ex
 ```csharp
 var builder = new DataSessionBuilder()
     .UseNamingConvention(SnakeCaseNamingConvention.Instance)
-    .UseSqlite(connection);
+    .UseSqliteSession(connection);
 ```
 
 or per command with `WithNamingConvention(…)` (available on [`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1) and
@@ -362,7 +362,7 @@ Identifier quoting lets the provider quote them instead. Enable it on the contex
 ```csharp
 var builder = new DataSessionBuilder()
     .UseQuotedIdentifiers()
-    .UseSqlite(connection);
+    .UseSqliteSession(connection);
 ```
 
 or per command with `WithQuotedIdentifiers()` (available on [`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1) and

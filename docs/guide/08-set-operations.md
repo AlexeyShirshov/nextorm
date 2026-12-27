@@ -39,7 +39,7 @@ The same six operations are also available directly on an
 [`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1): `builder.Union(otherBuilder)` (or a
 `QueryCommand` right side) returns a builder over the combined command, so terminals such as
 `Count()`/`ToList()` work without an explicit `From(result)` wrap. This includes untyped sources —
-`ctx.From("t").Union(ctx.From("t"))` composes two named-table sources, rendered as
+`session.From("t").Union(session.From("t"))` composes two named-table sources, rendered as
 `select * union select *`.
 
 Support depends on the operation and server version. See [Provider differences](#provider-differences).

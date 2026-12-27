@@ -621,7 +621,7 @@ rewriting, conversion and lexing:
   array literal — the emitted call always reads the values from the bound parameter, which the dialect
   casts to `text[]` or `"char"[]`.
 
-The three tokenizer readers are `FROM` sources (`ctx.From(() => ...)`) and tokenize with the session's
+The three tokenizer readers are `FROM` sources (`session.From(() => ...)`) and tokenize with the session's
 default text-search configuration:
 
 | C# | SQL | Row interface | Columns (C# ← SQL: CLR) |

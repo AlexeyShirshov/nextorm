@@ -36,7 +36,7 @@ Extension points fall into three families:
 
 ## Example types used below
 
-In the snippets below, `ctx` is an already-created SQL data context and `connectionString` is its connection string; declarations and use fragments are shown separately.
+In the snippets below, `session` is an already-created SQL data session and `connectionString` is its connection string; declarations and use fragments are shown separately.
 
 ```csharp declarations
 using NextORM.Core;
@@ -89,7 +89,7 @@ public static class Udf
 ```
 
 ```csharp example
-var value = ctx.From<Player>()
+var value = session.From<Player>()
     .Where(p => p.Id == 2)
     .Select(p => Udf.ToUpper(p.Name!))
     .First();
@@ -117,7 +117,7 @@ public sealed class PrefixedNamingConvention : INamingConvention
 ```csharp example
 var builder = new DataSessionBuilder()
     .UseNamingConvention(new PrefixedNamingConvention())
-    .UseSqlite(connectionString);
+    .UseSqliteSession(connectionString);
 ```
 
 See [Entities and metadata](../getting-started/03-entities-and-metadata.md#naming-conventions).
@@ -140,7 +140,7 @@ public sealed class StatusConverter : ValueConverter<Status, string>
 
 ```csharp example
 // fluent:
-ctx.From<Order>(b => b.Property(x => x.Status).HasConversion(new StatusConverter()));
+session.From<Order>(b => b.Property(x => x.Status).HasConversion(new StatusConverter()));
 ```
 
 `ConvertToProvider` runs on the write and parameter paths (model → provider, including query parameters); `ConvertFromProvider` runs when reading rows (provider → model). When `ConvertsNulls` is false, a database `NULL` maps to `null` without calling the converter, so a nullable property stays null. Details: [Value converters and JSON columns](../infrastructure/03-value-converters.md).
@@ -150,7 +150,7 @@ ctx.From<Order>(b => b.Property(x => x.Status).HasConversion(new StatusConverter
 Attach a predicate to an entity type; it is applied to every query over that entity. Overloads accept `Expression<Func<T,bool>>`, `Expression<Func<T,IDataSession,bool>>`, named variants and builder-transformer delegates.
 
 ```csharp example
-ctx.From<Player>(m => m.HasQueryFilter(p => p.IsActive));
+session.From<Player>(m => m.HasQueryFilter(p => p.IsActive));
 ```
 
 Filters are applied during normal query preparation. Bypass flags and the full overload list are documented in [Global query filters](query-filters.md).
@@ -179,7 +179,7 @@ public sealed class AuditConnectionInterceptor : IConnectionInterceptor
 
 ```csharp example
 var builder = new DataSessionBuilder()
-    .UseSqlite(connectionString)
+    .UseSqliteSession(connectionString)
     .AddInterceptor(new TimingInterceptor())
     .AddInterceptor(new AuditConnectionInterceptor());
 ```
@@ -191,7 +191,7 @@ Callbacks fire in registration order: `CommandInitialized` → `CommandExecuting
 A query component lets a third-party package add structural behaviour to query construction without a core change per operator, friend access, a global registry or raw SQL. It carries its own slot identity, preparation/validation logic and structural build handler, and attaches through [`WithComponent`](xref:NextORM.Core.EntityBuilder`1.WithComponent(NextORM.Core.IQueryComponent)).
 
 ```csharp example
-var rows = ctx.From<Player>()
+var rows = session.From<Player>()
     .ActiveOnly()          // ordinary extension method from the package
     .ToList();
 ```
@@ -310,7 +310,7 @@ On a warmed plan cache `BuildQuery` is not called; `Prepare` may still run for a
 ```csharp example
 using NextORM.Extensions;
 
-var rows = ctx.From<Player>()
+var rows = session.From<Player>()
     .SelectWhereMax(p => p.Score)
     .ToList();
 ```
@@ -323,7 +323,7 @@ The package implements the full reshape (derived source, auxiliary column, prepa
 using NextORM.Core;
 using NextORM.Extensions;
 
-var rows = ctx.From<Order>()
+var rows = session.From<Order>()
     .SelectGroup(o => new { o.CustomerId, Total = SqlFunctions.Sql.sum(o.Amount) })
     .ToList();
 ```
@@ -371,7 +371,7 @@ public sealed class MyPostgresDataSession : PostgresDataSession
 ```
 
 ```csharp example
-using var ctx = new MyPostgresDataSession(connectionString, new DataSessionBuilder(), customDialect);
+using var session = new MyPostgresDataSession(connectionString, new DataSessionBuilder(), customDialect);
 ```
 
 The plan cache is keyed by context type, so derive a distinct `DataSession` subclass per dialect. The same shape works for `MyClickHouseDataSession : ClickHouseDataSession`.

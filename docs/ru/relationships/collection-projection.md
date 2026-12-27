@@ -18,7 +18,7 @@
 навигации:
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Published)
     .OrderBy(p => p.Id)
     .Select(p => new { p.Id, p.Comments })
@@ -128,12 +128,12 @@ public sealed class Author
 Связи объявляются один раз, на стороне, владеющей коллекцией:
 
 ```csharp
-_ = ctx.From<Post>(cfg => cfg
+_ = session.From<Post>(cfg => cfg
     .HasMany(p => p.Comments, c => c.PostId)
     .HasManyThrough<Tag, PostTag, int, int>(
         p => p.Tags, p => p.Id, l => l.PostId, t => t.Id, l => l.TagId));
 
-_ = ctx.From<Comment>(cfg => cfg
+_ = session.From<Comment>(cfg => cfg
     .HasMany(c => c.Reactions, r => r.CommentId)
     .HasOne(c => c.Author, c => c.AuthorId));
 ```
@@ -143,7 +143,7 @@ _ = ctx.From<Comment>(cfg => cfg
 Прямая форма проецирует сам член навигации:
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Published)
     .OrderBy(p => p.Id)
     .Select(p => new { p.Id, p.Comments })
@@ -168,7 +168,7 @@ var posts = ctx.From<Post>()
 терминального `ToList()` у слота:
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Published)
     .OrderBy(p => p.Id)
     .Select(p => new
@@ -206,7 +206,7 @@ var posts = ctx.From<Post>()
 var pageSize = 2;
 var authorId = 7;
 
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Published)
     .OrderBy(p => p.Id)
     .Select(p => new
@@ -265,7 +265,7 @@ var posts = ctx.From<Post>()
 тот же путь кода обслуживает любую глубину.
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Id == 1)
     .Select(p => new
     {
@@ -307,11 +307,11 @@ single-query режиме:
 
 ```csharp
 var builder = new DataSessionBuilder()
-    .UseSqlite(connection)
+    .UseSqliteSession(connection)
     .UseEagerLoadMode(EagerLoadMode.SingleQuery);
-using var ctx = builder.CreateDataSession();
+using var session = builder.CreateDataSession();
 
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Select(p => new { p.Id, p.Comments })
     .ToList();   // загружает родителя и его комментарии за одно обращение к базе данных
 ```

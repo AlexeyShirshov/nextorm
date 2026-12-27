@@ -22,12 +22,12 @@ active transaction.
 Cast the context to the role and use the ADO.NET-style `BeginTransaction*` methods; commit or roll back with the returned [`DbTransaction`](https://learn.microsoft.com/dotnet/api/system.data.common.dbtransaction):
 
 ```csharp
-using var ctx = new PostgresDataSession(connectionString, new DataSessionBuilder());
-var transactions = (ITransactionManager)ctx;
+using var session = new PostgresDataSession(connectionString, new DataSessionBuilder());
+var transactions = (ITransactionManager)session;
 
 await using var tx = await transactions.BeginTransactionAsync();
-ctx.CreateInsertBuilder<IOrder>().Values(new Order { Id = 42, Total = 10m }).Insert();
-ctx.From<IOrder>().Where(x => x.Id == 42).ToList(); // sees the uncommitted row
+session.CreateInsertBuilder<IOrder>().Values(new Order { Id = 42, Total = 10m }).Insert();
+session.From<IOrder>().Where(x => x.Id == 42).ToList(); // sees the uncommitted row
 await tx.CommitAsync();
 ```
 
@@ -55,12 +55,12 @@ The transaction must belong to the context's connection (the context validates i
 A reusable method should not assume it owns the transaction. [`TryBeginTransaction`](xref:NextORM.Core.ITransactionManager.TryBeginTransaction(System.Data.Common.DbTransaction@)) starts one only when none is active and never throws when one already is:
 
 ```csharp
-var transactions = (ITransactionManager)ctx;
+var transactions = (ITransactionManager)session;
 
 var started = transactions.TryBeginTransaction(out var tx);   // tx is the active one when started == false
 try
 {
-    // ... write with ctx ...
+    // ... write with session ...
     if (started) tx!.Commit();
 }
 catch
@@ -112,7 +112,7 @@ It doesn't create a nested transaction.
 open. The role exposes the three ADO.NET operations, each with an `Async` twin:
 
 ```csharp
-var transactions = (ITransactionManager)ctx;
+var transactions = (ITransactionManager)session;
 
 await using var tx = await transactions.BeginTransactionAsync();
 await transactions.CreateSavepointAsync("before_batch");

@@ -37,7 +37,7 @@ On PostgreSQL 19 and later, use the `CopyJson` extension from `NextORM.Postgres`
 using NextORM.Postgres;
 
 await using var file = File.Create("orders.json");
-await ctx.From<Order>()
+await session.From<Order>()
     .Where(o => o.CreatedAt >= from)
     .Select(o => new { o.Id, o.CreatedAt, o.Total })
     .CopyJson(file, forceArray: true, cancellationToken);
@@ -69,7 +69,7 @@ public Task WriteJsonAsync(Stream destination, JsonStreamOptions options, Cancel
 ```csharp
 await using var file = File.Create("orders.ndjson");
 
-await ctx.From<Order>()
+await session.From<Order>()
     .Where(o => o.CreatedAt >= from)
     .Select(o => new { o.Id, o.CreatedAt, o.Total })
     .WriteJsonAsync(file, new JsonStreamOptions
@@ -122,7 +122,7 @@ option-only overloads above keep the token optional.
 ```csharp
 await using var file = File.Create("orders.ndjson");
 
-await ctx.From<Order>()
+await session.From<Order>()
     .Where(o => o.CreatedAt >= SqlFunctions.Parameter<DateTime>(0)
              && o.Total > SqlFunctions.Parameter<decimal>(1))
     .Select(o => new { o.Id, o.CreatedAt, o.Total })
@@ -144,13 +144,13 @@ is called through the option-only overload and takes just the token:
 ```csharp
 app.MapGet("/orders", async (HttpContext http, DateTime from, decimal minTotal, CancellationToken ct) =>
 {
-    using var ctx = new DataSessionBuilder()
-        .UsePostgres(connectionString)
+    using var session = new DataSessionBuilder()
+        .UsePostgresSession(connectionString)
         .CreateDataSession();
 
     http.Response.ContentType = "application/x-ndjson; charset=utf-8";
 
-    await ctx.From<Order>()
+    await session.From<Order>()
         .Where(o => o.CreatedAt >= from && o.Total > minTotal)   // captured -> @from, @minTotal
         .Select(o => new { o.Id, o.CreatedAt, o.Total })
         .WriteJsonAsync(http.Response.Body, new JsonStreamOptions
@@ -396,18 +396,18 @@ The `QueryCommand<TResult>` form is the type `Select` returns; the `EntityBuilde
 ### Usage
 
 ```csharp
-using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
+using var session = new DataSessionBuilder().UsePostgresSession(connectionString).CreateDataSession();
 
 // QueryCommand<TResult> surface: project the columns you want in the file.
 await using var file = File.Create("orders.csv");
-ctx.From<Order>()
+session.From<Order>()
     .Where(x => x.Total > 100)
     .Select(x => new { x.Id, x.CustomerName, x.Total, x.CreatedAt })
     .WriteCsv(file);
 
 // EntityBuilder<TEntity> surface: the whole entity, with a captured value and a token.
 await using var report = File.Create("report.csv");
-await ctx.From<Order>()
+await session.From<Order>()
     .Where(x => x.CreatedAt >= from)
     .WriteCsvAsync(report, null, cancellationToken);
 ```
@@ -428,7 +428,7 @@ public sealed class CsvStreamOptions
 Pass `null` (or omit the argument) for the defaults, or an instance to change the dialect. The options are read once, when the export starts:
 
 ```csharp
-ctx.From<Order>()
+session.From<Order>()
     .Select(x => new { x.Id, x.CustomerName })
     .WriteCsv(file, new CsvStreamOptions
     {
@@ -507,14 +507,14 @@ The terminal writes to `destination` and **never closes or disposes it**: the ca
 // Minimal API: stream a query straight into the response body.
 app.MapGet("/orders.csv", async (HttpContext http, CancellationToken ct) =>
 {
-    using var ctx = new DataSessionBuilder()
-        .UsePostgres(connectionString)
+    using var session = new DataSessionBuilder()
+        .UsePostgresSession(connectionString)
         .CreateDataSession();
 
     http.Response.ContentType = "text/csv; charset=utf-8";
     http.Response.Headers.ContentDisposition = "attachment; filename=orders.csv";
 
-    await ctx.From<Order>()
+    await session.From<Order>()
         .Select(x => new { x.Id, x.CustomerName, x.Total, x.CreatedAt })
         .WriteCsvAsync(http.Response.Body, cancellationToken: ct);
 });
@@ -524,7 +524,7 @@ ASP.NET Core owns `Response.Body` and disposes it after the handler returns; the
 
 ```csharp
 await using var file = File.Create("orders.csv");   // caller owns the file
-await ctx.From<Order>().WriteCsvAsync(file);
+await session.From<Order>().WriteCsvAsync(file);
 ```
 
 ### Ownership, cancellation and errors
