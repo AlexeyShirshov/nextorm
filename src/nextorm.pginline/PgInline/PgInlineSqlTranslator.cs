@@ -121,7 +121,9 @@ internal static class PgInlineSqlTranslator
     /// <param name="value">The planned parameter value.</param>
     /// <returns>The PgInline parameter.</returns>
     /// <exception cref="NotSupportedException">The value type has no PgInline binding on this path.</exception>
-    public static PgParameter ToPgParameter(object? value) => value switch
+    public static PgParameter ToPgParameter(object? value) => ToPgParameter(value, null);
+
+    internal static PgParameter ToPgParameter(object? value, Func<string, PgTypeInfo>? resolveType) => value switch
     {
         null or DBNull => PgParameter.Null(PgInline.PgType.Unknown),
         bool boolean => PgParameter.Boolean(boolean),
@@ -150,6 +152,10 @@ internal static class PgInlineSqlTranslator
         PgVector vector => PgParameter.FromText(PgInline.PgType.Unknown, vector.ToString()),
         PgHalfVector halfVector => PgParameter.FromText(PgInline.PgType.Unknown, halfVector.ToString()),
         PgSparseVector sparseVector => PgParameter.FromText(PgInline.PgType.Unknown, sparseVector.ToString()),
+        PgVector[] vectors => BindVectorArray(vectors, resolveType, "vector", PgCodecs.Vector, static value => value.ToArray()),
+        PgHalfVector[] vectors => BindVectorArray(vectors, resolveType, "halfvec", PgCodecs.HalfVector, static value => value.ToArray()),
+        PgSparseVector[] vectors => BindVectorArray(vectors, resolveType, "sparsevec", PgCodecs.SparseVector,
+            static value => new global::PgInline.PgSparseVector(value.Dimensions, value.Indices.ToArray(), value.Values.ToArray())),
         PgBit bit => PgParameter.FromText(PgInline.PgType.Unknown, bit.ToString()),
         Range<int> range => BindRange(3904, range),
         Range<long> range => BindRange(3926, range),
@@ -179,6 +185,24 @@ internal static class PgInlineSqlTranslator
             $"The PgInline query path cannot bind a parameter of type '{value.GetType().FullName}'. " +
             "Supported value types are the integral, floating-point, decimal, boolean, string, Guid, date/time, byte-array, JSON, supported PostgreSQL ranges and arrays, and pgvector value types."),
     };
+
+    private static PgParameter BindVectorArray<T, TElement>(T[] values,
+        Func<string, PgTypeInfo>? resolveType, string typeName, Func<PgTypeInfo, PgCodec<TElement>> elementCodec,
+        Func<T, TElement> convert)
+    {
+        if (resolveType is null)
+            throw new NotSupportedException($"Binding '{typeName}[]' requires PgInline type metadata.");
+
+        // Resolve against this session's search path, not a global cache or an assumed extension OID.
+        var elementType = resolveType(typeName);
+        var arrayType = resolveType(typeName + "[]");
+        var codec = PgCodecs.Array(arrayType, elementCodec(elementType));
+        var elements = new PgValue<TElement>[values.Length];
+        for (var index = 0; index < values.Length; index++)
+            elements[index] = new PgValue<TElement>(convert(values[index]));
+
+        return PgParameter.From(codec, PgArray<TElement>.Vector(elements));
+    }
 
     // Timestamp endpoints contain whitespace and must be quoted in the range text, not in SQL.
     private static PgParameter BindRange<T>(uint oid, Range<T> range, string? boundFormat = null)

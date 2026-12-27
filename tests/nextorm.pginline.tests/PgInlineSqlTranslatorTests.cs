@@ -103,6 +103,53 @@ public class PgInlineSqlTranslatorTests
     }
 
     [Fact]
+    public void ToPgParameter_ShouldBindVectorArray()
+    {
+        CheckVectorArray(new[] { PgVector.Parse("[1,2]"), PgVector.Parse("[-3,4]") }, "vector", 41001, "{\"[1,2]\",\"[-3,4]\"}");
+        CheckVectorArray(Array.Empty<PgVector>(), "vector", 41001, "{}");
+    }
+
+    [Fact]
+    public void ToPgParameter_ShouldBindHalfVectorArray()
+    {
+        CheckVectorArray(new[] { PgHalfVector.Parse("[1.5,-2]"), PgHalfVector.Parse("[3,4]") }, "halfvec", 41011, "{\"[1.5,-2]\",\"[3,4]\"}");
+        CheckVectorArray(Array.Empty<PgHalfVector>(), "halfvec", 41011, "{}");
+    }
+
+    [Fact]
+    public void ToPgParameter_ShouldBindSparseVectorArray()
+    {
+        CheckVectorArray(new[] { PgSparseVector.Parse("{1:2,3:-4}/3"), PgSparseVector.Parse("{2:5}/3") }, "sparsevec", 41021,
+            "{\"{1:2,3:-4}/3\",\"{2:5}/3\"}");
+        CheckVectorArray(Array.Empty<PgSparseVector>(), "sparsevec", 41021, "{}");
+    }
+
+    private static void CheckVectorArray<T>(T[] values, string family, uint arrayOid, string expected)
+    {
+        var elementOid = arrayOid + 1;
+        var parameter = PgInlineSqlTranslator.ToPgParameter(values, name => name switch
+        {
+            _ when name == family => new(elementOid, "extensions", family, global::PgInline.PgTypeKind.Base, 0, arrayOid, 0, ',', 0, 0, 0, 0),
+            _ when name == family + "[]" => new(arrayOid, "extensions", "_" + family, global::PgInline.PgTypeKind.Array, elementOid, 0, 0, ',', 0, 0, 0, 0),
+            _ => throw new InvalidOperationException($"Unexpected type lookup: {name}")
+        });
+
+        parameter.TypeOid.Should().Be(arrayOid);
+        parameter.Format.ToString().Should().Be("Text");
+        var payload = (byte[])parameter.GetType()
+            .GetProperty("Payload", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(parameter)!;
+        System.Text.Encoding.UTF8.GetString(payload).Should().Be(expected);
+    }
+
+    [Fact]
+    public void ToPgParameter_ShouldRejectMultidimensionalVectorArray()
+    {
+        var act = () => PgInlineSqlTranslator.ToPgParameter(new PgVector[1, 1]);
+        act.Should().Throw<NotSupportedException>().WithMessage("*PgVector[,]*");
+    }
+
+    [Fact]
     public void ToPgParameter_ShouldRejectArrayWithUnsupportedElementType()
     {
         var act = () => PgInlineSqlTranslator.ToPgParameter(new[] { TimeSpan.FromSeconds(1) });

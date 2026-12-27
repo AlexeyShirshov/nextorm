@@ -160,7 +160,7 @@ internal sealed class PgInlineDbCommand : DbCommand
         {
             var parameter = (DbParameter)_parameters[i]!;
             names[i] = parameter.ParameterName ?? string.Empty;
-            values[i] = PgInlineSqlTranslator.ToPgParameter(parameter.Value);
+            values[i] = connection.Executor.BindParameter(parameter.Value);
         }
 
         var sql = PgInlineSqlTranslator.Translate(_commandText, names);

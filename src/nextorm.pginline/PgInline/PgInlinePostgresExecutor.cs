@@ -74,6 +74,7 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     private static readonly MethodInfo ParseInt32ArrayMI = typeof(PgInlinePostgresExecutor).GetMethod(nameof(ParseInt32Array), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     private readonly global::PgInline.PgInline _engine;
+    private readonly Func<string, global::PgInline.PgTypeInfo> _resolveParameterType;
     private bool _disposed;
     private PgInlinePostgresTransaction? _activeNativeTransaction;
 
@@ -87,6 +88,7 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         _engine = global::PgInline.PgInline.Open(dataDirectory);
+        _resolveParameterType = _engine.GetTypeInfo;
     }
 
     /// <summary>The engine this executor owns, for the builder context that executes through this executor.</summary>

@@ -158,6 +158,68 @@ public sealed class StandaloneProviderTests
     }
 
     [Fact]
+    public void StandaloneProvider_ShouldBindCapturedVectorArray()
+        => CheckVectorArray("vector", "[1,2]", "[-3,4]",
+            new[] { PgVector.Parse("[1,2]"), PgVector.Parse("[-3,4]") });
+
+    [Fact]
+    public void StandaloneProvider_ShouldBindCapturedHalfVectorArray()
+        => CheckVectorArray("halfvec", "[1.5,-2]", "[3,4]",
+            new[] { PgHalfVector.Parse("[1.5,-2]"), PgHalfVector.Parse("[3,4]") });
+
+    [Fact]
+    public void StandaloneProvider_ShouldBindCapturedSparseVectorArray()
+        => CheckVectorArray("sparsevec", "{1:2,3:-4}/3", "{2:5}/3",
+            new[] { PgSparseVector.Parse("{1:2,3:-4}/3"), PgSparseVector.Parse("{2:5}/3") });
+
+    private static void CheckVectorArray<T>(string family, string first, string second, T[] captured)
+    {
+        var directory = Directory.CreateTempSubdirectory("nextorm-pginline-vector-array-");
+        try
+        {
+            using var context = (PgInlineDataContext)new DataContextBuilder()
+                .UsePgInline(directory.FullName)
+                .CreateDataContext();
+            context.Engine.Scalar<int>("select pg_backend_pid()").Should().Be(Environment.ProcessId);
+            context.Engine.Execute("create extension if not exists vector");
+            // The tokens are fixed, test-owned SQL fixtures, independent of the binder.
+            context.Engine.Execute($"""
+                create table standalone_vector_arrays (id integer primary key, items {family}[]);
+                insert into standalone_vector_arrays values
+                    (1, array['{first}'::{family}, '{second}'::{family}]),
+                    (2, array['{second}'::{family}, '{first}'::{family}]),
+                    (3, array['{first}'::{family}]),
+                    (4, array[]::{family}[]);
+                """);
+
+            context.From<VectorArrayItem<T>>().Where(x => x.Items == captured)
+                .Select(x => x.Id).ToList().Should().Equal(1);
+
+            var arrayOid = context.Engine.GetTypeInfo(family).ArrayOid;
+            arrayOid.Should().NotBe(0u);
+            var bind = context.Executor.GetType().GetMethod("ConvertParameterValue",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var parameter = (global::PgInline.PgParameter)bind.Invoke(context.Executor, [captured])!;
+            parameter.TypeOid.Should().Be(arrayOid, $"the production binder must send typed {family}[]");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [SqlTable("standalone_vector_arrays")]
+    private sealed class VectorArrayItem<T>
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("items")]
+        public T[] Items { get; set; } = [];
+    }
+
+    [Fact]
     public void StandaloneProvider_ShouldMaterializeRangesAndMultiranges()
     {
         var directory = Directory.CreateTempSubdirectory("nextorm-pginline-read-range-");

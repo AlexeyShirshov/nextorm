@@ -419,9 +419,12 @@ internal sealed partial class PgInlinePostgresExecutor
             case PgBit bit:
                 return global::PgInline.PgParameter.FromText(global::PgInline.PgType.Unknown, bit.ToString());
             default:
-                return PgInlineSqlTranslator.ToPgParameter(value);
+                return BindParameter(value);
         }
     }
+
+    internal global::PgInline.PgParameter BindParameter(object? value)
+        => PgInlineSqlTranslator.ToPgParameter(value, _resolveParameterType);
 
     private global::PgInline.PgParameter VectorParameter(string typeName, string text)
     {
