@@ -93,7 +93,7 @@ public sealed class UnifiedPlanContractTests
     }
 
     [Fact]
-    public void HitCounters_NeedsParamRefresh_BinderCompilesOnceOnFirstHit()
+    public void HitCounters_NeedsParamRefresh_BinderCompilesOnceAtPublication()
     {
         using var ctx = new BinderTestContext();
         _ = ctx.From<SimpleEntity>();
@@ -118,8 +118,10 @@ public sealed class UnifiedPlanContractTests
             CapturedCommand(ctx, holder3), false, true, CancellationToken.None);
         var binderAfterHit2 = plan.ParamBinder;
 
-        binderAfterMiss.Should().BeNull("a cold miss never compiles readers");
-        binderAfterHit1.Should().NotBeNull("the first NeedsParamRefresh hit compiles the binder once");
+        // #559 B-02: the binder is built once at publication so a published refresh-needing
+        // plan demonstrably binds; a hit never degrades into silent re-preparation.
+        binderAfterMiss.Should().NotBeNull("a published NeedsParamRefresh plan carries its binder from publication");
+        binderAfterHit1.Should().BeSameAs(binderAfterMiss, "the first hit reuses the publication binder (no recompile)");
         binderAfterHit2.Should().BeSameAs(binderAfterHit1, "the second hit reuses the published binder (no recompile)");
         second.Values.Should().Equal([20]);
         third.Values.Should().Equal([30]);

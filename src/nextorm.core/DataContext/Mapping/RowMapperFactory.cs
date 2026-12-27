@@ -244,6 +244,7 @@ internal static class RowMapperFactory
     /// The flag is part of the cache key so a streaming mapper and a buffered mapper of the same shape
     /// never share an entry.
     /// </param>
+    /// <param name="bypassCache">When true, neither reads from nor publishes to the mapper cache (uncached preparation).</param>
     /// <returns>The compiled row mapper.</returns>
     public static Func<IDataRecord, TResult> GetOrBuild<TResult>(
         QueryCommand queryCommand,
@@ -251,11 +252,14 @@ internal static class RowMapperFactory
         Type providerType,
         ILogger? logger,
         Func<SelectExpression, Expression, Expression> mapColumn,
-        bool streaming = false)
+        bool streaming = false,
+        bool bypassCache = false)
     {
         var key = BuildKey(queryCommand, typeof(TResult), sql, providerType, streaming);
         var cache = MapperCache.ForColumns(queryCommand.SelectList, mapColumn.Target as DataContext);
-        if (cache.TryGet(key, out var cached))
+        // #559 B-02 round 8: bypassCache is the uncached (U) preparation state — neither
+        // reads from nor publishes to the mapper cache; the mapper is built locally.
+        if (!bypassCache && cache.TryGet(key, out var cached))
         {
             RowMaterializerCounters.RecordHit(key);
             return (Func<IDataRecord, TResult>)cached;
@@ -263,7 +267,8 @@ internal static class RowMapperFactory
 
         RowMaterializerCounters.RecordBuild(key);
         var map = Build<TResult>(queryCommand, logger, mapColumn, streaming);
-        cache.Add(key, map);
+        if (!bypassCache)
+            cache.Add(key, map);
         return map;
     }
 
@@ -281,6 +286,7 @@ internal static class RowMapperFactory
     /// <param name="logger">The logger used to trace the compiled expression, or <see langword="null"/>.</param>
     /// <param name="mapColumn">The provider's column accessor factory.</param>
     /// <param name="streaming">Whether a streaming LOB projection is mapped.</param>
+    /// <param name="bypassCache">When true, neither reads from nor publishes to the mapper cache (uncached preparation).</param>
     /// <returns>The compiled boxed row mapper.</returns>
     public static Func<IDataRecord, object?> GetOrBuildBoxed(
         QueryCommand queryCommand,
@@ -289,11 +295,12 @@ internal static class RowMapperFactory
         Type providerType,
         ILogger? logger,
         Func<SelectExpression, Expression, Expression> mapColumn,
-        bool streaming = false)
+        bool streaming = false,
+        bool bypassCache = false)
     {
         var key = BuildKey(queryCommand, resultType, sql, providerType, streaming, boxed: true);
         var cache = MapperCache.ForColumns(queryCommand.SelectList, mapColumn.Target as DataContext);
-        if (cache.TryGet(key, out var cached))
+        if (!bypassCache && cache.TryGet(key, out var cached))
         {
             RowMaterializerCounters.RecordHit(key);
             return (Func<IDataRecord, object?>)cached;
@@ -301,7 +308,8 @@ internal static class RowMapperFactory
 
         RowMaterializerCounters.RecordBuild(key);
         var map = BuildBoxed(queryCommand, resultType, logger, mapColumn, streaming);
-        cache.Add(key, map);
+        if (!bypassCache)
+            cache.Add(key, map);
         return map;
     }
 
@@ -317,19 +325,21 @@ internal static class RowMapperFactory
     /// <param name="selectList">The returned columns, in result-set order.</param>
     /// <param name="oneColumn">Whether the projection is a single scalar column.</param>
     /// <param name="mapColumn">The provider's column accessor factory.</param>
+    /// <param name="bypassCache">When true, neither reads from nor publishes to the mapper cache (uncached preparation).</param>
     /// <returns>The compiled row mapper.</returns>
     public static Func<IDataRecord, TResult> GetOrBuild<TResult>(
         string sql,
         Type providerType,
         SelectExpression[] selectList,
         bool oneColumn,
-        Func<SelectExpression, Expression, Expression> mapColumn)
+        Func<SelectExpression, Expression, Expression> mapColumn,
+        bool bypassCache = false)
     {
         var context = mapColumn.Target as DataContext;
         var key = new MapperCacheKey(providerType, typeof(TResult), sql, MapperColumnShape.Create(selectList), oneColumn, Streaming: false,
             Dialect: PlanDialectIdentity.For(context), Mapping: PlanMappingIdentity.For(context));
         var cache = MapperCache.ForColumns(selectList, context);
-        if (cache.TryGet(key, out var cached))
+        if (!bypassCache && cache.TryGet(key, out var cached))
         {
             RowMaterializerCounters.RecordHit(key);
             return (Func<IDataRecord, TResult>)cached;
@@ -337,7 +347,8 @@ internal static class RowMapperFactory
 
         RowMaterializerCounters.RecordBuild(key);
         var map = Build<TResult>(selectList, oneColumn, null, mapColumn, streaming: false);
-        cache.Add(key, map);
+        if (!bypassCache)
+            cache.Add(key, map);
         return map;
     }
 

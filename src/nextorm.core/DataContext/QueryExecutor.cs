@@ -285,7 +285,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         CheckPreparedRawSql(compiledQuery);
         compiledQuery.StaticAccess.Demand(_context, compiledQuery.AccessRequirements);
         DemandAccess(compiledQuery.AccessRequirements, accessGrant ?? compiledQuery.InvocationGrant);
-        var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
+        var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources,
+            compiledQuery.RouteAsWrite ? CommandKind.Write : CommandKind.Read);
         connectionManager.EnsureConnectionOpen();
         var conn = ExecutionConnection(connectionManager);
 
@@ -309,7 +310,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         CheckPreparedRawSql(compiledQuery);
         compiledQuery.StaticAccess.Demand(_context, compiledQuery.AccessRequirements);
         DemandAccess(compiledQuery.AccessRequirements, accessGrant ?? compiledQuery.InvocationGrant);
-        var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
+        var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources,
+            compiledQuery.RouteAsWrite ? CommandKind.Write : CommandKind.Read);
         await connectionManager.EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
         var conn = ExecutionConnection(connectionManager);
 
@@ -661,6 +663,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     public object? ExecuteScalar(string sql, IReadOnlyList<Parameter> parameters, MappingVariant variant = default, Type? entityType = null, IReadOnlyList<Type>? sources = null)
     {
         CheckDisposed();
+        QueryIrDiagnostics.OnExecutionStarted();
         using var cmd = CreateMutationCommand(sql, parameters, variant, entityType, sources);
         var result = RunScalar(cmd);
         return result is DBNull ? null : result;
@@ -677,6 +680,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     public async Task<object?> ExecuteScalarAsync(string sql, IReadOnlyList<Parameter> parameters, CancellationToken cancellationToken, MappingVariant variant = default, Type? entityType = null, IReadOnlyList<Type>? sources = null)
     {
         CheckDisposed();
+        QueryIrDiagnostics.OnExecutionStarted();
         using var cmd = CreateMutationCommand(sql, parameters, variant, entityType, sources);
         var result = await RunScalarAsync(cmd, cancellationToken).ConfigureAwait(false);
         return result is DBNull ? null : result;

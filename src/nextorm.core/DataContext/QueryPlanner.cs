@@ -403,7 +403,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             // capture handle, validated before any value is read. Capture slots allocate no
             // generated names, so a hit (including a zero-slot one) leaves the provider cursor
             // untouched. Any failure rejects the hit (the caller renders the step itself).
-            if (template.TryBind(currentAnalysis.Captures, currentAnalysis.Handles, prefix) is not { } parameters)
+            var hitLayout = QueryPlan.GetLayout(currentAnalysis, source);
+            if (template.TryBind(currentAnalysis.Captures, currentAnalysis.Handles, prefix, hitLayout.Values, hitLayout.HasValue) is not { } parameters)
             {
                 return null;
             }
@@ -416,9 +417,12 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         var capture = new SqlParameterTemplateCapture();
         var (_, sql, bindings, _) = RenderSource(source, provider, null, parameterNamePrefix: prefix, capture: capture);
         var missAnalysis = source.EnsureAnalysis();
+        var missLayout = QueryPlan.GetLayout(missAnalysis, source);
+        var missOccurrenceMap = InvocationSlotBinder.BuildOccurrenceMap(
+            missAnalysis.Captures, missAnalysis.Handles, bindings, missLayout.Groups, missLayout.Values, missLayout.HasValue, source);
         if (missAnalysis.Shape is { } missShape && key.Step.PackedShape is { } missPacked && missShape.Matches(missPacked)
             && capture.Finalize(sql, bindings) is { } occurrences
-            && BatchTemplateCache.Template.TryCreate(occurrences, bindings, missAnalysis.Captures, prefix, position) is { } candidate)
+            && BatchTemplateCache.Template.TryCreate(occurrences, bindings, missAnalysis.Captures, prefix, position, missOccurrenceMap) is { } candidate)
         {
             BatchTemplateCache.Set(key, candidate);
         }
@@ -1107,11 +1111,11 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     /// Resolves the row mapper for one preparation. Kept as a direct call (not a delegate parameter) so a
     /// warm execution path allocates nothing for the choice between the typed and boxed mapper.
     /// </summary>
-    private Func<IDataRecord, TRow> BuildMap<TRow>(QueryCommand queryCommand, string? sql, bool streaming, bool boxed, Type? boxedResultType)
+    private Func<IDataRecord, TRow> BuildMap<TRow>(QueryCommand queryCommand, string? sql, bool streaming, bool boxed, Type? boxedResultType, bool useMapperCache = true)
     {
         var inner = boxed
-            ? (Func<IDataRecord, TRow>)(object)RowMapperFactory.GetOrBuildBoxed(queryCommand, boxedResultType!, sql, _contextType, _logger, _mapColumn, streaming)
-            : GetMapCached<TRow>(queryCommand, sql, streaming);
+            ? (Func<IDataRecord, TRow>)(object)RowMapperFactory.GetOrBuildBoxed(queryCommand, boxedResultType!, sql, _contextType, _logger, _mapColumn, streaming, bypassCache: !useMapperCache)
+            : GetMapCached<TRow>(queryCommand, sql, streaming, useMapperCache);
         // #558 observability: every delegate the planner publishes is wrapped (memoized per inner
         // delegate, so hit identity is preserved) so a read can be bound to this delegate being
         // invoked per row (RowMaterializerCounters.Invocations), which is what distinguishes
@@ -1126,11 +1130,11 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     private static readonly System.Reflection.MethodInfo CharGetValueMI =
         typeof(System.Data.IDataRecord).GetMethod(nameof(System.Data.IDataRecord.GetValue))!;
 
-    private Func<IDataRecord, TRow>? BuildScalarMap<TRow>(QueryCommand queryCommand, string? sql, bool boxed, Type? boxedResultType, bool allowCharFallback)
+    private Func<IDataRecord, TRow>? BuildScalarMap<TRow>(QueryCommand queryCommand, string? sql, bool boxed, Type? boxedResultType, bool allowCharFallback, bool useMapperCache = true)
     {
         try
         {
-            return BuildMap<TRow>(queryCommand, sql, false, boxed, boxedResultType);
+            return BuildMap<TRow>(queryCommand, sql, false, boxed, boxedResultType, useMapperCache);
         }
         catch (NotSupportedException) when (allowCharFallback && IsCharScalar<TRow>(boxed, boxedResultType)
             && queryCommand.OneColumn && queryCommand.SelectList is { Length: 1 } selectList)
@@ -1141,8 +1145,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             // at preparation exactly as before.
             var inner = boxed
                 ? (Func<IDataRecord, TRow>)(object)RowMapperFactory.GetOrBuildBoxed(
-                    queryCommand, boxedResultType!, sql, _contextType, _logger, BuildCharColumnExpression, streaming: false)
-                : RowMapperFactory.GetOrBuild<TRow>(sql ?? string.Empty, _contextType, selectList, oneColumn: true, BuildCharColumnExpression);
+                    queryCommand, boxedResultType!, sql, _contextType, _logger, BuildCharColumnExpression, streaming: false, bypassCache: !useMapperCache)
+                : RowMapperFactory.GetOrBuild<TRow>(sql ?? string.Empty, _contextType, selectList, oneColumn: true, BuildCharColumnExpression, bypassCache: !useMapperCache);
             return RowMaterializerCounters.WrapCounted(inner);
         }
         catch (NotSupportedException)
@@ -1266,7 +1270,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         ref readonly var ir = ref analysis.Roots;
 
         // CTE preparation establishes the declaration order that is actually rendered.
-        var usesRawSql = queryCommand.ContainsRawSql(includeUnmappedSqlSources: true);
+        // #559 B-02: engine-rendered identity SQL travels the canonical plan route without
+        // the user raw-SQL gate; caller-supplied overrides keep it.
+        var usesRawSql = !queryCommand.IsEngineRenderedSql
+            && queryCommand.ContainsRawSql(includeUnmappedSqlSources: true);
 
         // Access requirements are collected only when a plan is actually built (or for a deferred
         // bulk CTE, which must be authorized before its source is enumerated). A cache hit reuses
@@ -1319,13 +1326,19 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         List<Parameter>? renderedParameters = null;
         RenderedSqlPlanShape? renderedShape = null;
         object?[]? boundValues = null;
+        var layoutConflict = false;
         {
             if (queryCommand.Cache && storeInCache)
             {
                 // A runtime SQL argument can change the statement or require validation even when the
                 // expression tree is unchanged. Render once to get the exact SQL and binding layout;
                 // cache the resulting plan without putting invocation parameters into its key or factory.
-                if (ext is null && queryCommand.HasUnkeyedSqlShape)
+                // #559 B-02 round 7: a repeated slot from distinct receivers groups by
+                // NORMALIZED values at render (converter-aware de-duplication the raw
+                // stamp cannot reproduce pre-render), so render first and key this
+                // variant by its actual rendered layout (SQL text + parameter names).
+                var needsRenderedLayout = QueryPlan.HasRepeatedSlotDistinctReceivers(analysis);
+                if (ext is null && (queryCommand.HasUnkeyedSqlShape || needsRenderedLayout))
                 {
                     var (sql, parameters, capture) = MakeSelectInternal(in ir);
                     renderedParameters = parameters;
@@ -1336,6 +1349,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
                 var planSql = renderedShape?.Factory.CommandText ?? ext?.ManualSql;
                 queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape, metrics, analysis);
+                if (needsRenderedLayout)
+                    queryPlan.IsRenderedLayoutVariant = true;
                 if (!queryPlan.HasPreparedKey)
                 {
                     // An unrepresentable prepared shape (an opaque extension the renderer rejects) has no
@@ -1350,7 +1365,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                     // and streaming-requested cells (shareability decided in the bucket), the
                     // candidate-hash probe serves raw-SQL and rendered-shape cells whose plan
                     // identity is not the bare fingerprint.
-                    var fingerprintProbe = ext is null && renderedShape is null && analysis.Shape is not null;
+                    // #559 B-02 round 10: rendered-shape variants share the fingerprint
+                    // bucket with their fingerprint-path twins (unified addressing);
+                    // CanShareProgram/Find discriminate by stamp + shape within it.
+                    var fingerprintProbe = ext is null && analysis.Shape is not null;
                     var cacheHit = QueryPlanStore.Search(
                         _contextType, queryCommand, analysis.Shape, queryPlan, fingerprintProbe, out planCache, out var storedPlan);
                     if (planCache is DbPreparedQueryCommand<TRow> existing
@@ -1379,17 +1397,35 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                     boundValues = new object?[renderedParameters.Count];
                     CopyInvocationValues(renderedParameters, boundValues);
                 }
+                else if (!hit.HasPreparedCaptures)
+                {
+                    // #559 B-02 round 11: a rendered-shape hit whose candidate did not
+                    // render (fingerprint path) has no stored binder to read — bind from
+                    // this invocation's own render instead of falling through to a
+                    // duplicate publication of the same canonical variant.
+                    var (_, renderedParams2, _) = MakeSelectInternal(in ir);
+                    boundValues = new object?[renderedParams2.Count];
+                    CopyInvocationValues(renderedParams2, boundValues);
+                }
                 else
                 {
-                    boundValues = ReadInvocationValues(queryCommand, analysis, hit);
+                    (boundValues, layoutConflict) = ReadInvocationValues(queryCommand, analysis, hit);
                 }
 
                 if (boundValues is null)
                 {
-                    // The rendered parameter layout disagrees with this candidate. Build an execution-
-                    // local command rather than using stale values or replacing the published plan.
+                    // The rendered parameter layout disagrees with this candidate. A layout
+                    // conflict (distinct sources merged into one published placeholder now
+                    // read different values) continues as a miss for this invocation's
+                    // actual layout below WITHOUT clearing the call-local publish policy
+                    // (#559 B-02): the miss branch re-renders the current layout and
+                    // attempts canonical publication; when the store already holds a
+                    // different layout under this key, its winner check keeps this
+                    // invocation execution-local instead of replacing the plan. A binderless
+                    // candidate (seam-detached binder) keeps the execution-local rule.
                     planCache = null;
-                    storeInCache = false;
+                    if (!layoutConflict)
+                        storeInCache = false;
                 }
             }
         }
@@ -1452,15 +1488,19 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             // example a refused TimeOnly) keeps the map-less path: the scalar branch then owns
             // the conversion/refusal exactly as before this change. Char scalar shapes are the
             // exception handled inside BuildScalarMap (program-built), #558 corrective.
+            // #559 B-02 round 8: the publish policy is decided before the mapper is built
+            // so an uncached (U) preparation neither looks up nor publishes the mapper
+            // artifact; it builds locally and still binds/executes/issues identically.
+            var publish = storeInCache && queryCommand.Cache;
             Func<IDataRecord, TRow>? map = streamingRows
-                ? BuildMap<TRow>(queryCommand, sql, true, boxed, boxedResultType)
+                ? BuildMap<TRow>(queryCommand, sql, true, boxed, boxedResultType, useMapperCache: publish)
                 : queryCommand.DocumentMode || sequentialAccess
                     ? null
                     : BuildScalarMap<TRow>(queryCommand, sql, boxed, boxedResultType,
                         allowCharFallback: queryCommand.SingleRow
-                            || (!terminalOwnsPreparation && !createEnumerator && !streamingRowsRequested));
+                            || (!terminalOwnsPreparation && !createEnumerator && !streamingRowsRequested),
+                        useMapperCache: publish);
 
-            var publish = storeInCache && queryCommand.Cache;
             var convertedProjection = publish && queryCommand.SelectList is { } columns
                 && Array.Exists(columns, static column => column.Converter is not null);
             var useInvocationMapper = publish && (convertedProjection || _context is DataContext { UsesContextBoundColumnMapping: true });
@@ -1514,6 +1554,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             {
                 RequiresInvocationMapper = invocationMapper is not null,
                 MappingVariant = queryCommand.MappingVariant,
+                RouteAsWrite = queryCommand.RouteAsWrite,
                 RouteEntityType = queryCommand.RouteEntityType,
                 RouteSources = CommandRouteSources.Collect(queryCommand),
                 ParameterLimitDialect = _dialect(),
@@ -1570,7 +1611,28 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 // A shape-stable inline membership array has no capture slot but still needs the binder
                 // to rebuild its own provider array on every hit.
                 if (ext is null && needsParamRefresh && renderedShape is null)
-                    compiledQuery.SetPreparedCaptures(preparedCaptures, @params);
+                {
+                    // #559 B-02 round 5: hand the binder the preparation's actual
+                    // occurrence → parameter map (renderer de-duplication grouping),
+                    // computed from the same single layout assignment as the plan stamp.
+                    var layout = QueryPlan.GetLayout(analysis, queryCommand);
+                    var occurrenceMap = InvocationSlotBinder.BuildOccurrenceMap(
+                        preparedCaptures, analysis.Handles, @params!, layout.Groups, layout.Values, layout.HasValue, queryCommand);
+                    compiledQuery.SetPreparedCaptures(preparedCaptures, @params, occurrenceMap);
+                }
+
+                // #559 B-02: a refresh-needing plan is published only when its slot binder
+                // demonstrably builds. Descriptor provability alone (AreProvable above) does
+                // not guarantee binder creation; publishing a binderless plan would silently
+                // degrade every later hit into execution-local re-preparation. An unbindable
+                // preparation keeps its own values on this invocation, exactly like the
+                // !binderProvable return above.
+                if (ext is null && needsParamRefresh && renderedShape is null && !compiledQuery.EnsureParamBinder())
+                {
+                    return Complete(
+                        BoundQueryInvocation<TRow>.Create(compiledQuery, boundValues, invocationMapper),
+                        QueryPreparationOutcome.Miss);
+                }
 
                 var (storedKey, holder) = QueryPlanStore.Set(_contextType, cacheVersion, compiledQuery, out var published);
                 if (published)
@@ -1655,8 +1717,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     }
 
     // The statement's placeholder order is authoritative. A count or binding mismatch rejects this
-    // candidate for the current invocation without changing the plan.
-    private object?[]? ReadInvocationValues<TResult>(
+    // candidate for the current invocation without changing the plan. The layout-conflict flag
+    // distinguishes a genuinely different current layout (miss for the current layout) from a
+    // binderless candidate (execution-local rule at the caller).
+    private (object?[]? Values, bool LayoutConflict) ReadInvocationValues<TResult>(
         QueryCommand queryCommand,
         QueryAnalysis analysis,
         DbPreparedQueryCommand<TResult> compiledQuery)
@@ -1673,19 +1737,45 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             // capture slot so a value-list group binds from this call's captures instead of
             // evaluating the collection expression a second time. Ambiguous slots (one key
             // from several sites) are skipped and keep the evaluation path.
-            if (preparedBinder!.TryBind(analysis.Handles, values, queryCommand,
-                    EvaluatedPartitions(queryCommand), EvaluatedLookups(queryCommand)))
+            // #559 B-02 round 5: the layout computed for identity (memoized on the
+            // analysis) carries the slot values it already read for grouping; the binder
+            // reuses them instead of evaluating the same getters a second time.
+            var layout = QueryPlan.GetLayout(analysis, queryCommand);
+            var outcome = preparedBinder!.TryBind(analysis.Handles, values, queryCommand,
+                    EvaluatedPartitions(queryCommand), EvaluatedLookups(queryCommand),
+                    layout.HasValue.Length == analysis.Captures.Length ? layout.Values : null,
+                    layout.HasValue.Length == analysis.Captures.Length ? layout.HasValue : null);
+            if (outcome == BindOutcome.Bound)
             {
                 Interlocked.Increment(ref _preparedSlotBinds);
-                return values;
+                return (values, false);
             }
 
             Interlocked.Increment(ref _preparedSlotRejects);
+
+            if (outcome == BindOutcome.LayoutConflict)
+            {
+                // #559 B-02: this invocation's layout genuinely differs from the published
+                // plan (merged slot reads different values per source). Continue as a miss
+                // for the current layout below; the miss branch attempts canonical
+                // publication and the store's winner check keeps a colliding cell local.
+                return (null, true);
+            }
+
+            // #559 B-02: any other reject on a verified hit is a plan/binding inconsistency,
+            // not a cue to silently re-prepare the same invocation. Publication guarantees
+            // the binder exists (see the publish gate); surface the mismatch contractually
+            // instead of hiding it behind an execution-local second preparation.
+            throw new InvalidOperationException(
+                "The published query plan's parameter binder rejected the current invocation: " +
+                "its capture slots do not match the plan layout. Refusing to re-prepare silently (#559 B-02).");
         }
 
-        // No binder, or the live probe could not satisfy it: this invocation must not reuse the plan
-        // with values it cannot prove. The caller builds an execution-local command instead.
-        return null;
+        // No binder: reachable only when the binder was detached after publication (test seam).
+        // Production publication refuses binderless refresh-needing plans, so this invocation
+        // must not reuse the plan with values it cannot prove; the caller builds an
+        // execution-local command instead.
+        return (null, false);
     }
 
     // The value-list partitions this call's shape evaluation already produced, keyed by the
@@ -1853,8 +1943,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             return null;
     }
 
-    private Func<IDataRecord, TResult> GetMapCached<TResult>(QueryCommand queryCommand, string? sql, bool streaming)
+    private Func<IDataRecord, TResult> GetMapCached<TResult>(QueryCommand queryCommand, string? sql, bool streaming, bool useMapperCache = true)
     {
-        return RowMapperFactory.GetOrBuild<TResult>(queryCommand, sql, _contextType, _logger, _mapColumn, streaming);
+        return RowMapperFactory.GetOrBuild<TResult>(queryCommand, sql, _contextType, _logger, _mapColumn, streaming, bypassCache: !useMapperCache);
     }
 }

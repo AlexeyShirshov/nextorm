@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 namespace NextORM.Core;
 
 /// <summary>
@@ -63,12 +64,18 @@ public sealed class FromExpressionPlanEqualityComparer : IEqualityComparer<FromE
         // would treat two bindings of the same source as equal and share a plan.
         if (!BindingEquals(x.SourceBinding, y.SourceBinding)) return false;
 
-        // A raw fragment has no structural identity here (its SQL and parameters are opaque to the
-        // comparer): two raw sources are the same source only when they are the same instance. Without
-        // this branch the fallback below compared the two null subqueries and treated every raw source as
-        // equal, letting unrelated FromSql queries share a cached plan.
+        // #559 B-03 round 5/7: a raw fragment is one structural description — SQL text plus the
+        // parameter descriptors (public property names/types of the parameters object, in render
+        // order). Values are read from the executing command's own bag by the binder's raw-source
+        // source plans, so equivalent descriptions are the same source regardless of instance.
         if (x.RawSqlSource is not null || y.RawSqlSource is not null)
-            return ReferenceEquals(x.RawSqlSource?.PlanIdentity, y.RawSqlSource?.PlanIdentity);
+        {
+            if (x.RawSqlSource is null || y.RawSqlSource is null)
+                return false;
+            if (!string.Equals(x.RawSqlSource.Sql, y.RawSqlSource.Sql, StringComparison.Ordinal))
+                return false;
+            return RawDescriptorsEqual(x.RawSqlSource, y.RawSqlSource);
+        }
 
         // An opaque derived fragment is identified by reference only: its render delegate is not
         // comparable and the fragment never enters a keyed command's source identity.
@@ -355,13 +362,41 @@ public sealed class FromExpressionPlanEqualityComparer : IEqualityComparer<FromE
             hash.Add(binding.AvailableColumns[i], StringComparer.OrdinalIgnoreCase);
     }
 
+    // Parameter descriptors of a raw source, in the exact enumeration the renderer binds
+    // (#559 B-03 round 7): public instance property names and declared types, never values.
+    private static bool RawDescriptorsEqual(RawSqlSourceExpression x, RawSqlSourceExpression y)
+    {
+        var xp = x.Parameters?.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public);
+        var yp = y.Parameters?.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public);
+        var xc = xp?.Length ?? 0;
+        if (xc != (yp?.Length ?? 0))
+            return false;
+        for (var i = 0; i < xc; i++)
+        {
+            if (!string.Equals(xp![i].Name, yp![i].Name, StringComparison.Ordinal)
+                || xp[i].PropertyType != yp[i].PropertyType)
+                return false;
+        }
+        return true;
+    }
+
     private int GetBaseHash(FromExpression obj)
     {
-        // A raw fragment is identified by reference (see Equals) and carries its own binding identity.
+        // A raw fragment hashes its SQL text and parameter descriptors (see Equals), and
+        // carries its own binding identity (#559 B-03 round 5/7).
         if (obj.RawSqlSource is not null)
         {
             var rawHash = new System.HashCode();
-            rawHash.Add(obj.RawSqlSource.PlanIdentity);
+            rawHash.Add(obj.RawSqlSource.Sql, StringComparer.Ordinal);
+            if (obj.RawSqlSource.Parameters is not null)
+            {
+                foreach (var prop in obj.RawSqlSource.Parameters.GetType()
+                             .GetProperties(BindingFlags.Instance | BindingFlags.Public))
+                {
+                    rawHash.Add(prop.Name, StringComparer.Ordinal);
+                    rawHash.Add(prop.PropertyType);
+                }
+            }
             AddBindingHash(ref rawHash, obj.SourceBinding);
             return rawHash.ToHashCode();
         }

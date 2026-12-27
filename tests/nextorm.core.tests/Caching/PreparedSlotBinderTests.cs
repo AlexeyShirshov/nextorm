@@ -1112,4 +1112,49 @@ public class PreparedSlotBinderTests
         analysis.Captures.Length.Should().Be(1, "the whole collection is one capture slot");
         analysis.Captures[0].ValueType.Should().Be(typeof(int[]));
     }
+
+    // #559 B-02 B02-BINDER-REJECT: a true planner hit whose published binder rejects the
+    // invocation (here: a binder built for a two-capture shape installed on a one-capture
+    // plan, so handle counts disagree) surfaces contractually — no silent execution-local
+    // re-preparation. Public fluent constructions reach hit-bind or a new-variant miss
+    // instead (see Sqlite559ContractTests); this cell pins the reject mechanics at the
+    // planner boundary. The tampered binder is an internal inconsistency, not a correct
+    // user input: on the pre-B-02 route the same state silently re-prepared.
+    [Fact]
+    public void BinderRejectOnHit_ThrowsWithoutRepreparation()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        static Expression<Func<BinderEntity, bool>> TwoCaptureCondition(CountingHolder lo, CountingHolder hi)
+            => x => x.Id > lo.Value && x.Id < hi.Value;
+
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, CapturedCondition(new CountingHolder { Value = 1 })), false, true, CancellationToken.None);
+        var plan1 = BoundQueryInvocation<int>.GetPlan(first)!;
+        plan1.ParamBinder.Should().NotBeNull("publication builds the binder (#559 B-02)");
+
+        var two = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, TwoCaptureCondition(new CountingHolder { Value = 1 }, new CountingHolder { Value = 9 })),
+            false, true, CancellationToken.None);
+        var plan2 = BoundQueryInvocation<int>.GetPlan(two)!;
+        plan2.ParamBinder.Should().NotBeNull("the two-capture plan publishes its binder");
+
+        plan1.SetParamBinder(plan2.ParamBinder);
+
+        QueryPlanner.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
+        var builds0 = RowMaterializerCounters.Builds + RowMaterializerCounters.Rebuilds;
+
+        FluentActions.Invoking(() => ctx.GetPreparedQueryCommand(
+                CapturedCommand(ctx, CapturedCondition(new CountingHolder { Value = 2 })), false, true, CancellationToken.None))
+            .Should().Throw<InvalidOperationException>(
+                "a binder reject on a verified hit is contractual, not a silent re-preparation cue");
+
+        QueryPlanner.PreparedSlotRejects.Should().Be(1, "the reject is counted exactly once");
+        InvocationSlotBinder.BindRejected.Should().Be(1);
+        (RowMaterializerCounters.Builds + RowMaterializerCounters.Rebuilds - builds0)
+            .Should().Be(0, "no second preparation pass runs after the reject");
+    }
 }

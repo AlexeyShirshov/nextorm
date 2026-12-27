@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -724,10 +725,26 @@ public partial class QueryCommand
             if (!WriteEntityBinding(writer, from.SourceBinding))
                 return false;
 
-            // Raw fragments are opaque to the comparer: identity is the plan identity object only.
+            // #559 B-03 round 5/7: a raw fragment is one structural description — SQL text
+            // plus the parameter descriptors (public property names/types of the parameters
+            // object, in render order), never values and never the source instance. The
+            // binder re-reads each parameter from the executing command's own bag via
+            // ParameterSource.ForRawSourceParameter, so equivalent descriptions share one
+            // canonical cell while current values still come from the current call.
             if (from.RawSqlSource is not null)
             {
-                writer.AddReference(from.RawSqlSource.PlanIdentity);
+                var raw = from.RawSqlSource;
+                writer.AddInt(1);
+                writer.AddText(raw.Sql);
+                if (raw.Parameters is not null)
+                {
+                    foreach (var prop in raw.Parameters.GetType()
+                                 .GetProperties(BindingFlags.Instance | BindingFlags.Public))
+                    {
+                        writer.AddText(prop.Name);
+                        writer.AddType(prop.PropertyType);
+                    }
+                }
                 return true;
             }
 

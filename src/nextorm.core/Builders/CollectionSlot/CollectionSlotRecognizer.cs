@@ -232,7 +232,9 @@ internal static class CollectionSlotRecognizer
         {
             // Only an expression that carries a *declared navigation* can be a malformed slot; anything else
             // (a scalar array column, a collection-valued SQL function) is an ordinary projected value.
-            if (TryGetRootedNavigation(expression, root) is { } navigation && RelationshipKindOf(dataProvider, parentType, navigation) is not null && TryGetCollectionElement(expression.Type, out _))
+            if (TryGetCollectionElement(expression.Type, out _)
+                && TryGetRootedNavigation(expression, root) is { } navigation
+                && RelationshipKindOf(dataProvider, parentType, navigation) is not null)
             {
                 throw new NotSupportedException(
                     $"The collection projection slot '{Describe(member)}' is expressed as '{expression}', which is not a " +

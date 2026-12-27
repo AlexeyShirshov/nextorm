@@ -164,6 +164,19 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     internal MappingVariant MappingVariant { get; set; } = MappingVariant.Default;
 
     /// <summary>
+    /// #559 B-02: the statement text is engine-rendered (mutation identity read), not
+    /// caller-supplied raw SQL. The planner prepares it as a canonical plan cell without
+    /// the user raw-SQL gate: <c>DisallowRawSql</c> contexts keep working identity inserts.
+    /// </summary>
+    internal bool IsEngineRenderedSql { get; set; }
+
+    /// <summary>
+    /// #559 B-02: execution of this command must resolve the write connection manager
+    /// (identity reads are session-bound to the insert that produced them).
+    /// </summary>
+    internal bool RouteAsWrite { get; set; }
+
+    /// <summary>
     /// The entity type the command is routed by. Projected and scalar commands have no
     /// <see cref="EntityType"/>, so the builder records the entity it was built from here and the
     /// planner resolves the routing rule from it.
@@ -470,6 +483,8 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         _filterScope = source._filterScope;
         MappingVariant = source.MappingVariant;
         RouteEntityType = source.RouteEntityType;
+        IsEngineRenderedSql = source.IsEngineRenderedSql;
+        RouteAsWrite = source.RouteAsWrite;
         // Own a private array, exactly like the definition constructor: preparation writes the prepared
         // copy back into the array (PrepareJoin), so sharing it would let one command's preparation
         // rewrite a source's or sibling's joins. The cache clone deep-clones instead.

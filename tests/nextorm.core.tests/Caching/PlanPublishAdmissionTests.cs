@@ -141,29 +141,38 @@ public sealed class PlanPublishAdmissionTests
     }
 
     [Fact]
-    public void ExcPost_UnprovableBinder_Lookup1Publish0_PositiveControlPublishes()
+    public void ExcPost_OriginResolvedBinder_Lookup1Publish1_PositiveControlPublishes()
     {
         using var ctx = CreateSqlite();
         var token = TestContext.Current.CancellationToken;
         ctx.PurgeQueryCache();
 
-        // Two distinct captures with the same leaf name "Age": the slot binder matches slots to
-        // parameters by leaf name, so the plan is unprovable and must return without Set.
+        // Two distinct captures with the same leaf name "Age". #559 B-02 corrective: slots
+        // resolve by origin occurrence (canonical capture order against canonical
+        // parameter order) when both descriptors carry slot identity, so the plan is
+        // provable, publishes once, and the hit binds each occurrence's current value.
         var a = new AgeHolder { Age = 20 };
         var b = new AgeHolder { Age = 40 };
-        var command = (QueryCommand<int>)ctx.From<ProbeEntity>()
-            .Where(x => x.Age > a.Age && x.Age < b.Age).Select(x => x.Id);
+        QueryCommand<int> Build(AgeHolder lo, AgeHolder hi) => (QueryCommand<int>)ctx.From<ProbeEntity>()
+            .Where(x => x.Age > lo.Age && x.Age < hi.Age).Select(x => x.Id);
+        var command = Build(a, b);
         var control = NormalCommand(ctx, 3);
         var events = Capture(out var scope);
+        BoundQueryInvocation<int> second;
         using (scope)
         {
             _ = ctx.GetPreparedQueryCommand(command, false, true, token);
             _ = ctx.GetPreparedQueryCommand(control, false, true, token);
+            second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+                Build(new AgeHolder { Age = 25 }, new AgeHolder { Age = 45 }), false, true, token);
         }
 
         LookupCount(events, command).Should().Be(1, "the miss lookup happened before the provability gate");
-        PublishCount(events, command).Should().Be(0, "an unprovable binder returns without Set");
+        PublishCount(events, command).Should().Be(1,
+            "origin-resolved same-name slots publish exactly once (#559 B-02)");
         PublishCount(events, control).Should().Be(1, "positive control: an ordinary miss publishes in the same batch");
+        second.Values.Should().Equal([25, 45],
+            "the hit binds each occurrence's current value into its own slot");
         Observed($"excpost-unprovable lookup={LookupCount(events, command)} publish={PublishCount(events, command)} controlPublish={PublishCount(events, control)}");
     }
 

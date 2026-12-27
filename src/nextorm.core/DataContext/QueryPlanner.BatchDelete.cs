@@ -42,7 +42,8 @@ internal sealed partial class QueryPlanner
         {
             // Bind from the prepared analysis slots only. Capture parameters allocate
             // no generated names, so a hit leaves the provider cursor untouched.
-            if (template.TryBind(description.Analysis.Captures, description.Analysis.Handles, prefix) is not { } parameters)
+            var hitLayout = QueryPlan.GetLayout(description.Analysis, description.Source);
+            if (template.TryBind(description.Analysis.Captures, description.Analysis.Handles, prefix, hitLayout.Values, hitLayout.HasValue) is not { } parameters)
             {
                 return null;
             }
@@ -58,8 +59,11 @@ internal sealed partial class QueryPlanner
         var (sql, parametersOnMiss) = SqlMutationBuilder.MakeDelete(dialect, quoteIdentifiers, naming, command, whereSql, bindings,
             keywordCase, provider, MutationRenderKind.Batch, lowering, metadataProvider: _metadataProvider, capture: capture);
         // Captured comparisons can share a slot, but each must emit a placeholder.
+        var missLayout = QueryPlan.GetLayout(description.Analysis, description.Source);
+        var missOccurrenceMap = InvocationSlotBinder.BuildOccurrenceMap(
+            description.Analysis.Captures, description.Analysis.Handles, parametersOnMiss, missLayout.Groups, missLayout.Values, missLayout.HasValue, description.Source);
         if (capture.Finalize(sql, parametersOnMiss) is { } occurrences && occurrences.OccurrenceCount == description.Occurrences
-            && BatchTemplateCache.Template.TryCreate(occurrences, parametersOnMiss, description.Analysis.Captures, prefix, position) is { } candidate)
+            && BatchTemplateCache.Template.TryCreate(occurrences, parametersOnMiss, description.Analysis.Captures, prefix, position, missOccurrenceMap) is { } candidate)
         {
             BatchTemplateCache.Set(key, candidate);
         }
@@ -71,7 +75,7 @@ internal sealed partial class QueryPlanner
     // stream): entity and route types, mapping variant, result type, source,
     // projection and the WHERE roots with their capture slots. The context-type
     // partition the old raw header carried travels in Settings instead.
-    private (object? Metadata, PackedShapeTokens Packed, int Occurrences, QueryAnalysis Analysis)? DescribeBatchMutationPredicate(
+    private (object? Metadata, PackedShapeTokens Packed, int Occurrences, QueryAnalysis Analysis, QueryCommand Source)? DescribeBatchMutationPredicate(
         Type entityType, QueryCommand source, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
     {
         if (DescribeBatchMutationSource(entityType, source, naming, quoteIdentifiers, keywordCase) is not { } predicate)
@@ -85,7 +89,7 @@ internal sealed partial class QueryPlanner
             return null;
         }
 
-        return (BatchTemplateCache.Stamp(predicate.Metadata), child, predicate.Occurrences, analysis);
+        return (BatchTemplateCache.Stamp(predicate.Metadata), child, predicate.Occurrences, analysis, source);
     }
 
     // Capture producers use this same proof but key on their freshly rendered SQL, not a predicate template.

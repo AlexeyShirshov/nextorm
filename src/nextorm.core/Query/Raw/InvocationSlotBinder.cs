@@ -26,6 +26,21 @@ namespace NextORM.Core;
 /// else rejects the hit, and the planner never publishes such a plan.
 /// </para>
 /// </remarks>
+/// <summary>Outcome of <see cref="InvocationSlotBinder.TryBind"/> (#559 B-02).</summary>
+internal enum BindOutcome
+{
+    /// <summary>Every slot matched and was written.</summary>
+    Bound,
+    /// <summary>The invocation's slots disagree with the plan layout in a way no re-preparation may mask.</summary>
+    Rejected,
+    /// <summary>
+    /// A merged single-placeholder slot reads different values from its distinct live
+    /// sources: this invocation's layout (distinct placeholders) is a different plan
+    /// variant, so the planner continues as a miss for the current layout.
+    /// </summary>
+    LayoutConflict,
+}
+
 internal sealed class InvocationSlotBinder
 {
     /// <summary>
@@ -154,16 +169,20 @@ internal sealed class InvocationSlotBinder
                 }
             }
 
-            // Two distinct captures can share one leaf name (parent and folded child slots).
-            // Their parameters carry uniquified names after registration, but the slot binder
-            // matches slots to parameters by leaf name, so a stored plan could not rebind the
-            // later capture to its own parameter. Keep such a plan unprovable: every invocation
-            // takes the miss path and renders with the uniquified names and correct values.
-            if (parameter.CaptureName is { } captureName)
+            // Two distinct captures can share one leaf name (parent and folded child slots, or
+            // same-named locals of distinct closures). Their parameters carry uniquified names
+            // after registration. #559 B-02 corrective: such slots resolve by origin occurrence
+            // (canonical capture order against canonical parameter order) when both descriptors
+            // carry their slot identity, so the plan is publishable and each occurrence binds
+            // its own source. Without slot identity the name is the only origin evidence, so
+            // the plan stays unprovable and every invocation takes the miss path with the
+            // uniquified names and correct values.
+            if (parameter.CaptureName is { } captureName && parameter.CapturedSlotKey is null)
             {
                 for (var j = 0; j < i; j++)
                 {
-                    if (string.Equals(parameters[j].CaptureName, captureName, StringComparison.Ordinal))
+                    if (string.Equals(parameters[j].CaptureName, captureName, StringComparison.Ordinal)
+                        && parameters[j].CapturedSlotKey is null)
                     {
                         // DIAG-CAPTURE (#552): the miss semantics are unchanged (no exception to the
                         // caller), but the reason is observable through the counter instead of silent.
@@ -315,7 +334,8 @@ internal sealed class InvocationSlotBinder
             BuildNormalizers(parameters),
             BuildValueLists(parameters),
             BuildCaptureNames(parameters),
-            BuildSources(parameters));
+            BuildSources(parameters),
+            occurrenceMap: null);
     }
 
     /// <summary>
@@ -330,8 +350,95 @@ internal sealed class InvocationSlotBinder
         ParameterNormalization?[]? normalizers,
         ValueListPlan[]? valueLists,
         string?[]? captureNames,
-        ParameterSource?[]? sources)
-        => TryBuild(captures, dbCommandParams, fixedSlots, normalizers, valueLists, captureNames, sources);
+        ParameterSource?[]? sources,
+        int[]? occurrenceMap = null)
+        => TryBuild(captures, dbCommandParams, fixedSlots, normalizers, valueLists, captureNames, sources, occurrenceMap);
+
+    /// <summary>
+    /// The actual occurrence → parameter assignment of one preparation (#559 B-02 round 5):
+    /// occurrences sharing a layout group (slot + equal value, as the renderer de-duplicated
+    /// them) map to the one parameter that group rendered into. Computed once at publication
+    /// from the miss-time descriptors and handed to the binder, so hit-time binding never
+    /// reconstructs the map by name/claim order. Entries that cannot be matched (no slot
+    /// descriptor on the parameter, or a normalized value that does not compare equal to the
+    /// raw slot read) stay -1 and fall back to the legacy claim reconstruction for that slot.
+    /// </summary>
+    internal static int[]? BuildOccurrenceMap(
+        ShapeCapture[] captures,
+        object?[] handles,
+        IReadOnlyList<Parameter> parameters,
+        int[] groups,
+        object?[] values,
+        bool[] hasValue,
+        IQueryRegistry registry)
+    {
+        if (groups.Length != captures.Length || parameters.Count == 0)
+            return null;
+
+        var map = new int[captures.Length];
+        Array.Fill(map, -1);
+        var groupParam = new Dictionary<int, int>();
+        for (var i = 0; i < captures.Length; i++)
+        {
+            if (groupParam.TryGetValue(groups[i], out var assigned))
+            {
+                map[i] = assigned;
+                continue;
+            }
+
+            var slotKey = new ParameterSlotKey(captures[i].ClosureType, captures[i].Path);
+            var candidates = new List<int>(1);
+            for (var p = 0; p < parameters.Count; p++)
+            {
+                if (parameters[p].CapturedSlotKey is { } key && key.Equals(slotKey))
+                    candidates.Add(p);
+            }
+
+            int? chosen = null;
+            if (candidates.Count == 1)
+            {
+                chosen = candidates[0];
+            }
+            else if (candidates.Count > 1)
+            {
+                object? occurrenceValue = hasValue[i] ? values[i] : null;
+                var haveValue = hasValue[i];
+                if (!haveValue && i < handles.Length)
+                {
+                    try
+                    {
+                        occurrenceValue = ValueExpressionAccessor.ReadSlot(captures[i], handles[i]!, registry);
+                        haveValue = true;
+                    }
+                    catch (Exception)
+                    {
+                        // Unreadable slot: leave unassigned; the legacy reconstruction (or a
+                        // contractual reject) owns this occurrence, as before the map existed.
+                    }
+                }
+
+                if (haveValue)
+                {
+                    foreach (var p in candidates)
+                    {
+                        if (Equals(parameters[p].Value, occurrenceValue))
+                        {
+                            chosen = p;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (chosen is { } paramIndex)
+            {
+                groupParam[groups[i]] = paramIndex;
+                map[i] = paramIndex;
+            }
+        }
+
+        return map;
+    }
 
     /// <summary>
     /// Whether any refreshed parameter reads a live capture handle. A plan that needs one cannot be
@@ -390,7 +497,8 @@ internal sealed class InvocationSlotBinder
         ParameterNormalization?[]? normalizers,
         ValueListPlan[]? valueListPlans,
         string?[]? captureNames,
-        ParameterSource?[]? sources)
+        ParameterSource?[]? sources,
+        int[]? occurrenceMap)
     {
         var parameterCount = dbCommandParams.Count;
         if (fixedSlots is not null && fixedSlots.Length != parameterCount)
@@ -411,13 +519,22 @@ internal sealed class InvocationSlotBinder
 
         // The slot a parameter reads is its capture leaf name when the placeholder was renamed by a
         // mapping variant or a prefix; otherwise it is the placeholder name itself.
-        var captureIndex = new Dictionary<string, int>(parameterCount, StringComparer.Ordinal);
+        // #559 B-02 corrective: several parameters may share one slot leaf name (distinct
+        // captures with uniquified placeholders). They are claimed in canonical occurrence
+        // order below, so each capture occurrence binds its own parameter by origin position
+        // rather than by name alone.
+        var captureIndex = new Dictionary<string, List<int>>(parameterCount, StringComparer.Ordinal);
         for (var i = 0; i < parameterCount; i++)
         {
             var slotName = captureNames?[i] ?? dbCommandParams[i].ParameterName;
-            if (!captureIndex.TryAdd(slotName, i))
-                return null;
+            if (!captureIndex.TryGetValue(slotName, out var indices))
+            {
+                indices = [];
+                captureIndex.Add(slotName, indices);
+            }
+            indices.Add(i);
         }
+        var captureCursors = new Dictionary<string, int>(StringComparer.Ordinal);
 
         // Resolve every value-list group to the capture slots that read its source collection. A group
         // with no source is a shape-stable inline list and needs no handle.
@@ -502,12 +619,40 @@ internal sealed class InvocationSlotBinder
         }
 
         var groups = new List<Group>(Math.Min(captures.Length, parameterCount));
-        var byName = new Dictionary<string, int>(captures.Length, StringComparer.Ordinal);
+        var byParameter = new Dictionary<int, int>(captures.Length);
         for (var slot = 0; slot < captures.Length; slot++)
         {
             var capture = captures[slot];
-            if (!captureIndex.TryGetValue(capture.Name, out var index))
+            if (!captureIndex.TryGetValue(capture.Name, out var indices))
                 continue;
+
+            // #559 B-02 corrective: claim this occurrence's own parameter by origin order.
+            // Publications and invocations both enumerate captures and parameters in
+            // canonical occurrence order, so the k-th capture of a leaf name binds the k-th
+            // parameter of that name; a further occurrence of an exhausted name is a repeat
+            // of the first slot (merged below). Distinct closures sharing a leaf name and
+            // slot path therefore bind their own values into their own placeholders.
+            int index;
+            if (occurrenceMap is not null && slot < occurrenceMap.Length && occurrenceMap[slot] >= 0)
+            {
+                // #559 B-02 round 5: the preparation's actual occurrence → parameter map
+                // (renderer de-duplication) wins over name/claim reconstruction; an
+                // overflow occurrence can therefore never land on the first parameter.
+                index = occurrenceMap[slot];
+            }
+            else
+            {
+                var cursor = captureCursors.GetValueOrDefault(capture.Name);
+                if (cursor < indices.Count)
+                {
+                    index = indices[cursor];
+                    captureCursors[capture.Name] = cursor + 1;
+                }
+                else
+                {
+                    index = indices[0];
+                }
+            }
 
             if (explained[index])
             {
@@ -516,7 +661,7 @@ internal sealed class InvocationSlotBinder
 
                 // A repeated occurrence of an already-grouped capture: it must read the same member
                 // path from the same closure type and only adds another live handle to the group.
-                if (!byName.TryGetValue(capture.Name, out var existingGroup))
+                if (!byParameter.TryGetValue(index, out var existingGroup))
                     return null;
 
                 var existing = groups[existingGroup];
@@ -532,8 +677,9 @@ internal sealed class InvocationSlotBinder
                 return null;
 
             explained[index] = true;
-            byName.Add(capture.Name, groups.Count);
-            groups.Add(new Group(capture, slot));
+            var group = new Group(capture, slot) { ParameterIndex = index };
+            byParameter.Add(index, groups.Count);
+            groups.Add(group);
         }
 
         // Every remaining parameter must be a fixed slot (stable value or runtime placeholder).
@@ -549,9 +695,7 @@ internal sealed class InvocationSlotBinder
 
         foreach (var group in groups)
         {
-            var index = captureIndex[group.Capture.Name];
-            group.ParameterIndex = index;
-            group.Reader = CompileReader(group.Capture, normalizers?[index]);
+            group.Reader = CompileReader(group.Capture, normalizers?[group.ParameterIndex]);
             if (group.Reader is null)
                 return null;
         }
@@ -623,15 +767,27 @@ internal sealed class InvocationSlotBinder
     /// The lookup entries this call's shape evaluation already produced, keyed by capture slot,
     /// or <see langword="null"/> when the caller evaluated none.
     /// </param>
+    /// <param name="preReadValues">
+    /// Slot values already read for layout grouping in this same preparation, aligned by capture
+    /// occurrence, or <see langword="null"/> when none were read (#559 B-02 round 5).
+    /// </param>
+    /// <param name="preReadHasValue">
+    /// Which entries of <paramref name="preReadValues"/> were actually read.
+    /// </param>
     /// <returns><see langword="true"/> when the slots matched and every value was written.</returns>
-    internal bool TryBind(ReadOnlySpan<object?> handles, object?[] values, QueryCommand? command = null,
+    internal BindOutcome TryBind(ReadOnlySpan<object?> handles, object?[] values, QueryCommand? command = null,
         IReadOnlyDictionary<EvaluatedPartitionKey, InValuesPartition>? evaluatedPartitions = null,
-        IReadOnlyDictionary<EvaluatedPartitionKey, List<LookupEntry>>? evaluatedLookups = null)
+        IReadOnlyDictionary<EvaluatedPartitionKey, List<LookupEntry>>? evaluatedLookups = null,
+        object?[]? preReadValues = null,
+        bool[]? preReadHasValue = null)
     {
+        // #559 B-02 round 5: slot values already read for layout grouping in this same
+        // preparation are reused at bind (see ReadGroupValueCore), so a repeated-slot
+        // getter is evaluated once per preparation, not again at bind.
         if (handles.Length != _handleCount || values.Length != _parameterCount)
         {
             Interlocked.Increment(ref _bindRejected);
-            return false;
+            return BindOutcome.Rejected;
         }
 
         // Validate the whole slot set before reading a single value: every occurrence of a captured
@@ -641,15 +797,25 @@ internal sealed class InvocationSlotBinder
             if (!ValidateClosure(handles, group.HandleIndices[0], group.Capture.ClosureType))
             {
                 Interlocked.Increment(ref _bindRejected);
-                return false;
+                return BindOutcome.Rejected;
             }
 
             for (var i = 1; i < group.HandleIndices.Count; i++)
             {
                 if (!ReferenceEquals(handles[group.HandleIndices[0]], handles[group.HandleIndices[i]]))
                 {
-                    Interlocked.Increment(ref _bindRejected);
-                    return false;
+                    // #559 B-02: distinct live sources merged into one placeholder (the
+                    // publication invocation read them from one instance). Bindable iff
+                    // the slot member reads equal values from every source; genuinely
+                    // different values are a different layout (distinct placeholders),
+                    // reported as a layout conflict for the planner's miss path.
+                    var first = ReadGroupValueCore(group, handles, group.HandleIndices[0], preReadValues, preReadHasValue);
+                    var other = ReadGroupValueCore(group, handles, group.HandleIndices[i], preReadValues, preReadHasValue);
+                    if (!Equals(first, other))
+                    {
+                        Interlocked.Increment(ref _bindRejected);
+                        return BindOutcome.LayoutConflict;
+                    }
                 }
             }
         }
@@ -659,7 +825,7 @@ internal sealed class InvocationSlotBinder
             if (group.Source is { } source && !ValidateSource(source, handles))
             {
                 Interlocked.Increment(ref _bindRejected);
-                return false;
+                return BindOutcome.Rejected;
             }
         }
 
@@ -668,7 +834,7 @@ internal sealed class InvocationSlotBinder
             if (!ValidateSource(plan.Source, handles))
             {
                 Interlocked.Increment(ref _bindRejected);
-                return false;
+                return BindOutcome.Rejected;
             }
         }
 
@@ -685,7 +851,7 @@ internal sealed class InvocationSlotBinder
         }
 
         foreach (var group in _groups)
-            values[group.ParameterIndex] = group.Reader!(values[group.ParameterIndex]) ?? DBNull.Value;
+            values[group.ParameterIndex] = ReadGroupValueCore(group, handles, group.HandleIndices[0], preReadValues, preReadHasValue) ?? DBNull.Value;
 
         // Round 6: per-key occurrence counters in group order, matching the planner's
         // per-key occurrence assignment in site-evaluation order.
@@ -695,7 +861,7 @@ internal sealed class InvocationSlotBinder
             if (!TryBindValueList(group, handles, command, values, evaluatedPartitions, evaluatedLookups, ref occurrences))
             {
                 Interlocked.Increment(ref _bindRejected);
-                return false;
+                return BindOutcome.Rejected;
             }
         }
 
@@ -704,7 +870,7 @@ internal sealed class InvocationSlotBinder
             if (!TryReadSource(plan.Source, handles, command, out var value))
             {
                 Interlocked.Increment(ref _bindRejected);
-                return false;
+                return BindOutcome.Rejected;
             }
 
             values[plan.ParameterIndex] = Normalize(plan.ParameterIndex, value) ?? DBNull.Value;
@@ -715,7 +881,7 @@ internal sealed class InvocationSlotBinder
 
         Interlocked.Increment(ref _bindHits);
         ParameterBindingCounters.RecordLayoutHit();
-        return true;
+        return BindOutcome.Bound;
     }
 
     /// <summary>Validates every occurrence behind each source slot without reading a value.</summary>
@@ -1009,6 +1175,18 @@ internal sealed class InvocationSlotBinder
     {
         var normalization = _normalizers?[parameterIndex];
         return normalization is null ? value : normalization.Apply(value);
+    }
+
+    // #559 B-02 round 5: a group value from the layout's pre-read (normalized exactly as
+    // the compiled reader would) when available, otherwise the compiled reader itself.
+    private object? ReadGroupValueCore(Group group, ReadOnlySpan<object?> handles, int handleIndex,
+        object?[]? preReadValues, bool[]? preReadHasValue)
+    {
+        if (preReadValues is not null && preReadHasValue is not null
+            && handleIndex < preReadValues.Length && preReadHasValue[handleIndex])
+            return Normalize(group.ParameterIndex, preReadValues[handleIndex]);
+
+        return group.Reader!(handles[handleIndex]);
     }
 
     private static bool RowHasNull(object?[] row)

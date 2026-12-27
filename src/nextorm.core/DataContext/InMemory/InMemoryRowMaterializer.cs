@@ -159,15 +159,15 @@ internal static class InMemoryRowMaterializer
         return true;
     }
 
-    internal static Func<object, object?> BuildBoxedMap(
+    internal static Func<object, object[]?, object?> BuildBoxedMap(
         InMemoryDataContext context,
         QueryAnalysis analysis,
         InMemoryIrInterpreter.Program[] programs,
         SelectExpression[] selectList,
         Type resultType)
-        => row =>
+        => (row, parameters) =>
         {
-            var env = InMemoryIrInterpreter.NewEnv(analysis, row, context);
+            var env = InMemoryIrInterpreter.NewEnv(analysis, row, context, parameters: parameters);
             var values = new object?[programs.Length];
             for (var i = 0; i < programs.Length; i++)
                 values[i] = InMemoryIrInterpreter.EvalRoot(programs[i], env);
@@ -187,7 +187,7 @@ internal static class InMemoryRowMaterializer
 
         map = entity =>
         {
-            var materialized = BuildBoxedMap(context, analysis, programs, selectList, resultType)(entity!);
+            var materialized = BuildBoxedMap(context, analysis, programs, selectList, resultType)(entity!, null);
             return (TResult)InMemoryIrInterpreter.ConvertValue(materialized, resultType)!;
         };
         return true;

@@ -20,13 +20,16 @@ namespace NextORM.Core;
 /// </summary>
 internal static class InMemoryQueryBuilder
 {
-    public static IPreparedQueryCommand<TResult> GetPreparedQueryCommand<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, bool createEnumerator, bool storeInCache, PreparedCommandCache cache, CancellationToken cancellationToken)
+    private static readonly object PendingDerivedCompilation = new();
+
+    public static IPreparedQueryCommand<TResult> GetPreparedQueryCommand<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, bool createEnumerator, bool storeInCache, PreparedCommandCache cache, CancellationToken cancellationToken, bool nestedOperand = false)
     {
         // The command-reuse policy travels as this call's parameter only: None means a command per
         // execution, so the in-memory plan cache is neither read nor filled. QueryCommand.Cache (shared,
         // sticky) is never touched.
         if (cache == PreparedCommandCache.None)
             storeInCache = false;
+        var bypassOperandCache = !storeInCache || !queryCommand.Cache;
 
         QueryPlan? queryPlan = null;
         IPreparedQueryCommand<TResult>? planCache = null;
@@ -34,6 +37,9 @@ internal static class InMemoryQueryBuilder
         if (!queryCommand.IsPrepared) queryCommand.PrepareCommand(false, cancellationToken);
         else queryCommand.RefreshInValuesShape();
         var analysis = queryCommand.EnsureAnalysis();
+        var hasDerivedJoin = queryCommand.Joins?.Any(static join => join.From.SubQuery is not null) == true;
+        var deferEnumeration = hasDerivedJoin || nestedOperand || queryCommand.From?.LinqSource is not null
+            || queryCommand.UnionQuery is not null || ContainsKeyedSetOperation(queryCommand.From?.SubQuery);
 
         // Raw SQL (WithSql / PrepareFromSql) cannot be rendered by the in-memory provider, which
         // evaluates the expression tree instead. Reject it explicitly rather than silently running the
@@ -67,6 +73,43 @@ internal static class InMemoryQueryBuilder
             if (context.CommandIndex.TryGetValue(queryPlan, out var planCache2)) planCache = planCache2 as IPreparedQueryCommand<TResult>;
         }
 
+        // A structural hit may come from another command instance. The cached factory
+        // can be reused, but the command graph (including each inner query's closure)
+        // and binding state must belong to this invocation, not the cache winner.
+        if (planCache is InMemoryPreparedQueryCommand<TResult> hit
+            && !ReferenceEquals(hit.QueryCommand, queryCommand)
+            && analysis.SortingCursors.Length > 0
+            && InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand))
+        {
+            if (hit.IrState is not null)
+            {
+                var invocationState = TryBuildIrState(context, queryCommand, analysis, queryCommand.EntityType!);
+                if (invocationState is not null)
+                    return new InMemoryPreparedQueryCommand<TResult>(invocationState, hit.CreateEnumerator, queryCommand)
+                    {
+                        IrState = invocationState,
+                        BypassOperandCache = bypassOperandCache,
+                        InvocationLocalCorrelation = true,
+                        UseFreshOperandEnumerator = hit.UseFreshOperandEnumerator,
+                    };
+                planCache = null;
+            }
+            else if (queryCommand.From?.SubQuery is not null && !InvolvesKeyedSetOperation(queryCommand)
+                && analysis.SortingCursors.Any(cursor => cursor is { } root
+                    && InMemoryIrInterpreter.TryBuildFromCursor(analysis, root, out var program)
+                    && program!.SubqueriesByOp is { Count: > 0 }))
+            {
+                // The derived factory closes over the element type, not the winning graph.
+                // Its adapter will compile the current graph into this private wrapper.
+                return new InMemoryPreparedQueryCommand<TResult>(PendingDerivedCompilation, hit.CreateEnumerator, queryCommand)
+                {
+                    BypassOperandCache = bypassOperandCache || !ReferenceEquals(hit.QueryCommand.FromQuery, queryCommand.FromQuery),
+                    InvocationLocalCorrelation = true,
+                    UseFreshOperandEnumerator = hit.UseFreshOperandEnumerator,
+                };
+            }
+        }
+
         if (planCache is null)
         {
             var irState = TryBuildIrState(context, queryCommand, analysis, queryCommand.EntityType!);
@@ -76,7 +119,7 @@ internal static class InMemoryQueryBuilder
                 // Validation parity: the legacy factory creation carries the rejection checks
                 // (LIMIT BY/DISTINCT ON/locks/hints/PREWHERE/ARRAY JOIN/TVF/PIVOT, raw sources).
                 // Building (and discarding) it keeps those throws identical on the IR path.
-                _ = BuildCreateEnumeratorDelegate(context, queryCommand, cancellationToken);
+                _ = BuildCreateEnumeratorDelegate(context, queryCommand, cancellationToken, bypassOperandCache);
 
                 // Interpreter path (issue #551): no generic compiled-query dispatch at all —
                 // execution evaluates the decoded packed programs held in the state.
@@ -90,6 +133,8 @@ internal static class InMemoryQueryBuilder
                     queryCommand)
                 {
                     IrState = irState,
+                    BypassOperandCache = bypassOperandCache,
+                    UseFreshOperandEnumerator = deferEnumeration,
                 };
             }
             else
@@ -102,20 +147,31 @@ internal static class InMemoryQueryBuilder
 
                 var key = new ExpressionKey(callExp, queryCommand);
                 Func<QueryCommand<TResult>, object> createCompiledQueryDelegate;
-                if (!context.ExpressionsCache.TryGetValue(key, out var del))
+                if (bypassOperandCache || !context.ExpressionsCache.TryGetValue(key, out var del))
                 {
                     // Direct delegate (issue #551 ADJ-ENUM): the compiled-query factory is a plain
                     // method call, so no Expression.Compile wrapper is needed on this path.
                     var compiledMethod = GetMethod(nameof(CreateCompiledQueryDirect)).MakeGenericMethod(typeof(TResult), queryCommand.EntityType!);
                     createCompiledQueryDelegate = cmd => InvokeUnwrapped(compiledMethod, [context, cmd])!;
-                    context.ExpressionsCache[key] = createCompiledQueryDelegate;
+                    if (!bypassOperandCache)
+                        context.ExpressionsCache[key] = createCompiledQueryDelegate;
                 }
                 else
                     createCompiledQueryDelegate = (Func<QueryCommand<TResult>, object>)del;
 
-                ce = new InMemoryPreparedQueryCommand<TResult>(createCompiledQueryDelegate(queryCommand), BuildCreateEnumeratorDelegate(context, queryCommand, cancellationToken), queryCommand);
+                ce = new InMemoryPreparedQueryCommand<TResult>(createCompiledQueryDelegate(queryCommand), BuildCreateEnumeratorDelegate(context, queryCommand, cancellationToken, bypassOperandCache), queryCommand)
+                {
+                    BypassOperandCache = bypassOperandCache,
+                    UseFreshOperandEnumerator = deferEnumeration,
+                };
             }
-            ce.Enumerator = ce.CreateEnumerator(queryCommand, ce, null, cancellationToken)!;
+            // Object-row correlated sorting evaluates scalar keys while creating the
+            // enumerator. Do that only when the terminal supplies invocation parameters;
+            // the terminal creates its own enumerator and never consumes this eager one.
+            var deferredCorrelatedSort = irState is not null && analysis.SortingCursors.Length > 0
+                && InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand);
+            if (!deferEnumeration && !deferredCorrelatedSort)
+                ce.Enumerator = ce.CreateEnumerator(queryCommand, ce, null, cancellationToken)!;
 
             planCache = ce;
 
@@ -150,19 +206,19 @@ internal static class InMemoryQueryBuilder
             return new InMemoryIrState
             {
                 Analysis = analysis,
-                Map = row => row,
+                Map = (row, _) => row,
             };
         }
 
         var resultType = queryCommand.BoxedResultType ?? typeof(TResult);
 
         // Map (boxed): identity for entity results, packed columns otherwise.
-        Func<object, object?> map;
+        Func<object, object[]?, object?> map;
         InMemoryIrInterpreter.Program[]? mapPrograms = null;
         SelectExpression[]? mapSelectList = null;
         if (resultType == entityType)
         {
-            map = row => row;
+            map = (row, _) => row;
         }
         else
         {
@@ -194,7 +250,15 @@ internal static class InMemoryQueryBuilder
                 conditionRawOnly = true;
             }
             else if (!InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand)
-                || cursorProgram.SubqueriesByOp is { Count: > 0 })
+                || cursorProgram.SubqueriesByOp is { Count: > 0 }
+                // Correlation in ORDER BY does not by itself make a positional WHERE
+                // predicate correlated. Do not abandon the object-row plan for a WHERE
+                // root that has no registry or query operands.
+                || (analysis.SortingCursors.Length > 0
+                    && cursorProgram.Ops.Any(static op => op.Operand.Kind == IrOperandKind.PositionalParameter)
+                    && cursorProgram.Ops.All(static op =>
+                        !typeof(IQueryRegistry).IsAssignableFrom(op.ResultType)
+                        && !typeof(QueryCommand).IsAssignableFrom(op.ResultType))))
             {
                 conditionProgram = cursorProgram;
             }
@@ -274,11 +338,21 @@ internal static class InMemoryQueryBuilder
                 conditionProgram,
                 InMemoryIrInterpreter.NewEnv(analysis, row, context, parameters: parameters));
 
+        var correlatedFilterWithIndependentSorting =
+            conditionProgram?.SubqueriesByOp is { Count: > 0 }
+            && queryCommand.Joins is not { Length: > 0 }
+            && groupKeyPrograms is null && aggregate is null
+            && analysis.SortingCursors.Length > 0
+            && analysis.SortingCursors.All(cursor => cursor is { } root
+                && InMemoryIrInterpreter.TryBuildFromCursor(analysis, root, out var key)
+                && key!.IsIndependentSortKey);
+
         return new InMemoryIrState
         {
             Analysis = analysis,
             ConditionProgram = conditionProgram,
             ConditionRawOnly = conditionRawOnly,
+            CorrelatedFilterWithIndependentSorting = correlatedFilterWithIndependentSorting,
             Condition = condition,
             Map = map,
             MapPrograms = mapPrograms,
@@ -291,10 +365,16 @@ internal static class InMemoryQueryBuilder
 
     private static InMemoryPreparedQueryCommand<TResult> GetCacheEntry<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, CancellationToken cancellationToken)
     {
-        return (InMemoryPreparedQueryCommand<TResult>)GetPreparedQueryCommand(context, queryCommand, false, true, PreparedCommandCache.Connection, cancellationToken);
+        return (InMemoryPreparedQueryCommand<TResult>)GetPreparedQueryCommand(context, queryCommand, false, context.QueryCacheEnabled, PreparedCommandCache.Connection, cancellationToken);
     }
 
-    public static CreateEnumeratorDelegate<TResult> BuildCreateEnumeratorDelegate<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, CancellationToken cancellationToken)
+    public static CreateEnumeratorDelegate<TResult> BuildCreateEnumeratorDelegate<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, CancellationToken cancellationToken, bool bypassCache = false)
+    {
+        ValidateEnumeratorShape(queryCommand);
+        return BuildValidatedEnumeratorDelegate(context, queryCommand, cancellationToken, bypassCache);
+    }
+
+    private static void ValidateEnumeratorShape(QueryCommand queryCommand)
     {
         if (queryCommand.LimitBy is not null)
             throw new NotSupportedException("The LIMIT BY clause is not supported by the in-memory provider.");
@@ -339,7 +419,10 @@ internal static class InMemoryQueryBuilder
 
         if (queryCommand.From?.Pivot is not null)
             throw new NotSupportedException("The PIVOT/UNPIVOT source construct is not supported by the in-memory provider.");
+    }
 
+    private static CreateEnumeratorDelegate<TResult> BuildValidatedEnumeratorDelegate<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, CancellationToken cancellationToken, bool bypassCache)
+    {
         if (queryCommand.From?.LinqSource is { } linqSource)
             return InMemoryLinqSource.BuildLinqSourceDelegate<TResult>(linqSource, context, InMemoryDataContext.miApplySelectMany, InMemoryDataContext.miApplyGroupJoin, InMemoryDataContext.miCreateEnumeratorAdapter);
 
@@ -388,18 +471,40 @@ internal static class InMemoryQueryBuilder
 
             var key = new ExpressionKey(callExp, queryCommand);
             CreateEnumeratorDelegate<TResult> factory;
-            if (!context.ExpressionsCache.TryGetValue(key, out var d))
+            if (bypassCache || !context.ExpressionsCache.TryGetValue(key, out var d))
             {
                 // Direct delegate (issue #551 ADJ-ENUM), cached under the same key as before.
                 var enumeratorMethod = GetMethod(nameof(CreateEnumeratorDirect)).MakeGenericMethod(typeof(TResult), queryCommand.EntityType!);
                 factory = (cmd, prepared, p, ct) => (IAsyncEnumerator<TResult>)InvokeUnwrapped(enumeratorMethod, [context, cmd, prepared, p, ct])!;
-                context.ExpressionsCache[key] = factory;
+                if (!bypassCache)
+                    context.ExpressionsCache[key] = factory;
             }
             else
                 factory = (CreateEnumeratorDelegate<TResult>)d;
 
             return factory;
         }
+    }
+
+    internal static InMemoryPreparedQueryCommand<object?> PrepareCorrelatedSortInner(
+        InMemoryDataContext context, QueryCommand<object?> command)
+    {
+        ValidateEnumeratorShape(command);
+        var analysis = command.EnsureAnalysis();
+        var state = TryBuildIrState(context, command, analysis, command.EntityType!)
+            ?? throw new NotSupportedException("The in-memory provider cannot interpret this correlated ORDER BY subquery.");
+        return new InMemoryPreparedQueryCommand<object?>(state, (cmd, prepared, values, token) =>
+        {
+            var enumerator = CreateIrEnumeratorCore(context, cmd, prepared, values, token, emptyWhenUnregistered: true)
+                ?? throw new NotSupportedException("The in-memory provider cannot interpret this correlated ORDER BY subquery source.");
+            QueryIrDiagnostics.OnInMemoryCorrelation(QueryIrDiagnostics.Stage.InMemoryCorrelatedSortInnerIr, cmd);
+            return enumerator;
+        }, command)
+        {
+            IrState = state,
+            BypassOperandCache = true,
+            UseFreshOperandEnumerator = true,
+        };
     }
 
     /// <summary>
@@ -430,10 +535,22 @@ internal static class InMemoryQueryBuilder
         return InMemoryPaging.Apply(enumerator, cacheEntry.QueryCommand.Paging);
     }
 
+    internal static IAsyncEnumerator<TResult> CreateOperandEnumerator<TResult>(
+        InMemoryDataContext context, QueryCommand<TResult> command, object[]? parameters,
+        CancellationToken cancellationToken, bool bypassCache, bool applyPaging = true)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var prepared = (InMemoryPreparedQueryCommand<TResult>)GetPreparedQueryCommand(
+            context, command, false, !bypassCache && context.QueryCacheEnabled,
+            PreparedCommandCache.Connection, cancellationToken, nestedOperand: true);
+        var enumerator = prepared.CreateEnumerator(prepared.QueryCommand, prepared, parameters, cancellationToken);
+        return applyPaging ? InMemoryPaging.Apply(enumerator, prepared.QueryCommand.Paging) : enumerator;
+    }
+
     public static IAsyncEnumerator<TResult> CreateEnumerator<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, object[] @params, CancellationToken cancellationToken)
     {
         if (queryCommand.UnionQuery is not null)
-            return InMemorySetOperations.CreateSetOperationEnumerator(context, queryCommand, @params, cancellationToken);
+            return InMemorySetOperations.CreateSetOperationEnumerator(context, queryCommand, @params, cancellationToken, cacheEntry.BypassOperandCache);
 
         if (cacheEntry.Resolver is not null)
             return cacheEntry.Resolver(@params);
@@ -496,21 +613,24 @@ internal static class InMemoryQueryBuilder
                         p1,
                         Expression.Convert(p2, typeof(IEnumerable<>).MakeGenericType(firstType)),
                         p3,
-                        p4
+                        p4,
+                        Expression.Parameter(typeof(object[])),
+                        Expression.Parameter(typeof(CancellationToken)),
+                        Expression.Parameter(typeof(bool))
                     );
                     var key = new ExpressionKey(callExp, queryCommand);
-                    if (!context.ExpressionsCache.TryGetValue(key, out var del))
+                    if (cacheEntry.BypassOperandCache || !context.ExpressionsCache.TryGetValue(key, out var del))
                     {
                         // Direct dispatch (issue #551 ADJ-ENUM): a closed generic helper invoked
                         // through a cached invoker instance; no Expression.Compile wrapper.
                         var loopMethod = typeof(InMemoryQueryBuilder).GetMethod(nameof(LoopJoinCall), BindingFlags.NonPublic | BindingFlags.Static)!
                             .MakeGenericMethod(firstType, secondType, prjType);
                         var d = new LoopJoinInvoker(context, loopMethod).Invoke;
-                        context.ExpressionsCache[key] = d;
+                        if (!cacheEntry.BypassOperandCache) context.ExpressionsCache[key] = d;
                         del = d;
                     }
 
-                    joinResult = ((Func<QueryCommand, object?, JoinExpression, int, object>)del)(queryCommand, joinResult, join, dim);
+                    joinResult = ((Func<QueryCommand, object?, JoinExpression, int, object[]?, CancellationToken, bool, object>)del)(queryCommand, joinResult, join, dim, @params, cancellationToken, cacheEntry.BypassOperandCache);
 
                     firstType = prjType;
 
@@ -542,7 +662,9 @@ internal static class InMemoryQueryBuilder
 
             if (queryCommand.Sorting is not null || dispatchAnalysis.SortingCursors.Length > 0)
             {
-                data = InMemoryOrdering.ApplyOrdering(context, data, queryCommand, context.SortingSelectorCache);
+                data = InMemoryOrdering.ApplyOrdering(context, data, queryCommand, context.SortingSelectorCache,
+                    cacheEntry.IrState is { } sortedState ? row => sortedState.Map(row, @params) : null,
+                    @params, cacheEntry.BypassOperandCache || cacheEntry.InvocationLocalCorrelation);
             }
             cacheEntry.Data = data;
 
@@ -596,6 +718,14 @@ internal static class InMemoryQueryBuilder
                     @params,
                     queryCommand.IsDistinct,
                     cancellationToken);
+            }
+
+            if (cacheEntry.UseFreshOperandEnumerator)
+            {
+                var compiled = (InMemoryCompiledQuery<TResult, TEntity>)cacheEntry.CompiledQuery;
+                var fresh = new InMemoryEnumerator<TResult, TEntity>(compiled, cancellationToken, queryCommand.IsDistinct);
+                fresh.Init(data!, @params);
+                return fresh;
             }
 
             if (cacheEntry.Enumerator is not InMemoryEnumerator<TResult, TEntity> enumerator)
@@ -669,13 +799,14 @@ internal static class InMemoryQueryBuilder
                 enumerator,
                 adapterState.Condition,
                 adapterState.Map,
-                null,
+                @params,
                 queryCommand.IsDistinct);
         }
 
         if (cacheEntry.CompiledQuery is not InMemoryCompiledQuery<TResult, TEntity> compiledQuery)
         {
-            compiledQuery = (InMemoryCompiledQuery<TResult, TEntity>)CreateCompiledQuery<TResult, TEntity>(context, queryCommand);
+            compiledQuery = (InMemoryCompiledQuery<TResult, TEntity>)CreateCompiledQuery<TResult, TEntity>(
+                context, queryCommand, cacheEntry.InvocationLocalCorrelation);
             cacheEntry.CompiledQuery = compiledQuery;
         }
 
@@ -714,12 +845,15 @@ internal static class InMemoryQueryBuilder
         }
 
         if (queryCommand.Sorting is { Length: > 0 })
-            enumerator = InMemoryOrdering.OrderEnumerator(context, enumerator, queryCommand);
+            enumerator = InMemoryOrdering.OrderEnumerator(context, enumerator, queryCommand,
+                compiledQuery.MapDelegate is { } mapDelegate ? (Func<object, object?>)(row => mapDelegate((TEntity)row)) : null,
+                @params, cacheEntry.BypassOperandCache || cacheEntry.InvocationLocalCorrelation);
 
         return new InMemoryEnumeratorAdapter<TResult, TEntity>(compiledQuery, enumerator, queryCommand.IsDistinct);
     }
 
-    public static PreparedQueryCommand<TResult, TEntity> CreateCompiledQuery<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> query)
+    public static PreparedQueryCommand<TResult, TEntity> CreateCompiledQuery<TResult, TEntity>(
+        InMemoryDataContext context, QueryCommand<TResult> query, bool invocationLocal = false)
     {
         Func<TEntity, object[]?, bool>? conditionDelegate = null;
         Func<object[]?, Func<TEntity, bool>>? conditionFactory = null;
@@ -792,7 +926,7 @@ internal static class InMemoryQueryBuilder
             if (analysis.WhereCursor is not null)
                 InMemoryIrFallbackCounters.Increment("filter");
             var key = new ExpressionKey(condition, query);
-            if (!context.ExpressionsCache.TryGetValue(key, out var d))
+            if (invocationLocal || !context.ExpressionsCache.TryGetValue(key, out var d))
             {
                 var bindParam = Expression.Parameter(typeof(object[]));
                 var replaceParam = new ParameterBinderVisitor(bindParam);
@@ -800,15 +934,21 @@ internal static class InMemoryQueryBuilder
 
                 var @params = new List<ParameterExpression>(lambda.Parameters) { bindParam };
                 conditionDelegate = Expression.Lambda<Func<TEntity, object[]?, bool>>(lambda.Body, @params).Compile();
-                context.ExpressionsCache[key] = conditionDelegate;
+                if (!invocationLocal)
+                    context.ExpressionsCache[key] = conditionDelegate;
             }
             else
                 conditionDelegate = (Func<TEntity, object[]?, bool>?)d;
 
-            (conditionFactory, conditionDirect) = InMemoryConditionFactory.GetConditionPredicates(context, query, condition, context.ConditionFactoryCache, context.ConditionDirectCache);
+            (conditionFactory, conditionDirect) = InMemoryConditionFactory.GetConditionPredicates(context, query, condition,
+                invocationLocal ? new Dictionary<ExpressionKey, Delegate>() : context.ConditionFactoryCache,
+                invocationLocal ? new Dictionary<ExpressionKey, Delegate>() : context.ConditionDirectCache);
         }
 
-        return new InMemoryCompiledQuery<TResult, TEntity>(context.GetMap<TResult, TEntity>(query), conditionDelegate, conditionFactory, conditionDirect);
+        var map = invocationLocal
+            ? InMemoryRowMaterializer.GetMap<TResult, TEntity>(context, query, new Dictionary<ExpressionKey, Delegate>())
+            : context.GetMap<TResult, TEntity>(query);
+        return new InMemoryCompiledQuery<TResult, TEntity>(map, conditionDelegate, conditionFactory, conditionDirect);
     }
 
     private static object? InvokeUnwrapped(MethodInfo method, object?[] args)
@@ -843,14 +983,10 @@ internal static class InMemoryQueryBuilder
         QueryCommand<TResult> queryCommand,
         InMemoryPreparedQueryCommand<TResult> cacheEntry,
         object[]? @params,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool emptyWhenUnregistered = false)
     {
         if (cacheEntry.IrState is not { } state)
-            return null;
-        // Correlated ORDER BY keeps the legacy dispatch: its selector rewrite is typed over
-        // the entity parameter and cannot rebind onto the object-row core.
-        if (state.Analysis.SortingCursors.Length > 0
-            && InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand))
             return null;
         // Subquery/LINQ sources and CTE bodies keep the legacy dispatch (their execution
         // shapes are not single-source row streams); set operations dispatch directly.
@@ -860,12 +996,34 @@ internal static class InMemoryQueryBuilder
             return null;
 
         if (queryCommand.UnionQuery is not null)
-            return InMemorySetOperations.CreateSetOperationEnumerator(context, queryCommand, @params, cancellationToken);
+            return InMemorySetOperations.CreateSetOperationEnumerator(context, queryCommand, @params, cancellationToken, cacheEntry.BypassOperandCache);
         var entityType = queryCommand.EntityType!;
-        if (!context.Data.TryGetValue(entityType, out var stored) || stored is not IEnumerable)
-            return null;
+        context.Data.TryGetValue(entityType, out var stored);
+        var analysis = state.Analysis;
+        if (cancellationToken.CanBeCanceled && stored is IEnumerable deferredSource
+            && queryCommand.Joins is not { Length: > 0 }
+            && queryCommand.JunctionChildFilter is null
+            && state.GroupKeyPrograms is null && state.Aggregate is null
+            && InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand)
+            && analysis.SortingCursors.Any(cursor => cursor is { } root
+                && InMemoryIrInterpreter.TryBuildFromCursor(analysis, root, out var program)
+                && program!.SubqueriesByOp is { Count: > 0 }))
+        {
+            // A cancellable async read must check the token before advancing the source.
+            // Delay both buffering and ORDER BY; delaying the second buffer alone is too late.
+            var rows = ReadAndOrderCorrelatedRows(context, deferredSource, queryCommand, state, @params,
+                cacheEntry.BypassOperandCache || cacheEntry.InvocationLocalCorrelation, cancellationToken);
+            return new InMemoryIrEnumerator<TResult>(rows, state.Condition, state.Map, @params,
+                queryCommand.IsDistinct, cancellationToken);
+        }
 
-        var data = ((IEnumerable)stored).Cast<object>().ToList();
+        List<object> data;
+        if (stored is IEnumerable sequence)
+            data = sequence.Cast<object>().ToList();
+        else if (stored is null && emptyWhenUnregistered)
+            data = [];
+        else
+            return null;
 
         if (queryCommand.Joins is { Length: > 0 })
         {
@@ -879,7 +1037,7 @@ internal static class InMemoryQueryBuilder
                     ?? throw new NotSupportedException($"A {join.JoinType} join requires a join condition or an entity type");
                 var prjType = InMemoryProjectionFactory.CreateProjectionType(firstType, secondType, dim);
                 var loopMethod = GetMethod(nameof(LoopJoinCall)).MakeGenericMethod(firstType, secondType, prjType);
-                joinResult = InvokeUnwrapped(loopMethod, [context, queryCommand, joinResult, join, dim]);
+                joinResult = InvokeUnwrapped(loopMethod, [context, queryCommand, joinResult, join, dim, @params, cancellationToken, cacheEntry.BypassOperandCache]);
                 data = ((IEnumerable)joinResult!).Cast<object>().ToList();
                 firstType = prjType;
                 dim++;
@@ -901,12 +1059,13 @@ internal static class InMemoryQueryBuilder
             }).ToList();
         }
 
-        var analysis = state.Analysis;
         if (state.GroupKeyPrograms is not null)
             return InMemoryGrouping.CreateGroupedEnumerator<TResult, object>(context, queryCommand, cacheEntry, data, @params);
 
         if (analysis.SortingCursors.Length > 0)
-            data = InMemoryOrdering.ApplyOrdering(context, data, queryCommand, context.SortingSelectorCache).Cast<object>().ToList();
+            data = InMemoryOrdering.ApplyOrdering(context, data, queryCommand, context.SortingSelectorCache,
+                row => state.Map(row, @params), @params,
+                cacheEntry.BypassOperandCache || cacheEntry.InvocationLocalCorrelation).Cast<object>().ToList();
 
         if (state.Aggregate is { } aggregate)
         {
@@ -924,30 +1083,64 @@ internal static class InMemoryQueryBuilder
             return new InMemoryScalarEnumerator<TResult>((TResult)InMemoryIrInterpreter.ConvertValue(folded, typeof(TResult))!);
         }
 
+        var filter = state.Condition;
+        if (state.CorrelatedFilterWithIndependentSorting && state.ConditionProgram is { } filterProgram)
+        {
+            var scope = cacheEntry.BypassOperandCache || cacheEntry.InvocationLocalCorrelation
+                ? new InMemoryIrInterpreter.CorrelationScope()
+                : null;
+            filter = (row, parameters) =>
+            {
+                var env = InMemoryIrInterpreter.NewEnv(analysis, row, context, parameters: parameters);
+                env.Correlation = scope;
+                // Both cached and uncached invocations use the same boxed inner IR.
+                // Only the lifetime of the inner plan and descriptor memo changes.
+                env.CorrelatedSort = true;
+                return InMemoryIrInterpreter.EvalBool(filterProgram, env);
+            };
+        }
+
         return new InMemoryIrEnumerator<TResult>(
             data,
-            state.Condition,
+            filter,
             state.Map,
             @params,
             queryCommand.IsDistinct,
             cancellationToken);
     }
 
+    private static IEnumerable<object> ReadAndOrderCorrelatedRows(InMemoryDataContext context,
+        IEnumerable source, QueryCommand command, InMemoryIrState state, object[]? parameters,
+        bool bypassCache, CancellationToken cancellationToken)
+    {
+        var data = source.Cast<object>().ToList();
+        var cancelledWhileReading = cancellationToken.IsCancellationRequested;
+        foreach (var row in InMemoryOrdering.ApplyOrdering(context, data, command, context.SortingSelectorCache,
+            item => state.Map(item, parameters), parameters, bypassCache))
+        {
+            // Preserve the in-flight move when advancing the source caused cancellation,
+            // but do not emit a row when cancellation was first observed during key evaluation.
+            if (!cancelledWhileReading && cancellationToken.IsCancellationRequested)
+                yield break;
+            yield return row;
+        }
+    }
+
     private sealed class LoopJoinInvoker(InMemoryDataContext context, MethodInfo method)
     {
-        internal object Invoke(QueryCommand cmd, object? left, JoinExpression join, int dim)
-            => InvokeUnwrapped(method, [context, cmd, left, join, dim])!;
+        internal object Invoke(QueryCommand cmd, object? left, JoinExpression join, int dim, object[]? parameters, CancellationToken cancellationToken, bool bypassCache)
+            => InvokeUnwrapped(method, [context, cmd, left, join, dim, parameters, cancellationToken, bypassCache])!;
     }
 
     private static object LoopJoinCall<TLeft, TRight, TResult>(
-        InMemoryDataContext context, QueryCommand cmd, object? left, JoinExpression join, int dim)
-        => context.LoopJoinForBuilder<TLeft, TRight, TResult>(cmd, (IEnumerable<TLeft>?)left, join, dim);
+        InMemoryDataContext context, QueryCommand cmd, object? left, JoinExpression join, int dim, object[]? parameters, CancellationToken cancellationToken, bool bypassCache)
+        => context.LoopJoinForBuilder<TLeft, TRight, TResult>(cmd, (IEnumerable<TLeft>?)left, join, dim, parameters, cancellationToken, bypassCache);
 
     private static IAsyncEnumerator<TResult> CreateSubQueryEnumerator<TResult, TSub>(
         InMemoryDataContext context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> prepared, object[]? @params, CancellationToken cancellationToken)
     {
         var subQuery = (QueryCommand<TSub>)(object)queryCommand.FromQuery!;
-        var enumerator = context.CreateAsyncEnumeratorForBuilder(subQuery, @params, cancellationToken);
+        var enumerator = InMemoryQueryBuilder.CreateOperandEnumerator(context, subQuery, @params, cancellationToken, prepared.BypassOperandCache);
         return CreateEnumeratorAdapter(context, queryCommand, prepared, enumerator, @params);
     }
 

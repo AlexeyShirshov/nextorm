@@ -848,8 +848,9 @@ public sealed partial class InsertBuilder<TEntity>
         if (value is null or DBNull)
             return default!;
 
-        var target = Nullable.GetUnderlyingType(typeof(TKey)) ?? typeof(TKey);
-        return (TKey)Convert.ChangeType(value, target, CultureInfo.InvariantCulture)!;
+        // #559 B-02: the identity result converts through the same canonical scalar
+        // converter as plan-program scalar reads, not an ad-hoc ChangeType site.
+        return (TKey)RawValueConverter.ConvertTo(value, typeof(TKey))!;
     }
 
     private sealed class ColumnAccumulator

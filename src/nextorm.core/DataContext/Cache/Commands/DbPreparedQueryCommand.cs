@@ -39,6 +39,12 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     /// </summary>
     public readonly bool NeedsParamRefresh;
 
+    /// <summary>
+    /// #559 B-02: execution resolves the write connection manager (identity reads bound to
+    /// the inserting session), instead of the read manager every ordinary plan uses.
+    /// </summary>
+    internal bool RouteAsWrite { get; set; }
+
     private readonly PreparedCommandFactory _factory;
     private readonly PreparedCommandCache _cachePolicy;
     private readonly ConditionalWeakTable<DbConnection, CommandState> _states = new();
@@ -55,6 +61,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     // first hit (never the cold miss) builds the compiled readers. 0 = not built yet.
     private InvocationSlotBinder? _paramBinder;
     private ShapeCapture[]? _preparedCaptures;
+    private int[]? _occurrenceMap;
     private InvocationSlotBinder.FixedSlot[]? _fixedSlots;
     private ParameterNormalization?[]? _normalizers;
     private InvocationSlotBinder.ValueListPlan[]? _valueLists;
@@ -259,9 +266,14 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     /// slots (stable values and runtime placeholders) and the value-list groups of the same miss. The
     /// first hit builds the binder from them; a cold miss never compiles readers.
     /// </summary>
-    internal void SetPreparedCaptures(ShapeCapture[] captures, IReadOnlyList<Parameter>? parameters = null)
+    /// <summary>Whether publication stored capture slots for bind-time refresh
+    /// (false for rendered-shape plans, which bind from the candidate's own render).</summary>
+    internal bool HasPreparedCaptures => _preparedCaptures is not null;
+
+    internal void SetPreparedCaptures(ShapeCapture[] captures, IReadOnlyList<Parameter>? parameters = null, int[]? occurrenceMap = null)
     {
         _preparedCaptures = captures;
+        _occurrenceMap = occurrenceMap;
         _fixedSlots = parameters is null ? null : InvocationSlotBinder.BuildFixedSlots(parameters);
         _normalizers = parameters is null ? null : InvocationSlotBinder.BuildNormalizers(parameters);
         _valueLists = parameters is null ? null : InvocationSlotBinder.BuildValueLists(parameters);
@@ -291,12 +303,20 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
         // A concurrent first hit may build an equivalent binder too; both are immutable and the last
         // published one serves every later hit.
         var built = InvocationSlotBinder.TryCreate(
-            _preparedCaptures ?? [], DbCommandParams, _fixedSlots, _normalizers, _valueLists, _captureNames, _sources);
+            _preparedCaptures ?? [], DbCommandParams, _fixedSlots, _normalizers, _valueLists, _captureNames, _sources, _occurrenceMap);
         Volatile.Write(ref _paramBinder, built);
         Volatile.Write(ref _paramBinderBuilt, 1);
         binder = built;
         return built is not null;
     }
+
+    /// <summary>
+    /// Builds the slot binder now (idempotent; the same lazy build <see cref="TryGetParamBinder"/>
+    /// performs on first hit). The planner calls this at publication (#559 B-02): a refresh-needing
+    /// plan is published only when its binder demonstrably exists, so a later hit can never degrade
+    /// into silent per-invocation re-preparation because binder creation failed.
+    /// </summary>
+    internal bool EnsureParamBinder() => TryGetParamBinder(out _);
 
     /// <summary>Enables streaming on this plan without storing an executing context or its settings.</summary>
     internal void EnableStreaming() => Volatile.Write(ref _streamingEnabled, true);

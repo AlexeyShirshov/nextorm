@@ -112,6 +112,23 @@ internal static class QueryPlanStore
                     storedPlan = entry.Plan;
                     return true;
                 }
+
+            }
+
+            // #559 B-02 round 11: a flagged render-first variant in this bucket is the
+            // same canonical variant as the fingerprint candidate (stamp + fingerprint
+            // determine its SQL); share it instead of publishing a duplicate cell.
+            foreach (var reference in bucket.Entries)
+            {
+                var entry = reference.Get();
+                if (entry is null)
+                    continue;
+                if (entry.Plan.SharesCanonicalVariantWith(candidate))
+                {
+                    holder = entry.Holder;
+                    storedPlan = entry.Plan;
+                    return true;
+                }
             }
         }
 
@@ -147,7 +164,7 @@ internal static class QueryPlanStore
             return true;
         }
 
-        if (store.Plans.TryGetValue((contextType, plan.GetHashCode()), out var bucket)
+        if (store.Plans.TryGetValue((contextType, plan.BucketKey), out var bucket)
             && Find(bucket.Entries, plan) is { } existing)
         {
             var match = RetainMatch(store, bucket, plan, existing);
@@ -168,7 +185,7 @@ internal static class QueryPlanStore
     {
         published = false;
         var store = Volatile.Read(ref _store);
-        var bucket = store.Plans.GetOrAdd((contextType, plan.GetHashCode()),
+        var bucket = store.Plans.GetOrAdd((contextType, plan.BucketKey),
             static _ => new Bucket<CandidateReference<Entry>>());
         var candidate = new Entry(contextType, plan, holder);
         while (true)
@@ -195,7 +212,8 @@ internal static class QueryPlanStore
         foreach (var reference in entries)
         {
             if (reference.Get() is { } entry
-                && (ReferenceEquals(entry.Plan, plan) || !identityOnly && entry.Plan.Equals(plan)))
+                && (ReferenceEquals(entry.Plan, plan)
+                    || !identityOnly && (entry.Plan.Equals(plan) || entry.Plan.SharesCanonicalVariantWith(plan))))
                 return entry;
         }
 

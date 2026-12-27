@@ -1331,11 +1331,13 @@ public partial class QueryCommand
                         {
                             cancellationToken.ThrowIfCancellationRequested();
 
-                            var binding = bindings[idx] as MemberAssignment;
-                            var (bindingDurationUnit, bindingDurationPrecision) = ResolveDuration(srcMetadata, binding!.Expression);
+                            if (bindings[idx] is not MemberAssignment binding)
+                                throw new NotSupportedException(
+                                    $"MemberInit projection does not support {bindings[idx].BindingType} on member '{bindings[idx].Member.Name}'.");
+                            var (bindingDurationUnit, bindingDurationPrecision) = ResolveDuration(srcMetadata, binding.Expression);
                             var bindingConverter = ResolveConverter(srcMetadata, binding.Expression) ?? ResolveShapeConverter(cmd, binding.Expression);
 
-                            var selExp = new SelectExpression(((PropertyInfo)binding!.Member).PropertyType)
+                            var selExp = new SelectExpression(((PropertyInfo)binding.Member).PropertyType)
                             {
                                 Index = idx,
                                 PropertyName = binding.Member.Name!,

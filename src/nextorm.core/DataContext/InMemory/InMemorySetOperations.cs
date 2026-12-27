@@ -21,7 +21,7 @@ internal static class InMemorySetOperations
     /// <c>EXCEPT</c>/<c>EXCEPT ALL</c>): both operands are materialised and combined with SQL value
     /// semantics, then the whole result is ordered/paged.
     /// </summary>
-    public static IAsyncEnumerator<TResult> CreateSetOperationEnumerator<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
+    public static IAsyncEnumerator<TResult> CreateSetOperationEnumerator<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken, bool bypassCache)
     {
         // A keyed set operation must be the last set operation in its chain (#510): a further
         // operation chained directly onto the keyed result is stored on the right operand node,
@@ -34,11 +34,11 @@ internal static class InMemorySetOperations
             throw new NotSupportedException(
                 "A keyed set operation must be the last set operation in its chain; wrap the keyed result in a derived source (From(...)) before applying another set operation.");
 
-        var left = MaterializeBuffered(context, queryCommand.CloneWithoutUnion(), @params, cancellationToken);
+        var left = MaterializeBuffered(context, queryCommand.CloneWithoutUnion(), @params, cancellationToken, bypassCache);
 
         if (queryCommand.UnionType is UnionType.UnionBy or UnionType.IntersectBy or UnionType.ExceptBy)
         {
-            var keyed = CombineKeyedSet(context, queryCommand, left, @params, cancellationToken);
+            var keyed = CombineKeyedSet(context, queryCommand, left, @params, cancellationToken, bypassCache);
             if (queryCommand.Sorting is not null)
                 keyed = InMemoryOrdering.ApplyProjectedOrdering(keyed, queryCommand);
             return new InMemoryListEnumerator<TResult>(keyed, false);
@@ -47,7 +47,7 @@ internal static class InMemorySetOperations
         if (queryCommand.UnionQuery is not QueryCommand<TResult> rightQuery)
             throw new NotSupportedException("Set operations between different result types are not supported by the in-memory provider.");
 
-        var right = MaterializeBuffered(context, rightQuery, @params, cancellationToken);
+        var right = MaterializeBuffered(context, rightQuery, @params, cancellationToken, bypassCache);
 
         var combined = CombineSet(left, right, queryCommand.UnionType);
 
@@ -61,10 +61,11 @@ internal static class InMemorySetOperations
     /// Fully materialises a command. Set operations are buffered, so an async source cannot be combined
     /// and is rejected instead of silently producing a wrong result.
     /// </summary>
-    private static List<TResult> MaterializeBuffered<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
+    private static List<TResult> MaterializeBuffered<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken, bool bypassCache)
     {
-        var prepared = (InMemoryPreparedQueryCommand<TResult>)context.GetPreparedQueryCommand(queryCommand, false, true, cancellationToken);
-        var enumerator = prepared.CreateEnumerator(prepared.QueryCommand, prepared, @params, cancellationToken);
+        var enumerator = InMemoryQueryBuilder.CreateOperandEnumerator(
+            context, queryCommand, @params, cancellationToken, bypassCache, applyPaging: false);
+
 
         if (enumerator is not IEnumerator<TResult> sync)
         {
@@ -93,17 +94,17 @@ internal static class InMemorySetOperations
     /// the keys themselves, so it is materialized through its runtime result type.
     /// </summary>
     private static List<TResult> CombineKeyedSet<TResult>(
-        InMemoryDataContext context, QueryCommand<TResult> queryCommand, List<TResult> left, object[]? @params, CancellationToken cancellationToken)
+        InMemoryDataContext context, QueryCommand<TResult> queryCommand, List<TResult> left, object[]? @params, CancellationToken cancellationToken, bool bypassCache)
     {
         var keySelector = queryCommand.SetKeySelector
             ?? throw new NotSupportedException($"The {queryCommand.UnionType} set operation requires a key selector.");
-        var keyOf = CompileKeySelector<TResult>(keySelector);
+        var keyOf = BuildKeySelector<TResult>(context, keySelector, @params);
 
         if (queryCommand.UnionType == UnionType.UnionBy)
         {
             if (queryCommand.UnionQuery is not QueryCommand<TResult> rightQuery)
                 throw new NotSupportedException("Set operations between different result types are not supported by the in-memory provider.");
-            var right = MaterializeBuffered(context, rightQuery, @params, cancellationToken);
+            var right = MaterializeBuffered(context, rightQuery, @params, cancellationToken, bypassCache);
             var seen = new HashSet<object?>();
             var union = new List<TResult>();
             foreach (var item in left)
@@ -113,7 +114,7 @@ internal static class InMemorySetOperations
             return union;
         }
 
-        var rightKeys = MaterializeRightKeys(context, queryCommand.UnionQuery!, @params, cancellationToken);
+        var rightKeys = MaterializeRightKeys(context, queryCommand.UnionQuery!, @params, cancellationToken, bypassCache);
         var rightKeySet = new HashSet<object?>(rightKeys);
         var seenKeys = new HashSet<object?>();
         var result = new List<TResult>();
@@ -130,25 +131,32 @@ internal static class InMemorySetOperations
     }
 
     private static List<object?> MaterializeRightKeys(
-        InMemoryDataContext context, QueryCommand rightQuery, object[]? @params, CancellationToken cancellationToken)
+        InMemoryDataContext context, QueryCommand rightQuery, object[]? @params, CancellationToken cancellationToken, bool bypassCache)
     {
         var method = typeof(InMemorySetOperations).GetMethod(
             nameof(MaterializeBuffered), BindingFlags.NonPublic | BindingFlags.Static)!
             .MakeGenericMethod(rightQuery.ResultType!);
-        var materialized = (IEnumerable)method.Invoke(null, [context, rightQuery, @params, cancellationToken])!;
+        var materialized = (IEnumerable)method.Invoke(null, [context, rightQuery, @params, cancellationToken, bypassCache])!;
         var keys = new List<object?>();
         foreach (var key in materialized)
             keys.Add(key);
         return keys;
     }
 
-    private static Func<TResult, object?> CompileKeySelector<TResult>(LambdaExpression keySelector)
+    private static Func<TResult, object?> BuildKeySelector<TResult>(
+        InMemoryDataContext context, LambdaExpression keySelector, object[]? parameters)
     {
         if (keySelector.Parameters.Count != 1)
             throw new NotSupportedException("A keyed set operation key selector must have exactly one parameter.");
         var parameter = Expression.Parameter(typeof(TResult), keySelector.Parameters[0].Name);
         var body = new ParameterReplacementVisitor(keySelector.Parameters[0], parameter).Visit(keySelector.Body)!;
-        return Expression.Lambda<Func<TResult, object?>>(Expression.Convert(body, typeof(object)), parameter).Compile();
+        var selector = Expression.Lambda(body, parameter);
+        if (!InMemoryIrInterpreter.TryBuildFromLambda(selector, out var program))
+            throw new NotSupportedException("The in-memory IR interpreter cannot build the keyed set selector.");
+
+        // This delegate belongs to the current set execution, not to a published plan.
+        return row => InMemoryIrInterpreter.EvalRoot(
+            program!, InMemoryIrInterpreter.NewEnv(null, row, context, parameters: parameters));
     }
 
     private sealed class ParameterReplacementVisitor(ParameterExpression source, ParameterExpression replacement) : ExpressionVisitor

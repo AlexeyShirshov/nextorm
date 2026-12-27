@@ -386,7 +386,8 @@ public sealed class T296bNullableCacheTests : IDisposable
         var sql = first.PlanOf().CommandText;
         sql.Should().Contain("exists");
         first.PlanOf().DbCommandParams.Cast<DbParameter>().Should().ContainSingle();
-        first.PlanOf().ParamBinder.Should().BeNull("the binder is built lazily on the first hit");
+        // #559 B-02: the binder is built at publication, so the published plan carries it from the miss.
+        first.PlanOf().ParamBinder.Should().NotBeNull("the binder is built once at publication (#559 B-02)");
         var nullRows = _ctx.ToList(first).ToArray();
         nullRows.Should().Equal(1L, 3L);
 

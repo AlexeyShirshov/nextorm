@@ -37,6 +37,16 @@ internal static class QueryIrDiagnostics
         DecodedSqlPredicateEmitted,
         DecodedSqlOuterMarkerEmitted,
         DecodedSqlDerivedColumnEmitted,
+        InMemoryCorrelatedSortKey,
+        InMemoryCorrelatedPlanLookup,
+        InMemoryCorrelatedPlanPublish,
+        InMemoryCorrelatedPlanBuild,
+        InMemoryCorrelatedScalarUse,
+        InMemoryOuterDescriptorLookup,
+        InMemoryOuterDescriptorPublish,
+        InMemoryOuterDescriptorBuild,
+        InMemoryCorrelatedSortInnerIr,
+        InMemoryIndependentSortIrKey,
     }
 
     internal readonly record struct Observation(
@@ -126,6 +136,11 @@ internal static class QueryIrDiagnostics
 
     internal static void OnExecutionStarted()
         => Listener.Value?.Invoke(new(Stage.ExecutionStarted, null, null));
+
+    internal static void OnInMemoryCorrelation(Stage stage, QueryCommand command)
+        => Listener.Value?.Invoke(new(stage, command, null));
+
+    internal static bool IsObserving => Listener.Value is not null;
 
     private sealed class Scope(Action<Observation>? previous) : IDisposable
     {

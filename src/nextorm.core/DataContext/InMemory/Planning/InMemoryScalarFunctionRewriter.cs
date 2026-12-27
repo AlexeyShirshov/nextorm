@@ -155,6 +155,25 @@ internal sealed class InMemoryScalarFunctionRewriter : ExpressionVisitor
     };
 
     /// <summary>
+    /// The legacy session-info family and the UUID generators declared on
+    /// <see cref="CommonFunctions"/> (#559 B-04 round 4, ESCALATE disposition). They are
+    /// deliberately absent from <c>SessionInfoFunctionTranslator.IsIdentityFunction</c>
+    /// (identity = the later server/connection family) and from the UUID SQL translator's
+    /// in-memory surface, so the resolver must refuse them by declaring type + signature —
+    /// never by method name alone (a user method named <c>version</c> stays a CLR call).
+    /// The marker bodies return <c>default!</c>: invoking them faults on the null
+    /// <c>SqlFunctions.Sql</c> receiver or silently materializes the default through a
+    /// non-null receiver (<c>SqlFunctions.Postgres</c>), so neither outcome is a contract.
+    /// </summary>
+    private static readonly HashSet<string> LegacySessionAndUuidFunctionNames = new(StringComparer.Ordinal)
+    {
+        nameof(CommonFunctions.current_user), nameof(CommonFunctions.session_user),
+        nameof(CommonFunctions.current_schema), nameof(CommonFunctions.current_database),
+        nameof(CommonFunctions.version), nameof(CommonFunctions.gen_random_uuid),
+        nameof(CommonFunctions.uuidv7)
+    };
+
+    /// <summary>
     /// The PostgreSQL-only scalar members of the string, numeric, date/time, UUID and binary-string
     /// families (and the PostgreSQL numeric-scale members <c>scale</c>/<c>min_scale</c>/<c>trim_scale</c>)
     /// are SQL-only. Rejecting them explicitly keeps the failure a <see cref="NotSupportedException"/>
@@ -278,9 +297,28 @@ internal sealed class InMemoryScalarFunctionRewriter : ExpressionVisitor
         if (SessionInfoFunctionTranslator.IsIdentityFunction(declaring, method.Name))
             throw new NotSupportedException($"The {method.Name} function is not supported by the in-memory provider.");
 
+        // SqlFunctions.Parameter<T>/Column<T> (#559 B-04 round 4): a literal Parameter index
+        // never reaches this resolver (decoded as PositionalParameter, read by the standard
+        // ReadPositional route in EvalCall before any SQL-family dispatch), so a Parameter
+        // call observed here carries a non-constant index — the SQL translator refuses that
+        // shape (NormSqlTranslator), and the in-memory provider refuses it explicitly too
+        // instead of materializing default(T) from the marker body. Column<T> keeps its
+        // contractual refusal message from the marker body.
+        if (declaring == typeof(SqlFunctions))
+        {
+            if (method.Name == nameof(SqlFunctions.Column))
+                throw new NotSupportedException(
+                    "SqlFunctions.Column can only be used inside a query expression; the in-memory provider does not support column-by-name access.");
+            if (method.Name == nameof(SqlFunctions.Parameter))
+                throw new NotSupportedException(
+                    $"The {method.Name} function is not supported by the in-memory provider with a non-constant positional index.");
+            return null;
+        }
+
         if (declaring == typeof(CommonFunctions))
         {
-            if (PortableBinaryFunctionNames.Contains(method.Name))
+            if (LegacySessionAndUuidFunctionNames.Contains(method.Name)
+                || PortableBinaryFunctionNames.Contains(method.Name))
                 throw new NotSupportedException($"The {method.Name} function is not supported by the in-memory provider.");
             return Helpers.TryGetValue(method.Name, out var helper) ? helper : null;
         }
@@ -300,6 +338,63 @@ internal sealed class InMemoryScalarFunctionRewriter : ExpressionVisitor
             return PostgresRangeHelpers.TryGetValue(method.Name, out var rangeHelper) ? rangeHelper : null;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Range/multirange helper resolution shared by the legacy expression rewriter and the
+    /// IR interpreter (#559 B-04): covers both the provider <see cref="PostgresFunctions"/>
+    /// surface and the nested <c>SqlFunctions.Postgres</c> surface, with the same dispatch
+    /// order as <see cref="VisitMethodCall"/> (multirange arrays, then range_contains
+    /// overloads, then constructors, then the plain range helpers).
+    /// </summary>
+    internal static MethodInfo? TryResolveRangeHelper(MethodInfo method)
+    {
+        var declaring = method.DeclaringType;
+        var isPostgres = declaring == typeof(PostgresFunctions)
+            || (declaring?.DeclaringType == typeof(SqlFunctions) && declaring.Name == "Postgres");
+        if (!isPostgres)
+            return null;
+
+        var parameters = Parameters(method);
+        if (parameters.Any(p => RangeTypeFacts.IsRangeArray(p.ParameterType)))
+        {
+            var key = method.Name + ":" + MultiRangeShapeOf(parameters);
+            return MultiRangeHelpers.TryGetValue(key, out var multiHelper) ? multiHelper : null;
+        }
+
+        if (method.Name == nameof(PostgresFunctions.range_contains))
+        {
+            var secondParameter = parameters.Length > 1 ? parameters[1].ParameterType : typeof(object);
+            var isRange = RangeTypeFacts.IsRange(secondParameter);
+            return Helper(isRange ? nameof(InMemoryScalarFunctions.RangeContainsRange) : nameof(InMemoryScalarFunctions.RangeContainsValue));
+        }
+
+        if (RangeConstructors.Contains(method.Name))
+        {
+            RangeTypeFacts.TryGetRangeBoundType(method.ReturnType, out var boundType);
+            return Helper(nameof(InMemoryScalarFunctions.RangeCtor)).MakeGenericMethod(boundType);
+        }
+
+        return PostgresRangeHelpers.TryGetValue(method.Name, out var rangeHelper) ? rangeHelper : null;
+    }
+
+    private static string MultiRangeShapeOf(ParameterInfo[] parameters)
+    {
+        if (parameters.Length == 1)
+            return RangeTypeFacts.IsRangeArray(parameters[0].ParameterType) ? "m" : "r";
+
+        if (parameters.Length != 2)
+            return string.Empty;
+
+        if (RangeTypeFacts.IsRangeArray(parameters[0].ParameterType))
+        {
+            if (RangeTypeFacts.IsRangeArray(parameters[1].ParameterType))
+                return "mm";
+
+            return RangeTypeFacts.IsRange(parameters[1].ParameterType) ? "mr" : "mv";
+        }
+
+        return RangeTypeFacts.IsRangeArray(parameters[1].ParameterType) ? "rm" : string.Empty;
     }
 
     protected override Expression VisitMethodCall(MethodCallExpression node)
@@ -336,7 +431,8 @@ internal sealed class InMemoryScalarFunctionRewriter : ExpressionVisitor
                 return Expression.Not(Expression.Call(typeof(Enumerable), nameof(Enumerable.Contains), [elementType],
                     Visit(values)!, Visit(column)!));
 
-            if (PortableBinaryFunctionNames.Contains(node.Method.Name))
+            if (LegacySessionAndUuidFunctionNames.Contains(node.Method.Name)
+                || PortableBinaryFunctionNames.Contains(node.Method.Name))
                 throw new NotSupportedException($"The {node.Method.Name} function is not supported by the in-memory provider.");
 
             if (Helpers.TryGetValue(node.Method.Name, out var helper))

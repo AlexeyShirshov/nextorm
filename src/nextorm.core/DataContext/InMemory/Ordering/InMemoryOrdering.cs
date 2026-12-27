@@ -14,14 +14,17 @@ namespace NextORM.Core;
 internal static class InMemoryOrdering
 {
     /// <summary>Applies the query's <c>ORDER BY</c> to a buffered source using the compiled key selectors.</summary>
-    public static IEnumerable<TEntity> ApplyOrdering<TEntity>(InMemoryDataContext context, IEnumerable<TEntity> data, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> sortingSelectorCache)
+    public static IEnumerable<TEntity> ApplyOrdering<TEntity>(InMemoryDataContext context, IEnumerable<TEntity> data, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> sortingSelectorCache, Func<object, object?>? projectedMap = null, object[]? parameters = null, bool bypassCache = false)
     {
         IOrderedEnumerable<TEntity>? intData = null;
+        var correlation = bypassCache && InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand)
+            ? new InMemoryIrInterpreter.CorrelationScope()
+            : null;
         var sortings = queryCommand.EnsureAnalysis().Roots.Sorting ?? queryCommand.Sorting!;
         for (var sortingIndex = 0; sortingIndex < sortings.Length; sortingIndex++)
         {
             var sorting = sortings[sortingIndex];
-            var del = GetSortingSelector<TEntity>(context, sorting, queryCommand, sortingSelectorCache, sortingIndex);
+            var del = GetSortingSelector<TEntity>(context, sorting, queryCommand, sortingSelectorCache, sortingIndex, projectedMap, parameters, correlation);
             var nullsPosition = NullsOrderingRenderer.Validate(sorting.NullsPosition);
             var comparison = Sorting.ValidateComparison(sorting.Comparison);
             IComparer<object>? comparer = null;
@@ -103,29 +106,58 @@ internal static class InMemoryOrdering
     /// ordered query recompiled its selector on every execution, which dominated <c>Last</c>/ordered
     /// iteration.
     /// </summary>
-    private static Func<TEntity, object> GetSortingSelector<TEntity>(InMemoryDataContext context, Sorting sorting, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> sortingSelectorCache, int sortingIndex = -1)
+    private static Func<TEntity, object> GetSortingSelector<TEntity>(InMemoryDataContext context, Sorting sorting, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> sortingSelectorCache, int sortingIndex, Func<object, object?>? projectedMap, object[]? parameters, InMemoryIrInterpreter.CorrelationScope? correlation)
     {
         // IR interpretation path (issue #551): decode the packed sorting root by its role cursor
         // and evaluate the key per row; the authored ordering lambda is not compiled.
-        if (!InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand))
+        var correlated = InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand);
         {
             var analysis = queryCommand.EnsureAnalysis();
             if (sortingIndex < 0)
                 sortingIndex = queryCommand.Sorting is { } sortings ? Array.IndexOf(sortings, sorting) : -1;
             if (sortingIndex >= 0 && sortingIndex < analysis.SortingCursors.Length
                 && analysis.SortingCursors[sortingIndex] is { } cursor
-                && InMemoryIrInterpreter.TryBuildFromCursor(analysis, cursor, out var irProgram))
+                && InMemoryIrInterpreter.TryBuildFromCursor(analysis, cursor, out var irProgram)
+                && (!correlated || irProgram!.SubqueriesByOp is { Count: > 0 } || irProgram.IsIndependentSortKey))
             {
-                return entity => InMemoryIrInterpreter.EvalRoot(
-                    irProgram!,
-                    InMemoryIrInterpreter.NewEnv(analysis, entity, context))!;
+                // #559 B-04: a sorting root authored over the PROJECTED element type (set-op
+                // results ordered after Select) cannot evaluate against entity rows. When the
+                // root parameter type is not the row type, project the row first (the caller's
+                // map delegate — the same projection the result path applies), then evaluate.
+                // The IR operand's declared source type is authoritative (the authored
+                // PreparedExpression may have been re-rooted onto the entity by rewriting).
+                Type? rootParamType = null;
+                foreach (var op in irProgram!.Ops)
+                {
+                    if (op.Operand.Kind == IrOperandKind.EntitySource)
+                    {
+                        rootParamType = op.Operand.SourceType;
+                        break;
+                    }
+                }
+                rootParamType ??= (sorting.PreparedExpression as LambdaExpression)?.Parameters.FirstOrDefault()?.Type;
+                return entity =>
+                {
+                    var keyRow = projectedMap is not null && rootParamType is not null
+                        && !rootParamType.IsInstanceOfType(entity) ? projectedMap(entity!) : (object?)entity;
+                    var env = InMemoryIrInterpreter.NewEnv(analysis, keyRow, context, parameters: parameters);
+                    env.Correlation = correlation;
+                    if (irProgram!.SubqueriesByOp is { Count: > 0 })
+                    {
+                        env.CorrelatedSort = true;
+                        QueryIrDiagnostics.OnInMemoryCorrelation(QueryIrDiagnostics.Stage.InMemoryCorrelatedSortKey, queryCommand);
+                    }
+                    else if (correlated)
+                        QueryIrDiagnostics.OnInMemoryCorrelation(QueryIrDiagnostics.Stage.InMemoryIndependentSortIrKey, queryCommand);
+                    return InMemoryIrInterpreter.EvalRoot(irProgram!, env)!;
+                };
             }
             if (sortingIndex >= 0)
                 InMemoryIrFallbackCounters.Increment("sort");
         }
 
         Expression<Func<TEntity, object>> expression;
-        if (InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand))
+        if (correlated)
         {
             var rewritten = new InMemoryCorrelatedSubqueryRewriter(context, queryCommand).Rewrite(sorting.PreparedExpression!);
             expression = rewritten is LambdaExpression { Parameters.Count: 1 } single
@@ -161,10 +193,13 @@ internal static class InMemoryOrdering
     }
 
     public static IAsyncEnumerator<TEntity> OrderEnumerator<TEntity>(InMemoryDataContext context,
-        IAsyncEnumerator<TEntity> source, QueryCommand command) => new OrderedEnumerator<TEntity>(context, source, command);
+        IAsyncEnumerator<TEntity> source, QueryCommand command, Func<object, object?>? projectedMap,
+        object[]? parameters, bool bypassCache)
+        => new OrderedEnumerator<TEntity>(context, source, command, projectedMap, parameters, bypassCache);
 
     private sealed class OrderedEnumerator<TEntity>(InMemoryDataContext context,
-        IAsyncEnumerator<TEntity> source, QueryCommand command) : IAsyncEnumerator<TEntity>, IEnumerator<TEntity>
+        IAsyncEnumerator<TEntity> source, QueryCommand command, Func<object, object?>? projectedMap,
+        object[]? parameters, bool bypassCache) : IAsyncEnumerator<TEntity>, IEnumerator<TEntity>
     {
         private IEnumerator<TEntity>? _ordered;
         private bool _sourceConsumed;
@@ -206,7 +241,8 @@ internal static class InMemoryOrdering
         }
 
         private void StartOrdering(List<TEntity> rows) =>
-            _ordered = ApplyOrdering(context, rows, command, context.SortingSelectorCache).GetEnumerator();
+            _ordered = ApplyOrdering(context, rows, command, context.SortingSelectorCache, projectedMap,
+                parameters, bypassCache).GetEnumerator();
 
         public void Reset() => throw new NotSupportedException();
 

@@ -1140,7 +1140,13 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         var prepared = PrepareJsonOrCopyCommand(cmd, PreparedCommandCache.Connection, cancellationToken);
 
         var plan = JsonShapePlan.Build(cmd.SelectList, cmd.OneColumn, options, cmd.JsonShape);
-        return (prepared, _jsonRowWriters.GetOrBuild(plan), plan, false);
+        // #559 B-03: the row-writer cache is a subordinate product of preparation; an uncached
+        // invocation (command Cache=false or the context cache switch off) neither looks up nor
+        // publishes it.
+        var rowWriter = queryCommand.Cache && QueryCacheEnabled
+            ? _jsonRowWriters.GetOrBuild(plan)
+            : _jsonRowWriters.BuildUncached(plan);
+        return (prepared, rowWriter, plan, false);
     }
 
     /// <summary>
@@ -1637,6 +1643,45 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         return sql + "; " + Dialect.MakeIdentityFunction(KeywordCase);
     }
 
+    // #559 B-02 corrective: identity scalar reads prepare through the canonical planner
+    // route (one QueryPlanStore cell per rendered statement shape: lookup/publish, binding
+    // of the current invocation's values, write-routed execution, scalar issuance without a
+    // row mapper) instead of the former ad-hoc string execution. The statement text is
+    // engine-rendered, so the user raw-SQL gate does not apply; the batch stays one command
+    // (SCOPE_IDENTITY() is batch-scoped) and the write manager keeps the inserting session.
+    private QueryCommand<object?> CreateIdentityScalarCommand(string sql, IReadOnlyList<Parameter> parameters, MutationCommand command)
+    {
+        var queryCommand = this.CreateCommand<object?>(new QueryDefinition
+        {
+            SrcType = command.EntityType ?? command.RouteSources?.FirstOrDefault() ?? typeof(object),
+        });
+        queryCommand.CustomData = RawSqlOverride.FromParameters(sql, parameters);
+        queryCommand.IsEngineRenderedSql = true;
+        queryCommand.RouteAsWrite = true;
+        // #559 B-02 corrective: scalar issuance without a row mapper is the identity
+        // contract — DocumentMode keeps the planner on the map-less scalar artifact
+        // (canonical plan cell, scalar ResolveScalar issuance) instead of building an
+        // entity materializer for a one-value result.
+        queryCommand.DocumentMode = true;
+        queryCommand.MappingVariant = command.MappingVariant;
+        queryCommand.RouteEntityType = command.EntityType ?? command.RouteSources?.FirstOrDefault();
+        return queryCommand;
+    }
+
+    private object? ExecuteIdentityScalar(string sql, IReadOnlyList<Parameter> parameters, MutationCommand command, CancellationToken cancellationToken = default)
+    {
+        var queryCommand = CreateIdentityScalarCommand(sql, parameters, command);
+        var prepared = GetObjectPreparedQueryCommand(queryCommand, createEnumerator: false, storeInCache: true, PreparedCommandCache.Connection, cancellationToken);
+        return _executor.ExecuteScalar(prepared, ReadOnlySpan<object?>.Empty, throwIfNull: false);
+    }
+
+    private async Task<object?> ExecuteIdentityScalarAsync(string sql, IReadOnlyList<Parameter> parameters, MutationCommand command, CancellationToken cancellationToken)
+    {
+        var queryCommand = CreateIdentityScalarCommand(sql, parameters, command);
+        var prepared = GetObjectPreparedQueryCommand(queryCommand, createEnumerator: false, storeInCache: true, PreparedCommandCache.Connection, cancellationToken);
+        return await _executor.ExecuteScalar(prepared, [], throwIfNull: false, cancellationToken).ConfigureAwait(false);
+    }
+
     object? IMutationExecutor.ExecuteIdentityFunction(MutationCommand command)
     {
         EnsureIdentityFunctionSupported();
@@ -1644,7 +1689,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         var (sql, parameters) = BuildInsertSql((InsertCommand)command);
         // The identity function runs in the same batch as the insert: SCOPE_IDENTITY() is scoped to the
         // batch, so issuing it as a separate command would return NULL on SQL Server.
-        return _executor.ExecuteScalar(sql + "; " + Dialect.MakeIdentityFunction(KeywordCase), parameters, command.MappingVariant, command.EntityType, command.RouteSources);
+        return ExecuteIdentityScalar(sql + "; " + Dialect.MakeIdentityFunction(KeywordCase), parameters, command);
     }
 
     async Task<object?> IMutationExecutor.ExecuteIdentityFunction(MutationCommand command, CancellationToken cancellationToken)
@@ -1653,7 +1698,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         DemandMutationAccess(command);
         command.EnsureAnalysis(cancellationToken);
         var (sql, parameters) = BuildInsertSql((InsertCommand)command);
-        return await _executor.ExecuteScalarAsync(sql + "; " + Dialect.MakeIdentityFunction(KeywordCase), parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
+        return await ExecuteIdentityScalarAsync(sql + "; " + Dialect.MakeIdentityFunction(KeywordCase), parameters, command, cancellationToken).ConfigureAwait(false);
     }
 
     int IMutationExecutor.Execute(MutationCommand command)
@@ -1690,7 +1735,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         {
             DemandMutationAccess(command);
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
-            return _executor.ExecuteScalar(sql, parameters, command.MappingVariant, command.EntityType, command.RouteSources);
+            return ExecuteIdentityScalar(sql, parameters, command);
         }
 
         if (Dialect.SupportsLastInsertId)
@@ -1699,7 +1744,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             DemandMutationAccess(command);
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
             _executor.ExecuteNonQuery(sql, parameters, command.MappingVariant, command.EntityType, command.RouteSources);
-            return _executor.ExecuteScalar(Dialect.MakeLastInsertId(KeywordCase), [], command.MappingVariant, command.EntityType, command.RouteSources);
+            return ExecuteIdentityScalar(Dialect.MakeLastInsertId(KeywordCase), [], command);
         }
 
         throw new NotSupportedException(
@@ -1713,7 +1758,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             DemandMutationAccess(command);
             command.EnsureAnalysis(cancellationToken);
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
-            return await _executor.ExecuteScalarAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
+            return await ExecuteIdentityScalarAsync(sql, parameters, command, cancellationToken).ConfigureAwait(false);
         }
 
         if (Dialect.SupportsLastInsertId)
@@ -1723,7 +1768,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             command.EnsureAnalysis(cancellationToken);
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
             await _executor.ExecuteNonQueryAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
-            return await _executor.ExecuteScalarAsync(Dialect.MakeLastInsertId(KeywordCase), [], cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
+            return await ExecuteIdentityScalarAsync(Dialect.MakeLastInsertId(KeywordCase), [], command, cancellationToken).ConfigureAwait(false);
         }
 
         throw new NotSupportedException(
@@ -3736,7 +3781,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             throw new InvalidOperationException(
                 $"The result set at index {resultIndex} projects '{spec.Query.ResultType?.Name ?? "unknown"}', not '{typeof(TResult).Name}'.");
 
-        var inner = RowMapperFactory.GetOrBuild<TResult>(query, spec.Sql, GetType(), Logger, MapColumnExpression);
+        // #559 B-03 round 7: an uncached invocation (context switch off or the command's own
+        // Cache=false) neither looks up nor publishes the mapper program — the same policy
+        // the planner applies via bypassCache on the fluent route (B-02 round 8).
+        var inner = RowMapperFactory.GetOrBuild<TResult>(query, spec.Sql, GetType(), Logger, MapColumnExpression,
+            bypassCache: !QueryCacheEnabled || !query.Cache);
         // #558 observability, same wrapper the planner installs (QueryPlanner.BuildMap): a batch
         // result set is materialized through this delegate during Execute, and the invocation
         // counter binds that consumption to the delegate instead of to equal values alone.
@@ -3938,9 +3987,6 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private void DisposeStaff()
     {
-        // The disposable context also drops its owned scalar artifacts: they retain plan-cache keys, and
-        // a disposed context must not keep anything alive through the fast path.
-        _queryCache.ClearScalarArtifacts();
         _executor.ClearBatchExecutableCache(disposing: true);
         _connectionManager.DisposeConnection();
         foreach (var hostManager in _hostConnectionManagers.Values)
@@ -4178,73 +4224,6 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <summary>Internal seam to the combined terminal-plan cache for the terminal operators.</summary>
     internal TerminalPlanCache TerminalPlans => _terminalPlans;
 
-    /// <summary>
-    /// Executes a supported scalar terminal (T243/D243 fast path) from the context-owned immutable
-    /// artifact, when the normalized plan is still owned by the plan store. The current invocation's
-    /// arguments are bound to the cached plan here; the artifact itself is never mutated and neither the
-    /// command nor the plan key is prepared or executed on its behalf.
-    /// </summary>
-    /// <typeparam name="TResult">The terminal's result type.</typeparam>
-    /// <param name="key">The normalized terminal key of the current invocation.</param>
-    /// <param name="params">The current invocation's positional arguments (empty on the fast path).</param>
-    /// <param name="result">The executed scalar value when the fast path ran.</param>
-    /// <returns><see langword="true"/> when a warm plan was found and executed.</returns>
-    internal bool TryExecuteScalarArtifact<TResult>(in ScalarArtifactKey key, ReadOnlySpan<object?> @params, out TResult? result)
-    {
-        IPreparedQueryCommand<TResult>? prepared;
-        using (QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare))
-        using (var metrics = BeginPreparationMetrics())
-            prepared = ProbeScalarArtifact<TResult>(key, metrics);
-
-        if (prepared is not null)
-        {
-            result = ExecuteScalar(prepared, @params, false);
-            return true;
-        }
-        result = default;
-        return false;
-    }
-
-    internal IPreparedQueryCommand<TResult>? ProbeScalarArtifact<TResult>(in ScalarArtifactKey key, PreparationMetrics? metrics)
-    {
-        var started = metrics?.Start(QueryPreparationEvents.CacheProbe);
-        using var probe = QueryActivities.Source.StartActivity(QueryActivities.CacheProbe);
-        var artifact = _queryCache.FindScalarArtifact(key);
-        metrics?.Record(QueryPreparationEvents.CacheProbe,
-            artifact is null ? QueryPreparationOutcome.Miss : QueryPreparationOutcome.Hit, started);
-        if (artifact?.PlanKey is not { } planKey)
-            return null;
-
-        started = metrics?.Start(QueryPreparationEvents.CacheProbe);
-        var found = QueryPlanStore.TryGet(GetType(), planKey, out var holder, out _);
-        metrics?.Record(QueryPreparationEvents.CacheProbe,
-            found ? QueryPreparationOutcome.Hit : QueryPreparationOutcome.Miss, started);
-        var prepared = holder as IPreparedQueryCommand<TResult>;
-        if (prepared is not null)
-            metrics?.Complete(prepared, QueryPreparationOutcome.Hit);
-        return prepared;
-    }
-
-    /// <summary>
-    /// Records the plan key a supported scalar terminal prepared under, so a later equivalent invocation
-    /// can execute the plan without rebuilding the command, the raw descriptor or the normalized key.
-    /// The artifact is published only when the plan store really owns that key; an uncacheable
-    /// preparation leaves the artifact inert and every call keeps the ordinary path.
-    /// </summary>
-    /// <typeparam name="TResult">The terminal's result type.</typeparam>
-    /// <param name="key">The normalized terminal key of the invocation.</param>
-    /// <param name="command">The command the ordinary path just executed (not retained).</param>
-    internal void PublishScalarArtifact<TResult>(in ScalarArtifactKey key, QueryCommand<TResult> command)
-    {
-        // A command that opted out of the plan cache is never stored, so its key cannot own a plan; do
-        // not let a structurally equal store entry (published by another command) make the artifact live.
-        if (!command.Cache)
-            return;
-
-        var planKey = command.GetOrCreatePlanKey(null);
-        if (QueryPlanStore.TryGetForArtifactPublication(GetType(), planKey))
-            _queryCache.GetOrAddScalarArtifact(key).PlanKey = planKey;
-    }
 }
 
 /// <summary>

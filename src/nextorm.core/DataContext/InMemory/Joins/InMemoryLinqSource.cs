@@ -34,7 +34,7 @@ internal static class InMemoryLinqSource
 
         return (queryCommand, cacheEntry, @params, cancellationToken) =>
         {
-            var flattened = apply.Invoke(context, [source, @params, cancellationToken])!;
+            var flattened = apply.Invoke(context, [source, @params, cancellationToken, cacheEntry.BypassOperandCache])!;
             return (IAsyncEnumerator<TResult>)createAdapter.Invoke(context, [queryCommand, cacheEntry, flattened, @params])!;
         };
     }
@@ -44,13 +44,13 @@ internal static class InMemoryLinqSource
     /// selector is evaluated and each element is yielded (optionally projected with the result
     /// selector). The result is buffered so the enumerator supports both sync and async terminals.
     /// </summary>
-    public static IAsyncEnumerator<TResult> ApplySelectMany<TOuter, TCollection, TResult>(InMemoryDataContext context, LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken)
+    public static IAsyncEnumerator<TResult> ApplySelectMany<TOuter, TCollection, TResult>(InMemoryDataContext context, LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken, bool bypassCache)
     {
-        var outer = InMemoryQueryBuilder.CreateAsyncEnumerator(context, (QueryCommand<TOuter>)source.OuterCommand, @params, cancellationToken);
-        var collectionSelector = GetCompiledLinqSelectorCore<Func<TOuter, IEnumerable<TCollection>>>(context, source.CollectionSelector!, source.OuterCommand, context.LinqSelectorCache);
+        var outer = InMemoryQueryBuilder.CreateOperandEnumerator(context, (QueryCommand<TOuter>)source.OuterCommand, @params, cancellationToken, bypassCache);
+        var collectionSelector = GetCompiledLinqSelectorCore<Func<TOuter, IEnumerable<TCollection>>>(context, source.CollectionSelector!, source.OuterCommand, context.LinqSelectorCache, bypassCache);
         var resultSelector = source.ResultSelector is null
             ? null
-            : GetCompiledLinqSelectorCore<Func<TOuter, TCollection, TResult>>(context, source.ResultSelector, source.OuterCommand, context.LinqSelectorCache);
+            : GetCompiledLinqSelectorCore<Func<TOuter, TCollection, TResult>>(context, source.ResultSelector, source.OuterCommand, context.LinqSelectorCache, bypassCache);
 
         var rows = new List<TResult>();
         Enumerate(outer, current =>
@@ -67,14 +67,14 @@ internal static class InMemoryLinqSource
     /// rows are read and each is projected with the matching inner rows (empty for no match). The
     /// lookup keeps the operator O(outer + inner) rather than O(outer × inner).
     /// </summary>
-    public static IAsyncEnumerator<TResult> ApplyGroupJoin<TOuter, TInner, TKey, TResult>(InMemoryDataContext context, LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken)
+    public static IAsyncEnumerator<TResult> ApplyGroupJoin<TOuter, TInner, TKey, TResult>(InMemoryDataContext context, LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken, bool bypassCache)
     {
-        var outerKeySelector = GetCompiledLinqSelectorCore<Func<TOuter, TKey>>(context, source.OuterKeySelector!, source.OuterCommand, context.LinqSelectorCache);
-        var innerKeySelector = GetCompiledLinqSelectorCore<Func<TInner, TKey>>(context, source.InnerKeySelector!, source.InnerCommand!, context.LinqSelectorCache);
-        var resultSelector = GetCompiledLinqSelectorCore<Func<TOuter, IEnumerable<TInner>, TResult>>(context, source.ResultSelector!, source.OuterCommand, context.LinqSelectorCache);
+        var outerKeySelector = GetCompiledLinqSelectorCore<Func<TOuter, TKey>>(context, source.OuterKeySelector!, source.OuterCommand, context.LinqSelectorCache, bypassCache);
+        var innerKeySelector = GetCompiledLinqSelectorCore<Func<TInner, TKey>>(context, source.InnerKeySelector!, source.InnerCommand!, context.LinqSelectorCache, bypassCache);
+        var resultSelector = GetCompiledLinqSelectorCore<Func<TOuter, IEnumerable<TInner>, TResult>>(context, source.ResultSelector!, source.OuterCommand, context.LinqSelectorCache, bypassCache);
 
         var innerRows = new List<TInner>();
-        Materialize(InMemoryQueryBuilder.CreateAsyncEnumerator(context, (QueryCommand<TInner>)source.InnerCommand!, @params, cancellationToken), innerRows);
+        Materialize(InMemoryQueryBuilder.CreateOperandEnumerator(context, (QueryCommand<TInner>)source.InnerCommand!, @params, cancellationToken, bypassCache), innerRows);
 
         // Null keys cannot be dictionary keys; they are collected separately (a null outer key matches
         // only null inner keys, mirroring EqualityComparer<TKey>.Default used by LINQ's GroupJoin).
@@ -97,7 +97,7 @@ internal static class InMemoryLinqSource
             list.Add(row);
         }
 
-        var outer = InMemoryQueryBuilder.CreateAsyncEnumerator(context, (QueryCommand<TOuter>)source.OuterCommand, @params, cancellationToken);
+        var outer = InMemoryQueryBuilder.CreateOperandEnumerator(context, (QueryCommand<TOuter>)source.OuterCommand, @params, cancellationToken, bypassCache);
         var rows = new List<TResult>();
         Enumerate(outer, current =>
         {
@@ -122,10 +122,10 @@ internal static class InMemoryLinqSource
     public static TDelegate GetCompiledLinqSelector<TDelegate>(LambdaExpression selector, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> linqSelectorCache) where TDelegate : Delegate
         => GetCompiledLinqSelectorCore<TDelegate>(null!, selector, queryCommand, linqSelectorCache);
 
-    private static TDelegate GetCompiledLinqSelectorCore<TDelegate>(InMemoryDataContext context, LambdaExpression selector, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> linqSelectorCache) where TDelegate : Delegate
+    private static TDelegate GetCompiledLinqSelectorCore<TDelegate>(InMemoryDataContext context, LambdaExpression selector, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> linqSelectorCache, bool bypassCache = false) where TDelegate : Delegate
     {
         var key = new ExpressionKey(selector, queryCommand);
-        if (linqSelectorCache.TryGetValue(key, out var cached))
+        if (!bypassCache && linqSelectorCache.TryGetValue(key, out var cached))
             return (TDelegate)cached;
 
         // IR interpretation path (issue #551 LINQSRC): pack the selector lambda at preparation
@@ -134,13 +134,13 @@ internal static class InMemoryLinqSource
         if (InMemoryIrInterpreter.TryBuildFromLambda(selector, out var irProgram))
         {
             var interpreted = InMemoryIrInterpreter.CreateLinqSelector<TDelegate>(irProgram!, context);
-            linqSelectorCache[key] = interpreted;
+            if (!bypassCache) linqSelectorCache[key] = interpreted;
             return interpreted;
         }
 
         InMemoryIrFallbackCounters.Increment("linqsrc");
         var compiled = (TDelegate)selector.Compile();
-        linqSelectorCache[key] = compiled;
+        if (!bypassCache) linqSelectorCache[key] = compiled;
         return compiled;
     }
 

@@ -136,7 +136,10 @@ internal sealed class CapturedValueCache
         var capture = analysis.Captures[slot];
         if (_frozenCaptures is not null
             && _frozenCaptures.TryGetValue(new ParameterSlotKey(capture.ClosureType, capture.Path), out var frozenValue))
+        {
+            (analysis.SlotReadValues ??= [])[slot] = frozenValue;
             return frozenValue;
+        }
 
         var receiver = analysis.Handles[slot] ?? throw new NullReferenceException();
         // The cache identity is the RES slot descriptor when the preparation result carries one
@@ -146,8 +149,12 @@ internal sealed class CapturedValueCache
             ? result.Slots[slot]
             : analysis.SlotSources[slot];
         if (FindEntry(receiver, sourceKey, capture.Path) is { } hit)
+        {
+            (analysis.SlotReadValues ??= [])[slot] = hit.Value;
             return hit.Value;
+        }
         var value = ValueExpressionAccessor.ReadSlot(capture, receiver, registry);
+        (analysis.SlotReadValues ??= [])[slot] = value;
         AddEntry(new Entry(sourceKey, receiver, capture.Path, value));
         return value;
     }

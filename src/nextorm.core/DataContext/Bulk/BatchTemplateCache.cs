@@ -108,30 +108,35 @@ internal static class BatchTemplateCache
         private readonly Slot[] _slots;
         private readonly CaptureDescriptor?[] _captureDescriptors;
         private readonly int _generatedCount;
+        // #559 B-03 round 2: the canonical slot binder compiled at publication from the
+        // miss-time captures/parameters and the preparation's occurrence map. A hit binds
+        // exclusively through it — the template never reads a capture itself.
+        private readonly InvocationSlotBinder? _binder;
 
-        private Template(string[] text, int[] occurrences, Slot[] slots, CaptureDescriptor?[] captureDescriptors, int generatedCount)
+        private Template(string[] text, int[] occurrences, Slot[] slots, CaptureDescriptor?[] captureDescriptors, int generatedCount, InvocationSlotBinder? binder)
         {
             _text = text;
             _occurrences = occurrences;
             _slots = slots;
             _captureDescriptors = captureDescriptors;
             _generatedCount = generatedCount;
+            _binder = binder;
         }
 
         internal int SlotCount => _slots.Length;
 
         // A capture-only template (batch reads and predicate-only batch deletes): every
         // rendered parameter binds from one prepared capture slot.
-        internal static Template? TryCreate(SqlParameterTemplate source, List<Parameter> parameters, ShapeCapture[] captures, string prefix, int position)
-            => TryCreateCore(source, parameters, captures, prefix, position, leadingGeneratedSlots: 0);
+        internal static Template? TryCreate(SqlParameterTemplate source, List<Parameter> parameters, ShapeCapture[] captures, string prefix, int position, int[]? occurrenceMap = null)
+            => TryCreateCore(source, parameters, captures, prefix, position, leadingGeneratedSlots: 0, occurrenceMap);
 
         // A template whose first parameters are caller-known generated bindings (the
         // SET list of a batch update, or every VALUES cell of a batch insert) and
         // whose remaining parameters are prepared capture slots.
-        internal static Template? TryCreate(SqlParameterTemplate source, List<Parameter> parameters, ShapeCapture[] captures, string prefix, int position, int leadingGeneratedSlots)
-            => TryCreateCore(source, parameters, captures, prefix, position, leadingGeneratedSlots);
+        internal static Template? TryCreate(SqlParameterTemplate source, List<Parameter> parameters, ShapeCapture[] captures, string prefix, int position, int leadingGeneratedSlots, int[]? occurrenceMap = null)
+            => TryCreateCore(source, parameters, captures, prefix, position, leadingGeneratedSlots, occurrenceMap);
 
-        private static Template? TryCreateCore(SqlParameterTemplate source, List<Parameter> parameters, ShapeCapture[] captures, string prefix, int position, int leadingGeneratedSlots)
+        private static Template? TryCreateCore(SqlParameterTemplate source, List<Parameter> parameters, ShapeCapture[] captures, string prefix, int position, int leadingGeneratedSlots, int[]? occurrenceMap)
         {
             if (leadingGeneratedSlots < 0 || leadingGeneratedSlots > parameters.Count)
                 return null;
@@ -193,7 +198,41 @@ internal static class BatchTemplateCache
                 if (!exists)
                     return null;
 
-            return new Template(text, occurrences, slots, captureDescriptors, leadingGeneratedSlots);
+            // #559 B-03 round 2: a capture template is publishable only with its canonical
+            // binder compiled from the miss-time captures, parameter descriptors and the
+            // preparation's occurrence map (the same TryBuild path prepared hits use). The
+            // binder reads names/counts from a parameter collection view of the miss-time
+            // descriptors; generated leading slots stay caller-bound at hit time.
+            InvocationSlotBinder? binder = null;
+            if (captures.Length > 0)
+            {
+                var templateParameters = new List<System.Data.Common.DbParameter>(parameters.Count);
+                foreach (var parameter in parameters)
+                    templateParameters.Add(new PlanParameter(parameter.Name, null));
+                // Generated leading parameters are caller-bound at hit time; mark them
+                // fixed here so the binder's parameter accounting is complete (their
+                // bound values are overwritten from the caller's generated arrays).
+                var fixedSlots = InvocationSlotBinder.BuildFixedSlots(parameters);
+                if (leadingGeneratedSlots > 0)
+                {
+                    fixedSlots ??= new InvocationSlotBinder.FixedSlot[parameters.Count];
+                    for (var i = 0; i < leadingGeneratedSlots; i++)
+                        fixedSlots[i] = new InvocationSlotBinder.FixedSlot(true, parameters[i].Value ?? DBNull.Value);
+                }
+
+                binder = InvocationSlotBinder.TryCreate(captures,
+                    new PlanParameterCollection(templateParameters),
+                    fixedSlots,
+                    InvocationSlotBinder.BuildNormalizers(parameters),
+                    InvocationSlotBinder.BuildValueLists(parameters),
+                    InvocationSlotBinder.BuildCaptureNames(parameters),
+                    InvocationSlotBinder.BuildSources(parameters),
+                    occurrenceMap);
+                if (binder is null)
+                    return null;
+            }
+
+            return new Template(text, occurrences, slots, captureDescriptors, leadingGeneratedSlots, binder);
         }
 
         private static bool RuntimeTypeMatches(Type runtimeType, Type declaredType)
@@ -270,17 +309,17 @@ internal static class BatchTemplateCache
         // Binds a capture-only hit from the prepared analysis. A template with
         // generated slots rejects here (its count does not match the empty caller
         // arrays); the caller renders normally.
-        internal List<Parameter>? TryBind(ShapeCapture[] captures, object?[] handles, string prefix)
-            => TryBindCore(captures, handles, prefix, [], []);
+        internal List<Parameter>? TryBind(ShapeCapture[] captures, object?[] handles, string prefix, object?[]? layoutValues = null, bool[]? layoutHasValue = null)
+            => TryBindCore(captures, handles, prefix, [], [], layoutValues, layoutHasValue);
 
         // Binds a hit whose leading slots are caller-known generated parameters
         // (already converted, with names allocated from the caller's cursor in
         // generated-offset order) and whose remaining slots are capture slots.
-        internal List<Parameter>? TryBind(ShapeCapture[] captures, object?[] handles, string prefix, string[] generatedNames, object?[] generatedValues)
-            => TryBindCore(captures, handles, prefix, generatedNames, generatedValues);
+        internal List<Parameter>? TryBind(ShapeCapture[] captures, object?[] handles, string prefix, string[] generatedNames, object?[] generatedValues, object?[]? layoutValues = null, bool[]? layoutHasValue = null)
+            => TryBindCore(captures, handles, prefix, generatedNames, generatedValues, layoutValues, layoutHasValue);
 
         private List<Parameter>? TryBindCore(
-            ShapeCapture[] captures, object?[] handles, string prefix, string[] generatedNames, object?[] generatedValues)
+            ShapeCapture[] captures, object?[] handles, string prefix, string[] generatedNames, object?[] generatedValues, object?[]? layoutValues, bool[]? layoutHasValue)
         {
             if (captures.Length != handles.Length
                 || generatedNames.Length != _generatedCount
@@ -297,7 +336,6 @@ internal static class BatchTemplateCache
             // the caller supplied its name and a non-null value of the miss-time
             // runtime type. Any failure rejects the hit before a single value is
             // read, so the caller's ordinary render stays the first evaluation.
-            var receivers = new object?[_slots.Length];
             for (var i = 0; i < _slots.Length; i++)
             {
                 var slot = _slots[i];
@@ -351,24 +389,34 @@ internal static class BatchTemplateCache
 
                 if (!found)
                     return null;
-
-                receivers[i] = receiver;
             }
 
-            // Phase 2: read the proven fields. No getter runs and nothing is
-            // caught: the receiver and field were validated above, so a read
-            // cannot fail through user code. A null or type-changed leaf rejects
-            // the hit; only field reads have happened, so the caller's render is
-            // not a getter retry.
+            // Phase 2 (#559 B-03 round 2): extraction and binding go through the canonical
+            // InvocationSlotBinder compiled at publication — the template reads no capture
+            // itself. Layout pre-reads from this preparation are handed over exactly like
+            // the planner hit path, so a repeated-slot value is evaluated once. Any outcome
+            // other than Bound rejects the hit and the caller renders normally.
+            var boundValues = new object?[_slots.Length];
+            var hasCaptureSlots = false;
+            foreach (var slot in _slots)
+                hasCaptureSlots |= slot.Capture is not null;
+            if (hasCaptureSlots)
+            {
+                if (_binder is null)
+                    return null;
+                if (_binder.TryBind(handles, boundValues, command: null,
+                        preReadValues: layoutValues, preReadHasValue: layoutHasValue) != BindOutcome.Bound)
+                    return null;
+            }
+
             var parameters = new List<Parameter>(_slots.Length);
             for (var i = 0; i < _slots.Length; i++)
             {
                 var slot = _slots[i];
                 if (slot.Capture is { } captureName)
                 {
-                    var descriptor = _captureDescriptors[i]!;
-                    var value = descriptor.Field.GetValue(receivers[i]);
-                    if (value is null || value.GetType() != slot.ValueType)
+                    var value = boundValues[i];
+                    if (value is null || value is DBNull || value.GetType() != slot.ValueType)
                         return null;
 
                     parameters.Add(new Parameter(string.Concat(prefix, captureName), value)
@@ -445,5 +493,6 @@ internal static class BatchTemplateCache
                 return null;
             }
         }
+
     }
 }

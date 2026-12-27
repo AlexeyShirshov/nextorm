@@ -465,6 +465,12 @@ public static class QueryCommandExtensions
 
     private static CsvPlan ResolveCsvPlan<TResult>(QueryCommand<TResult> command, CsvResultReader reader, DataContext context, CsvStreamOptions dialectOptions)
     {
+        // #559 B-03: the terminal writer cache is a subordinate product of preparation, so an
+        // uncached call (command Cache=false or the context cache switch off) neither looks up
+        // nor publishes it — the plan is compiled for this call only, like the null-key path.
+        if (!command.Cache || !context.QueryCacheEnabled)
+            return CsvStreamWriter.Build(command.SelectList, reader.Owner.Reader, context.MapTypedColumn, reader.SequentialAccess, dialectOptions);
+
         var key = CsvPlanCacheKey.Build(context.GetType(), command.SelectList, reader.Owner.Reader, reader.SequentialAccess, dialectOptions);
         if (key is null)
             return CsvStreamWriter.Build(command.SelectList, reader.Owner.Reader, context.MapTypedColumn, reader.SequentialAccess, dialectOptions);

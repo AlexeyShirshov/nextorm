@@ -165,6 +165,16 @@ internal sealed class QueryAnalysis
     private readonly Dictionary<int, LambdaParameterInfo[]>? _lambdaDeclarations;
     private readonly Dictionary<int, int>? _lambdaReferences;
 
+    // #559 B-02 round 5: memoized placeholder layout (stamp + occurrence groups + slot
+    // values read for grouping), computed once per analysis and shared by the plan key,
+    // the store probe filter and the binder occurrence map. Null until first demanded.
+    internal (int Stamp, int[] Groups, object?[] Values, bool[] HasValue)? LayoutCache;
+
+    // #559 B-02 round 11: slot values already evaluated by the renderer for this
+    // analysis (CapturedValueCache.ReadSlot), so layout grouping/stamp never re-reads a
+    // getter the render already evaluated in this preparation.
+    internal Dictionary<int, object?>? SlotReadValues;
+
     internal ParameterSource? FindComputedSource(int instruction)
         => _computedSources?.GetValueOrDefault(instruction);
 

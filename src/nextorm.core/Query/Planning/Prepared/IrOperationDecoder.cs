@@ -150,9 +150,21 @@ internal sealed class IrOperation
     /// <summary>The declared members of a <c>new</c> operation, when it carries a member list.</summary>
     internal MemberInfo?[]? Members { get; init; }
 
+    /// <summary>Binding value operation indices of a <c>MemberInit</c>, parallel to <see cref="Members"/> (#559 B-04).</summary>
+    internal int[]? BindingOperands { get; init; }
+
+    /// <summary>MemberBinding kinds (0=Assignment, 1=ListBinding, 2=MemberMemberBinding) parallel to <see cref="Members"/>.</summary>
+    internal int[]? BindingKinds { get; init; }
+
+    /// <summary>Element initializers of a <c>ListInit</c> (#559 B-04).</summary>
+    internal IrInitializer[]? Initializers { get; init; }
+
     /// <summary>The typed leaf operand, or a default <see cref="IrOperandKind.None"/> operand.</summary>
     internal IrOperand Operand { get; set; }
 }
+
+/// <summary>One element initializer of a <c>ListInit</c>: the Add-like method and its argument operation indices (#559 B-04).</summary>
+internal readonly record struct IrInitializer(MethodInfo Method, int[] Arguments);
 
 /// <summary>
 /// The operator header written after every binary/unary node token: lifted flags, the
@@ -325,48 +337,56 @@ internal static class IrOperationDecoder
                 DecodeNode();
         }
 
-        private void DecodeInitializers()
+        private List<IrInitializer> DecodeInitializers()
         {
+            var result = new List<IrInitializer>();
             var count = DecodeCount();
             for (var i = 0; i < count && !Failed; i++)
             {
-                DecodeSymbol();
+                var method = DecodeSymbol() as MethodInfo;
                 var args = DecodeCount();
-                DecodeArguments(args);
+                var argOps = new int[args];
+                for (var a = 0; a < args && !Failed; a++)
+                    argOps[a] = DecodeNode();
+                if (method is not null)
+                    result.Add(new IrInitializer(method, argOps));
             }
+            return result;
         }
 
-        private void DecodeBindings()
+        private List<(MemberInfo? Member, int ValueOp, int Kind)> DecodeBindings()
         {
+            var result = new List<(MemberInfo?, int, int)>();
             var count = DecodeCount();
             for (var i = 0; i < count && !Failed; i++)
-                DecodeBinding();
+                result.Add(DecodeBinding());
+            return result;
         }
 
-        private void DecodeBinding()
+        private (MemberInfo? Member, int ValueOp, int Kind) DecodeBinding()
         {
             if (!Expect(RawShapeTokenKind.Scalar, out var kind))
-                return;
-            DecodeSymbol();
+                return (null, -1, -1);
+            var member = DecodeSymbol();
             if (Failed)
-                return;
+                return (member, -1, (int)kind.Bits);
 
-            switch ((int)kind.Bits)
+            return (int)kind.Bits switch
             {
-                case 0: // MemberBindingType.Assignment
-                    DecodeNode();
-                    break;
-                case 1: // MemberBindingType.ListBinding
-                    // The lowering emission writes the initializer count before the initializers.
-                    DecodeInitializers();
-                    break;
-                case 2: // MemberBindingType.MemberMemberBinding
-                    DecodeBindings();
-                    break;
-                default:
-                    Failed = true;
-                    break;
-            }
+                // MemberBindingType.Assignment
+                0 => (member, DecodeNode(), 0),
+                // MemberBindingType.ListBinding: the lowering emission writes the initializer count first.
+                1 => (member, DecodeInitializers().Count >= 0 ? -1 : -1, 1),
+                // MemberBindingType.MemberMemberBinding
+                2 => (member, DecodeBindings().Count >= 0 ? -1 : -1, 2),
+                _ => (member, FailBinding(), -1),
+            };
+        }
+
+        private int FailBinding()
+        {
+            Failed = true;
+            return -1;
         }
 
         private int Add(IrOperation operation)
@@ -805,15 +825,40 @@ internal static class IrOperationDecoder
 
                 case ExpressionType.MemberInit:
                 {
-                    DecodeNode();
-                    DecodeBindings();
+                    // #559 B-04: record the inner construction and assignment bindings so the
+                    // interpreter can evaluate MemberInit in the standard route.
+                    var ctorIndex = DecodeNode();
+                    var bindings = DecodeBindings();
+                    if (!Failed && ctorIndex >= 0)
+                    {
+                        Patch(index, op => new IrOperation
+                        {
+                            NodeType = op.NodeType,
+                            ResultType = op.ResultType,
+                            ChildIndex = ctorIndex,
+                            Members = bindings.Select(b => b.Member).ToArray(),
+                            BindingOperands = bindings.Select(b => b.ValueOp).ToArray(),
+                            BindingKinds = bindings.Select(b => b.Kind).ToArray(),
+                        });
+                    }
                     return index;
                 }
 
                 case ExpressionType.ListInit:
                 {
-                    DecodeNode();
-                    DecodeInitializers();
+                    // #559 B-04: record the inner construction and Add-like initializers.
+                    var instanceIndex = DecodeNode();
+                    var initializers = DecodeInitializers();
+                    if (!Failed && instanceIndex >= 0)
+                    {
+                        Patch(index, op => new IrOperation
+                        {
+                            NodeType = op.NodeType,
+                            ResultType = op.ResultType,
+                            ChildIndex = instanceIndex,
+                            Initializers = initializers.ToArray(),
+                        });
+                    }
                     return index;
                 }
 
@@ -854,9 +899,23 @@ internal static class IrOperationDecoder
 
                 case ExpressionType.Invoke:
                 {
-                    DecodeNode();
+                    // #559 B-04: record delegate + argument operation indices for evaluation.
+                    var delegateIndex = DecodeNode();
                     var count = DecodeCount();
-                    DecodeArguments(count);
+                    var operands = new int[count + 1];
+                    operands[0] = delegateIndex;
+                    for (var i = 0; i < count && !Failed; i++)
+                        operands[i + 1] = DecodeNode();
+                    if (!Failed && delegateIndex >= 0)
+                    {
+                        Patch(index, op => new IrOperation
+                        {
+                            NodeType = op.NodeType,
+                            ResultType = op.ResultType,
+                            CallOperands = operands,
+                            HasCallReceiver = true,
+                        });
+                    }
                     return index;
                 }
 

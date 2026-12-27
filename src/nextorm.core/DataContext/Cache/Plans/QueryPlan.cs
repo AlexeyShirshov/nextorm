@@ -32,6 +32,26 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
     private readonly EagerLoadMode _eagerLoadMode;
     private readonly EagerLoadShape _eagerLoadShape;
     private readonly CollectionSlotShape _collectionSlotShape;
+    // #559 B-02 round 3 (B02-MERGED-LAYOUT-IDENTITY): the placeholder grouping of this
+    // command's capture occurrences (which occurrences share one rendered placeholder),
+    // hashed from slot identity + live receiver identity at construction. Two invocations
+    // of one shape whose merged/split layouts differ are different plan variants and must
+    // never share a cache cell. Only the int stamp is retained — never the handles.
+    private readonly int _layoutStamp;
+
+    /// <summary>
+    /// #559 B-02 round 10: this variant was published through the render-first path for a
+    /// repeated slot with distinct receivers. Its SQL is fully determined by fingerprint +
+    /// stamp, so the fingerprint-path twin of the same layout may alias to it (and vice
+    /// versa) instead of publishing a duplicate cell.
+    /// </summary>
+    internal bool IsRenderedLayoutVariant { get; set; }
+
+    /// <summary>The bucket key this plan is stored under: fingerprint for fluent plans
+    /// (including rendered-shape ones), the full hash for raw-SQL override plans.</summary>
+    internal int BucketKey => _forcedHash ?? (_shape is not null && (_sql is null || _renderedShape is not null)
+        ? _shape.Fingerprint
+        : _hashPlan);
     // Test-only collision seam: when set, ComputeHash returns it verbatim.
     private readonly int? _forcedHash;
     private bool _isCacheVersion;
@@ -68,6 +88,10 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         _eagerLoadMode = cmd.ResolvedEagerLoadMode;
         _eagerLoadShape = cmd.EagerLoadShape;
         _collectionSlotShape = cmd.CollectionSlotShape;
+        // #559 B-02 round 11: the stamp always reflects the actual grouping (rendered
+        // values are reused from the analysis' slot-read record, so no getter is
+        // evaluated twice for identity + render in one preparation).
+        _layoutStamp = GetLayout(analysis, cmd).Stamp;
         _hashPlan = ComputeHash(cmd, sql, _shape);
     }
 
@@ -114,6 +138,7 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
                 // Eager-load, collection-slot and component identity are already tokens in the
                 // packed stream, so they are not hashed again here.
                 hash.Add(sql);
+                hash.Add(_layoutStamp);
                 if (_renderedShape is not null)
                     hash.Add(_renderedShape.GetHashCode());
                 foreach (var name in _rawParameterNames.Span)
@@ -123,6 +148,9 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
                 return hash.ToHashCode();
             }
         }
+        // Fingerprint-probe searches address the bucket by the bare fingerprint, so the
+        // stored bucket key must stay the fingerprint itself; layout discrimination for
+        // that probe happens in CanShareProgram/Equals via _layoutStamp (round 3).
         return shape?.Fingerprint ?? RuntimeHelpers.GetHashCode(cmd);
     }
 
@@ -155,8 +183,21 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         if (ReferenceEquals(this, obj)) return true;
         if (obj is null) return false;
 
-        return _sql == obj._sql
-            && Equals(_renderedShape, obj._renderedShape)
+        // #559 B-02 round 10: a fingerprint-path plan (no SQL/rendered shape) and the
+        // render-first twin of the same layout (flagged IsRenderedLayoutVariant) are the
+        // same canonical variant — their SQL is determined by fingerprint + stamp — so
+        // they compare equal here instead of publishing duplicate cells. Unflagged
+        // rendered-shape plans (unkeyed-SQL shapes) never cross-match.
+        var sqlCompatible = _sql == obj._sql
+            || ((_sql is null || obj._sql is null)
+                && (IsRenderedLayoutVariant || obj.IsRenderedLayoutVariant)
+                && (_renderedShape is not null || obj._renderedShape is not null));
+        var renderedCompatible = _renderedShape is null || obj._renderedShape is null
+            || Equals(_renderedShape, obj._renderedShape);
+
+        return sqlCompatible
+            && renderedCompatible
+            && _layoutStamp == obj._layoutStamp
             && HasRawParameterNames(obj._rawParameterNames)
             && MatchesContext(obj._mapping, obj._dialect, obj._eagerLoadMode, obj._eagerLoadShape, obj._collectionSlotShape)
             && CommandEquals(obj);
@@ -175,12 +216,175 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
 
     internal PackedShapeTokens? Program => _shape;
 
+    internal int LayoutStamp => _layoutStamp;
+
+    /// <summary>
+    /// #559 B-02 round 11: cross-path canonical equivalence for render-first variants.
+    /// A flagged rendered-layout plan and its fingerprint-path twin (same fingerprint and
+    /// layout stamp) are one canonical variant even though their packed shapes differ by
+    /// cache-version rewriting, which neither Matches nor CanAdopt bridges.
+    /// </summary>
+    internal bool SharesCanonicalVariantWith(QueryPlan other)
+    {
+        if (_layoutStamp != other._layoutStamp
+            || _shape?.Fingerprint != other._shape?.Fingerprint
+            || (!IsRenderedLayoutVariant && !other.IsRenderedLayoutVariant)
+            || !MatchesContext(other._mapping, other._dialect, other._eagerLoadMode, other._eagerLoadShape, other._collectionSlotShape))
+            return false;
+
+        // #559 B-02 round 11: when both sides know their rendered SQL it must match
+        // verbatim — raw-stamp equality alone conflates layouts that only differ after
+        // converter normalization (equal-first vs conflict normalized layouts).
+        var mine = _sql ?? _renderedShape?.Factory.CommandText;
+        var theirs = other._sql ?? other._renderedShape?.Factory.CommandText;
+        return mine is null || theirs is null || mine == theirs;
+    }
+
     internal bool CanShareProgram(QueryCommand command, PackedShapeTokens shape)
         => _isCacheVersion && !RequiresWeakOwner && _sql is null && _renderedShape is null
             && _rawParameterNames.IsEmpty && _shape is not null
+            && _layoutStamp == GetLayout(command.IsPrepared ? command.EnsureAnalysis() : null, command).Stamp
             && MatchesContext(command.PlanMapping, command.PlanDialect, command.ResolvedEagerLoadMode,
                 command.EagerLoadShape, command.CollectionSlotShape)
             && _shape.CanAdopt(shape);
+
+    /// <summary>
+    /// The placeholder grouping of an analysis's capture occurrences, mirroring the
+    /// renderer's de-duplication (<see cref="BaseExpressionVisitor.TryAddCapturedParameter"/>):
+    /// occurrences of one slot share a placeholder iff their normalized values are equal.
+    /// Same live receiver instances reuse the renderer's cached read (no extra evaluation);
+    /// distinct receivers are compared by reading the slot value once per occurrence, only
+    /// when the slot repeats. A throwing read never groups (the render/binder surfaces the
+    /// getter exception at its own stage). This is the single layout assignment shared by
+    /// the plan stamp and the binder occurrence map (#559 B-02 round 5).
+    /// </summary>
+    internal static (int Stamp, int[] Groups, object?[] Values, bool[] HasValue) GetLayout(
+        QueryAnalysis? analysis, IQueryRegistry? registry)
+    {
+        if (analysis is null)
+            return (0, [], [], []);
+
+        // One layout computation per analysis: plan key, store probe and binder map share
+        // the same slot-value reads, so a repeated-slot getter is evaluated once per
+        // preparation for grouping and the binder reuses those reads at bind time.
+        return analysis.LayoutCache ??= ComputeLayout(analysis, registry);
+    }
+
+    internal static (int Stamp, int[] Groups, object?[] Values, bool[] HasValue) ComputeLayout(
+        QueryAnalysis? analysis, IQueryRegistry? registry)
+    {
+        if (analysis is null || analysis.Captures.Length == 0)
+            return (0, [], [], []);
+
+        var captures = analysis.Captures;
+        var handles = analysis.Handles;
+        var groupOf = new int[captures.Length];
+        var values = new object?[captures.Length];
+        var hasValue = new bool[captures.Length];
+        var groups = 0;
+
+        object? ReadValue(int index)
+        {
+            if (hasValue[index])
+                return values[index];
+            hasValue[index] = true;
+            // #559 B-02 round 11: values the renderer already evaluated for this
+            // analysis are reused verbatim — grouping never re-reads a getter the
+            // render just evaluated in this preparation.
+            if (analysis.SlotReadValues is { } recorded && recorded.TryGetValue(index, out var recordedValue))
+            {
+                values[index] = recordedValue;
+                return values[index];
+            }
+            try
+            {
+                values[index] = ValueExpressionAccessor.ReadSlot(captures[index], handles[index]!, registry!);
+            }
+            catch (Exception)
+            {
+                values[index] = null;
+                hasValue[index] = false;
+            }
+            return values[index];
+        }
+
+        var hash = new HashCode();
+        for (var i = 0; i < captures.Length; i++)
+        {
+            var group = -1;
+            for (var j = 0; j < i; j++)
+            {
+                if (!SameSlot(captures[j], captures[i])
+                    || j >= handles.Length || i >= handles.Length)
+                    continue;
+
+                var sameReceiver = ReferenceEquals(handles[j], handles[i]);
+                if (sameReceiver && handles[i] is not null)
+                {
+                    group = groupOf[j];
+                    break;
+                }
+
+                if (Equals(ReadValue(j), ReadValue(i)) && hasValue[j] && hasValue[i])
+                {
+                    group = groupOf[j];
+                    break;
+                }
+            }
+
+            if (group < 0)
+                group = groups++;
+
+            groupOf[i] = group;
+            hash.Add(group);
+        }
+
+        return (hash.ToHashCode(), groupOf, values, hasValue);
+    }
+
+    /// <summary>
+    /// Whether one capture slot occurs with at least two distinct live receivers
+    /// (#559 B-02 round 7). For such shapes the renderer's de-duplication grouping depends
+    /// on normalized values the raw stamp cannot reproduce pre-render, so the planner
+    /// renders first and keys the variant by the actual rendered layout instead.
+    /// </summary>
+    internal static bool HasRepeatedSlotDistinctReceivers(QueryAnalysis? analysis)
+    {
+        if (analysis is null || analysis.Captures.Length < 2)
+            return false;
+
+        var captures = analysis.Captures;
+        var handles = analysis.Handles;
+        for (var i = 0; i < captures.Length; i++)
+        {
+            if (i >= handles.Length || handles[i] is null)
+                continue;
+
+            for (var j = 0; j < i; j++)
+            {
+                if (j < handles.Length && handles[j] is not null
+                    && !ReferenceEquals(handles[j], handles[i])
+                    && SameSlot(captures[j], captures[i]))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool SameSlot(ShapeCapture left, ShapeCapture right)
+    {
+        if (left.ClosureType != right.ClosureType || left.Path.Length != right.Path.Length)
+            return false;
+
+        for (var i = 0; i < left.Path.Length; i++)
+        {
+            if (!ReferenceEquals(left.Path[i], right.Path[i]))
+                return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Compares the two packed identity streams token by token. A plan without a stream never
@@ -191,7 +395,14 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         if (_shape is null || other._shape is null)
             return ReferenceEquals(this, other);
 
-        return _shape.Matches(other._shape);
+        if (_shape.Matches(other._shape))
+            return true;
+
+        // #559 B-02 round 11: cross-path twins compare a cache-version-rewritten shape
+        // against a fresh one; adoption (the CanShareProgram predicate) is the equality
+        // for flagged render-first variants, in either direction.
+        return (IsRenderedLayoutVariant || other.IsRenderedLayoutVariant)
+            && (_shape.CanAdopt(other._shape) || other._shape.CanAdopt(_shape));
     }
 
     internal bool HasRawParameterNames(ReadOnlyMemory<string> names)

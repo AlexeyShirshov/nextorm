@@ -45,7 +45,7 @@ public partial class InMemoryDataContext : IDataContext
     private readonly IDictionary<ExpressionKey, Delegate> _linqSelectorCache = new ExpressionCache<Delegate>();
     // Built correlated-subquery plans, keyed by the inner command (identity): a plan compiles the
     // inner condition/projection once and re-binds the outer values through its runtime parameters.
-    private readonly Dictionary<QueryCommand, InMemoryCorrelatedPlan> _correlatedPlans = [];
+    private readonly Dictionary<(QueryCommand Command, bool CorrelatedSort), InMemoryCorrelatedPlan> _correlatedPlans = [];
     private readonly IDictionary<Type, object?> _data = new Dictionary<Type, object?>();
     private bool _disposedValue;
     private readonly Dictionary<QueryPlan, object> _cmdIdx = [];
@@ -126,19 +126,26 @@ public partial class InMemoryDataContext : IDataContext
     /// Returns (building once) the execution plan for a correlated subquery command. The plan binds
     /// the outer row's values to the inner query's outer-reference markers at execution time.
     /// </summary>
-    internal InMemoryCorrelatedPlan GetCorrelatedPlan(QueryCommand cmd)
+    internal InMemoryCorrelatedPlan GetCorrelatedPlan(QueryCommand cmd, bool correlatedSort = false)
     {
-        if (!_correlatedPlans.TryGetValue(cmd, out var plan))
+        QueryIrDiagnostics.OnInMemoryCorrelation(QueryIrDiagnostics.Stage.InMemoryCorrelatedPlanLookup, cmd);
+        var key = (cmd, correlatedSort);
+        if (!_correlatedPlans.TryGetValue(key, out var plan))
         {
-            // #148-B R2.3: a multi-hop reference chain carries its own metadata walk; the normal
-            // evaluator would reject the nested correlation such a chain would otherwise need.
-            plan = cmd.NavigationChain is { } chain
-                ? InMemoryNavigationChainEvaluator.Build(this, cmd, chain)
-                : InMemoryCorrelatedEvaluator.Build(this, cmd);
-            _correlatedPlans[cmd] = plan;
+            plan = BuildCorrelatedPlan(cmd, correlatedSort);
+            _correlatedPlans[key] = plan;
+            QueryIrDiagnostics.OnInMemoryCorrelation(QueryIrDiagnostics.Stage.InMemoryCorrelatedPlanPublish, cmd);
         }
 
         return plan;
+    }
+
+    internal InMemoryCorrelatedPlan BuildCorrelatedPlan(QueryCommand cmd, bool correlatedSort = false)
+    {
+        QueryIrDiagnostics.OnInMemoryCorrelation(QueryIrDiagnostics.Stage.InMemoryCorrelatedPlanBuild, cmd);
+        return cmd.NavigationChain is { } chain
+            ? InMemoryNavigationChainEvaluator.Build(this, cmd, chain)
+            : correlatedSort ? InMemoryCorrelatedEvaluator.BuildBoxed(this, cmd) : InMemoryCorrelatedEvaluator.Build(this, cmd);
     }
 
     private InMemoryPreparedQueryCommand<TResult> GetCacheEntry<TResult>(QueryCommand<TResult> queryCommand, CancellationToken cancellationToken)
@@ -182,16 +189,16 @@ public partial class InMemoryDataContext : IDataContext
     /// selector is evaluated and each element is yielded (optionally projected with the result
     /// selector). The result is buffered so the enumerator supports both sync and async terminals.
     /// </summary>
-    private IAsyncEnumerator<TResult> ApplySelectMany<TOuter, TCollection, TResult>(LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken)
-        => InMemoryLinqSource.ApplySelectMany<TOuter, TCollection, TResult>(this, source, @params, cancellationToken);
+    private IAsyncEnumerator<TResult> ApplySelectMany<TOuter, TCollection, TResult>(LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken, bool bypassCache)
+        => InMemoryLinqSource.ApplySelectMany<TOuter, TCollection, TResult>(this, source, @params, cancellationToken, bypassCache);
 
     /// <summary>
     /// Applies <c>GroupJoin</c>: the inner command is materialised once into a key lookup, the outer
     /// rows are read and each is projected with the matching inner rows (empty for no match). The
     /// lookup keeps the operator O(outer + inner) rather than O(outer × inner).
     /// </summary>
-    private IAsyncEnumerator<TResult> ApplyGroupJoin<TOuter, TInner, TKey, TResult>(LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken)
-        => InMemoryLinqSource.ApplyGroupJoin<TOuter, TInner, TKey, TResult>(this, source, @params, cancellationToken);
+    private IAsyncEnumerator<TResult> ApplyGroupJoin<TOuter, TInner, TKey, TResult>(LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken, bool bypassCache)
+        => InMemoryLinqSource.ApplyGroupJoin<TOuter, TInner, TKey, TResult>(this, source, @params, cancellationToken, bypassCache);
 
     private TDelegate GetCompiledLinqSelector<TDelegate>(LambdaExpression selector, QueryCommand queryCommand) where TDelegate : Delegate
         => InMemoryLinqSource.GetCompiledLinqSelector<TDelegate>(selector, queryCommand, _linqSelectorCache);
@@ -225,7 +232,7 @@ public partial class InMemoryDataContext : IDataContext
         => InMemoryOrdering.ApplyProjectedOrdering(results, queryCommand);
 
     private IAsyncEnumerator<TResult> CreateSetOperationEnumerator<TResult>(QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
-        => InMemorySetOperations.CreateSetOperationEnumerator(this, queryCommand, @params, cancellationToken);
+        => InMemorySetOperations.CreateSetOperationEnumerator(this, queryCommand, @params, cancellationToken, !QueryCacheEnabled || !queryCommand.Cache);
 
     private IEnumerable<TEntity> ApplyOrdering<TEntity>(IEnumerable<TEntity> data, QueryCommand queryCommand)
         => InMemoryOrdering.ApplyOrdering(this, data, queryCommand, _sortingSelectorCache);
@@ -256,11 +263,11 @@ public partial class InMemoryDataContext : IDataContext
         return null;
     }
 #endif
-    IEnumerable<TResult> LoopJoin<TLeft, TRight, TResult>(QueryCommand queryCommand, IEnumerable<TLeft>? leftData, JoinExpression join, int dim)
-        => InMemoryJoin.LoopJoin<TLeft, TRight, TResult>(this, queryCommand, leftData, join, dim);
+    IEnumerable<TResult> LoopJoin<TLeft, TRight, TResult>(QueryCommand queryCommand, IEnumerable<TLeft>? leftData, JoinExpression join, int dim, object[]? parameters, CancellationToken cancellationToken, bool bypassCache)
+        => InMemoryJoin.LoopJoin<TLeft, TRight, TResult>(this, queryCommand, leftData, join, dim, parameters, cancellationToken, bypassCache);
 
-    internal IEnumerable<TResult> LoopJoinForBuilder<TLeft, TRight, TResult>(QueryCommand queryCommand, IEnumerable<TLeft>? leftData, JoinExpression join, int dim)
-        => LoopJoin<TLeft, TRight, TResult>(queryCommand, leftData, join, dim);
+    internal IEnumerable<TResult> LoopJoinForBuilder<TLeft, TRight, TResult>(QueryCommand queryCommand, IEnumerable<TLeft>? leftData, JoinExpression join, int dim, object[]? parameters, CancellationToken cancellationToken, bool bypassCache)
+        => LoopJoin<TLeft, TRight, TResult>(queryCommand, leftData, join, dim, parameters, cancellationToken, bypassCache);
 
     private static Func<TLeft, TRight, bool> CompileJoinCondition<TLeft, TRight>(JoinExpression join)
         => InMemoryProjectionFactory.CompileJoinCondition<TLeft, TRight>(join);

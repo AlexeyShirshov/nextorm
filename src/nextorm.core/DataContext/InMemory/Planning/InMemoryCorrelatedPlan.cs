@@ -45,6 +45,7 @@ internal sealed class InMemoryCorrelatedPlan
     /// <summary>Returns the first (or only) inner value, or the terminal's empty-result behaviour.</summary>
     public object? Scalar(object?[] values)
     {
+        QueryIrDiagnostics.OnInMemoryCorrelation(QueryIrDiagnostics.Stage.InMemoryCorrelatedScalarUse, Command);
         var enumerator = Enumerate(values);
         try
         {
@@ -171,15 +172,60 @@ internal static class InMemoryCorrelatedEvaluator
             && sourceData is IAsyncEnumerable<TInner> and not IEnumerable<TInner>)
             throw new NotSupportedException("A correlated subquery over an async source is not supported by the in-memory provider.");
 
+        var clone = ValidateAndClone(cmd);
+        if (clone.PreparedCondition is { } condition)
+            clone.PreparedCondition = new OuterReferenceToParameterVisitor().Visit(condition);
+
+        // Adopt the prepared state: preparing again would discard the outer-reference rewrite.
+        var typed = clone as QueryCommand<TResult>;
+        if (typed is null)
+        {
+            typed = new QueryCommand<TResult>(context, clone, forCache: false);
+            clone.CopyAllStateTo(typed);
+        }
+
+        var prepared = context.GetPreparedQueryCommand(typed, false, false, CancellationToken.None);
+        return CreatePlan(cmd, values => context.GetEnumerable(prepared, (object[])values).GetEnumerator());
+    }
+
+    internal static InMemoryCorrelatedPlan BuildBoxed(InMemoryDataContext context, QueryCommand cmd)
+    {
+        var entityType = cmd.EntityType
+            ?? throw new NotSupportedException("A correlated subquery without a source entity is not supported by the in-memory provider.");
+        var resultType = cmd.ResultType
+            ?? throw new NotSupportedException("A correlated subquery without a result type is not supported by the in-memory provider.");
+        if (context.Data.TryGetValue(entityType, out var source) && source is not null
+            && ImplementsSequence(source, typeof(IAsyncEnumerable<>), entityType)
+            && !ImplementsSequence(source, typeof(IEnumerable<>), entityType))
+            throw new NotSupportedException("A correlated subquery over an async source is not supported by the in-memory provider.");
+
+        var clone = ValidateAndClone(cmd);
+        var boxed = new QueryCommand<object?>(context, clone, forCache: false);
+        clone.CopyAllStateTo(boxed);
+        boxed.BoxedResultType = resultType;
+        var prepared = InMemoryQueryBuilder.PrepareCorrelatedSortInner(context, boxed);
+        return CreatePlan(cmd, values => context.GetEnumerable(prepared, (object[])values).GetEnumerator());
+    }
+
+    private static bool ImplementsSequence(object source, Type openInterface, Type elementType)
+    {
+        foreach (var candidate in source.GetType().GetInterfaces())
+        {
+            if (!candidate.IsGenericType || candidate.GetGenericTypeDefinition() != openInterface)
+                continue;
+            var actual = candidate.GenericTypeArguments[0];
+            if (actual == elementType || (!actual.IsValueType && elementType.IsAssignableFrom(actual)))
+                return true;
+        }
+        return false;
+    }
+
+    private static QueryCommand ValidateAndClone(QueryCommand cmd)
+    {
         var clone = cmd.CloneForCorrelatedEvaluation();
 
-        if (clone.PreparedCondition is { } condition)
-        {
-            if (ContainsParameterPlaceholder(condition))
-                throw new NotSupportedException("A correlated subquery that mixes outer references with explicit SqlFunctions.Parameter placeholders is not supported by the in-memory provider.");
-
-            clone.PreparedCondition = new OuterReferenceToParameterVisitor().Visit(condition);
-        }
+        if (clone.PreparedCondition is { } condition && ContainsParameterPlaceholder(condition))
+            throw new NotSupportedException("A correlated subquery that mixes outer references with explicit SqlFunctions.Parameter placeholders is not supported by the in-memory provider.");
 
         if (clone.SelectList is { } selectList)
         {
@@ -205,29 +251,17 @@ internal static class InMemoryCorrelatedEvaluator
             }
         }
 
-        // Execute the clone as a typed command over its own (already prepared) shape: the generic argument
-        // is closed here, so a non-generic command materialized by the runtime factory still runs. The
-        // clone's prepared state is adopted verbatim — re-preparing would discard the outer-reference
-        // rewrite applied above.
-        var typed = clone as QueryCommand<TResult>;
-        if (typed is null)
-        {
-            typed = new QueryCommand<TResult>(context, clone, forCache: false);
-            clone.CopyAllStateTo(typed);
-        }
+        return clone;
+    }
 
-        var prepared = context.GetPreparedQueryCommand(typed, false, false, CancellationToken.None);
-        Func<object?[], IEnumerator> enumerate = values =>
-            context.GetEnumerable(prepared, (object[])values).GetEnumerator();
-
-        return new InMemoryCorrelatedPlan
+    private static InMemoryCorrelatedPlan CreatePlan(QueryCommand cmd, Func<object?[], IEnumerator> enumerate)
+        => new()
         {
             Command = cmd,
             Enumerate = enumerate,
             Single = cmd.SingleScalar,
             DefaultOnEmpty = cmd.DefaultOnEmpty,
         };
-    }
 
 
     private static object? Invoke(MethodInfo method, object? target, object?[] arguments)

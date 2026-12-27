@@ -1158,11 +1158,12 @@ public sealed class PlanAtomicPublicationTests
         {
             var missPrep = ctx.GetPreparedQueryCommand(missCmd, false, true, token);
             var missPlan = PlanOf(missPrep);
-            var wasNull = missPlan.ParamBinder is null;
+            // #559 B-02: the binder is built at publication, so a published plan carries it
+            // from its miss; count that publication exactly once per plan.
+            if (missPlan.ParamBinder is not null)
+                transitions++;
             var hitPrep = ctx.GetPreparedQueryCommand(build(), false, true, token);
             var hitPlan = PlanOf(hitPrep);
-            if (wasNull && hitPlan.ParamBinder is not null)
-                transitions++;
             return hitPlan;
         }
 

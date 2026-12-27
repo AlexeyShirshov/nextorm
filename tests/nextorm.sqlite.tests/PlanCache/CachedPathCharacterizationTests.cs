@@ -155,7 +155,9 @@ public class CachedPathCharacterizationTests
 
         var first = PrepareWithBinder(
             ctx, ctx.From<IConverterEntity>().Where(x => x.State == captured).Select(x => x.Id), out _);
-        first.ParamBinder.Should().BeNull("the binder is built lazily on the first hit");
+        // #559 B-02: the binder is built at publication so a published refresh-needing plan
+        // demonstrably binds; the hit below reuses this same instance.
+        first.ParamBinder.Should().NotBeNull("the binder is built once at publication (#559 B-02)");
 
         captured = SqlGenState.Active;
         var second = PrepareWithBinder(
@@ -164,6 +166,7 @@ public class CachedPathCharacterizationTests
         ReferenceEquals(first, second).Should().BeTrue("the captured value is not part of the plan key");
         values.Should().Equal(["Active"], "the slot binder replays the converter's provider value");
         second.ParamBinder.Should().NotBeNull("the converted capture is inside the slot-binder subset");
+        second.ParamBinder.Should().BeSameAs(first.ParamBinder, "the hit reuses the publication binder (no recompile)");
         QueryPlanner.PreparedSlotBinds.Should().Be(1);
         InvocationSlotBinder.BindHits.Should().Be(1);
     }

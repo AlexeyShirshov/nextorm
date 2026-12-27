@@ -45,6 +45,14 @@ internal static class InMemoryIrInterpreter
         // resolved from the analysis command graph at build time so execution binds per-row
         // outer values through the correlated plan without reading authored trees.
         internal Dictionary<int, QueryCommand>? SubqueriesByOp { get; init; }
+
+        // A key detached from the query registry can be interpreted even when another
+        // clause in the enclosing command owns a correlated subquery.
+        internal bool IsIndependentSortKey => SubqueriesByOp is not { Count: > 0 }
+            && !Ops.Any(static operation =>
+                typeof(IQueryRegistry).IsAssignableFrom(operation.ResultType)
+                || typeof(QueryCommand).IsAssignableFrom(operation.ResultType)
+                || operation.ResultType == typeof(OuterRefMarker));
     }
 
     internal sealed class Env
@@ -58,6 +66,11 @@ internal static class InMemoryIrInterpreter
         internal CapturedSlotCache? SlotCache;
         internal Dictionary<int, int>? ParamOpBinding;
         internal Dictionary<Type, int>? ParamOrdinalByType;
+        internal CorrelationScope? Correlation;
+        internal bool CorrelatedSort;
+
+        internal InMemoryCorrelatedPlan GetCorrelatedPlan(QueryCommand command)
+            => Correlation is { } scope ? scope.GetPlan(Context!, command) : Context!.GetCorrelatedPlan(command, CorrelatedSort);
 
         internal Env CloneForLambda(int id, object? value)
         {
@@ -76,6 +89,8 @@ internal static class InMemoryIrInterpreter
                 LambdaValues = lambda,
                 GroupRows = GroupRows,
                 SlotCache = SlotCache,
+                Correlation = Correlation,
+                CorrelatedSort = CorrelatedSort,
             };
         }
     }
@@ -229,9 +244,10 @@ internal static class InMemoryIrInterpreter
                 case ExpressionType.Block:
                 case ExpressionType.Goto:
                 case ExpressionType.Label:
-                case ExpressionType.Invoke:
-                case ExpressionType.MemberInit:
-                case ExpressionType.ListInit:
+                    return false;
+                // #559 B-04: MemberInit/ListInit/Invoke are evaluated in the standard route;
+                // only non-assignment member bindings stay on the fallback/refusal side.
+                case ExpressionType.MemberInit when op.BindingKinds is { } memberKinds && memberKinds.Any(k => k != 0):
                     return false;
                 case ExpressionType.Index when op.LookupKeyIndex is null:
                     return false;
@@ -272,6 +288,31 @@ internal static class InMemoryIrInterpreter
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<QueryCommand, Program[]> OuterValuePrograms = new();
 
+    // Memoization within one sort execution only. Neither a prepared command nor
+    // the context caches retain this scope, its commands or their captures.
+    internal sealed class CorrelationScope
+    {
+        private readonly Dictionary<QueryCommand, InMemoryCorrelatedPlan> _plans = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<QueryCommand, Program[]> _descriptors = new(ReferenceEqualityComparer.Instance);
+
+        internal InMemoryCorrelatedPlan GetPlan(InMemoryDataContext context, QueryCommand command)
+        {
+            if (!_plans.TryGetValue(command, out var plan))
+                _plans.Add(command, plan = context.BuildCorrelatedPlan(command, correlatedSort: true));
+            return plan;
+        }
+
+        internal Program[] GetDescriptors(QueryCommand command)
+        {
+            if (!_descriptors.TryGetValue(command, out var programs))
+            {
+                _descriptors.Add(command, programs = BuildOuterValuePrograms(command));
+                QueryIrDiagnostics.OnInMemoryCorrelation(QueryIrDiagnostics.Stage.InMemoryOuterDescriptorBuild, command);
+            }
+            return programs;
+        }
+    }
+
     private static object?[] OuterValues(Program program, QueryCommand inner, Env env)
     {
         if (env.Context is null)
@@ -282,27 +323,43 @@ internal static class InMemoryIrInterpreter
         if (references is not { Count: > 0 })
             return [];
 
-        var programs = OuterValuePrograms.GetOrAdd(inner, static command =>
-        {
-            var references = (command.RootRegistry as QueryCommand ?? command).OuterReferences!;
-            var built = new Program[references.Count];
-            for (var i = 0; i < built.Length; i++)
-            {
-                var descriptor = references[i];
-                var parameter = FindRootParameter(descriptor)
-                    ?? throw new InMemoryIrUnsupportedException("Outer reference without a root parameter.");
-                var lambda = Expression.Lambda(Expression.Convert(descriptor, typeof(object)), parameter);
-                built[i] = TryBuildFromLambda(lambda, out var descriptorProgram)
-                    ? descriptorProgram!
-                    : throw new InMemoryIrUnsupportedException("Outer reference descriptor cannot be packed.");
-            }
-            return built;
-        });
+        var programs = env.Correlation is { } scope
+            ? scope.GetDescriptors(inner)
+            : QueryIrDiagnostics.IsObserving
+                ? ObserveSharedOuterDescriptors(inner)
+                : OuterValuePrograms.GetOrAdd(inner, BuildOuterValuePrograms);
 
         var values = new object?[programs.Length];
         for (var i = 0; i < programs.Length; i++)
-            values[i] = EvalRoot(programs[i], NewEnv(program.Analysis, env.Entity, env.Context));
+            values[i] = EvalRoot(programs[i], NewEnv(program.Analysis, env.Entity, env.Context, parameters: env.Params));
         return values;
+    }
+
+    private static Program[] ObserveSharedOuterDescriptors(QueryCommand inner)
+    {
+        QueryIrDiagnostics.OnInMemoryCorrelation(QueryIrDiagnostics.Stage.InMemoryOuterDescriptorLookup, inner);
+        Program[]? built = null;
+        var selected = OuterValuePrograms.GetOrAdd(inner, command => built = BuildOuterValuePrograms(command));
+        if (ReferenceEquals(built, selected))
+            QueryIrDiagnostics.OnInMemoryCorrelation(QueryIrDiagnostics.Stage.InMemoryOuterDescriptorPublish, inner);
+        return selected;
+    }
+
+    private static Program[] BuildOuterValuePrograms(QueryCommand command)
+    {
+        var references = (command.RootRegistry as QueryCommand ?? command).OuterReferences!;
+        var built = new Program[references.Count];
+        for (var i = 0; i < built.Length; i++)
+        {
+            var descriptor = references[i];
+            var parameter = FindRootParameter(descriptor)
+                ?? throw new InMemoryIrUnsupportedException("Outer reference without a root parameter.");
+            var lambda = Expression.Lambda(Expression.Convert(descriptor, typeof(object)), parameter);
+            built[i] = TryBuildFromLambda(lambda, out var descriptorProgram)
+                ? descriptorProgram!
+                : throw new InMemoryIrUnsupportedException("Outer reference descriptor cannot be packed.");
+        }
+        return built;
     }
 
     private static ParameterExpression? FindRootParameter(Expression expression)
@@ -394,7 +451,6 @@ internal static class InMemoryIrInterpreter
             case ExpressionType.New:
                 return EvalNew(program, op, env);
             case ExpressionType.NewArrayInit:
-            case ExpressionType.NewArrayBounds:
             {
                 var elementType = op.ResultType.GetElementType() ?? typeof(object);
                 var array = Array.CreateInstance(elementType, op.ArrayElements?.Length ?? 0);
@@ -404,6 +460,77 @@ internal static class InMemoryIrInterpreter
                         array.SetValue(ConvertValue(Eval(program, elements[i], env), elementType), i);
                 }
                 return array;
+            }
+            case ExpressionType.NewArrayBounds:
+            {
+                // #559 B-04: ArrayElements carries LENGTH expressions here, not initializers.
+                var elementType = op.ResultType.GetElementType() ?? typeof(object);
+                var lengths = (op.ArrayElements ?? []).Select(i => Convert.ToInt32(Eval(program, i, env))).ToArray();
+                return Array.CreateInstance(elementType, lengths);
+            }
+            case ExpressionType.MemberInit:
+            {
+                // #559 B-04: construct via the inner New, then apply assignment bindings.
+                var instance = Eval(program, op.ChildIndex!.Value, env)
+                    ?? throw new InMemoryIrUnsupportedException("MemberInit construction produced no instance.");
+                for (var i = 0; i < op.Members!.Length; i++)
+                {
+                    var value = Eval(program, op.BindingOperands![i], env);
+                    switch (op.Members[i])
+                    {
+                        case PropertyInfo { CanWrite: true } property:
+                            property.SetValue(instance, ConvertValue(value, property.PropertyType));
+                            break;
+                        case FieldInfo field:
+                            field.SetValue(instance, ConvertValue(value, field.FieldType));
+                            break;
+                        default:
+                            throw new InMemoryIrUnsupportedException($"MemberInit member '{op.Members[i]}' is not writable.");
+                    }
+                }
+                return instance;
+            }
+            case ExpressionType.ListInit:
+            {
+                // #559 B-04: construct via the inner New, then apply Add-like initializers.
+                var instance = Eval(program, op.ChildIndex!.Value, env)
+                    ?? throw new InMemoryIrUnsupportedException("ListInit construction produced no instance.");
+                foreach (var initializer in op.Initializers ?? [])
+                {
+                    var parameters = initializer.Method.GetParameters();
+                    var initArgs = initializer.Arguments
+                        .Select((a, i) => ConvertValue(Eval(program, a, env), parameters[i].ParameterType))
+                        .ToArray();
+                    try
+                    {
+                        initializer.Method.Invoke(instance, initArgs);
+                    }
+                    catch (TargetInvocationException tie) when (tie.InnerException is not null)
+                    {
+                        throw tie.InnerException;
+                    }
+                }
+                return instance;
+            }
+            case ExpressionType.Invoke:
+            {
+                // #559 B-04: delegate invocation — the delegate operand is evaluated from the
+                // current invocation (captured delegate variable), arguments convert to its signature.
+                var operands = op.CallOperands!;
+                if (Eval(program, operands[0], env) is not Delegate del)
+                    throw new InMemoryIrUnsupportedException("Invoke target is not a delegate.");
+                var delParameters = del.Method.GetParameters();
+                var invokeArgs = operands.Skip(1)
+                    .Select((a, i) => ConvertValue(Eval(program, a, env), delParameters[i].ParameterType))
+                    .ToArray();
+                try
+                {
+                    return del.DynamicInvoke(invokeArgs);
+                }
+                catch (TargetInvocationException tie) when (tie.InnerException is not null)
+                {
+                    throw tie.InnerException;
+                }
             }
             case ExpressionType.ArrayIndex:
             {
@@ -466,10 +593,42 @@ internal static class InMemoryIrInterpreter
         }
         if (ordinal < 0)
         {
+            // #559 B-04: with exactly one bound source every root-parameter reference
+            // resolves to it; per-type occurrence counting across distinct op indices
+            // would misaddress repeated references to that sole parameter.
+            if (sources.Length == 1)
+                return sources[0];
+
             env.ParamOpBinding ??= [];
             env.ParamOrdinalByType ??= [];
             if (!env.ParamOpBinding.TryGetValue(index, out ordinal))
             {
+                // #559 B-04: when the root lambda declares this source type exactly once, the
+                // declaration index IS the ordinal — repeated references to the same parameter
+                // through distinct ops must not consume occurrence slots (standalone programs
+                // have no analysis annotation to fall back on).
+                if (operand.SourceType is { } declType && program.Ops.Length > 0
+                    && program.Ops[0].ParameterTypes is { } declTypes)
+                {
+                    var found = -1;
+                    var matches = 0;
+                    for (var d = 0; d < declTypes.Length; d++)
+                    {
+                        if (declTypes[d] == declType)
+                        {
+                            found = d;
+                            matches++;
+                        }
+                    }
+                    if (matches == 1)
+                    {
+                        env.ParamOpBinding[index] = found;
+                        return (uint)found < (uint)sources.Length
+                            ? sources[found]
+                            : throw new InMemoryIrUnsupportedException($"Source ordinal {found} is not bound.");
+                    }
+                }
+
                 var sourceType = operand.SourceType;
                 var baseIndex = 0;
                 if (sourceType is not null)
@@ -768,7 +927,7 @@ internal static class InMemoryIrInterpreter
 
     private static object? ScalarForSubquery(Program program, QueryCommand inner, Env env, Type targetType)
     {
-        var plan = env.Context!.GetCorrelatedPlan(inner);
+        var plan = env.GetCorrelatedPlan(inner);
         var scalar = plan.Scalar(OuterValues(program, inner, env));
         return ConvertValue(scalar, targetType);
     }
@@ -791,27 +950,27 @@ internal static class InMemoryIrInterpreter
             if (method.Name == "exists" && operands.Length > 1
                 && FindSubqueryOp(program.Ops, operands[1], subqueries) is { } existsOp)
             {
-                var plan = env.Context.GetCorrelatedPlan(subqueries[existsOp]);
+                var plan = env.GetCorrelatedPlan(subqueries[existsOp]);
                 return plan.Any(OuterValues(program, subqueries[existsOp], env));
             }
             if (method.Name == "in" && operands.Length > 2
                 && FindSubqueryOp(program.Ops, operands[2], subqueries) is { } inOp)
             {
                 var probe = Eval(program, operands[1], env);
-                var plan = env.Context.GetCorrelatedPlan(subqueries[inOp]);
+                var plan = env.GetCorrelatedPlan(subqueries[inOp]);
                 return plan.Contains(OuterValues(program, subqueries[inOp], env), probe);
             }
             if (method.Name == "not_in" && operands.Length > 2
                 && FindSubqueryOp(program.Ops, operands[2], subqueries) is { } notInOp)
             {
                 var probe = Eval(program, operands[1], env);
-                var plan = env.Context.GetCorrelatedPlan(subqueries[notInOp]);
+                var plan = env.GetCorrelatedPlan(subqueries[notInOp]);
                 return !plan.Contains(OuterValues(program, subqueries[notInOp], env), probe);
             }
             if (method.Name is "count" or "count_big" && operands.Length > 1
                 && FindSubqueryOp(program.Ops, operands[1], subqueries) is { } countOp)
             {
-                var aggregatePlan = env.Context.GetCorrelatedPlan(subqueries[countOp]);
+                var aggregatePlan = env.GetCorrelatedPlan(subqueries[countOp]);
                 var count = 0;
                 var enumerator = aggregatePlan.Enumerate(OuterValues(program, subqueries[countOp], env));
                 try
@@ -829,7 +988,7 @@ internal static class InMemoryIrInterpreter
                 && operands.Length > 0 && FindSubqueryOp(program.Ops, operands[0], subqueries) is { } scalarOp)
             {
                 var inner = subqueries[scalarOp];
-                var plan = env.Context.GetCorrelatedPlan(inner);
+                var plan = env.GetCorrelatedPlan(inner);
                 var values = OuterValues(program, inner, env);
                 if (method.Name is "Count" or "LongCount")
                 {
@@ -988,6 +1147,32 @@ internal static class InMemoryIrInterpreter
             values = deduped;
         }
 
+        // #559 B-04: PostgreSQL range aggregates fold through the same scalar helpers
+        // the legacy aggregate path uses (canonical multirange / intersection).
+        if (baseName is "range_agg" or "range_intersect_agg")
+        {
+            var present = values.Where(v => v is not null).ToList();
+            var rangeType = present.FirstOrDefault()?.GetType();
+            if (rangeType is null)
+                throw new InMemoryIrUnsupportedException($"Aggregate '{name}' is not supported by the in-memory IR interpreter.");
+            var boundType = rangeType.GetGenericArguments()[0];
+            var helperName = baseName == "range_agg" ? nameof(InMemoryScalarFunctions.RangeAgg) : nameof(InMemoryScalarFunctions.RangeIntersectAgg);
+            var helper = typeof(InMemoryScalarFunctions).GetMethod(helperName, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!
+                .MakeGenericMethod(boundType);
+            var listType = typeof(List<>).MakeGenericType(rangeType);
+            var list = (System.Collections.IList)Activator.CreateInstance(listType)!;
+            foreach (var value in present)
+                list.Add(value);
+            try
+            {
+                return helper.Invoke(null, [list]);
+            }
+            catch (TargetInvocationException tie) when (tie.InnerException is not null)
+            {
+                throw tie.InnerException;
+            }
+        }
+
         return baseName switch
         {
             "count" => values.Count(v => v is not null),
@@ -1030,6 +1215,120 @@ internal static class InMemoryIrInterpreter
                 best = value;
         }
         return best;
+    }
+
+    // #559 B-04 round 2: date/like semantics for the standard IR route (see EvalSqlFunctionFamily).
+    private static DateTime DateTrunc(string field, DateTime value) => field.ToLowerInvariant() switch
+    {
+        "year" => new DateTime(value.Year, 1, 1),
+        "month" => new DateTime(value.Year, value.Month, 1),
+        "week" => value.Date.AddDays(-(((int)value.DayOfWeek + 6) % 7)),
+        "day" => value.Date,
+        "hour" => new DateTime(value.Year, value.Month, value.Day, value.Hour, 0, 0),
+        "minute" => new DateTime(value.Year, value.Month, value.Day, value.Hour, value.Minute, 0),
+        "second" => new DateTime(value.Year, value.Month, value.Day, value.Hour, value.Minute, value.Second),
+        _ => throw new NotSupportedException($"date_trunc field '{field}' is not supported by the in-memory provider."),
+    };
+
+    private static DateTime DateAdd(string field, int amount, DateTime value) => field.ToLowerInvariant() switch
+    {
+        "year" => value.AddYears(amount),
+        "month" => value.AddMonths(amount),
+        "day" => value.AddDays(amount),
+        "week" => value.AddDays(amount * 7),
+        "hour" => value.AddHours(amount),
+        "minute" => value.AddMinutes(amount),
+        "second" => value.AddSeconds(amount),
+        _ => throw new NotSupportedException($"date_add field '{field}' is not supported by the in-memory provider."),
+    };
+
+    private static int DateDiff(string field, DateTime start, DateTime end)
+    {
+        var span = end - start;
+        return field.ToLowerInvariant() switch
+        {
+            "year" => AdjustDiff(end.Year - start.Year, start, end, static (s, e) => (e.Month, e.Day).CompareTo((s.Month, s.Day))),
+            "month" => AdjustDiff((end.Year - start.Year) * 12 + (end.Month - start.Month), start, end,
+                static (s, e) => e.Day.CompareTo(Math.Min(s.Day, DateTime.DaysInMonth(e.Year, e.Month)))),
+            "day" => (end.Date - start.Date).Days,
+            "week" => (end.Date - start.Date).Days / 7,
+            "hour" => (int)span.TotalHours,
+            "minute" => (int)span.TotalMinutes,
+            "second" => (int)span.TotalSeconds,
+            _ => throw new NotSupportedException($"date_diff field '{field}' is not supported by the in-memory provider."),
+        };
+    }
+
+    private static int AdjustDiff(int diff, DateTime start, DateTime end, Func<DateTime, DateTime, int> remainderCompare)
+        => diff - (remainderCompare(start, end) < 0 == end >= start && remainderCompare(start, end) != 0 ? 1 : 0) * (end >= start ? 1 : -1) * (diff != 0 ? 1 : 0);
+
+    private static int ExtractPart(string part, DateTime value) => part.ToLowerInvariant() switch
+    {
+        "year" => value.Year,
+        "month" => value.Month,
+        "day" => value.Day,
+        "hour" => value.Hour,
+        "minute" => value.Minute,
+        "second" => value.Second,
+        "millisecond" => value.Millisecond,
+        "microsecond" => (int)(value.Millisecond * 1000L + value.Ticks % 10000 / 10),
+        "dow" => (int)value.DayOfWeek,
+        "isodow" => value.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)value.DayOfWeek,
+        "doy" => value.DayOfYear,
+        "quarter" => (value.Month - 1) / 3 + 1,
+        "week" => System.Globalization.ISOWeek.GetWeekOfYear(value),
+        "epoch" => (int)(value - DateTime.UnixEpoch).TotalSeconds,
+        _ => throw new NotSupportedException($"extract part '{part}' is not supported by the in-memory provider."),
+    };
+
+    private static bool LikeMatch(string? value, string? pattern, char escape)
+    {
+        if (value is null || pattern is null)
+            return false;
+
+        // Iterative wildcard match with backtracking on '%'; '_' matches one char,
+        // the escape character quotes the next pattern character literally.
+        int v = 0, p = 0, starP = -1, starV = 0;
+        while (v < value.Length)
+        {
+            if (p < pattern.Length)
+            {
+                var pc = pattern[p];
+                if (pc == escape && p + 1 < pattern.Length)
+                {
+                    if (value[v] == pattern[p + 1])
+                    {
+                        v++;
+                        p += 2;
+                        continue;
+                    }
+                }
+                else if (pc == '%')
+                {
+                    starP = p++;
+                    starV = v;
+                    continue;
+                }
+                else if (pc == '_' || pc == value[v])
+                {
+                    v++;
+                    p++;
+                    continue;
+                }
+            }
+
+            if (starP >= 0)
+            {
+                p = starP + 1;
+                v = ++starV;
+                continue;
+            }
+            return false;
+        }
+
+        while (p < pattern.Length && pattern[p] == '%')
+            p++;
+        return p == pattern.Length;
     }
 
     private static object? EvalEnumerableCall(Program program, IrOperation op, MethodInfo method, Env env)
@@ -1136,6 +1435,24 @@ internal static class InMemoryIrInterpreter
                     result.Add(Project(item));
                 return result;
             }
+            case nameof(Enumerable.DefaultIfEmpty):
+            {
+                // #559 B-04: the main decoder packs DefaultIfEmpty successfully, so the
+                // interpreter must support it in the standard route (no legacy fallback):
+                // empty source yields the supplied default (or default(T) element), in a
+                // list of the declared element type like ToList produces.
+                var elementType = method.GetGenericArguments()[0];
+                var result = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(elementType))!;
+                foreach (var item in source)
+                    result.Add(ConvertValue(item, elementType));
+                if (result.Count == 0)
+                {
+                    result.Add(ConvertValue(operands.Length > 1
+                        ? Eval(program, operands[1], env)
+                        : DefaultOf(Nullable.GetUnderlyingType(elementType) ?? elementType), elementType));
+                }
+                return result;
+            }
             case nameof(Enumerable.FirstOrDefault):
                 foreach (var item in source)
                 {
@@ -1226,9 +1543,56 @@ internal static class InMemoryIrInterpreter
                 return valueArgs[0] is true ? valueArgs[1] : valueArgs[2];
         }
 
+        // #559 B-04 round 2: date/like families are reachable through public translation
+        // and were silently served (or crashed) by the marker fallback invoke. They are
+        // evaluated here in the standard IR route with PostgreSQL-compatible semantics.
+        if (method.DeclaringType == typeof(CommonFunctions))
+        {
+            switch (method.Name)
+            {
+                case "date_trunc" when valueArgs.Length == 2:
+                    return valueArgs[1] is DateTime truncValue ? DateTrunc((string)valueArgs[0]!, truncValue) : null;
+                case "date_add" when valueArgs.Length == 3:
+                    return valueArgs[2] is DateTime addValue ? DateAdd((string)valueArgs[0]!, Convert.ToInt32(valueArgs[1]), addValue) : null;
+                case "date_diff" when valueArgs.Length == 3:
+                    return valueArgs[1] is DateTime diffStart && valueArgs[2] is DateTime diffEnd
+                        ? DateDiff((string)valueArgs[0]!, diffStart, diffEnd) : null;
+                case "end_of_month" when valueArgs.Length == 1:
+                    return valueArgs[0] is DateTime eomValue
+                        ? new DateTime(eomValue.Year, eomValue.Month, DateTime.DaysInMonth(eomValue.Year, eomValue.Month), 23, 59, 59)
+                        : null;
+                case "date_from_parts" when valueArgs.Length == 3:
+                    return new DateTime(Convert.ToInt32(valueArgs[0]), Convert.ToInt32(valueArgs[1]), Convert.ToInt32(valueArgs[2]));
+                case "extract" when valueArgs.Length == 2:
+                    return valueArgs[1] is DateTime extractValue ? ExtractPart((string)valueArgs[0]!, extractValue) : null;
+                case "date_part" when valueArgs.Length == 2:
+                    return valueArgs[1] is DateTime partValue ? (double)ExtractPart((string)valueArgs[0]!, partValue) : null;
+                case "like" when valueArgs.Length is 2 or 3:
+                    return LikeMatch(
+                        valueArgs[0] as string,
+                        valueArgs[1] as string,
+                        valueArgs.Length == 3 ? (valueArgs[2] as string)?.FirstOrDefault() ?? '\\' : '\\');
+            }
+        }
+
         // Exact rewriter dispatch (refusals throw NotSupportedException with legacy messages).
-        var helper = InMemoryScalarFunctionRewriter.ResolveScalarHelper(method);
-        if (helper is not null)
+        // #559 B-04: range/multirange helpers resolve for both Postgres surfaces and the
+        // returned helper is closed over the authored call's generic arguments before use.
+        var helper = InMemoryScalarFunctionRewriter.TryResolveRangeHelper(method)
+            ?? InMemoryScalarFunctionRewriter.ResolveScalarHelper(method);
+        if (helper is not null && helper.ContainsGenericParameters && method.IsGenericMethod
+            && helper.GetGenericArguments().Length == method.GetGenericArguments().Length)
+        {
+            try
+            {
+                helper = helper.MakeGenericMethod(method.GetGenericArguments());
+            }
+            catch (ArgumentException)
+            {
+                helper = null;
+            }
+        }
+        if (helper is not null && !helper.ContainsGenericParameters)
         {
             var parameters = helper.GetParameters();
             var converted = new object?[parameters.Length];
@@ -1244,22 +1608,17 @@ internal static class InMemoryIrInterpreter
             }
         }
 
-        // Unmapped: the legacy path compiled the marker call itself (real body or throw).
-        // Invoke the original method through reflection (receiver included when present).
-        InMemoryIrFallbackCounters.Increment("sqlfunction:" + method.Name);
-        var originalParameters = method.GetParameters();
-        var start = op.HasCallReceiver ? 1 : 0;
-        var callArgs = new object?[originalParameters.Length];
-        for (var i = 0; i < originalParameters.Length && start + i < args.Length; i++)
-            callArgs[i] = ConvertValue(args[start + i], originalParameters[i].ParameterType);
-        try
-        {
-            return method.Invoke(op.HasCallReceiver ? args[0] : null, callArgs);
-        }
-        catch (TargetInvocationException tie) when (tie.InnerException is not null)
-        {
-            throw tie.InnerException;
-        }
+        // #559 B-04 round 4 (ESCALATE B04-LEGACY-FALLBACK-REMAINDER): the reflective marker
+        // invoke is deleted. Every signature that reaches here has no standard IR dispatch
+        // (special branches and ResolveScalarHelper/TryResolveRangeHelper helpers above) and
+        // was not refused by the resolver pre-check in EvalCall; the remaining marker bodies
+        // are default! stubs, self-refusals, or table-function builders — invoking them
+        // faults on the null SqlFunctions.Sql receiver (TargetException) or silently
+        // materializes default through a non-null receiver. A helper whose generic closing
+        // failed above (nulled at MakeGenericMethod, or still open) lands here as well.
+        // Refuse contractually, naming the function. Allowed helpers keep their explicit
+        // dispatch above, and ordinary CLR calls keep EvalCall's Invoke — neither is this site.
+        throw new NotSupportedException($"The {method.Name} function is not supported by the in-memory provider.");
     }
 
     private static object MaterializeLambda(LambdaValue lambda, Type delegateType)
@@ -1621,8 +1980,10 @@ internal static class InMemoryIrInterpreter
     {
         if (TryCreateFunc<T, TResult>(lambda, out var func))
             return func;
+        // #559 B-04 round 2: no silent legacy compile — a shape the decoder/IR cannot
+        // build is a contractual refusal at this site, counted for observability.
         InMemoryIrFallbackCounters.Increment(site);
-        return ((Expression<Func<T, TResult>>)lambda).Compile();
+        throw new NotSupportedException($"The in-memory IR interpreter cannot build the '{site}' selector shape.");
     }
 
     internal static Func<T1, T2, TResult> CreateFuncOrFallback2<T1, T2, TResult>(LambdaExpression lambda, string site)
@@ -1634,8 +1995,9 @@ internal static class InMemoryIrInterpreter
                     ? (TResult)value!
                     : default!;
         }
+        // #559 B-04 round 2: no silent legacy compile (see CreateFuncOrFallback).
         InMemoryIrFallbackCounters.Increment(site);
-        return ((Expression<Func<T1, T2, TResult>>)lambda).Compile();
+        throw new NotSupportedException($"The in-memory IR interpreter cannot build the '{site}' selector shape.");
     }
 
     internal static Delegate CreateSelectorDelegate<TEntity>(Program program, Type valueType, InMemoryDataContext? context)
@@ -1674,8 +2036,9 @@ internal sealed class InMemoryIrState
     internal required QueryAnalysis Analysis { get; init; }
     internal InMemoryIrInterpreter.Program? ConditionProgram { get; init; }
     internal bool ConditionRawOnly { get; init; }
+    internal bool CorrelatedFilterWithIndependentSorting { get; init; }
     internal Func<object, object[]?, bool>? Condition { get; init; }
-    internal required Func<object, object?> Map { get; init; }
+    internal required Func<object, object[]?, object?> Map { get; init; }
     internal InMemoryIrInterpreter.Program[]? MapPrograms { get; init; }
     internal SelectExpression[]? MapSelectList { get; init; }
     internal InMemoryIrInterpreter.Program[]? GroupKeyPrograms { get; init; }
@@ -1686,7 +2049,7 @@ internal sealed class InMemoryIrState
 internal sealed class InMemoryIrEnumerator<TResult>(
     IEnumerable<object> rows,
     Func<object, object[]?, bool>? condition,
-    Func<object, object?> map,
+    Func<object, object[]?, object?> map,
     object[]? @params,
     bool distinct,
     CancellationToken cancellationToken) : IAsyncEnumerator<TResult>, IEnumerator<TResult>
@@ -1717,7 +2080,7 @@ internal sealed class InMemoryIrEnumerator<TResult>(
             var row = _rows.Current;
             if (condition is not null && !condition(row, @params))
                 continue;
-            var mapped = (TResult)map(row)!;
+            var mapped = (TResult)map(row, @params)!;
             if (_seen is not null && !_seen.Add(mapped))
                 continue;
             _current = mapped;
@@ -1750,7 +2113,7 @@ internal sealed class InMemoryIrEnumerator<TResult>(
 internal sealed class InMemoryIrAdapterEnumerator<TResult, TEntity>(
     IAsyncEnumerator<TEntity> source,
     Func<object, object[]?, bool>? condition,
-    Func<object, object?> map,
+    Func<object, object[]?, object?> map,
     object[]? @params,
     bool distinct) : IAsyncEnumerator<TResult>
 {
@@ -1775,7 +2138,7 @@ internal sealed class InMemoryIrAdapterEnumerator<TResult, TEntity>(
             var row = (object)source.Current!;
             if (condition is not null && !condition(row, @params))
                 continue;
-            var mapped = (TResult)map(row)!;
+            var mapped = (TResult)map(row, @params)!;
             if (_seen is not null && !_seen.Add(mapped))
                 continue;
             _current = mapped;

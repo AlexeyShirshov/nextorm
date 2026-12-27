@@ -56,4 +56,7 @@ public sealed class InMemoryPreparedQueryCommand<TResult>(object compiledQuery, 
     /// packed-IR programs in this state and never the generic compiled-query dispatch.
     /// </summary>
     internal InMemoryIrState? IrState { get; set; }
+    internal bool BypassOperandCache { get; init; }
+    internal bool InvocationLocalCorrelation { get; init; }
+    internal bool UseFreshOperandEnumerator { get; init; }
 }

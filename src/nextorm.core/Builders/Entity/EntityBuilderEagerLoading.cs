@@ -320,14 +320,9 @@ internal static class EagerLoadInPredicate
         if (value is null || propertyType.IsInstanceOfType(value))
             return value;
 
-        var target = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
-        if (target.IsInstanceOfType(value))
-            return value;
-
-        if (target.IsEnum)
-            return Enum.ToObject(target, value);
-
-        return Convert.ChangeType(value, target, CultureInfo.InvariantCulture);
+        // #559 B-02: eager-load key matching converts through the canonical scalar
+        // converter shared with plan-program scalar reads.
+        return RawValueConverter.ConvertTo(value, propertyType);
     }
 }
 

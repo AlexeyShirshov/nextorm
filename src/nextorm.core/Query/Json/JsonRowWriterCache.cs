@@ -284,6 +284,17 @@ internal sealed class JsonRowWriterCache
         return (JsonRowWriter)_inner.GetOrBuild("json:" + key, () => JsonRowWriterFactory.Build(plan));
     }
 
+    /// <summary>
+    /// Compiles a writer for one call without looking up or publishing in the terminal cache
+    /// (#559 B-03: an uncached invocation excludes lookup/publish of this subordinate
+    /// preparation product, exactly like the unrepresentable-key path).
+    /// </summary>
+    internal JsonRowWriter BuildUncached(JsonShapePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        return JsonRowWriterFactory.Build(plan);
+    }
+
     /// <summary>Drops every entry of the shared terminal cache, releasing the delegates it retained.</summary>
     internal void Clear() => _inner.Clear();
 }

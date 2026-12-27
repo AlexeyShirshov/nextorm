@@ -12,7 +12,7 @@ namespace NextORM.Core;
 /// </summary>
 internal static class InMemoryJoin
 {
-    public static IEnumerable<TResult> LoopJoin<TLeft, TRight, TResult>(InMemoryDataContext context, QueryCommand queryCommand, IEnumerable<TLeft>? leftData, JoinExpression join, int dim)
+    public static IEnumerable<TResult> LoopJoin<TLeft, TRight, TResult>(InMemoryDataContext context, QueryCommand queryCommand, IEnumerable<TLeft>? leftData, JoinExpression join, int dim, object[]? parameters, CancellationToken cancellationToken, bool bypassCache)
     {
         if (join.From.TableFunction is not null)
             throw new NotSupportedException("Table-valued function sources are not supported by the in-memory provider.");
@@ -39,12 +39,34 @@ internal static class InMemoryJoin
             leftData = (IEnumerable<TLeft>)vl!;
         }
 
-        //var joinPayload = queryCommand.GetNotNullOrAddPayload(() => new InMemoryDataPayload<TRight>(Array.Empty<TRight>().AsEnumerable()));
-        if (!context.Data.TryGetValue(typeof(TRight), out var vr))
+        IEnumerable<TRight> joinPayload;
+        if (join.From.SubQuery is QueryCommand<TRight> right)
         {
-            vr = Array.Empty<TRight>();
+            // Execute the derived operand once per invocation; the nested loop can revisit
+            // its rows without reevaluating the operand's filter or projection.
+            var rows = new List<TRight>();
+            var enumerator = InMemoryQueryBuilder.CreateOperandEnumerator(context, right, parameters, cancellationToken, bypassCache);
+            if (enumerator is not IEnumerator<TRight> sync)
+            {
+                enumerator.DisposeAsync().GetAwaiter().GetResult();
+                throw new NotSupportedException("An async right join operand is not supported by the in-memory provider.");
+            }
+            using (sync)
+            {
+                while (sync.MoveNext())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    rows.Add(sync.Current);
+                }
+            }
+            joinPayload = rows;
         }
-        var joinPayload = (IEnumerable<TRight>)vr!;
+        else if (join.From.SubQuery is not null)
+            throw new NotSupportedException("The right join operand does not match the in-memory join row type.");
+        else
+            joinPayload = context.Data.TryGetValue(typeof(TRight), out var data)
+                ? (IEnumerable<TRight>)data!
+                : Array.Empty<TRight>();
 
         var res = new List<TResult>();
         var condition = GetJoinCondition<TLeft, TRight>(context, queryCommand, join, dim);

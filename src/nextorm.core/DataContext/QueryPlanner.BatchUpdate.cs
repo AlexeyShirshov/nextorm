@@ -52,7 +52,8 @@ internal sealed partial class QueryPlanner
                 generatedValues[i] = DurationStorage.ToParameterValue(assignment.Constant, assignment.Property, dialect);
             }
 
-            if (template.TryBind(analysis.Captures, analysis.Handles, prefix, generatedNames, generatedValues) is not { } parameters)
+            var hitLayout = QueryPlan.GetLayout(analysis, command.Source);
+            if (template.TryBind(analysis.Captures, analysis.Handles, prefix, generatedNames, generatedValues, hitLayout.Values, hitLayout.HasValue) is not { } parameters)
             {
                 return null;
             }
@@ -70,8 +71,11 @@ internal sealed partial class QueryPlanner
         var (whereSql, _) = RenderPredicate(command.Source, provider, parametersOnMiss, prefix, lowering, capture: capture);
         var (sql, bindings) = SqlMutationBuilder.MakeUpdate(dialect, quoteIdentifiers, naming, command, setSql, parametersOnMiss, whereSql,
             provider, keywordCase, MutationRenderKind.Batch, lowering, metadataProvider: _metadataProvider, capture: capture);
+        var missLayout = QueryPlan.GetLayout(analysis, command.Source);
+        var missOccurrenceMap = InvocationSlotBinder.BuildOccurrenceMap(
+            analysis.Captures, analysis.Handles, bindings, missLayout.Groups, missLayout.Values, missLayout.HasValue, command.Source);
         if (capture.Finalize(sql, bindings) is { } occurrences && occurrences.OccurrenceCount == occurrenceCount
-            && BatchTemplateCache.Template.TryCreate(occurrences, bindings, analysis.Captures, prefix, position, command.Assignments.Count) is { } candidate)
+            && BatchTemplateCache.Template.TryCreate(occurrences, bindings, analysis.Captures, prefix, position, command.Assignments.Count, missOccurrenceMap) is { } candidate)
         {
             BatchTemplateCache.Set(key, candidate);
         }
