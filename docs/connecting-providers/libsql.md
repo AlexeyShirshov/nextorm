@@ -64,15 +64,19 @@ await using (await replica.ExecuteRawAsync(
 
 using (var transaction = ((ITransactionManager)replica).BeginTransaction())
 {
-    await using (await replica.ExecuteRawAsync(
-        "insert into sync_markers values ($id)", [new("$id", "from-local")],
-        default))
-    {
-    }
+    await replica.CreateInsertBuilder<SyncMarker>()
+        .Value(x => x.Id, "from-local")
+        .InsertAsync();
     transaction.Commit();
 }
 
 await replica.Push();
+
+[SqlTable("sync_markers")]
+public sealed class SyncMarker
+{
+    public string Id { get; set; } = string.Empty;
+}
 ```
 
 Replace the example address with your sync endpoint. To verify publication, open a second replica with a different local path, run `Sync`, and query `sync_markers` for `from-local`.

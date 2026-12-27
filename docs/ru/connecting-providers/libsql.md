@@ -64,15 +64,19 @@ await using (await replica.ExecuteRawAsync(
 
 using (var transaction = ((ITransactionManager)replica).BeginTransaction())
 {
-    await using (await replica.ExecuteRawAsync(
-        "insert into sync_markers values ($id)", [new("$id", "from-local")],
-        default))
-    {
-    }
+    await replica.CreateInsertBuilder<SyncMarker>()
+        .Value(x => x.Id, "from-local")
+        .InsertAsync();
     transaction.Commit();
 }
 
 await replica.Push();
+
+[SqlTable("sync_markers")]
+public sealed class SyncMarker
+{
+    public string Id { get; set; } = string.Empty;
+}
 ```
 
 Замените адрес из примера адресом своего сервера синхронизации. Чтобы проверить отправку, откройте вторую реплику с другим путём к файлу, вызовите `Sync` и найдите строку `from-local` в таблице `sync_markers`.
