@@ -128,6 +128,26 @@ public class PgInlineSqlTranslatorTests
         Convert.ToHexString(payload).Should().Be(hex);
     }
 
+    [Fact]
+    public void ToPgParameter_ShouldBindCoreRangesAsTypedRangeText()
+    {
+        Check(new NextORM.Core.Range<int>(-2, 7), 3904, "[-2,7)");
+        Check(new NextORM.Core.Range<int>(-2, 7, false, true), 3904, "(-2,7]");
+        Check(new NextORM.Core.Range<int>(99, 7, true, true, true, false), 3904, "(,7]");
+        Check(new NextORM.Core.Range<int>(0, 99, true, true, false, true), 3904, "[0,)");
+        Check(new NextORM.Core.Range<int>(99, 99, true, true, true, true), 3904, "(,)");
+        Check(NextORM.Core.Range<int>.Empty, 3904, "empty");
+        Check(default(NextORM.Core.Range<int>), 3904, "empty");
+        Check(new NextORM.Core.Range<long>(long.MinValue, long.MaxValue), 3926, "[-9223372036854775808,9223372036854775807)");
+        Check(new NextORM.Core.Range<decimal>(-1.25m, 2.5m), 3906, "[-1.25,2.5)");
+        Check(new NextORM.Core.Range<DateOnly>(new(2024, 3, 2), new(2024, 3, 3)), 3912, "[2024-03-02,2024-03-03)");
+        Check(new NextORM.Core.Range<DateTime>(new(2024, 3, 2, 1, 2, 3), new(2024, 3, 3)),
+            3908, "[\"2024-03-02 01:02:03.0000000\",\"2024-03-03 00:00:00.0000000\")");
+        Check(new NextORM.Core.Range<DateTimeOffset>(new(2024, 3, 2, 1, 2, 3, TimeSpan.FromHours(2)),
+            new(2024, 3, 3, 0, 0, 0, TimeSpan.Zero)),
+            3910, "[\"2024-03-02 01:02:03.0000000+02:00\",\"2024-03-03 00:00:00.0000000+00:00\")");
+    }
+
     private static void Check(object value, uint oid, string text)
     {
         var parameter = PgInlineSqlTranslator.ToPgParameter(value);

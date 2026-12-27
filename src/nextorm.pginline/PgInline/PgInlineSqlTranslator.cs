@@ -151,6 +151,12 @@ internal static class PgInlineSqlTranslator
         PgHalfVector halfVector => PgParameter.FromText(PgInline.PgType.Unknown, halfVector.ToString()),
         PgSparseVector sparseVector => PgParameter.FromText(PgInline.PgType.Unknown, sparseVector.ToString()),
         PgBit bit => PgParameter.FromText(PgInline.PgType.Unknown, bit.ToString()),
+        Range<int> range => BindRange(3904, range),
+        Range<long> range => BindRange(3926, range),
+        Range<decimal> range => BindRange(3906, range),
+        Range<DateTime> range => BindRange(3908, range, "\\\"yyyy-MM-dd HH:mm:ss.fffffff\\\""),
+        Range<DateTimeOffset> range => BindRange(3910, range, "\\\"yyyy-MM-dd HH:mm:ss.fffffffzzz\\\""),
+        Range<DateOnly> range => BindRange(3912, range, "yyyy-MM-dd"),
         // The CLR permits signed/unsigned (and enum/underlying) array casts.
         int[] int32Array when value.GetType() == typeof(int[]) => PgParameter.FromText(PgInline.PgType.Unknown, FormatInt32Array(int32Array)),
         long[] values when value.GetType() == typeof(long[]) => ArrayParameters.Bind(ArrayParameters.Int64, values),
@@ -171,8 +177,20 @@ internal static class PgInlineSqlTranslator
         Enum enumValue => ToPgParameter(Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()), CultureInfo.InvariantCulture)),
         _ => throw new NotSupportedException(
             $"The PgInline query path cannot bind a parameter of type '{value.GetType().FullName}'. " +
-            "Supported value types are the integral, floating-point, decimal, boolean, string, Guid, date/time, byte-array, JSON, supported PostgreSQL arrays and pgvector value types."),
+            "Supported value types are the integral, floating-point, decimal, boolean, string, Guid, date/time, byte-array, JSON, supported PostgreSQL ranges and arrays, and pgvector value types."),
     };
+
+    // Timestamp endpoints contain whitespace and must be quoted in the range text, not in SQL.
+    private static PgParameter BindRange<T>(uint oid, Range<T> range, string? boundFormat = null)
+        where T : struct, IComparable<T>, IFormattable
+    {
+        if (range.IsEmpty)
+            return PgParameter.FromText(oid, "empty");
+
+        var lower = range.Lower?.ToString(boundFormat, CultureInfo.InvariantCulture);
+        var upper = range.Upper?.ToString(boundFormat, CultureInfo.InvariantCulture);
+        return PgParameter.FromText(oid, $"{(range.LowerInclusive ? '[' : '(')}{lower},{upper}{(range.UpperInclusive ? ']' : ')')}");
+    }
 
     private static class ArrayParameters
     {

@@ -123,6 +123,51 @@ public sealed class StandaloneProviderTests
         }
     }
 
+    [Fact]
+    public void StandaloneProvider_ShouldBindCapturedRanges()
+    {
+        var directory = Directory.CreateTempSubdirectory("nextorm-pginline-range-");
+        try
+        {
+            using var context = (PgInlineDataContext)new DataContextBuilder()
+                .UsePgInline(directory.FullName)
+                .CreateDataContext();
+            context.Engine.Scalar<int>("select pg_backend_pid()").Should().Be(Environment.ProcessId);
+            context.Engine.Execute("""
+                create table standalone_ranges (id integer primary key, span int4range);
+                insert into standalone_ranges values
+                    (1, '[2,7)'), (2, '[3,8)'), (3, '(,8)'), (4, '[0,)'),
+                    (5, 'empty'), (6, null), (7, '(,)');
+                """);
+
+            Check(new Range<int>(2, 7), 1);
+            Check(new Range<int>(2, 7, false, true), 2);
+            Check(new Range<int>(0, 7, false, true, true, false), 3);
+            Check(new Range<int>(0, 0, true, false, false, true), 4);
+            Check(Range<int>.Empty, 5);
+            Check(new Range<int>(0, 0, false, false, true, true), 7);
+
+            void Check(Range<int> captured, int expected)
+                => context.From<RangeItem>().Where(x => x.Span == captured)
+                    .Select(x => x.Id).ToList().Should().Equal(expected);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [SqlTable("standalone_ranges")]
+    private sealed class RangeItem
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("span")]
+        public Range<int> Span { get; set; }
+    }
+
     [SqlTable("standalone_arrays")]
     private sealed class ArrayItem
     {
