@@ -10,7 +10,7 @@ a compatible Valkey JSON module. Live compatibility verification is pending.
 
 1. Create and populate a Search index outside Nextorm.
 2. Pass a connected standalone `GlideClient` to
-   `new ValkeyDataContext(client, ownsClient: false)`. Pass `true` if the
+   `new ValkeyDataSession(client, ownsClient: false)`. Pass `true` if the
    context should dispose the client.
 3. In the first `From<TEntity>(cfg)` call, configure the existing index with
    `HasValkeyIndex` and each indexed property with `Property(...).HasValkeyField(...)`.

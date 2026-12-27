@@ -8,9 +8,9 @@ namespace NextORM.Core;
 /// </summary>
 public sealed class DataRoutingBuilder
 {
-    private readonly DataContextBuilder _builder;
+    private readonly DataSessionBuilder _builder;
 
-    internal DataRoutingBuilder(DataContextBuilder builder) => _builder = builder;
+    internal DataRoutingBuilder(DataSessionBuilder builder) => _builder = builder;
 
     /// <summary>Registers a topology that rules can refer to by name.</summary>
     /// <param name="topology">The topology to register.</param>
@@ -75,7 +75,7 @@ public sealed class DataRoutingBuilder
 }
 
 /// <summary>
-/// Enables topology-based routing of data on a <see cref="DataContextBuilder"/>.
+/// Enables topology-based routing of data on a <see cref="DataSessionBuilder"/>.
 /// </summary>
 public static class DataRoutingBuilderExtensions
 {
@@ -87,8 +87,8 @@ public static class DataRoutingBuilderExtensions
     /// <param name="configure">The routing configuration, or <see langword="null"/> to keep it empty.</param>
     /// <returns>The same builder, to allow chaining.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/>.</exception>
-    public static DataContextBuilder UseDataRouting(
-        this DataContextBuilder builder,
+    public static DataSessionBuilder UseDataRouting(
+        this DataSessionBuilder builder,
         Action<DataRoutingBuilder>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);

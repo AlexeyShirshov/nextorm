@@ -33,7 +33,7 @@ internal sealed class WebAggregation<TResult>
             // Constant-projection lowering requests DISTINCT over no keys; $apply has no distinct
             // transform, so reject here instead of materializing detail rows.
             if (command.EffectiveRequireDistinct && effectiveKeys.Count == 0)
-                throw SourceDataContext.Unsupported();
+                throw SourceDataSession.Unsupported();
             foreach (var key in effectiveKeys)
                 AddKey(MappedField(key.Body, key.Parameters[0]));
         }
@@ -43,10 +43,10 @@ internal sealed class WebAggregation<TResult>
             foreach (var key in keys)
                 AddKey(MappedField(key, group.Parameters[0]));
             if (_keys.Count == 0)
-                throw SourceDataContext.Unsupported();
+                throw SourceDataSession.Unsupported();
         }
         _project = WebResult.BindProjection<TResult>(projection, expression => Bind(expression, projection.Parameters[0])
-            ?? throw SourceDataContext.Unsupported());
+            ?? throw SourceDataSession.Unsupported());
 
         if (_having is { } having)
             _ = RenderHaving(having, register: true);
@@ -54,7 +54,7 @@ internal sealed class WebAggregation<TResult>
             _order = string.Join(',', sorting.Select(sort =>
             {
                 if (sort is not { NullsPosition: NullsPosition.Default, SortExpression: LambdaExpression key })
-                    throw SourceDataContext.Unsupported();
+                    throw SourceDataSession.Unsupported();
                 var parameter = key.Parameters[0];
                 var expression = WebCollectionOptions.SortKey(context, mapping, key, item => Bind(item, parameter));
                 return sort.Direction == OrderDirection.Desc ? expression + " desc" : expression;
@@ -84,7 +84,7 @@ internal sealed class WebAggregation<TResult>
         var query = WebCollectionOptions.Translate(_context, _mapping, _condition, null, _paging, null);
         var aggregate = _aggregates.Count == 0 ? null :
             "aggregate(" + string.Join(',', _aggregates.Select(pair => pair.Key + " as " + pair.Value)) + ")";
-        var apply = _keys.Count == 0 ? aggregate ?? throw SourceDataContext.Unsupported() :
+        var apply = _keys.Count == 0 ? aggregate ?? throw SourceDataSession.Unsupported() :
             "groupby((" + string.Join(',', _keyOrder) + ")" + (aggregate is null ? ")" : "," + aggregate + ")");
         if (query.Filter is { } filter)
             apply = "filter(" + filter + ")/" + apply;
@@ -113,12 +113,12 @@ internal sealed class WebAggregation<TResult>
         if (expression is MemberExpression { Expression: var receiver, Member: PropertyInfo } && receiver == parameter)
         {
             var field = MappedField(expression, parameter);
-            return _keys.Contains(field) ? field : throw SourceDataContext.Unsupported();
+            return _keys.Contains(field) ? field : throw SourceDataSession.Unsupported();
         }
         if (expression is not MethodCallExpression call || call.Method.DeclaringType != typeof(CommonFunctions))
             return null;
 
-        var operand = call.Arguments.Count == 1 ? call.Arguments[0] : throw SourceDataContext.Unsupported();
+        var operand = call.Arguments.Count == 1 ? call.Arguments[0] : throw SourceDataSession.Unsupported();
         var method = call.Method.Name;
         if (method is "count_distinct" or "count_big_distinct" &&
             operand is NewArrayExpression { Expressions.Count: 1 } array)
@@ -132,12 +132,12 @@ internal sealed class WebAggregation<TResult>
             "avg" => MappedField(operand, parameter) + " with average",
             "sum" or "min" or "max" => MappedField(operand, parameter) + " with " + call.Method.Name,
             "count_distinct" or "count_big_distinct" => MappedField(operand, parameter) + " with countdistinct",
-            _ => throw SourceDataContext.Unsupported()
+            _ => throw SourceDataSession.Unsupported()
         };
         if (!_aggregates.TryGetValue(aggregate, out var alias))
         {
             if (!register)
-                throw SourceDataContext.Unsupported();
+                throw SourceDataSession.Unsupported();
             var index = _aggregates.Count;
             do
                 alias = "NextormAggregate" + (index++).ToString(CultureInfo.InvariantCulture);
@@ -163,7 +163,7 @@ internal sealed class WebAggregation<TResult>
             expression = conversion.Operand;
         return expression is MemberExpression { Expression: var owner, Member: PropertyInfo property } &&
         owner == parameter && WebFilter.IsScalar(property.PropertyType)
-            ? _mapping.Resolve(property).Name : throw SourceDataContext.Unsupported();
+            ? _mapping.Resolve(property).Name : throw SourceDataSession.Unsupported();
     }
 
     internal static bool HasAggregate(LambdaExpression? projection)

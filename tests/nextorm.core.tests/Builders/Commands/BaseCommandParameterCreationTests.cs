@@ -10,7 +10,7 @@ namespace NextORM.Core.Tests;
 /// <summary>
 /// Pins the behaviour-preserving default of the command-aware parameter factory added for
 /// driver-agnostic mints: for a non-MySQL provider <c>CreateParam(DbCommand, name, value)</c> must
-/// delegate to the public 2-arg <see cref="DataContext.CreateParam(string, object?)"/> and never touch
+/// delegate to the public 2-arg <see cref="DataSession.CreateParam(string, object?)"/> and never touch
 /// the executing command. Only the MySQL provider overrides it to mint through
 /// <c>command.CreateParameter()</c> (pinned in <c>nextorm.mysql.tests</c>), because its EF Core
 /// provider runs on a different ADO driver.
@@ -62,12 +62,12 @@ public class BaseCommandParameterCreationTests
     }
 
     /// <summary>
-    /// A provider-free <see cref="DataContext"/> whose 2-arg factory returns a distinguishable
+    /// A provider-free <see cref="DataSession"/> whose 2-arg factory returns a distinguishable
     /// <see cref="FakeParameter"/>. The wrappers expose the protected-internal command-aware overloads.
     /// </summary>
-    private sealed class TestContext : DataContext
+    private sealed class TestContext : DataSession
     {
-        public TestContext() : base(new DataContextBuilder())
+        public TestContext() : base(new DataSessionBuilder())
         {
         }
 

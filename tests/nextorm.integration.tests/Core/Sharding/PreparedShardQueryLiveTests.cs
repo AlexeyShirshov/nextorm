@@ -1611,7 +1611,7 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
     }
 
     // Bounded field-only transitive walk (no property getters); stops expanding at any
-    // DataContext boundary after the identity check, mirroring the step-3 probe walker.
+    // DataSession boundary after the identity check, mirroring the step-3 probe walker.
     private static (bool Found, string? Path, int Visited, int Transactions) OriginWalk(object root, object origin)
     {
         var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -1627,7 +1627,7 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
             if (type.IsPrimitive || type.IsEnum || obj is string || obj is Type || obj is MemberInfo || obj is decimal || type.IsValueType) continue;
             if (!visited.Add(obj)) continue;
             if (ReferenceEquals(obj, origin)) { foundPath ??= path; continue; }
-            if (obj is DataContext) continue;
+            if (obj is DataSession) continue;
             if (obj is DbTransaction) { transactions++; continue; }
             if (obj is DbConnection) continue;
             if (depth > 14) continue;
@@ -1865,7 +1865,7 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
 
     private ObservedContext CreateContext(IEntityMetadataProvider? metadataProvider = null, IEntityAccessPolicy? accessPolicy = null, ShardTopology? topology = null, IQueryInterceptor? interceptor = null)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         if (metadataProvider is not null)
             builder.UseEntityMetadataProvider(metadataProvider);
         if (accessPolicy is not null)
@@ -1898,7 +1898,7 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
 
     private sealed record Execution(string? ConnectionString, string Kind, string Sql);
 
-    private sealed class ObservedContext(DataContextBuilder builder) : SqliteDataContext(builder)
+    private sealed class ObservedContext(DataSessionBuilder builder) : SqliteDataSession(builder)
     {
         public ConcurrentBag<Execution> Calls { get; } = [];
 
@@ -1991,7 +1991,7 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
     /// </summary>
     private sealed class CrossContextOverlapBarrier : IQueryInterceptor, IDisposable
     {
-        private readonly ConcurrentDictionary<IDataContext, byte> _contexts = [];
+        private readonly ConcurrentDictionary<IDataSession, byte> _contexts = [];
         private readonly ManualResetEventSlim _bothContexts = new(false);
         private int _timedOut;
 
@@ -2005,7 +2005,7 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
 
         private void Rendezvous(CommandEventData eventData)
         {
-            if (_contexts.TryAdd(eventData.DataContext, 0) && _contexts.Count == 2)
+            if (_contexts.TryAdd(eventData.DataSession, 0) && _contexts.Count == 2)
                 _bothContexts.Set();
             if (!_bothContexts.Wait(TimeSpan.FromSeconds(20)))
                 Interlocked.Exchange(ref _timedOut, 1);
@@ -2039,7 +2039,7 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
     {
         public bool Allowed { get; set; }
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
             => !Allowed;
     }
 

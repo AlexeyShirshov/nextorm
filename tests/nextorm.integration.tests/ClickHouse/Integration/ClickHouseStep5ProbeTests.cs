@@ -9,7 +9,7 @@ public sealed class ClickHouseStep5ProbeTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>P4 — VendorName mapping via quantile_tdigest (untested vendor aggregate).</summary>
     [Fact]

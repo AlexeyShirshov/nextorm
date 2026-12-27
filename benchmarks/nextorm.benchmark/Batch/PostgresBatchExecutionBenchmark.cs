@@ -39,7 +39,7 @@ public class PostgresBatchExecutionBenchmark : BatchExecutionBenchmark
         Console.WriteLine($"[batch] PostgreSQL {connection.ServerVersion} over TCP");
     }
 
-    protected override DataContext CreateNextormContext(DbConnection connection, DataContextBuilder options)
+    protected override DataSession CreateNextormContext(DbConnection connection, DataSessionBuilder options)
         => new PostgresDataSession(connection, options);
 
     protected override IDataProvider GetLinq2DbProvider(DbConnection connection)

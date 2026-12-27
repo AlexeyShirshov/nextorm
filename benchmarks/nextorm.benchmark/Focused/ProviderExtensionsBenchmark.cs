@@ -91,15 +91,15 @@ public class ProviderExtensionsBenchmark
     private const string SqlServerConnection =
         "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True";
 
-    private readonly IDataContext _ch;
-    private readonly IDataContext _pg;
-    private readonly IDataContext _ss;
+    private readonly IDataSession _ch;
+    private readonly IDataSession _pg;
+    private readonly IDataSession _ss;
 
     public ProviderExtensionsBenchmark()
     {
-        _ch = new ClickHouseDataSession(ClickHouseConnection, new DataContextBuilder());
-        _pg = new PostgresDataSession(PostgresConnection, new DataContextBuilder());
-        _ss = new SqlServerDataSession(SqlServerConnection, new DataContextBuilder());
+        _ch = new ClickHouseDataSession(ClickHouseConnection, new DataSessionBuilder());
+        _pg = new PostgresDataSession(PostgresConnection, new DataSessionBuilder());
+        _ss = new SqlServerDataSession(SqlServerConnection, new DataSessionBuilder());
     }
 
     [Benchmark]

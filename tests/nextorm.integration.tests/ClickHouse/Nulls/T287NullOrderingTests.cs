@@ -16,37 +16,37 @@ public sealed class T287NullOrderingClickHouseTests : ProviderTestSuite
 
     [Fact]
     public void T287NullOrdering_LiveMatrix_ShouldMatchThePortableOracle()
-        => T287NullOrderingFixture.AssertLiveMatrix(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertLiveMatrix(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveNullableStringParity_ShouldMatchTheIntegerShape()
-        => T287NullOrderingFixture.AssertNullableStringParity(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertNullableStringParity(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveAllNullKeys_ShouldFallBackToTheSecondaryOrder()
-        => T287NullOrderingFixture.AssertAllNullKeys(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertAllNullKeys(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveNoNullKeys_ShouldOrderValuesByDirection()
-        => T287NullOrderingFixture.AssertNoNullKeys(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertNoNullKeys(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveEmptyTable_ShouldReturnNoRows()
-        => T287NullOrderingFixture.AssertEmptyTable(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertEmptyTable(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveDuplicateKeys_ShouldBreakTiesByTheSecondaryKey()
-        => T287NullOrderingFixture.AssertDuplicateKeys(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertDuplicateKeys(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveParameterizedKey_ShouldBindTheRepeatedCaseOccurrence()
-        => T287NullOrderingFixture.AssertParameterizedKey(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertParameterizedKey(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LivePerParentRank_ShouldPlaceEachPartitionsNullsAsRequested()
-        => T287NullOrderingFixture.AssertPerParentRankPlacement(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertPerParentRankPlacement(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveExtremeRow_ShouldPlaceTheSurvivorsNullsAsRequested()
-        => T287NullOrderingFixture.AssertExtremeRowPlacement(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertExtremeRowPlacement(_sut.DataSession, Provider.Name);
 }

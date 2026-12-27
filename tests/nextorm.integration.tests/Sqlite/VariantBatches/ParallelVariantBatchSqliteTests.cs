@@ -44,7 +44,7 @@ public sealed class ParallelVariantBatchSqliteTests(ITestOutputHelper output)
             Seed(fast, [third]);
 
             using var observation = new Observation(slow);
-            var builder = new DataContextBuilder().UseSharding(topology)
+            var builder = new DataSessionBuilder().UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
             using var context = new ObservedContext(builder, observation);
             const string firstRaw = "INSERT INTO audit VALUES (batch_enter())";
@@ -173,7 +173,7 @@ public sealed class ParallelVariantBatchSqliteTests(ITestOutputHelper output)
         }
     }
 
-    private sealed class ObservedContext(DataContextBuilder builder, Observation observation) : SqliteDataContext(builder)
+    private sealed class ObservedContext(DataSessionBuilder builder, Observation observation) : SqliteDataSession(builder)
     {
         protected override DbConnection CreateDbConnection(string? connectionString) => observation.Connect(connectionString);
     }

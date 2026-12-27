@@ -179,7 +179,7 @@ public sealed class MariaDbStringLiteralSafetyExecutionTests : IDisposable
         return ids.Select(id => StringLiteralSafetyCases.Strings.Single(c => c.Id == id).Value);
     }
 
-    private static MariaDbDataContext CreateContext(string noBackslashEscapes)
+    private static MariaDbDataSession CreateContext(string noBackslashEscapes)
     {
         var suffix = noBackslashEscapes switch
         {
@@ -189,16 +189,16 @@ public sealed class MariaDbStringLiteralSafetyExecutionTests : IDisposable
             _ => throw new ArgumentOutOfRangeException(nameof(noBackslashEscapes)),
         };
 
-        return new MariaDbDataContext(MariaDbContainer.ConnectionString + suffix, new DataContextBuilder());
+        return new MariaDbDataSession(MariaDbContainer.ConnectionString + suffix, new DataSessionBuilder());
     }
 
-    private static string ConfigureSessionMode(MariaDbDataContext context, string sqlMode)
+    private static string ConfigureSessionMode(MariaDbDataSession context, string sqlMode)
     {
         Execute(context, $"set session sql_mode = '{sqlMode}'");
         return ReadSessionMode(context);
     }
 
-    private static string ReadSessionMode(MariaDbDataContext context)
+    private static string ReadSessionMode(MariaDbDataSession context)
     {
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand("select @@SESSION.sql_mode");
@@ -207,14 +207,14 @@ public sealed class MariaDbStringLiteralSafetyExecutionTests : IDisposable
         return Convert.ToString(reader.GetValue(0), CultureInfo.InvariantCulture)!.Trim();
     }
 
-    private static void Execute(MariaDbDataContext context, string sql)
+    private static void Execute(MariaDbDataSession context, string sql)
     {
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
-    private static void RecreateProbeTable(MariaDbDataContext context)
+    private static void RecreateProbeTable(MariaDbDataSession context)
     {
         Execute(context, $"drop table if exists {ProbeTable}");
         Execute(context,
@@ -222,7 +222,7 @@ public sealed class MariaDbStringLiteralSafetyExecutionTests : IDisposable
         Execute(context, $"insert into {ProbeTable} (id, marker, svalue) values (1, 0, 'seed-row')");
     }
 
-    private static string? Inline(MariaDbDataContext context, string? value)
+    private static string? Inline(MariaDbDataSession context, string? value)
     {
         var parameter = Expression.Parameter(typeof(IMariaDbStringLiteralProbe), "e");
         var projection = Expression.Lambda<Func<IMariaDbStringLiteralProbe, string?>>(
@@ -231,13 +231,13 @@ public sealed class MariaDbStringLiteralSafetyExecutionTests : IDisposable
         return context.From<IMariaDbStringLiteralProbe>().Limit(1).Select(projection).First();
     }
 
-    private static string? Captured(MariaDbDataContext context, string? value)
+    private static string? Captured(MariaDbDataSession context, string? value)
     {
         var captured = value;
         return context.From<IMariaDbStringLiteralProbe>().Limit(1).Select(e => captured).First();
     }
 
-    private static char InlineChar(MariaDbDataContext context, char value)
+    private static char InlineChar(MariaDbDataSession context, char value)
     {
         var parameter = Expression.Parameter(typeof(IMariaDbStringLiteralProbe), "e");
         var projection = Expression.Lambda<Func<IMariaDbStringLiteralProbe, char>>(
@@ -246,19 +246,19 @@ public sealed class MariaDbStringLiteralSafetyExecutionTests : IDisposable
         return context.From<IMariaDbStringLiteralProbe>().Limit(1).Select(projection).First();
     }
 
-    private static char CapturedChar(MariaDbDataContext context, char value)
+    private static char CapturedChar(MariaDbDataSession context, char value)
     {
         var captured = value;
         return context.From<IMariaDbStringLiteralProbe>().Limit(1).Select(e => captured).First();
     }
 
-    private static string? Read(MariaDbDataContext context, int marker)
+    private static string? Read(MariaDbDataSession context, int marker)
         => context.From<IMariaDbStringLiteralProbe>()
             .Where(x => x.Marker == marker)
             .Select(x => x.Svalue)
             .Single();
 
-    private static Dictionary<string, long> SeedLikeRows(MariaDbDataContext context, int marker)
+    private static Dictionary<string, long> SeedLikeRows(MariaDbDataSession context, int marker)
     {
         var ids = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var (_, value) in StringLiteralSafetyLike.LikeRows)
@@ -275,7 +275,7 @@ public sealed class MariaDbStringLiteralSafetyExecutionTests : IDisposable
         return ids;
     }
 
-    private static List<long> LikeInline(MariaDbDataContext context, int marker, LikePatternCase pattern)
+    private static List<long> LikeInline(MariaDbDataSession context, int marker, LikePatternCase pattern)
         => context.From<IMariaDbStringLiteralProbe>()
             .Where(StringLiteralSafetyLike.InlinePatternPredicate<IMariaDbStringLiteralProbe>(
                 nameof(IMariaDbStringLiteralProbe.Marker), nameof(IMariaDbStringLiteralProbe.Svalue), marker, pattern.Pattern, pattern.ExplicitEscape))
@@ -284,7 +284,7 @@ public sealed class MariaDbStringLiteralSafetyExecutionTests : IDisposable
             .OrderBy(id => id)
             .ToList();
 
-    private static List<long> LikeCaptured(MariaDbDataContext context, int marker, LikePatternCase pattern)
+    private static List<long> LikeCaptured(MariaDbDataSession context, int marker, LikePatternCase pattern)
     {
         var captured = pattern.Pattern;
 
@@ -303,7 +303,7 @@ public sealed class MariaDbStringLiteralSafetyExecutionTests : IDisposable
                 .ToList();
     }
 
-    private static List<long> NativeLikeIds(MariaDbDataContext context, int marker, LikePatternCase pattern)
+    private static List<long> NativeLikeIds(MariaDbDataSession context, int marker, LikePatternCase pattern)
     {
         // The driver's text escaping is governed by the connection's NoBackslashEscapes option, not by
         // the live session mode, so a text-bound pattern is not a stable oracle across this matrix. The

@@ -11,7 +11,7 @@ namespace NextORM.Integration.Tests;
 /// rejection is never mistaken for an unsupported provider.
 ///
 /// <para>
-/// Targeted surface: <c>src/nextorm.core/DataContext/Sql/SqlSourceRenderer.cs</c> —
+/// Targeted surface: <c>src/nextorm.core/DataSession/Sql/SqlSourceRenderer.cs</c> —
 /// <c>MakeWithClause</c> (22: the CTE list, the <c>i &gt; 0</c> separator and the chained declaration),
 /// <c>MakeJoin</c> (186: the APPLY dispatch and its dialect gate at 399),
 /// <c>MakeFrom</c> (424/432 and the source-kind switch 443-456, the physical-table branch 458-557 with
@@ -66,7 +66,7 @@ public sealed class SourceRenderingBranchCoverage2Tests : ProviderTestSuite
 {
     protected override ITestProvider Provider => SqliteTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     // ---------------------------------------------------------------------------------------------
     // 1-3. WITH clause rendering: one declaration read twice, a chained declaration, a paged body

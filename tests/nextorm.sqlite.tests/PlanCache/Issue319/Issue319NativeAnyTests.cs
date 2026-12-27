@@ -11,7 +11,7 @@ namespace NextORM.Sqlite.Tests;
 /// or re-rendering the statement. These tests run against a real SQLite database, so a stale binding
 /// shows up as a wrong answer rather than as an allocation number.
 /// </summary>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public sealed class Issue319NativeAnyTests : IDisposable
 {
     [Table("native_any_row")]
@@ -21,7 +21,7 @@ public sealed class Issue319NativeAnyTests : IDisposable
     }
 
     private readonly SqliteConnection _connection;
-    private readonly SqliteDataContext _context;
+    private readonly SqliteDataSession _context;
 
     public Issue319NativeAnyTests()
     {
@@ -34,7 +34,7 @@ public sealed class Issue319NativeAnyTests : IDisposable
             setup.ExecuteNonQuery();
         }
 
-        _context = new SqliteDataContext(_connection, new DataContextBuilder());
+        _context = new SqliteDataSession(_connection, new DataSessionBuilder());
         QueryPlanStore.Clear();
         QueryPlanner.ResetCounters();
     }
@@ -80,7 +80,7 @@ public sealed class Issue319NativeAnyTests : IDisposable
     [Fact]
     public async Task Any_ShouldCreateAndKeepTheSharedAnyCommand()
     {
-        // The context-shared Any/Count/All command is observable state (`DataContext.AnyCommand`) and the
+        // The context-shared Any/Count/All command is observable state (`DataSession.AnyCommand`) and the
         // other terminals reuse it. A native hit never builds the wrapper, so the first call on a context
         // must create it and no later hit may replace it or touch its caching policy.
         _context.AnyCommand.Should().BeNull("a fresh context has not built the shared command");

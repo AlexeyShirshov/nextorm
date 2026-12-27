@@ -41,7 +41,7 @@ public sealed class Order : IOrder
 Identity and computed columns are excluded automatically, so you only supply the writable ones.
 
 ```csharp
-using var ctx = new DataContextBuilder().UsePostgres(connectionString).CreateDataContext();
+using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
 
 var orders = new[]
 {

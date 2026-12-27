@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Dapper;
 using LinqToDB;
-using IDataContext = NextORM.Core.IDataContext;
+using IDataSession = NextORM.Core.IDataSession;
 using Microsoft.Extensions.Logging;
 using BenchmarkDotNet.Jobs;
 using NextORM.Core;
@@ -16,22 +16,22 @@ namespace NextORM.Benchmark;
 [Config(typeof(NextormConfig))]
 public class SqliteBenchmarkFirst
 {
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _ctx;
     private readonly IPreparedBufferedQueryCommand<int> _cmd;
     private readonly IPreparedBufferedQueryCommand<LargeEntity?> _cmdEntPrepared;
-    private readonly EFDataContext _efCtx;
+    private readonly EFDataSession _efCtx;
     private readonly SqliteConnection _conn;
-    //private readonly Func<EFDataContext, int i, Task<int>> _efCompiled = EF.CompileAsyncQuery((EFDataContext ctx) => ctx.SimpleEntities.Where(it => it.Id == i).Select(it => it.Id).First());
-    private readonly Func<EFDataContext, int, Task<LargeEntity?>> _efLargeCompiled = EF.CompileAsyncQuery((EFDataContext ctx, int i) => ctx.LargeEntities.FirstOrDefault(it => it.Id == i));
-    private readonly Func<EFDataContext, int, Task<int>> _efCompiledFirstOrDefault = EF.CompileAsyncQuery((EFDataContext ctx, int i) => ctx.SimpleEntities.Where(it => it.Id == i).Select(it => it.Id).FirstOrDefault());
-    // private readonly Func<EFDataContext, int, Task<int>> _efCompiledFilterParam = EF.CompileAsyncQuery((EFDataContext ctx, int id) => ctx.SimpleEntities.Where(it => it.Id > id).Select(it => it.Id).First());
+    //private readonly Func<EFDataSession, int i, Task<int>> _efCompiled = EF.CompileAsyncQuery((EFDataSession ctx) => ctx.SimpleEntities.Where(it => it.Id == i).Select(it => it.Id).First());
+    private readonly Func<EFDataSession, int, Task<LargeEntity?>> _efLargeCompiled = EF.CompileAsyncQuery((EFDataSession ctx, int i) => ctx.LargeEntities.FirstOrDefault(it => it.Id == i));
+    private readonly Func<EFDataSession, int, Task<int>> _efCompiledFirstOrDefault = EF.CompileAsyncQuery((EFDataSession ctx, int i) => ctx.SimpleEntities.Where(it => it.Id == i).Select(it => it.Id).FirstOrDefault());
+    // private readonly Func<EFDataSession, int, Task<int>> _efCompiledFilterParam = EF.CompileAsyncQuery((EFDataSession ctx, int id) => ctx.SimpleEntities.Where(it => it.Id > id).Select(it => it.Id).First());
     private readonly Linq2DbDataRepository _linq2Db;
     private readonly ILoggerFactory? _logFactory;
     public SqliteBenchmarkFirst() : this(false) { }
     public SqliteBenchmarkFirst(bool withLogging = false)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
         if (withLogging)
         {
@@ -39,14 +39,14 @@ public class SqliteBenchmarkFirst
             builder.UseLoggerFactory(_logFactory);
             builder.LogSensitiveData(true);
         }
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         _cmd = _ctx.SimpleEntity.Where(it => it.Id == SqlFunctions.Parameter<int>(0)).FirstOrFirstOrDefaultCommand(it => it.Id).PrepareBuffered();
         _cmdEntPrepared = _ctx.LargeEntity.Where(it => it.Id == SqlFunctions.Parameter<int>(0)).FirstOrFirstOrDefaultCommand().PrepareBuffered();
 
-        var efBuilder = new DbContextOptionsBuilder<EFDataContext>();
+        var efBuilder = new DbContextOptionsBuilder<EFDataSession>();
         efBuilder.UseSqlite(@$"Filename={BenchDb.FilePath}");
         efBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
         if (withLogging)
@@ -55,9 +55,9 @@ public class SqliteBenchmarkFirst
             efBuilder.EnableSensitiveDataLogging(true);
         }
 
-        _efCtx = new EFDataContext(efBuilder.Options);
+        _efCtx = new EFDataSession(efBuilder.Options);
 
-        _conn = new SqliteConnection(((SqliteDataSession)_ctx.DataContext).ConnectionString);
+        _conn = new SqliteConnection(((SqliteDataSession)_ctx.DataSession).ConnectionString);
         _conn.Open();
 
         _linq2Db = new Linq2DbDataRepository();

@@ -118,7 +118,7 @@ internal static class T324ApplyFixture
 
     public static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    public static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    public static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     /// <summary>Returns the compile-time type of the argument, used to assert the static result shape.</summary>
@@ -128,7 +128,7 @@ internal static class T324ApplyFixture
         return typeof(T);
     }
 
-    public static JoinedEntityBuilder<T324A, T324B, T324C, T324D, T324E, T324F, T324G> BuildSeven(IDataContext ctx)
+    public static JoinedEntityBuilder<T324A, T324B, T324C, T324D, T324E, T324F, T324G> BuildSeven(IDataSession ctx)
         => ctx.From<T324A>()
             .Join(ctx.From<T324B>(), (a, b) => a.Id == b.Id)
             .Join(ctx.From<T324C>(), (p, c) => p.Item1.Id == c.Id)
@@ -137,7 +137,7 @@ internal static class T324ApplyFixture
             .Join(ctx.From<T324F>(), (p, f) => p.Item4.Id == f.Id)
             .Join(ctx.From<T324G>(), (p, g) => p.Item5.Id == g.Id);
 
-    public static JoinedEntityBuilder<T324A, T324B, T324C, T324D, T324E, T324F, T324G, T324H> BuildEight(IDataContext ctx)
+    public static JoinedEntityBuilder<T324A, T324B, T324C, T324D, T324E, T324F, T324G, T324H> BuildEight(IDataSession ctx)
         => BuildSeven(ctx).Join(ctx.From<T324H>(), (p, h) => p.Item6.Id == h.Id);
 
     public static Expression<Func<Projection<T324A, T324B>, bool>> IntPredicate()

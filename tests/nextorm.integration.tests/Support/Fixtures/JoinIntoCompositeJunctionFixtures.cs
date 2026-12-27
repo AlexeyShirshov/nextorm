@@ -10,7 +10,7 @@ namespace NextORM.Integration.Tests;
 /// key is <c>(tenant, link_id)</c> and the junction carries two parent foreign-key components
 /// (<c>parent_tenant</c>, <c>parent_link_id</c>) plus one child foreign key (<c>child_id</c>). Two parents
 /// share the first component and differ in the last, so a join or child match that used only one component
-/// would cross-link them. The junction is injected through <see cref="DataContextCache"/> because the fluent
+/// would cross-link them. The junction is injected through <see cref="DataSessionCache"/> because the fluent
 /// declaration surface is single-column only. Mapped to dedicated <c>eager_cj_*</c> tables.
 /// </summary>
 internal static class JoinIntoCompositeJunctionFixtures
@@ -50,7 +50,7 @@ internal static class JoinIntoCompositeJunctionFixtures
             },
             new[] { Find(linkProps, nameof(JiCompositeJunctionLink.ChildId)) });
 
-        DataContextCache.Metadata[typeof(JiCompositeJunctionParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(JiCompositeJunctionParent)] = new EntityMetadata(
             parentBuilt.TableName,
             parentProps.Where(p => p.PropertyInfo != parentNavigation && p.PropertyInfo != noteNavigation).ToList(),
             parentBuilt.IsTableNameAuto,
@@ -75,7 +75,7 @@ internal static class JoinIntoCompositeJunctionFixtures
     /// parent, a repeated occurrence of the first pair, a dangling child foreign key, and one note per
     /// parent. Returns the two parent row ids.
     /// </summary>
-    internal static (int First, int Second) Seed(IDataContext ctx)
+    internal static (int First, int Second) Seed(IDataSession ctx)
     {
         Register();
 
@@ -119,7 +119,7 @@ internal static class JoinIntoCompositeJunctionFixtures
     // distinct so the two registrations cannot shadow each other.
     // ---------------------------------------------------------------------------------------------
 
-    internal static void RegisterDeclared(IDataContext ctx)
+    internal static void RegisterDeclared(IDataSession ctx)
     {
         ctx.From<JiCompositeJunctionChild>();
         ctx.From<JiCompositeJunctionLink>();
@@ -135,7 +135,7 @@ internal static class JoinIntoCompositeJunctionFixtures
     /// Seeds the declared composite-junction rows: two parents sharing the first principal component,
     /// one child per parent, a repeated occurrence of the first pair and a dangling child foreign key.
     /// </summary>
-    internal static (int First, int Second) SeedDeclared(IDataContext ctx)
+    internal static (int First, int Second) SeedDeclared(IDataSession ctx)
     {
         RegisterDeclared(ctx);
 

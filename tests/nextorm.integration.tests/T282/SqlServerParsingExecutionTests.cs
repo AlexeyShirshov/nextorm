@@ -16,7 +16,7 @@ namespace NextORM.Integration.Tests.T282;
 [Collection("T282 builtin catalog")]
 public sealed class SqlServerParsingExecutionTests : IDisposable
 {
-    private readonly SqlServerDataContext? _context;
+    private readonly SqlServerDataSession? _context;
 
     public SqlServerParsingExecutionTests()
     {
@@ -26,7 +26,7 @@ public sealed class SqlServerParsingExecutionTests : IDisposable
         SqlServerTestProvider.Instance.IsAvailable.Should().BeTrue(
             $"provider 'sqlserver' is unavailable ({SqlServerTestProvider.Instance.SkipReason})");
 
-        _context = new SqlServerDataContext(SqlServerContainer.ConnectionString, new DataContextBuilder());
+        _context = new SqlServerDataSession(SqlServerContainer.ConnectionString, new DataSessionBuilder());
     }
 
     public void Dispose() => _context?.Dispose();

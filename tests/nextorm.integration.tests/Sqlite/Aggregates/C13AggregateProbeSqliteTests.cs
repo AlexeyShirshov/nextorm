@@ -15,7 +15,7 @@ namespace NextORM.Integration.Tests;
 public sealed class C13AggregateProbeSqliteTests : IDisposable
 {
     private readonly string _databasePath;
-    private readonly SqliteDataContext _db;
+    private readonly SqliteDataSession _db;
 
     public C13AggregateProbeSqliteTests()
     {
@@ -23,10 +23,10 @@ public sealed class C13AggregateProbeSqliteTests : IDisposable
             Path.GetTempPath(),
             $"nextorm.c13.agg.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
 
-        _db = new SqliteDataContext($"Data Source='{_databasePath}'", new DataContextBuilder());
+        _db = new SqliteDataSession($"Data Source='{_databasePath}'", new DataSessionBuilder());
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
-        using var command = ((DataContext)_db).GetConnection().CreateCommand();
+        using var command = ((DataSession)_db).GetConnection().CreateCommand();
         command.CommandText = """
             create table c13_sale (id integer primary key, grp text null, amount real not null, qty integer not null);
             insert into c13_sale (id, grp, amount, qty) values
@@ -142,7 +142,7 @@ public sealed class C13AggregateProbeSqliteTests : IDisposable
         }
     }
 
-    private sealed class SalesContext(IDataContext provider) : RepositoryContext(provider)
+    private sealed class SalesContext(IDataSession dataSession) : RepositoryContext(dataSession)
     {
         public IRepository<C13Sale> Sales => Repository<C13Sale>();
     }

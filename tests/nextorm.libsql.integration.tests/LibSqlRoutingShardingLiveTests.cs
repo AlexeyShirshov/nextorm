@@ -197,7 +197,7 @@ public sealed class LibSqlRoutingShardingLiveTests
     // dropped on the owning endpoint fails with the remote SQL error only that endpoint can
     // produce. Tables and rows are reseeded afterwards.
     private static void AssertPositiveControls(
-        LibSqlDataContext context,
+        LibSqlDataSession context,
         CountingInterceptor observer,
         string tenantA,
         string tenantB)
@@ -231,30 +231,30 @@ public sealed class LibSqlRoutingShardingLiveTests
         SeedShardTables();
     }
 
-    private static LibSqlDataContext CreateTopologyContext()
+    private static LibSqlDataSession CreateTopologyContext()
     {
         var pool = new RoundRobinTopology("pool", new[]
         {
             new HostTarget("host-1", EndpointA),
             new HostTarget("host-2", EndpointB)
         });
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseLibSql()
             .UseDataRouting(routing => routing
                 .UseDefaultTopology("main", EndpointA)
                 .AddTopology(pool));
-        return (LibSqlDataContext)builder.CreateDataContext();
+        return (LibSqlDataSession)builder.CreateDataSession();
     }
 
-    private static LibSqlDataContext CreateShardedContext(ShardTopology topology, CountingInterceptor? observer = null)
+    private static LibSqlDataSession CreateShardedContext(ShardTopology topology, CountingInterceptor? observer = null)
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseLibSql()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", EndpointA));
         if (observer is not null)
             builder.AddInterceptor(observer);
-        return (LibSqlDataContext)builder.CreateDataContext();
+        return (LibSqlDataSession)builder.CreateDataSession();
     }
 
     private static ShardTopology CreateShardTopology()

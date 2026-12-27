@@ -40,7 +40,7 @@ public sealed class RepositoryNativeQueryableTests : IDisposable
         public int Amount { get; set; }
     }
 
-    private sealed class AppContext(IDataContext context) : RepositoryContext(context)
+    private sealed class AppContext(IDataSession context) : RepositoryContext(context)
     {
         internal IRepository<OrderRow> Orders => Repository<OrderRow>();
         internal IRepository<CustomerRow> Customers => Repository<CustomerRow>();
@@ -57,7 +57,7 @@ public sealed class RepositoryNativeQueryableTests : IDisposable
 
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly CommandObserver _observer = new();
-    private readonly SqliteDataContext _context;
+    private readonly SqliteDataSession _context;
     private readonly AppContext _app;
 
     public RepositoryNativeQueryableTests()
@@ -72,7 +72,7 @@ public sealed class RepositoryNativeQueryableTests : IDisposable
             insert into orders values (1, 1, 150), (2, 2, 50), (3, 1, 200);
             """;
         setup.ExecuteNonQuery();
-        _context = new SqliteDataContext(_connection, new DataContextBuilder().AddInterceptor(_observer));
+        _context = new SqliteDataSession(_connection, new DataSessionBuilder().AddInterceptor(_observer));
         _app = new AppContext(_context);
     }
 
@@ -268,7 +268,7 @@ public sealed class RepositoryNativeQueryableTests : IDisposable
             setup.ExecuteNonQuery();
         }
 
-        using var otherContext = new SqliteDataContext(otherConnection, new DataContextBuilder());
+        using var otherContext = new SqliteDataSession(otherConnection, new DataSessionBuilder());
         var foreignIds = new AppContext(otherContext).Orders.Select(o => o.Id);
 
         var act = () => _app.Orders.Query()
@@ -304,7 +304,7 @@ public sealed class RepositoryNativeQueryableTests : IDisposable
         FluentActions.Invoking(insertAct).Should().Throw<ArgumentException>()
             .WithMessage("*native NextORM query*");
 
-        var mergeAct = () => _app.Orders.DataContext.CreateMergeBuilder<OrderRow>()
+        var mergeAct = () => _app.Orders.DataSession.CreateMergeBuilder<OrderRow>()
             .Using(new List<OrderRow>().AsQueryable());
         FluentActions.Invoking(mergeAct).Should().Throw<ArgumentException>()
             .WithMessage("*native NextORM query*");

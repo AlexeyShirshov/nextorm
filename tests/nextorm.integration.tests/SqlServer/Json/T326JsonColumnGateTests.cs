@@ -33,7 +33,7 @@ public sealed class T326JsonGateRow : IT326JsonGateRow
 
 /// <summary>A context declared for SQL Server 2022 (major 16, gate closed).</summary>
 internal sealed class T326V16LiveContext(string connectionString)
-    : SqlServerDataContext(new Version(16, 0), connectionString);
+    : SqlServerDataSession(new Version(16, 0), connectionString);
 
 /// <summary>
 /// T326 (#326) — C1: the version gate itself, on both servers. A <see cref="JsonColumnStorage.Native"/>
@@ -81,7 +81,7 @@ public sealed class T326JsonColumnGateTests : IDisposable
         var counter = new CommandCounter();
         context.AddInterceptor(counter);
 
-        var act = () => ((DataContext)context).GetPreparedQueryCommand(
+        var act = () => ((DataSession)context).GetPreparedQueryCommand(
             context.From<T326JsonGateRow>().Where(x => x.Id == 1).Select(x => x.J),
             createEnumerator: false,
             storeInCache: false,
@@ -108,7 +108,7 @@ public sealed class T326JsonColumnGateTests : IDisposable
 
         // Configuration-level acceptance: preparing a Native query resolves the text converter and must not
         // throw, on either server. On 2022 nothing is executed — the server there cannot store json at all.
-        var prepared = ((DataContext)context).GetPreparedQueryCommand(
+        var prepared = ((DataSession)context).GetPreparedQueryCommand(
             context.From<T326JsonGateRow>().Where(x => x.Id == 1).Select(x => x.J),
             createEnumerator: false,
             storeInCache: false,
@@ -137,19 +137,19 @@ public sealed class T326JsonColumnGateTests : IDisposable
         Report($"T326GATE case=C1_accept_17_execute major={_major} dialect_SupportsJson=True executions={counter.Executions} outcome=accepted_and_executed");
     }
 
-    private static int ReadMajor(IDataContext context)
+    private static int ReadMajor(IDataSession context)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand("select cast(serverproperty('ProductMajorVersion') as int)");
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand("select cast(serverproperty('ProductMajorVersion') as int)");
         return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
-    private static void Execute(IDataContext context, string sql)
+    private static void Execute(IDataSession context, string sql)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 

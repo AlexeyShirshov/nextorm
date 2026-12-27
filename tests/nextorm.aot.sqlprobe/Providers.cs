@@ -26,13 +26,13 @@ internal abstract class ProbeProvider
     /// <summary>Creates the data context under test with the default options.</summary>
     /// <param name="connectionString">The live connection string.</param>
     /// <returns>The context every shape runs through.</returns>
-    public IDataContext CreateContext(string connectionString) => CreateContext(connectionString, new DataContextBuilder());
+    public IDataSession CreateContext(string connectionString) => CreateContext(connectionString, new DataSessionBuilder());
 
     /// <summary>Creates the data context under test with explicit options.</summary>
     /// <param name="connectionString">The live connection string.</param>
     /// <param name="builder">The options the context is built with.</param>
     /// <returns>A context of the provider's own type.</returns>
-    public abstract IDataContext CreateContext(string connectionString, DataContextBuilder builder);
+    public abstract IDataSession CreateContext(string connectionString, DataSessionBuilder builder);
 
     /// <summary>Creates the raw ADO connection used to seed the schema.</summary>
     /// <param name="connectionString">The live connection string.</param>
@@ -132,8 +132,8 @@ internal sealed class MySqlProbe : ProbeProvider
     public override string Name => "mysql";
 
     /// <inheritdoc/>
-    public override IDataContext CreateContext(string connectionString, DataContextBuilder builder)
-        => new MySqlDataContext(connectionString, builder);
+    public override IDataSession CreateContext(string connectionString, DataSessionBuilder builder)
+        => new MySqlDataSession(connectionString, builder);
 
     /// <inheritdoc/>
     public override DbConnection CreateConnection(string connectionString) => new MySqlConnection(connectionString);
@@ -182,8 +182,8 @@ internal sealed class MariaDbProbe : ProbeProvider
     public override string Name => "mariadb";
 
     /// <inheritdoc/>
-    public override IDataContext CreateContext(string connectionString, DataContextBuilder builder)
-        => new MariaDbDataContext(connectionString, builder);
+    public override IDataSession CreateContext(string connectionString, DataSessionBuilder builder)
+        => new MariaDbDataSession(connectionString, builder);
 
     /// <inheritdoc/>
     public override DbConnection CreateConnection(string connectionString) => new MySqlConnection(connectionString);
@@ -199,8 +199,8 @@ internal sealed class PostgresProbe : ProbeProvider
     public override string Name => "postgres";
 
     /// <inheritdoc/>
-    public override IDataContext CreateContext(string connectionString, DataContextBuilder builder)
-        => new PostgresDataContext(connectionString, builder);
+    public override IDataSession CreateContext(string connectionString, DataSessionBuilder builder)
+        => new PostgresDataSession(connectionString, builder);
 
     /// <inheritdoc/>
     public override DbConnection CreateConnection(string connectionString) => new NpgsqlConnection(connectionString);
@@ -249,8 +249,8 @@ internal sealed class SqlServerProbe : ProbeProvider
     public override string Name => "sqlserver";
 
     /// <inheritdoc/>
-    public override IDataContext CreateContext(string connectionString, DataContextBuilder builder)
-        => new SqlServerDataContext(connectionString, builder);
+    public override IDataSession CreateContext(string connectionString, DataSessionBuilder builder)
+        => new SqlServerDataSession(connectionString, builder);
 
     /// <inheritdoc/>
     public override DbConnection CreateConnection(string connectionString) => new SqlConnection(connectionString);
@@ -302,8 +302,8 @@ internal sealed class ClickHouseProbe : ProbeProvider
     public override string Name => "clickhouse";
 
     /// <inheritdoc/>
-    public override IDataContext CreateContext(string connectionString, DataContextBuilder builder)
-        => new ClickHouseDataContext(connectionString, builder);
+    public override IDataSession CreateContext(string connectionString, DataSessionBuilder builder)
+        => new ClickHouseDataSession(connectionString, builder);
 
     /// <inheritdoc/>
     public override DbConnection CreateConnection(string connectionString) => new ClickHouseConnection(connectionString);

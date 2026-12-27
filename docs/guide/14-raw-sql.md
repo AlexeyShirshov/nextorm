@@ -6,7 +6,7 @@ To reject raw SQL, call the following once at application startup, before creati
 any nextorm SQL context:
 
 ```csharp
-NextORM.Core.DataContext.ConfigureRawSqlPolicy(disallowRawSql: true);
+NextORM.Core.DataSession.ConfigureRawSqlPolicy(disallowRawSql: true);
 ```
 
 The setting applies to all nextorm SQL contexts in the process, including contexts
@@ -63,8 +63,8 @@ public static IPreparedQueryCommand<TResult> PrepareFromSql<TResult>(this Entity
   Like other commands, it uses the implicit plan cache.
 * [`PrepareFromSql`](xref:NextORM.Core.EntityExtensions.PrepareFromSql``1(NextORM.Core.EntityBuilder{``0},System.String))
   returns an [`IPreparedQueryCommand<TResult>`](xref:NextORM.Core.IPreparedQueryCommand`1). Execute it
-  through context methods such as `dataContext.ToListAsync(prepared, ...)` or
-  `dataContext.FirstAsync(prepared, ...)`.
+  through context methods such as `dataSession.ToListAsync(prepared, ...)` or
+  `dataSession.FirstAsync(prepared, ...)`.
 * `@params` is a plain object. Its **public instance properties** become named parameters in property
   order, using each property name as the parameter name.
 * `mode` is a `[Flags]` value. [`None`](xref:NextORM.Core.PrepareFromSqlMode.None) is the default
@@ -90,7 +90,7 @@ accepts `@name` even though nextorm's generated SQLite SQL uses `$name`).
 Use `WithSql` to replace the generated statement and execute it with a regular query terminal:
 
 ```csharp
-var ids = await dataContext.From<ISimpleEntity>()
+var ids = await dataSession.From<ISimpleEntity>()
     .Select(it => it.Id)
     .WithSql("select id from simple_entity --this is custom sql")
     .ToListAsync();
@@ -121,7 +121,7 @@ Output:
 A raw statement with named parameters:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Select(it => new SimpleEntity { Id = it.Id })
     .WithSql("select id from simple_entity where id = @id", new { id = 1 })
     .ToListAsync();
@@ -144,11 +144,11 @@ Use `PrepareFromSql` to prepare a raw statement for execution through the contex
 to the execution method:
 
 ```csharp
-var prepared = dataContext.From<ISimpleEntity>()
+var prepared = dataSession.From<ISimpleEntity>()
     .Select(it => it.Id)
     .PrepareFromSql("select id from simple_entity", cancellationToken);
 
-var ids = await dataContext.ToListAsync(prepared);
+var ids = await dataSession.ToListAsync(prepared);
 ```
 
 Output:
@@ -169,11 +169,11 @@ Output:
 A parameter from the params object plus a runtime parameter (`@norm_p0`) passed to the terminal:
 
 ```csharp
-var prepared = dataContext.From<SimpleEntity>()
+var prepared = dataSession.From<SimpleEntity>()
     .Select(it => new SimpleEntity { Id = it.Id })
     .PrepareFromSql("select id from simple_entity where id = @id+@norm_p0", new { id = 1 }, cancellationToken);
 
-var entity = await dataContext.FirstAsync(prepared, 1);
+var entity = await dataSession.FirstAsync(prepared, 1);
 // id = 1 + 1 = 2
 ```
 
@@ -189,19 +189,19 @@ The result type is defined by the query you build **before** swapping the SQL:
 
 ```csharp
 // scalar
-var ids = await dataContext.From<ISimpleEntity>()
+var ids = await dataSession.From<ISimpleEntity>()
     .Select(it => it.Id)
     .WithSql("select id from simple_entity")
     .ToListAsync();
 
 // entity member-init
-var entities = await dataContext.From<SimpleEntity>()
+var entities = await dataSession.From<SimpleEntity>()
     .Select(it => new SimpleEntity { Id = it.Id })
     .WithSql("select id from simple_entity")
     .ToListAsync();
 
 // DTO
-var dtos = await dataContext.From<SimpleEntity>()
+var dtos = await dataSession.From<SimpleEntity>()
     .Select(it => new IdDto { Id = it.Id })
     .WithSql("select id from simple_entity")
     .ToListAsync();
@@ -232,7 +232,7 @@ to the mapped column names or `[Column]` names.
 
 ## Compositing raw SQL as a `FROM` source
 
-Use [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object))
+Use [`FromSql`](xref:NextORM.Core.DataSessionExtensions.FromSql(NextORM.Core.IDataSession,System.String,System.Object))
 to make a raw SQL fragment the query's **source** instead of a mapped table. You can then filter, join,
 group, project, and page that source like any other.
 
@@ -240,7 +240,7 @@ Read its columns through [`TableAlias`](xref:NextORM.Core.TableAlias) accessors 
 `t["id"].AsInt`. Named parameters follow the same params-object convention.
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .FromSql("select id, somestring from complex_entity where id > @min", new { min = 5 })
     .Select(t => new { Id = t["id"].AsInt })
     .ToList();
@@ -254,9 +254,9 @@ select t1.id
 The fragment can also be the **joined** side (rendered as an aliased derived table):
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From<ISimpleEntity>()
-    .Join(dataContext.FromSql("select id from complex_entity"), (s, r) => s.Id == r["id"].AsInt)
+    .Join(dataSession.FromSql("select id from complex_entity"), (s, r) => s.Id == r["id"].AsInt)
     .Select(p => new { p.Item1.Id, R = p.Item2["id"].AsInt })
     .ToList();
 ```
@@ -290,7 +290,7 @@ public static EntityBuilder<TEntity> BindEntity<TEntity>(
 ```
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .FromSql("select id, tenant_id from complex_entity where id > @min", new { min = 5 })
     .BindEntity<ComplexEntity>(["id", "tenant_id"])
     .Where(t => t.Id > 10)
@@ -326,7 +326,7 @@ work even when the type was never queried through LINQ before. No prior `From<TE
 
 ```csharp
 // No prior From<ComplexEntity>(): the bind registers the mapping.
-var ids = dataContext
+var ids = dataSession
     .FromSql("select id, somestring from complex_entity")
     .BindEntity<ComplexEntity>(["id", "somestring"])
     .Select(t => t.Id)
@@ -339,7 +339,7 @@ var ids = dataContext
   never overwritten, so register a custom mapping **before** binding when one is needed.
 - Registering the entity mapping does **not** touch the table-valued-parameter auto-resolution cache:
   the TVP path keeps its own cache, defers to a configured mapping, and never seeds an entity mapping
-  into `Metadata`. A TVP-only mapping does not count as a registered entity mapping; `DataContextCache.Clear()`
+  into `Metadata`. A TVP-only mapping does not count as a registered entity mapping; `DataSessionCache.Clear()`
   drops both caches, and a later bind re-registers the type.
 - A genuinely broken mapping fails at **bind time** rather than producing a query whose filters were
   silently dropped.
@@ -354,20 +354,20 @@ placed in `WHERE` and nextorm never fabricates an `ON`.
 
 ## Executing raw commands (`ExecuteRaw`)
 
-[`WithSql`](xref:NextORM.Core.EntityExtensions.WithSql``1(NextORM.Core.EntityBuilder{``0},System.String)) and [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object)) keep a typed query and replace part of it. Use `ExecuteRaw` for standalone DDL/DML, arbitrary command text, or commands that return multiple
+[`WithSql`](xref:NextORM.Core.EntityExtensions.WithSql``1(NextORM.Core.EntityBuilder{``0},System.String)) and [`FromSql`](xref:NextORM.Core.DataSessionExtensions.FromSql(NextORM.Core.IDataSession,System.String,System.Object)) keep a typed query and replace part of it. Use `ExecuteRaw` for standalone DDL/DML, arbitrary command text, or commands that return multiple
 result sets. Use `ExecuteProcedure` to call a stored procedure by name. Both APIs return a
 [`ProcedureResult`](xref:NextORM.Core.ProcedureResult):
 
 ```csharp
-// DataContext, and the IRawCommandExecutor role on IDataContext
+// DataSession, and the IRawCommandExecutor role on IDataSession
 public ProcedureResult ExecuteRaw(string sql, params IReadOnlyList<ProcedureParameter> parameters);
 
 // async: the expanded form has no token; pass a CancellationToken with the collection form
 public Task<ProcedureResult> ExecuteRawAsync(string sql, params IReadOnlyList<ProcedureParameter> parameters);
 public Task<ProcedureResult> ExecuteRawAsync(string sql, IReadOnlyList<ProcedureParameter> parameters, CancellationToken cancellationToken = default);
 
-// parameterless async convenience overload for IDataContext
-public static Task<ProcedureResult> ExecuteRawAsync(this IDataContext dataContext, string sql, CancellationToken cancellationToken = default);
+// parameterless async convenience overload for IDataSession
+public static Task<ProcedureResult> ExecuteRawAsync(this IDataSession dataSession, string sql, CancellationToken cancellationToken = default);
 ```
 
 **Routed statements.** `ExecuteRaw`, `ExecuteRawAsync` and `ExecuteProcedure` run on the context's own
@@ -408,7 +408,7 @@ Use `ExecuteSql` for trusted SQL that needs no parameters and whose result you d
 SQLite `PRAGMA`:
 
 ```csharp
-await dataContext.ExecuteSql("PRAGMA cache_size = -16384", cancellationToken);
+await dataSession.ExecuteSql("PRAGMA cache_size = -16384", cancellationToken);
 ```
 
 `ExecuteSql` calls `ExecuteRawAsync` with the SQL as written, no parameters, and the same cancellation
@@ -419,7 +419,7 @@ the result.
 `ProcedureResult` owns the ADO.NET command and reader until it is disposed; the connection stays owned by the context. Always dispose it (`using`/`await using`) so the command and reader are released and the connection becomes idle again. `Dispose`/`DisposeAsync` are idempotent.
 
 ```csharp
-using var result = dataContext.ExecuteRaw("delete from simple_entity where id = @id", [new ProcedureParameter("id", 7)]);
+using var result = dataSession.ExecuteRaw("delete from simple_entity where id = @id", [new ProcedureParameter("id", 7)]);
 // no Read call: the statement returns no result set
 ```
 
@@ -446,11 +446,11 @@ A result returned by [`ExecuteProcedure`](#stored-procedures-executeprocedure) e
 A command without a result set needs no read: execute it and dispose. `Read<T>()` on such a result throws `InvalidOperationException` (there are no result sets), so use `ExecuteRaw` purely for its side effect.
 
 ```csharp
-using (dataContext.ExecuteRaw("create table raw_log (id integer, message text)"))
+using (dataSession.ExecuteRaw("create table raw_log (id integer, message text)"))
 {
 }
 
-using (dataContext.ExecuteRaw(
+using (dataSession.ExecuteRaw(
     "insert into raw_log (id, message) values (@id, @message)",
     [
         new ProcedureParameter("id", 1),
@@ -465,7 +465,7 @@ using (dataContext.ExecuteRaw(
 `Read<T>()` advances to the next result set and materialises it. When `T` is a scalar, column 0 of every row is read. The first `Read` skips leading result sets without columns; when there are no more sets, `Read<T>()` throws `InvalidOperationException`. A SQL `NULL` read as a non-nullable scalar returns `default` (for example `0` for `int`); read through a nullable `T` (`int?`) to observe the `NULL`.
 
 ```csharp
-using var result = dataContext.ExecuteRaw("select count(*) as total from simple_entity");
+using var result = dataSession.ExecuteRaw("select count(*) as total from simple_entity");
 
 IReadOnlyList<int> totals = result.Read<int>();
 var total = totals[0];
@@ -484,7 +484,7 @@ public sealed class RawOrder
 }
 
 // expanded params form; the collection form [new ProcedureParameter("min", 0)] is equivalent
-using var result = dataContext.ExecuteRaw(
+using var result = dataSession.ExecuteRaw(
     "select name, id from raw_orders where id > @min order by id",
     new ProcedureParameter("min", 0));
 
@@ -511,7 +511,7 @@ Anonymous `ROW(...)` needs no registration — the full `NpgsqlDataSourceBuilder
 null-preserving `object[]` by default:
 
 ```csharp
-using var result = dataContext.ExecuteRaw(
+using var result = dataSession.ExecuteRaw(
     "select row(id, somestring) as r from complex_entity order by id");
 
 IReadOnlyList<System.Tuple<int, string?>> rows =
@@ -528,10 +528,10 @@ var dataSource = new NpgsqlDataSourceBuilder(connectionString)
     .MapComposite<EntityRow>("entity_row")   // register the named composite type
     .Build();
 
-await using var dataContext = new PostgresDataContext(
-    dataSource.CreateConnection(), new DataContextBuilder());
+await using var dataSession = new PostgresDataSession(
+    dataSource.CreateConnection(), new DataSessionBuilder());
 
-using var result = dataContext.ExecuteRaw(
+using var result = dataSession.ExecuteRaw(
     "select row(id, somestring)::entity_row as r from complex_entity order by id");
 
 IReadOnlyList<EntityRow> rows = result.Read<EntityRow>();
@@ -571,7 +571,7 @@ ClickHouse already reads its native `tuple(...)` column as `System.Tuple<...>`.
 Each `Read<T>()` call advances to the next result set and materialises all of its rows. Already-read sets are not revisited. When the command has no further result set, `Read<T>()` throws `InvalidOperationException`. To read sets whose element types differ, enumerate the result object instead (see [Result-set cursors](#result-set-cursors)).
 
 ```csharp
-using var result = dataContext.ExecuteRaw("select 1 as a; select 2 as b");
+using var result = dataSession.ExecuteRaw("select 1 as a; select 2 as b");
 
 IReadOnlyList<int> first = result.Read<int>();   // [1]
 IReadOnlyList<int> second = result.Read<int>();  // [2]
@@ -583,7 +583,7 @@ IReadOnlyList<int> second = result.Read<int>();  // [2]
 Positional `Read<T>()` always reads the *next* set as the same `T`, so it cannot handle a command whose sets need different element types. Enumerating the result object instead yields the column-bearing result sets as [`ResultSet`](xref:NextORM.Core.ResultSet) cursors; every cursor reads **its own** set with a per-set `T`, either eagerly with `Read<T>()` or lazily with `ReadAsync<T>(ct)`. The async twin is `await foreach (var set in result)`. The same cursor model, and the same traversal rules below, apply to [`BatchResult`](25-sql-batch.md#multiple-result-sets).
 
 ```csharp
-using var result = dataContext.ExecuteRaw("select 1 as id; select 'two' as label");
+using var result = dataSession.ExecuteRaw("select 1 as id; select 'two' as label");
 
 foreach (var set in result)
 {
@@ -625,7 +625,7 @@ Unlike the streaming `ProcedureResult`, [`BatchResult`](25-sql-batch.md#multiple
 `ExecuteRawAsync` opens the reader asynchronously; `ReadAsync<T>()` returns an `IAsyncEnumerable<T>` over the rows of the current set. `await using` disposes the result asynchronously. A `params` parameter must be last, so a `CancellationToken` cannot be combined with the expanded form: pass the token with the collection form `ExecuteRawAsync(sql, [p1, p2], cancellationToken)`, or use the token-less expanded form `ExecuteRawAsync(sql, new ProcedureParameter(...))`.
 
 ```csharp
-await using var result = await dataContext.ExecuteRawAsync(
+await using var result = await dataSession.ExecuteRawAsync(
     "select id from simple_entity order by id",
     Array.Empty<ProcedureParameter>(),
     cancellationToken);
@@ -652,7 +652,7 @@ public readonly record struct ProcedureParameter(
 Declare output and return-value parameters by direction. ADO.NET only populates them once the reader is closed, so `OutputParameters` and `ReturnValue` close the reader **on first access** and discard any result set not yet read. The example below targets SQL Server (`exec` with output parameters); the underlying ADO.NET provider supplies the support.
 
 ```csharp
-using var result = dataContext.ExecuteRaw(
+using var result = dataSession.ExecuteRaw(
     "exec @result = dbo.usp_Add @a = @a, @b = @b, @sum = @sum output",
     [
         new ProcedureParameter("result", null, ParameterDirection.ReturnValue),
@@ -676,24 +676,24 @@ var returnValue = result.ReturnValue;         // same snapshot
 A stored procedure is invoked by name with the dedicated API, which sends the command with `CommandType.StoredProcedure`:
 
 ```csharp
-// DataContext, and the IRawCommandExecutor role on IDataContext
+// DataSession, and the IRawCommandExecutor role on IDataSession
 public ProcedureResult ExecuteProcedure(string name, params IReadOnlyList<ProcedureParameter> parameters);
 
 // async: the expanded form has no token; pass a CancellationToken with the collection form
 public Task<ProcedureResult> ExecuteProcedureAsync(string name, params IReadOnlyList<ProcedureParameter> parameters);
 public Task<ProcedureResult> ExecuteProcedureAsync(string name, IReadOnlyList<ProcedureParameter> parameters, CancellationToken cancellationToken = default);
 
-// parameterless async convenience overload for IDataContext
-public static Task<ProcedureResult> ExecuteProcedureAsync(this IDataContext dataContext, string name, CancellationToken cancellationToken = default);
+// parameterless async convenience overload for IDataSession
+public static Task<ProcedureResult> ExecuteProcedureAsync(this IDataSession dataSession, string name, CancellationToken cancellationToken = default);
 ```
 
 > **SQL injection.** `name` is **not** quoted, escaped or parameterised — it is set as the command's text. Never pass untrusted input as the procedure name. Parameter names are supplied without the provider prefix (for example `@` on SQL Server).
 
-The result is the same [`ProcedureResult`](xref:NextORM.Core.ProcedureResult) as for `ExecuteRaw`: `Read<T>()`/`ReadAsync<T>()` consume the procedure's result sets in order, and `OutputParameters`/`ReturnValue` close the reader on first access. Support is advertised by [`ISqlDialect.SupportsStoredProcedures`](xref:NextORM.Core.ISqlDialect.SupportsStoredProcedures): **SQL Server, PostgreSQL and MySQL/MariaDB** execute procedures; **SQLite, ClickHouse and the in-memory** context throw `NotSupportedException` before opening a connection.
+The result is the same [`ProcedureResult`](xref:NextORM.Core.ProcedureResult) as for `ExecuteRaw`: `Read<T>()`/`ReadAsync<T>()` consume the procedure's result sets in order, and `OutputParameters`/`ReturnValue` close the reader on first access. Support is advertised by [`ISqlDialect.SupportsStoredProcedures`](xref:NextORM.Core.ISqlDialect.SupportsStoredProcedures): **SQL Server, PostgreSQL and MySQL/MariaDB** execute procedures; **SQLite, libSQL, ClickHouse and the in-memory** context throw `NotSupportedException` before opening a connection.
 
 ```csharp
 // SQL Server: a procedure's own return status comes back through a ReturnValue parameter.
-using var result = dataContext.ExecuteProcedure(
+using var result = dataSession.ExecuteProcedure(
     "dbo.usp_Add",
     [
         new ProcedureParameter("result", null, ParameterDirection.ReturnValue, DbType.Int32),
@@ -711,12 +711,12 @@ var returnValue = result.ReturnValue;    // the procedure's return status
 | SQL Server | `exec name ...` | `Output`/`InputOutput` parameters, and a `ReturnValue` parameter for the procedure's own return status. |
 | PostgreSQL | `CALL name(...)` | Invokes **procedures** (PostgreSQL 11+) only. An `INOUT`/`OUT` parameter's value comes back as a result-row column, and Npgsql copies it into `OutputParameters` when the reader is closed — so `OutputParameters` is populated for an `INOUT` procedure. Call a **function** through `ExecuteRaw` instead. |
 | MySQL / MariaDB | `CALL name(...)` | `IN`, `OUT` and `INOUT` parameters (`OutputParameters`), plus result sets through `Read<T>()`. No return value. |
-| SQLite / ClickHouse / in-memory | — | `NotSupportedException` (the capability is `false`). |
+| SQLite / libSQL / ClickHouse / in-memory | — | `NotSupportedException` (the capability is `false`). |
 
 A PostgreSQL function is invoked through `ExecuteRaw`:
 
 ```csharp
-using var result = dataContext.ExecuteRaw("select f(@a) as value", [new ProcedureParameter("a", 21)]);
+using var result = dataSession.ExecuteRaw("select f(@a) as value", [new ProcedureParameter("a", 21)]);
 var value = result.Read<int>()[0];
 ```
 
@@ -744,7 +744,7 @@ var employees = ProcedureParameter.Table("rows", new[]          // one column pe
 The parameter is then passed to `ExecuteRaw`/`ExecuteProcedure` like any other input parameter; the SQL that consumes it is provider-specific (see the table and the per-provider examples below).
 
 * **Row type.** A **scalar** row type (a primitive, `string`, `decimal`, `Guid`, `DateTime`/`DateTimeOffset`/`DateOnly`/`TimeOnly`, `TimeSpan`, `byte[]`, an enum or a nullable of these) binds as a single column. Any other type is treated as a **mapped entity**: the columns are its non-computed mapped properties, in metadata order, **including identity columns** (the same mapping as a bulk insert). A `Range<T>` property maps to two columns and is not supported.
-* **Capability.** [`ISqlDialect.SupportsTableValuedParameters`](xref:NextORM.Core.ISqlDialect.SupportsTableValuedParameters) gates the feature: **SQL Server** binds natively, **PostgreSQL, MySQL/MariaDB and SQLite** emulate with a typed array or a JSON document, **ClickHouse** emulates with a bound `Array(T)`/`Array(Tuple(...))` expanded server-side with `arrayJoin(@p)`, and only the **in-memory context** throws `NotSupportedException`.
+* **Capability.** [`ISqlDialect.SupportsTableValuedParameters`](xref:NextORM.Core.ISqlDialect.SupportsTableValuedParameters) gates the feature: **SQL Server** binds natively, **PostgreSQL, MySQL/MariaDB and SQLite** emulate with a typed array or a JSON document, **ClickHouse** emulates with a bound `Array(T)`/`Array(Tuple(...))` expanded server-side with `arrayJoin(@p)`, and the **in-memory context and libSQL** throw `NotSupportedException`.
 * **`TypeName`** is **SQL Server only** (the user-defined table type). PostgreSQL, MySQL/MariaDB, SQLite and ClickHouse reject it with `ArgumentException`; call `Table(name, rows)` there.
 * **Decimal precision/scale.** A mapped-entity `decimal` column can declare its precision/scale with [`DecimalPrecision`](xref:NextORM.Core.DecimalPrecisionAttribute) (`[DecimalPrecision(12, 4)]`) or fluently with `Property(x => x.Amount).DecimalPrecision(12, 4)`. The pair is provider-neutral and validated against the type actually bound for the column, as precision `1..38` and `0 <= scale <= precision` (SQL Server's maximum). A bound provider type of `decimal` is required: a non-decimal model mapped through a value converter to `decimal` is accepted, while a `decimal` model mapped to a non-decimal representation (a converter to `string` or a `JsonColumn` mapping) is rejected. An out-of-range pair throws `ArgumentOutOfRangeException` (the parameter name is `precision` or `scale`); a non-decimal bound type, or a pair with only one of precision/scale declared, throws `InvalidOperationException`. SQL Server then binds the column as `decimal(precision, scale)` and ClickHouse as `Decimal(precision, scale)`; without a declaration the provider default applies (SQL Server `decimal(38,18)`, ClickHouse `Decimal(38, 10)`). A scalar `decimal` row type has no property to annotate and keeps the provider default.
 * **Fluent mapping and attributes.** Declaring even one property fluently (`Property(x => ...)`) maps **only** the properties declared on the builder for that entity; the attributes (`[Column]`, [`DecimalPrecision`](xref:NextORM.Core.DecimalPrecisionAttribute), and the rest) on the properties that were not declared are not auto-built and are ignored. Declare every property you need on the builder, or rely entirely on attributes and declare no property fluently.
@@ -761,6 +761,7 @@ The SQL that consumes the parameter is provider-specific:
 | MySQL / MariaDB | JSON document | `select t.Id, t.Name from JSON_TABLE(@p, '$[*]' COLUMNS(Id INT PATH '$.Id', Name varchar(100) PATH '$.Name')) as t` |
 | SQLite | JSON document | `select value from json_each(@p)` / `select json_extract(value, '$.Id') as Id from json_each(@p)` |
 | ClickHouse | bound `Array(T)` (scalar) / `Array(Tuple(...))` (entity) expanded with `arrayJoin` | `select arrayJoin(@p) as value` / `select t.1, t.2 from (select arrayJoin(@p) as t)` |
+| libSQL | — | `NotSupportedException` |
 | In-memory | — | `NotSupportedException` |
 
 SQL Server requires a user-defined table type:
@@ -770,7 +771,7 @@ create type dbo.IdList as table (value int not null);
 ```
 
 ```csharp
-using var result = dataContext.ExecuteRaw(
+using var result = dataSession.ExecuteRaw(
     "select sum(value) as total from @p",
     [ProcedureParameter.Table("p", "dbo.IdList", new[] { 1, 2, 3 })]);
 
@@ -807,7 +808,7 @@ The emulating providers (PostgreSQL, MySQL/MariaDB, SQLite) serialize the rows a
 On PostgreSQL an entity set is a `jsonb` document whose object keys are the mapped column names:
 
 ```csharp
-using var result = dataContext.ExecuteRaw(
+using var result = dataSession.ExecuteRaw(
     "select x.\"Id\", x.\"Name\" from jsonb_to_recordset(@rows) as x(\"Id\" int, \"Name\" text)",
     [ProcedureParameter.Table("rows", employees)]);
 ```
@@ -822,7 +823,7 @@ public sealed class TvpRow
 }
 
 // scalar set -> select arrayJoin(@ids)
-using (var result = dataContext.ExecuteRaw(
+using (var result = dataSession.ExecuteRaw(
     "select arrayJoin(@ids) as value order by value",
     [ProcedureParameter.Table("ids", new[] { 3, 1, 2 })]))
 {
@@ -830,7 +831,7 @@ using (var result = dataContext.ExecuteRaw(
 }
 
 // entity set -> select t.1, t.2 from (select arrayJoin(@rows) as t)
-using (var result = dataContext.ExecuteRaw(
+using (var result = dataSession.ExecuteRaw(
     "select t.1 as Id, t.2 as Name from (select arrayJoin(@rows) as t) order by Id",
     [ProcedureParameter.Table("rows", new[]
     {
@@ -849,19 +850,20 @@ ClickHouse has no stored procedures, so a table parameter is consumed by `Execut
 * **Mapper cache is shape-keyed, not SQL-keyed.** The result mapper is cached by the reader's ordered column names and the result type, so two statements that return the same shape share a mapper and arbitrary SQL text does not grow the cache. Parameter values are still best passed as [`ProcedureParameter`](xref:NextORM.Core.ProcedureParameter) rather than inlined, both for injection safety and to keep the SQL text stable.
 * **Mapping.** `T` is either a scalar (column 0) or a mapped entity with a parameterless constructor. Any other type throws `NotSupportedException`.
 * **Context services.** Raw commands run through the same executor as the rest of the context, so they honour the current transaction, the command timeout, interceptors and logging.
-* **Provider support.** The in-memory context does not support raw commands and throws `NotSupportedException`. Stored procedures require `ISqlDialect.SupportsStoredProcedures` (SQL Server, PostgreSQL, MySQL/MariaDB); SQLite and ClickHouse throw `NotSupportedException` before opening a connection. Table-valued parameters require `ISqlDialect.SupportsTableValuedParameters` (SQL Server, PostgreSQL, MySQL/MariaDB, SQLite, ClickHouse); the in-memory context throws `NotSupportedException`.
+* **Provider support.** The in-memory context does not support raw commands and throws `NotSupportedException`. Stored procedures require `ISqlDialect.SupportsStoredProcedures` (SQL Server, PostgreSQL, MySQL/MariaDB); SQLite, libSQL and ClickHouse throw `NotSupportedException` before opening a connection. Table-valued parameters require `ISqlDialect.SupportsTableValuedParameters` (SQL Server, PostgreSQL, MySQL/MariaDB, SQLite, ClickHouse); the in-memory context and libSQL throw `NotSupportedException`.
 
 ## Provider differences
 
 | Provider | Behaviour |
 |---|---|
 | SQLite | Statement passed through verbatim; parameters bound by name (`@name` works with `Microsoft.Data.Sqlite`; generated SQL normally uses `$name`). |
+| libSQL | Statement passed through verbatim; parameters bound by name (`$name`). |
 | SQL Server | Statement passed through verbatim; `@name` parameters. |
 | PostgreSQL | Statement passed through verbatim; `@name` parameters. |
 | MySQL | Statement passed through verbatim; `@name` parameters. |
 | MariaDB | Statement passed through verbatim; `@name` parameters. |
 | ClickHouse | Statement passed through verbatim; `@name` parameters (rewritten to `{name:Type}` by the driver). |
-| In-memory | [`PrepareFromSql`](xref:NextORM.Core.EntityExtensions.PrepareFromSql``1(NextORM.Core.EntityBuilder{``0},System.String)) and [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object)) are not supported ([`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) throws `NotSupportedException`); use a SQL provider for raw statements. |
+| In-memory | [`PrepareFromSql`](xref:NextORM.Core.EntityExtensions.PrepareFromSql``1(NextORM.Core.EntityBuilder{``0},System.String)) and [`FromSql`](xref:NextORM.Core.DataSessionExtensions.FromSql(NextORM.Core.IDataSession,System.String,System.Object)) are not supported ([`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) throws `NotSupportedException`); use a SQL provider for raw statements. |
 
 ## PostgreSQL server administration
 
@@ -901,16 +903,16 @@ Follow a code for the feature description and provider support.
 
 ---
 
-Source: `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs:7`, `src/nextorm.core/Builders/Entity/EntityExtensions.cs:5`, `src/nextorm.core/Query/RawSqlOverride.cs:3`, `src/nextorm.core/DataContext/InMemory/InMemoryDataContext.cs:634`, `src/nextorm.core/DataContext/DataContextExtensions.cs` (`FromSql`), `src/nextorm.core/DataContext/Sql/SqlSourceRenderer.cs` (`MakeRawSqlSource`);
+Source: `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs:7`, `src/nextorm.core/Builders/Entity/EntityExtensions.cs:5`, `src/nextorm.core/Query/RawSqlOverride.cs:3`, `src/nextorm.core/DataSession/InMemory/InMemoryDataSession.cs:634`, `src/nextorm.core/DataSession/DataSessionExtensions.cs` (`FromSql`), `src/nextorm.core/DataSession/Sql/SqlSourceRenderer.cs` (`MakeRawSqlSource`);
 `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.SqlCommand.cs:671`, `:698`, `:713`;
-`src/nextorm.core/DataContext/Procedures/ProcedureParameter.cs`, `src/nextorm.core/DataContext/Procedures/ProcedureResult.cs`, `src/nextorm.core/DataContext/Roles/IRawCommandExecutor.cs` (`ExecuteRaw`/`ExecuteRawAsync`/`ExecuteProcedure`/`ExecuteProcedureAsync`, including the expanded `params` overloads), `src/nextorm.core/DataContext/DataContext.cs` (concrete implementations of the same raw-command overloads), `src/nextorm.core/DataContext/Dialect/ISqlDialect.cs` (`SupportsStoredProcedures`, `SupportsTableValuedParameters`), `tests/nextorm.sqlite.tests/Raw/RawCommandTests.cs`, `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.Raw.cs`, `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.StoredProcedures.cs`, `src/nextorm.core/DataContext/Parameters/TableParameterValue.cs`, `src/nextorm.core/DataContext/Parameters/TableParameterBinder.cs`, `src/nextorm.core/DataContext/Procedures/ProcedureParameter.cs` (`Table<T>`), `src/nextorm.sqlserver/SqlServerDataContext.cs`, `src/nextorm.postgres/PostgresDataContext.cs`, `src/nextorm.mysql/MySqlDataContext.cs`, `src/nextorm.sqlite/SqliteDataContext.cs`, `src/nextorm.clickhouse/ClickHouseDataContext.cs`, `tests/nextorm.clickhouse.tests/Raw/TableValuedParameterTests.cs`, `tests/nextorm.integration.tests/ClickHouse/ClickHouseTableValuedParameterTests.cs`.
+`src/nextorm.core/DataSession/Procedures/ProcedureParameter.cs`, `src/nextorm.core/DataSession/Procedures/ProcedureResult.cs`, `src/nextorm.core/DataSession/Roles/IRawCommandExecutor.cs` (`ExecuteRaw`/`ExecuteRawAsync`/`ExecuteProcedure`/`ExecuteProcedureAsync`, including the expanded `params` overloads), `src/nextorm.core/DataSession/DataSession.cs` (concrete implementations of the same raw-command overloads), `src/nextorm.core/DataSession/Dialect/ISqlDialect.cs` (`SupportsStoredProcedures`, `SupportsTableValuedParameters`), `tests/nextorm.sqlite.tests/Raw/RawCommandTests.cs`, `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.Raw.cs`, `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.StoredProcedures.cs`, `src/nextorm.core/DataSession/Parameters/TableParameterValue.cs`, `src/nextorm.core/DataSession/Parameters/TableParameterBinder.cs`, `src/nextorm.core/DataSession/Procedures/ProcedureParameter.cs` (`Table<T>`), `src/nextorm.sqlserver/SqlServerDataSession.cs`, `src/nextorm.postgres/PostgresDataSession.cs`, `src/nextorm.mysql/MySqlDataSession.cs`, `src/nextorm.sqlite/SqliteDataSession.cs`, `src/nextorm.clickhouse/ClickHouseDataSession.cs`, `tests/nextorm.clickhouse.tests/Raw/TableValuedParameterTests.cs`, `tests/nextorm.integration.tests/ClickHouse/ClickHouseTableValuedParameterTests.cs`.
 
 ## PostgreSQL 19 EXPLAIN with I/O reporting
 
 Use `ExecuteRaw` with a caller-written statement to obtain a PostgreSQL 19 plan with `EXPLAIN (ANALYZE, IO)`. `ANALYZE` executes the statement; use a trusted read-only `SELECT` for diagnostics unless you deliberately intend its side effects. JSON format returns the plan text in one result row. I/O fields depend on the scan node and observed activity; enabling `IO` does not guarantee nonzero counters.
 
 ```csharp
-using var result = dataContext.ExecuteRaw("EXPLAIN (ANALYZE, IO, FORMAT JSON) SELECT 42");
+using var result = dataSession.ExecuteRaw("EXPLAIN (ANALYZE, IO, FORMAT JSON) SELECT 42");
 string plan = result.Read<string>()[0];
 ```
 

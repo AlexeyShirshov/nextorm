@@ -78,7 +78,7 @@ public class RuntimeSqlShapeTests
         Prepare().Should().BeSameAs(first);
     }
 
-    private static string PrepareSql<T>(IDataContext context, QueryCommand<T> query, bool useQueryCache)
+    private static string PrepareSql<T>(IDataSession context, QueryCommand<T> query, bool useQueryCache)
     {
         var prepared = context.GetPreparedQueryCommand(query, false, useQueryCache, CancellationToken.None);
         return BoundQueryInvocation<T>.GetPlan(prepared)!.CommandText;

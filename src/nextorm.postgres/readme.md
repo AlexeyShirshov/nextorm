@@ -27,11 +27,11 @@ using System.ComponentModel.DataAnnotations.Schema;
 using NextORM.Core;
 using NextORM.Postgres;
 
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UsePostgres("Host=localhost;Database=app;Username=app;Password=secret");
-using var dataContext = builder.CreateDataContext();
+using var dataSession = builder.CreateDataSession();
 
-await foreach (var row in dataContext.From<IOrder>()
+await foreach (var row in dataSession.From<IOrder>()
                                      .Where(order => order.Total > 100)
                                      .Select(order => new { order.Id, order.Total })
                                      .ToAsyncEnumerable())

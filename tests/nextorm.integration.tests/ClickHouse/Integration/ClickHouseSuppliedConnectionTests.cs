@@ -10,7 +10,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// DCX-004-CH (issue #624): a caller-supplied <see cref="System.Data.Common.DbConnection"/> against
-/// a real ClickHouse server. <see cref="ClickHouseDataContext"/> accepts a supplied
+/// a real ClickHouse server. <see cref="ClickHouseDataSession"/> accepts a supplied
 /// <c>DbConnection</c> that it does not dispose (its documented contract); this pins that contract
 /// live, mirroring the SQLite ConnectionManagementTests supplied-connection ownership fact and
 /// complementing the caller-owned client fact in T305ClickHouseSettingsTests.
@@ -18,13 +18,13 @@ namespace NextORM.Integration.Tests;
 [Collection("ClickHouse")]
 public sealed class ClickHouseSuppliedConnectionTests : IDisposable
 {
-    private readonly IDataContext _seedContext;
+    private readonly IDataSession _seedContext;
 
     public ClickHouseSuppliedConnectionTests()
     {
         Assert.SkipUnless(ClickHouseContainer.IsAvailable, ClickHouseContainer.Failure ?? "ClickHouse is not available.");
 
-        _seedContext = new ClickHouseDataContext(ClickHouseContainer.ConnectionString, new DataContextBuilder());
+        _seedContext = new ClickHouseDataSession(ClickHouseContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
@@ -36,7 +36,7 @@ public sealed class ClickHouseSuppliedConnectionTests : IDisposable
         using var supplied = new ClickHouseConnection(ClickHouseContainer.ConnectionString);
         supplied.Open();
 
-        using (var context = new ClickHouseDataContext(supplied, new DataContextBuilder()))
+        using (var context = new ClickHouseDataSession(supplied, new DataSessionBuilder()))
         {
             context.GetConnection().Should().BeSameAs(supplied);
 
@@ -65,8 +65,8 @@ public sealed class ClickHouseSuppliedConnectionTests : IDisposable
 
     private void Execute(string sql)
     {
-        ((DataContext)_seedContext).EnsureConnectionOpen();
-        using var cmd = ((DataContext)_seedContext).CreateCommand(sql);
+        ((DataSession)_seedContext).EnsureConnectionOpen();
+        using var cmd = ((DataSession)_seedContext).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

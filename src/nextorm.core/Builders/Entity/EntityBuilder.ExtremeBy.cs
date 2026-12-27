@@ -57,7 +57,7 @@ public partial class EntityBuilder<TEntity>
         var b = Clone();
         var keys = ExtremeBySupport.BuildExtremeSortKeys(keySelector, isMax);
         var sourceOrdering = ExtremeBySupport.RemoveSortKeysAlreadyPresent(b._sorting, keys);
-        var fallback = ExtremeBySupport.BuildFallbackSortKeys<TEntity>(DataProvider is InMemoryDataContext);
+        var fallback = ExtremeBySupport.BuildFallbackSortKeys<TEntity>(DataSession is InMemoryDataSession);
         fallback = ExtremeBySupport.RemoveFallbackSortKeysAlreadyPresent(fallback, keys, sourceOrdering);
         // _sorting is shared with the parent/siblings after a clone; detach with a new list.
         b._sorting = [.. keys, .. sourceOrdering, .. fallback];
@@ -121,7 +121,7 @@ internal static class ExtremeBySupport
             return [];
 
         var members = new List<MemberInfo>();
-        if (DataContextCache.Metadata.TryGetValue(typeof(T), out var metadata) && metadata.Properties.Count > 0)
+        if (DataSessionCache.Metadata.TryGetValue(typeof(T), out var metadata) && metadata.Properties.Count > 0)
         {
             foreach (var property in metadata.Properties)
             {

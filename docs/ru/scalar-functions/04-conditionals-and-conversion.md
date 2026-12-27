@@ -7,11 +7,11 @@
 ниже задают SQL-операции для выражений запросов, а не локальные вычисления. Например:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new { V = e.String ?? "" })
     .ToList();
 
-var halves = dataContext.From<IComplexEntity>()
+var halves = dataSession.From<IComplexEntity>()
     .Select(e => (double)e.Id / 2.0)
     .ToList();
 ```
@@ -60,7 +60,7 @@ PostgreSQL, SQL Server 2022+ и ClickHouse 24.12+ игнорируют аргу�
 Например, `greatest(NULL, 10)` возвращает `10` в первой группе и `NULL` во второй:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         NoZero = SqlFunctions.Sql.nullif(e.Int, 0),
@@ -111,7 +111,7 @@ C#-тернарник `condition ? a : b` отдельный и всегда р�
 нативное написание ClickHouse они отвергают.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -158,7 +158,7 @@ bool is_distinct_from<T>(T left, T right);
 ```csharp
 int? previous = 42;
 
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(e => SqlFunctions.Sql.is_not_distinct_from(e.Int, previous))
     .Select(e => new { e.Id })
     .ToListAsync();

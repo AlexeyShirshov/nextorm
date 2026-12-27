@@ -40,13 +40,13 @@ public sealed class MariaDbJoinIntoSourceLessTests : IDisposable
     private const int ManyNoteB = 202;
     private const int OneNote = 203;
 
-    private readonly MariaDbDataContext _ctx;
+    private readonly MariaDbDataSession _ctx;
 
     public MariaDbJoinIntoSourceLessTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
@@ -308,8 +308,8 @@ public sealed class MariaDbJoinIntoSourceLessTests : IDisposable
 
     private void Execute(string sql)
     {
-        ((DataContext)_ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)_ctx).CreateCommand(sql);
+        ((DataSession)_ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)_ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

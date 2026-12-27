@@ -14,10 +14,10 @@ public class StringSemanticsSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static void AssertUnsupported<T>(IDataContext ctx, QueryCommand<T> cmd, string messageFragment)
+    private static void AssertUnsupported<T>(IDataSession ctx, QueryCommand<T> cmd, string messageFragment)
     {
         var act = () => SqlOf(ctx, cmd);
         act.Should().Throw<NotSupportedException>().WithMessage($"*{messageFragment}*");

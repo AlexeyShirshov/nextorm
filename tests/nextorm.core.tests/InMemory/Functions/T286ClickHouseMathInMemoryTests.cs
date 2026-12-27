@@ -124,24 +124,24 @@ public class T286ClickHouseMathInMemoryTests
     [Fact]
     public void EveryOtherDialect_ShouldRejectTheCallsThroughTheTranslator()
     {
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
-        using var mysql = new MySqlDataContext("Server=localhost;Database=nextorm;User Id=root;Password=nextorm", new DataContextBuilder());
-        using var mariaDb = new MariaDbDataContext("Server=localhost;Database=nextorm;User Id=root;Password=nextorm", new DataContextBuilder());
-        using var sqlite = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+            new DataSessionBuilder());
+        using var mysql = new MySqlDataSession("Server=localhost;Database=nextorm;User Id=root;Password=nextorm", new DataSessionBuilder());
+        using var mariaDb = new MariaDbDataSession("Server=localhost;Database=nextorm;User Id=root;Password=nextorm", new DataSessionBuilder());
+        using var sqlite = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
         using (new AssertionScope())
         {
-            foreach (var context in new IDataContext[] { postgres, sqlServer, mysql, mariaDb, sqlite })
+            foreach (var context in new IDataSession[] { postgres, sqlServer, mysql, mariaDb, sqlite })
             {
                 foreach (var name in Names)
                     AssertRejected(context, name);
             }
         }
 
-        static void AssertRejected(IDataContext context, string name)
+        static void AssertRejected(IDataSession context, string name)
         {
             Func<string> query = name switch
             {
@@ -156,7 +156,7 @@ public class T286ClickHouseMathInMemoryTests
                 .WithMessage($"The {name} function is not supported by this provider.");
         }
 
-        static string SqlOf<T>(IDataContext context, QueryCommand<T> command)
+        static string SqlOf<T>(IDataSession context, QueryCommand<T> command)
             => ((DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
                 .DbCommand.CommandText;
     }

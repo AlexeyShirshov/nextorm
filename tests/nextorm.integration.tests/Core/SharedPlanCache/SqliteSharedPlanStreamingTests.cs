@@ -26,7 +26,7 @@ public sealed class SqliteSharedPlanStreamingTests
 
         contextReference.IsAlive.Should().BeFalse("a warm plan must not root the context that prepared it");
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         Query(context, 1).ToEnumerable().Should().Equal(2);
         FindCachedPlan().Should().BeSameAs(cachedPlan, "the original plan must remain warm throughout the test");
     }
@@ -35,7 +35,7 @@ public sealed class SqliteSharedPlanStreamingTests
     private static (WeakReference Context, DbPreparedQueryCommand<int> Plan) WarmPlanAndDropContext()
     {
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         Query(context, 0).ToList().Should().Equal(1, 2);
         var cachedPlan = FindCachedPlan();
 
@@ -50,7 +50,7 @@ public sealed class SqliteSharedPlanStreamingTests
         .OfType<DbPreparedQueryCommand<int>>()
         .Single(plan => plan.CommandText.Contains(TableName, StringComparison.Ordinal));
 
-    private static QueryCommand<int> Query(SqliteDataContext context, int minimum) =>
+    private static QueryCommand<int> Query(SqliteDataSession context, int minimum) =>
         context.From<StreamRow>().Where(row => row.Id > minimum).OrderBy(row => row.Id).Select(row => row.Id);
 
     private static SqliteConnection OpenSeededConnection()

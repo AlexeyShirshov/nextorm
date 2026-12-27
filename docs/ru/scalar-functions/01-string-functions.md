@@ -6,7 +6,7 @@
 [Ordinal-сравнение и коллация](#ordinal-сравнение-и-коллация).
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => e.String!.Contains("df"))
     .Select(e => new
     {
@@ -62,7 +62,7 @@ var rows = dataContext.From<IComplexEntity>()
 `Contains`/`StartsWith`/`EndsWith`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Sql.like(e.String, "%a%"))
     .Select(e => new { e.Id })
     .ToList();
@@ -79,7 +79,7 @@ select id
 
 ```csharp
 var needle = "df";
-var prepared = dataContext.From<IComplexEntity>()
+var prepared = dataSession.From<IComplexEntity>()
     .Where(e => e.String!.Contains(needle))
     .Select(e => new { e.Id })
     .PrepareBuffered();
@@ -114,12 +114,12 @@ select id
   ([`SupportsOrdinalComparison`](xref:NextORM.Core.ISqlDialect.SupportsOrdinalComparison)).
 
 ```csharp
-var strict = dataContext.From<IComplexEntity>()
+var strict = dataSession.From<IComplexEntity>()
     .Where(e => e.String!.Contains("X", StringComparison.Ordinal))       // регистрозависимо
     .Select(e => new { e.Id })
     .ToList();
 
-var loose = dataContext.From<IComplexEntity>()
+var loose = dataSession.From<IComplexEntity>()
     .Where(e => e.String!.StartsWith("x", StringComparison.OrdinalIgnoreCase))
     .Select(e => new { e.Id })
     .ToList();
@@ -147,7 +147,7 @@ var loose = dataContext.From<IComplexEntity>()
 кроме ClickHouse):
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Sql.collate(e.String, "C") == SqlFunctions.Sql.collate("x", "C"))
     .Select(e => new { e.Id })
     .ToList();
@@ -182,7 +182,7 @@ public interface IComplexEntity
 }
 
 // эквивалентный fluent-маппинг
-var e = dataContext.From<IComplexEntity>(b => b.Property(x => x.String!).Collation("C"));
+var e = dataSession.From<IComplexEntity>(b => b.Property(x => x.String!).Collation("C"));
 
 var rows = e
     .Where(x => x.String == "x")   // somestring collate "C" = 'x'
@@ -218,7 +218,7 @@ nextorm не генерирует DDL, поэтому объявление оп�
 ```csharp
 using System.Text.RegularExpressions;
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => Regex.IsMatch(e.String!, "^d"))
     .Select(e => new { e.Id, Cleaned = Regex.Replace(e.String!, "[0-9]+", "#") })
     .ToList();
@@ -258,7 +258,7 @@ lookaround, обратные ссылки, именованные группы �
 `pattern` в `input` как `int?` — `0`, если совпадений нет, и SQL `NULL`, если вход `NULL`:
 
 ```csharp
-var counts = dataContext.From<IComplexEntity>()
+var counts = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Matches = SqlFunctions.SqlServer.regexp_count(e.String, "[0-9]"),
@@ -295,7 +295,7 @@ occurrence или match type даёт SQL `NULL`, а переданный `NULL`
 `nvarchar` даёт Msg 8116, поэтому рендерер выдаёт его как `cast(… as varchar(4000))`.
 
 ```csharp
-var matches = dataContext.From<IComplexEntity>()
+var matches = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Sub = SqlFunctions.SqlServer.regexp_substr(e.String, "[0-9]+", 1, 1, "i"),
@@ -310,7 +310,7 @@ var matches = dataContext.From<IComplexEntity>()
 не обрезается). Строка без совпадений или `NULL`-вход дают ноль строк.
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.SqlServer.regexp_matches("a1b2", "[0-9]"))
     .Select(r => new { r.MatchId, r.MatchValue, r.SubstringMatches })
     .ToList();
@@ -333,7 +333,7 @@ var rows = dataContext
 шире 32 бит для предела отклоняется до SQL, а не обрезается.
 
 ```csharp
-var scores = dataContext.From<IComplexEntity>()
+var scores = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Distance = SqlFunctions.SqlServer.edit_distance(e.String, "kitten"),
@@ -397,7 +397,7 @@ var scores = dataContext.From<IComplexEntity>()
   объявленный `int?` для очень больших строк следует семантике преобразования ClickHouse.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Prefix = SqlFunctions.Sql.left(e.String, 3),
@@ -468,7 +468,7 @@ ClickHouse не может вложить `Array(String)` в `Nullable`.
 | `SqlFunctions.Postgres.regexp_substr(s, pattern[, flags])` | `regexp_substr(...)` |
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Part = SqlFunctions.Postgres.split_part(e.String, ",", 1),

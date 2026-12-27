@@ -12,7 +12,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     public void RawRecipe_DescribedDescriptorDoesNotTransferTheFirstCommand()
     {
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var fresh = Build(context);
         var (priorCommand, priorContext) = WarmFirstPlan(context, fresh);
         GC.Collect();
@@ -28,10 +28,10 @@ public sealed partial class SqliteSharedPlanBindingTests
         ReferenceEquals(descriptor.Owner, fresh).Should().BeTrue();
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (WeakReference Command, WeakReference Context) WarmFirstPlan(SqliteDataContext context, QueryCommand<int> fresh)
+        static (WeakReference Command, WeakReference Context) WarmFirstPlan(SqliteDataSession context, QueryCommand<int> fresh)
         {
             using var priorConnection = OpenSeededConnection();
-            using var priorContext = new SqliteDataContext(priorConnection, new DataContextBuilder());
+            using var priorContext = new SqliteDataSession(priorConnection, new DataSessionBuilder());
             var prior = Build(priorContext);
             var token = TestContext.Current.CancellationToken;
             var cold = priorContext.GetPreparedQueryCommand(prior, false, true, token);
@@ -44,7 +44,7 @@ public sealed partial class SqliteSharedPlanBindingTests
             return (new WeakReference(prior), new WeakReference(priorContext));
         }
 
-        static QueryCommand<int> Build(SqliteDataContext context)
+        static QueryCommand<int> Build(SqliteDataSession context)
             => context.From<BindingRow>().WithTag("raw opaque descriptor ownership").Where(row => row.Id == 1)
                 .WithComponent(new DescribedOwnerComponent()).Select(row => row.Id);
     }
@@ -78,7 +78,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     public void RawRecipe_DoesNotShareMutableNestedCommandsBetweenCallers(bool useCte)
     {
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var token = TestContext.Current.CancellationToken;
         var cold = context.GetPreparedQueryCommand(Build(), false, true, token);
         var before = QueryPlanner.RecipeReuses;
@@ -119,8 +119,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var secondConnection = OpenSeededConnection();
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
         var (holder, capture) = Execute(first, second, useCte);
 
         firstTap.LastParameters.Should().Contain((useCte ? 0 : 1, "Target", 2));
@@ -134,14 +134,14 @@ public sealed partial class SqliteSharedPlanBindingTests
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static (DbPreparedQueryCommand<int> Holder, WeakReference Capture) Execute(
-            SqliteDataContext first, SqliteDataContext second, bool useCte)
+            SqliteDataSession first, SqliteDataSession second, bool useCte)
         {
             var owner = new WhereOwner { Target = 2 };
             Expression<Func<BindingRow, bool>> nestedFilter = row => row.Id == owner.Target;
             var (entityFilter, cteFilter) = OuterFilters(1, 0);
             var token = TestContext.Current.CancellationToken;
 
-            QueryCommand<int> Build(SqliteDataContext context)
+            QueryCommand<int> Build(SqliteDataSession context)
             {
                 var body = context.From<BindingRow>().Where(nestedFilter).Select(row => row.Id);
                 if (useCte)
@@ -175,7 +175,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     {
         var tap = new BindingTap();
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(tap));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(tap));
 
         var (owner, holder) = Execute(context, tap);
 
@@ -186,7 +186,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         QueryPlanStore.Values.Should().Contain(holder);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (WeakReference Owner, DbPreparedQueryCommand<int> Holder) Execute(SqliteDataContext context, BindingTap tap)
+        static (WeakReference Owner, DbPreparedQueryCommand<int> Holder) Execute(SqliteDataSession context, BindingTap tap)
         {
             var owner = new WhereOwner { Target = 10 };
             QueryCommand<int> Build() => context.From<BindingRow>().WithTag("raw scalar projection ownership")
@@ -219,8 +219,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var (firstOwner, firstPlan) = Execute(first, useJoin: join, firstCall: true);
         GC.Collect();
@@ -243,7 +243,7 @@ public sealed partial class SqliteSharedPlanBindingTests
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static (WeakReference Owner, DbPreparedQueryCommand<int>? Plan) Execute(
-            SqliteDataContext context, bool useJoin, bool firstCall)
+            SqliteDataSession context, bool useJoin, bool firstCall)
         {
             var owner = new ClauseOwner(firstCall ? 1 : 2, firstCall ? 1 : -1);
             var command = useJoin
@@ -266,8 +266,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var secondConnection = OpenSeededConnection();
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var (owner, plan) = Execute(first, 1);
         firstTap.LastParameters.Should().Equal((0, "Target", 1));
@@ -282,7 +282,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         secondTap.LastParameters.Should().Equal((0, "Target", 2));
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (WeakReference Owner, DbPreparedQueryCommand<CteBindingRow> Plan) Execute(SqliteDataContext context, int offset)
+        static (WeakReference Owner, DbPreparedQueryCommand<CteBindingRow> Plan) Execute(SqliteDataSession context, int offset)
         {
             var owner = new WhereOwner { Target = offset };
             var command = context.From<BindingRow>().WithTag("raw object projection ownership").OrderBy(row => row.Id)
@@ -298,7 +298,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     public void RawRecipe_FingerprintCollision_DoesNotAdoptAnotherSortExpression()
     {
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var token = TestContext.Current.CancellationToken;
         var source = context.From<BindingRow>().WithTag("raw sort collision");
         var owner = source.OrderBy(row => row.Id).Select(row => row.Id);
@@ -326,8 +326,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var (firstOwner, firstPlan) = Execute(first, 1, [1, 2]);
         var (_, secondPlan) = Execute(second, -1, [2, 1]);
@@ -342,7 +342,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         QueryPlanStore.Values.Should().Contain(firstPlan);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (WeakReference Owner, DbPreparedQueryCommand<int> Plan) Execute(SqliteDataContext context,
+        static (WeakReference Owner, DbPreparedQueryCommand<int> Plan) Execute(SqliteDataSession context,
             int direction, int[] expected)
         {
             var owner = new SortOwner { Direction = direction };
@@ -360,7 +360,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     {
         var tap = new BindingTap();
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(tap));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(tap));
         var (owner, holder) = Execute(context, tap);
 
         GC.Collect();
@@ -370,7 +370,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         QueryPlanStore.Values.Should().Contain(holder);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (WeakReference Owner, DbPreparedQueryCommand<int> Plan) Execute(SqliteDataContext context, BindingTap tap)
+        static (WeakReference Owner, DbPreparedQueryCommand<int> Plan) Execute(SqliteDataSession context, BindingTap tap)
         {
             var owner = new SortOwner { Direction = 1 };
             var source = context.From<BindingRow>().WithTag("raw named window ownership");
@@ -403,7 +403,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     {
         var tap = new BindingTap();
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(tap));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(tap));
 
         var (owner, holder, usedFreshWhere) = Warm(context, tap, compound);
         GC.Collect();
@@ -415,7 +415,7 @@ public sealed partial class SqliteSharedPlanBindingTests
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static (WeakReference Owner, DbPreparedQueryCommand<int> Holder, bool UsedFreshWhere) Warm(
-            SqliteDataContext context, BindingTap tap, bool compound)
+            SqliteDataSession context, BindingTap tap, bool compound)
         {
             var owner = new WhereOwner { Target = 1 };
             QueryCommand<int> Build()
@@ -457,7 +457,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     {
         var tap = new BindingTap();
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(tap));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(tap));
 
         var (firstOwner, holder, usesFreshSort) = Warm(context, tap);
         GC.Collect();
@@ -469,7 +469,7 @@ public sealed partial class SqliteSharedPlanBindingTests
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static (WeakReference Owner, DbPreparedQueryCommand<int> Holder, bool UsesFreshSort) Warm(
-            SqliteDataContext context, BindingTap tap)
+            SqliteDataSession context, BindingTap tap)
         {
             var owner = new SortOwner { Direction = 1 };
             QueryCommand<int> Build() => context.From<BindingRow>().WithTag("raw sort ownership")

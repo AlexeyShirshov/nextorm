@@ -12,10 +12,10 @@ namespace NextORM.MySql.Tests;
 /// </summary>
 public class D193TupleInSqlGenerationTests
 {
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Prepare(ctx, cmd).DbCommand.CommandText.Replace("\r\n", "\n");
 
     [Fact]

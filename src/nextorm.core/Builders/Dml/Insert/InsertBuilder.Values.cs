@@ -41,7 +41,7 @@ public sealed partial class InsertBuilder<TEntity>
 
         var written = new HashSet<PropertyInfo>(_columns.Select(column => column.Property.PropertyInfo));
         var additions = new List<ColumnAccumulator>();
-        foreach (var (member, expression) in QueryFilterValidator.GetInsertAssignments(typeof(TEntity), _filterScope, _dataContext))
+        foreach (var (member, expression) in QueryFilterValidator.GetInsertAssignments(typeof(TEntity), _filterScope, _dataSession))
         {
             var property = FindProperty(member);
             if (property is null || property.IsComputed || property.IsIdentity || property.RangeColumns is not null
@@ -230,7 +230,7 @@ public sealed partial class InsertBuilder<TEntity>
         if (list.Count == 0)
             throw new ArgumentException("At least one entity is required.", nameof(entities));
 
-        if (_dataContext is DataContext { FillInsertValuesFromQueryFilters: true })
+        if (_dataSession is DataSession { FillInsertValuesFromQueryFilters: true })
         {
             _pendingEntities = list;
             _rowCount = list.Count;
@@ -377,7 +377,7 @@ public sealed partial class InsertBuilder<TEntity>
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(mapping);
-        return Values(_dataContext.From(NativeQueryableSource.RequireCommand(source, _dataContext, nameof(source))), mapping);
+        return Values(_dataSession.From(NativeQueryableSource.RequireCommand(source, _dataSession, nameof(source))), mapping);
     }
 
 

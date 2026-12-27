@@ -14,8 +14,8 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class T324ApplySurfaceTests
 {
-    private static SqlServerDataContext CreateContext()
-        => new(T324ApplyFixture.SqlServerConnectionString, new DataContextBuilder());
+    private static SqlServerDataSession CreateContext()
+        => new(T324ApplyFixture.SqlServerConnectionString, new DataSessionBuilder());
 
     // ---------------------------------------------------------------------------------------------
     // AC01 — compile-level binding, positional receiver, preceding arity 2 (flat total 3).
@@ -287,7 +287,7 @@ public class T324ApplySurfaceTests
         }), 8);
     }
 
-    private static void AssertFlatTotal<T>(IDataContext ctx, QueryCommand<T> command, int total)
+    private static void AssertFlatTotal<T>(IDataSession ctx, QueryCommand<T> command, int total)
     {
         var sql = T324ApplyFixture.SqlOf(ctx, command);
 
@@ -329,7 +329,7 @@ public class T324ApplySurfaceTests
     [Fact]
     public void In_memory_rejects_correlated_apply_after_a_join_before_any_sql()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var joined = ctx.From<T324A>().Join(ctx.From<T324B>(), (a, b) => a.Id == b.Id);
 
         Action act = () => joined.CrossApply(

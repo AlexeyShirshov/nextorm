@@ -16,7 +16,7 @@ public sealed class PostgresInheritedColumnMigrationTests
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
             var initial = PostgresMigrationHistory.Generate(
-                new DataContextBuilder(), sql, snapshots, false, typeof(Item))!.Value;
+                new DataSessionBuilder(), sql, snapshots, false, typeof(Item))!.Value;
 
             initial.Sql.Should().Contain("\"ImplicitName\" integer NOT NULL")
                 .And.Contain("\"item_id\" integer NOT NULL")

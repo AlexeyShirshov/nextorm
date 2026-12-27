@@ -43,11 +43,11 @@ public sealed class PgVectorCapabilityTests
     [Fact]
     public void NonPostgresDialects_ShouldRejectEveryVectorMarkerDuringPreparation()
     {
-        using var sqlite = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(PlaceholderSqlServer, new DataContextBuilder());
-        using var mySql = new MySqlDataContext(PlaceholderMySql, new DataContextBuilder());
-        using var mariaDb = new MariaDbDataContext(PlaceholderMySql, new DataContextBuilder());
-        using var clickHouse = new ClickHouseDataContext(PlaceholderClickHouse, new DataContextBuilder());
+        using var sqlite = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(PlaceholderSqlServer, new DataSessionBuilder());
+        using var mySql = new MySqlDataSession(PlaceholderMySql, new DataSessionBuilder());
+        using var mariaDb = new MariaDbDataSession(PlaceholderMySql, new DataSessionBuilder());
+        using var clickHouse = new ClickHouseDataSession(PlaceholderClickHouse, new DataSessionBuilder());
 
         AssertAllRejected(sqlite);
         AssertAllRejected(sqlServer);
@@ -59,19 +59,19 @@ public sealed class PgVectorCapabilityTests
     [Fact]
     public void PostgresDialect_ShouldAdvertiseAndPrepareEveryVectorMarker()
     {
-        using var postgres = new PostgresDataContext(PlaceholderPostgres, new DataContextBuilder());
+        using var postgres = new PostgresDataSession(PlaceholderPostgres, new DataSessionBuilder());
         postgres.Dialect.SupportsExtendedScalarFunctions.Should().BeTrue();
 
         AssertAllPrepared(postgres);
     }
 
-    private static void AssertAllRejected(IDataContext context)
+    private static void AssertAllRejected(IDataSession context)
     {
         foreach (var prepare in MarkerQueries(context))
             prepare.Should().ThrowExactly<NotSupportedException>().WithMessage(Refusal);
     }
 
-    private static void AssertAllPrepared(IDataContext context)
+    private static void AssertAllPrepared(IDataSession context)
     {
         foreach (var prepare in MarkerQueries(context))
             prepare.Should().NotThrow();
@@ -82,7 +82,7 @@ public sealed class PgVectorCapabilityTests
     /// <c>bit</c>, the half-precision/sparse norm and distance, the scalar functions and the element-wise
     /// operators. Each entry prepares its query against the supplied context.
     /// </summary>
-    private static IEnumerable<Action> MarkerQueries(IDataContext context)
+    private static IEnumerable<Action> MarkerQueries(IDataSession context)
     {
         var target = PgVector.Parse("[1,2,3]");
         var halfTarget = new PgHalfVector(new[] { 1f, 2f, 3f });
@@ -110,6 +110,6 @@ public sealed class PgVectorCapabilityTests
         yield return () => Prepare(context, context.From<IVectorMarker>().Select(x => SqlFunctions.Postgres.l2_distance(x.SparseValue, sparseTarget)));
     }
 
-    private static void Prepare<T>(IDataContext context, QueryCommand<T> query)
+    private static void Prepare<T>(IDataSession context, QueryCommand<T> query)
         => context.GetPreparedQueryCommand(query, false, false, CancellationToken.None);
 }

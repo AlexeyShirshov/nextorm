@@ -12,17 +12,17 @@
 using NextORM.Core;
 using NextORM.SqlServer;
 
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSqlServer("Server=localhost;Database=app;Trusted_Connection=True;TrustServerCertificate=True");
-using var ctx = builder.CreateDataContext();
+using var ctx = builder.CreateDataSession();
 ```
 
 Передайте существующий `DbConnection` в `UseSqlServer`, если приложению нужно управлять сроком его жизни:
 
 ```csharp
 using var connection = new Microsoft.Data.SqlClient.SqlConnection("Server=localhost;Database=app;...");
-var builder = new DataContextBuilder().UseSqlServer(connection);
-using var ctx = builder.CreateDataContext();
+var builder = new DataSessionBuilder().UseSqlServer(connection);
+using var ctx = builder.CreateDataSession();
 ```
 
 Можно также создать контекст напрямую:
@@ -31,13 +31,13 @@ using var ctx = builder.CreateDataContext();
 using NextORM.Core;
 using NextORM.SqlServer;
 
-using IDataContext ctx = new SqlServerDataContext(
-    "Server=localhost;Database=app;...", new DataContextBuilder());
+using IDataSession ctx = new SqlServerDataSession(
+    "Server=localhost;Database=app;...", new DataSessionBuilder());
 ```
 
 ## Обзор
 
-[`SqlServerDataContext`](xref:NextORM.SqlServer.SqlServerDataContext) (`src/nextorm.sqlserver/SqlServerDataContext.cs`) использует `Microsoft.Data.SqlClient`.
+[`SqlServerDataSession`](xref:NextORM.SqlServer.SqlServerDataSession) (`src/nextorm.sqlserver/SqlServerDataSession.cs`) использует `Microsoft.Data.SqlClient`.
 Он создаёт `SqlConnection` и передаёт null-параметры как `DBNull` (иначе SqlClient не отправит значение).
 Кроме того, контекст переопределяет `MapColumnExpression`, чтобы читать числовые столбцы без упаковки
 значений в `object`. Типизированные методы чтения SqlClient строго проверяют расширение, а тип хранения
@@ -274,7 +274,7 @@ create type dbo.IdList as table (value int not null);
 ```
 
 ```csharp
-using var result = dataContext.ExecuteRaw(
+using var result = dataSession.ExecuteRaw(
     "select sum(value) as total from @p",
     [ProcedureParameter.Table("p", "dbo.IdList", new[] { 1, 2, 3 })]);
 
@@ -372,10 +372,10 @@ nextorm его не обнаруживает — возможность явля
 
 | Построение контекста | `SupportsJson` | Хранение `[JsonColumn]` на колонке `json` |
 |---|---|---|
-| `new SqlServerDataContext(connectionString, builder)` — по умолчанию, без версии | `false` | только текст: `Auto`/`Text` пишут `nvarchar`, `Native` бросает `NotSupportedException` |
-| `new SqlServerDataContext(new Version(16, 0), connectionString)` — SQL Server 2016–2022 | `false` | как в контексте без версии: только текст, `Native` отклоняется до выполнения любой команды |
-| `new SqlServerDataContext(new Version(17, 0), connectionString)` — SQL Server 2025+ | `true` | `json`: `Auto`/`Text`/`Native` разрешаются в один и тот же текстовый конвертер |
-| `new SqlServerDataContext(SqlServerEngineEdition.SqlDatabase, connectionString)` — Azure SQL Database | `true` | из объявленной редакции: движок сообщает major-версию 12, поэтому редакцию нужно объявить (`Auto`/`Text`/`Native` разрешаются в один и тот же текстовый конвертер). Только модульные тесты: живого экземпляра Azure не было |
+| `new SqlServerDataSession(connectionString, builder)` — по умолчанию, без версии | `false` | только текст: `Auto`/`Text` пишут `nvarchar`, `Native` бросает `NotSupportedException` |
+| `new SqlServerDataSession(new Version(16, 0), connectionString)` — SQL Server 2016–2022 | `false` | как в контексте без версии: только текст, `Native` отклоняется до выполнения любой команды |
+| `new SqlServerDataSession(new Version(17, 0), connectionString)` — SQL Server 2025+ | `true` | `json`: `Auto`/`Text`/`Native` разрешаются в один и тот же текстовый конвертер |
+| `new SqlServerDataSession(SqlServerEngineEdition.SqlDatabase, connectionString)` — Azure SQL Database | `true` | из объявленной редакции: движок сообщает major-версию 12, поэтому редакцию нужно объявить (`Auto`/`Text`/`Native` разрешаются в один и тот же текстовый конвертер). Только модульные тесты: живого экземпляра Azure не было |
 | `…AzureSqlManagedInstance` / `…MicrosoftFabricSqlDatabase` — Azure SQL Managed Instance / база данных SQL в Microsoft Fabric | `true` | как выше; база данных SQL в Microsoft Fabric — редакция 12, а редакция 11 («Azure Synapse serverless SQL pool, или Microsoft Fabric») её **не** включает. Только модульные тесты |
 
 Редакция движка задаётся **вызывающим кодом**: nextorm никогда не читает `SERVERPROPERTY('EngineEdition')`,
@@ -386,14 +386,14 @@ nextorm его не обнаруживает — возможность явля
 
 ```csharp
 // Конструктор «версия первой»: объявленная версия открывает возможности, зависящие от версии.
-using var dataContext = new SqlServerDataContext(new Version(17, 0), connectionString);
+using var dataSession = new SqlServerDataSession(new Version(17, 0), connectionString);
 ```
 
 Перегрузка `(Version, DbConnection)` предназначена для соединения, которым владеет вызывающий код.
 Тип контекста хранит одно неизменяемое объявление `(версия, редакция движка)`, а план-кэш использует тип
 контекста как ключ. Поэтому повторное создание *того же* типа с конфликтующим объявлением любой из
 компонент (другая версия, другая редакция либо сначала без объявления, а затем с ним) приводит к
-`InvalidOperationException` до выполнения команды. Используйте отдельный подкласс `SqlServerDataContext`
+`InvalidOperationException` до выполнения команды. Используйте отдельный подкласс `SqlServerDataSession`
 для каждого объявления.
 
 ### Транспорт и ограничения
@@ -434,9 +434,9 @@ major-версию SQL Server не ниже 17. Версия не опрашив
 using NextORM.Core;
 using NextORM.SqlServer;
 
-var builder = new DataContextBuilder().UseSqlServer(
+var builder = new DataSessionBuilder().UseSqlServer(
     connectionString, new Version(17, 0), SqlServerVectorSearchSyntax.TopN);
-using var ctx = builder.CreateDataContext();
+using var ctx = builder.CreateDataSession();
 ```
 
 `SqlServerVectorSearchSyntax.TopN` выдаёт `TOP (k)` и `TOP_N = k` в вызове `VECTOR_SEARCH`.
@@ -592,9 +592,9 @@ Approximate требует положительный `topK`, прямой фи�
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-mssql"></a>[`DCX-001-MSSQL`](#dcx-001-mssql) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-mssql"></a>[`DCX-002-MSSQL`](#dcx-002-mssql) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-mssql"></a>[`DCX-003-MSSQL`](#dcx-003-mssql) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-001-mssql"></a>[`DCX-001-MSSQL`](#dcx-001-mssql) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mssql"></a>[`DCX-002-MSSQL`](#dcx-002-mssql) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-mssql"></a>[`DCX-003-MSSQL`](#dcx-003-mssql) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 | <a id="dcx-004-mssql"></a>[`DCX-004-MSSQL`](#dcx-004-mssql) | [Переданное приложением соединение `DbConnection`](../features/index.md#dcx-004) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 
 ### Сопоставление данных
@@ -671,7 +671,7 @@ Approximate требует положительный `topK`, прямой фи�
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-mssql"></a>[`SPE-001-MSSQL`](#spe-001-mssql) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-mssql"></a>[`SPE-001-MSSQL`](#spe-001-mssql) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 | <a id="spe-002-mssql"></a>[`SPE-002-MSSQL`](#spe-002-mssql) | [Провайдерный SQL-диалект `ISqlDialect`](../features/index.md#spe-002) | [Карта публичных хуков](../advanced/extensibility.md#карта-публичных-хуков) |
 | <a id="spe-003-mssql"></a>[`SPE-003-MSSQL`](#spe-003-mssql) | [Структурное построение SQL-запроса (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Кто что реализует и кто это вызывает](../advanced/extensibility.md#кто-что-реализует-и-кто-это-вызывает) |
 
@@ -706,5 +706,5 @@ Approximate требует положительный `topK`, прямой фи�
 Source: `tests/nextorm.sqlserver.tests/Dialect/SqlServerDialectTests.cs:25,37,43,52,60,69,84,93,102`,
 `tests/nextorm.sqlserver.tests/SqlGeneration/SqlGenerationTests.cs:133,146,160,185,218,231,249,268,856,1044`,
 `tests/nextorm.integration.tests/SqlServer/SqlServerSpecificTests.cs:24,43`,
-`src/nextorm.sqlserver/SqlServerDialect.cs`, `src/nextorm.sqlserver/SqlServerDataContext.cs`,
-`src/nextorm.sqlserver/DI/SqlServerDataContextOptionsBuilderExtensions.cs`.
+`src/nextorm.sqlserver/SqlServerDialect.cs`, `src/nextorm.sqlserver/SqlServerDataSession.cs`,
+`src/nextorm.sqlserver/DI/SqlServerDataSessionOptionsBuilderExtensions.cs`.

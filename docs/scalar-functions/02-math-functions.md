@@ -18,7 +18,7 @@ that intentionally depend on one provider.
 | `Math.Atan2(y, x)` | `atan2(y, x)` (SQL Server: `atn2(y, x)`) | |
 
 ```csharp
-var values = dataContext.From<IComplexEntity>()
+var values = dataSession.From<IComplexEntity>()
     .Select(e => Math.Abs(e.Id - 5))
     .ToList();
 // ids 1, 2, 3 -> 4, 3, 2
@@ -55,7 +55,7 @@ per name by [`IScalarFunctions.Supports`](xref:NextORM.Core.IScalarFunctions.Sup
 its `atn2` spelling for the two-argument form.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Angle = SqlFunctions.Sql.degrees(SqlFunctions.Sql.pi()),
@@ -78,7 +78,7 @@ var rows = dataContext.From<IComplexEntity>()
 | `set_bit(value, offset, bitValue)` | `SET_BIT`, three-argument form | the operand's own type |
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Shifted = SqlFunctions.SqlServer.left_shift((int?)1, 2),        // 4
@@ -145,7 +145,7 @@ yields `NULL`, never zero. On the pinned 25.8 baseline `log2(8) = 3`, `cbrt(8) =
 `exp10(2) = 100`.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         L2 = SqlFunctions.ClickHouse.log2((double)e.Id),
@@ -264,7 +264,7 @@ PostgreSQL 13. All three return NULL for a NULL argument. `trim_scale` only remo
 it is not `round`/`trunc` and never changes a significant digit:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Scale = SqlFunctions.Postgres.scale(12.3400m),

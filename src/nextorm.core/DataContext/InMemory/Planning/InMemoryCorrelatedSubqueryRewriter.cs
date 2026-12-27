@@ -12,11 +12,11 @@ namespace NextORM.Core;
 /// </summary>
 internal sealed class InMemoryCorrelatedSubqueryRewriter : ExpressionVisitor
 {
-    private readonly InMemoryDataContext _context;
+    private readonly InMemoryDataSession _context;
     private readonly QueryCommand _registry;
 
     /// <summary>Creates a rewriter for the prepared expressions of <paramref name="owner"/>.</summary>
-    public InMemoryCorrelatedSubqueryRewriter(InMemoryDataContext context, QueryCommand owner)
+    public InMemoryCorrelatedSubqueryRewriter(InMemoryDataSession context, QueryCommand owner)
     {
         _context = context;
         _registry = owner.RootRegistry as QueryCommand ?? owner;

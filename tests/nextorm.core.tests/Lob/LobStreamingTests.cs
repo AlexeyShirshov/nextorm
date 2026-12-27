@@ -12,16 +12,16 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class LobStreamingTests
 {
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
-    public LobStreamingTests(IDataContext ctx)
+    public LobStreamingTests(IDataSession ctx)
     {
         _ctx = ctx;
     }
 
-    private static InMemoryDataContext ContextWith(params LobTestEntity[] rows)
+    private static InMemoryDataSession ContextWith(params LobTestEntity[] rows)
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<LobTestEntity>().WithData(rows);
         return ctx;
     }
@@ -326,7 +326,7 @@ public class LobStreamingTests
     [Fact]
     public void ToStream_AfterContextDispose_ShouldThrowObjectDisposed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var command = ctx.From<LobTestEntity>().Where(it => it.Id == 1).Select(it => it.Data!);
         ctx.Dispose();
 
@@ -338,7 +338,7 @@ public class LobStreamingTests
     [Fact]
     public void ToTextReader_AfterContextDispose_ShouldThrowObjectDisposed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var command = ctx.From<LobTestEntity>().Where(it => it.Id == 1).Select(it => it.Body!);
         ctx.Dispose();
 
@@ -350,7 +350,7 @@ public class LobStreamingTests
     [Fact]
     public async Task ToStreamAsync_AfterContextDispose_ShouldThrowObjectDisposed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var command = ctx.From<LobTestEntity>().Where(it => it.Id == 1).Select(it => it.Data!);
         ctx.Dispose();
 
@@ -362,7 +362,7 @@ public class LobStreamingTests
     [Fact]
     public async Task ToTextReaderAsync_AfterContextDispose_ShouldThrowObjectDisposed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var command = ctx.From<LobTestEntity>().Where(it => it.Id == 1).Select(it => it.Body!);
         ctx.Dispose();
 

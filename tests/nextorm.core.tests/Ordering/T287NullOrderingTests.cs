@@ -37,7 +37,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_AscFirst_ShouldPutNullsBeforeEveryValue()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
 
         var rows = ctx.From<T287NullProbe>()
@@ -52,7 +52,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_AscLast_ShouldPutNullsAfterEveryValue()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
 
         var rows = ctx.From<T287NullProbe>()
@@ -67,7 +67,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_DescFirst_ShouldKeepNullsFirstWhileTheValuesReverse()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
 
         var rows = ctx.From<T287NullProbe>()
@@ -82,7 +82,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_DescLast_ShouldKeepNullsLastWhileTheValuesReverse()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
 
         var rows = ctx.From<T287NullProbe>()
@@ -97,7 +97,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_DescendingShortcut_ShouldHonourPlacement()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
 
         var rows = ctx.From<T287NullProbe>()
@@ -113,7 +113,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_NullableString_ShouldMatchTheIntegerParity()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
 
         var first = ctx.From<T287NullProbe>()
@@ -133,7 +133,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_AllNullKeys_ShouldKeepTheSecondaryOrder()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<T287NullProbe>().WithData(
         [
             new T287NullProbe { Id = 3 },
@@ -152,7 +152,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_NoNullKeys_ShouldOrderValuesByDirection()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<T287NullProbe>().WithData(
         [
             new T287NullProbe { Id = 1, Key = 2 },
@@ -170,7 +170,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_EmptySource_ShouldReturnEmpty()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<T287NullProbe>().WithData(Array.Empty<T287NullProbe>());
 
         var rows = ctx.From<T287NullProbe>()
@@ -184,7 +184,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_DuplicateKeys_ShouldKeepTheSecondaryOrderWithinTies()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<T287NullProbe>().WithData(
         [
             new T287NullProbe { Id = 1, Key = 1 },
@@ -206,7 +206,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_ThenBy_ShouldAppendMixedDirectionAndPlacementKeys()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<T287NullProbe>().WithData(
         [
             new T287NullProbe { Id = 1, Key = null, Text = "x" },
@@ -229,7 +229,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_ThenBy_ShouldNeverReplaceThePrimaryKey()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
 
         var rows = ctx.From<T287NullProbe>()
@@ -245,7 +245,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_DefaultSecondaryKey_ShouldExtendThePrimaryOrdering()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<T287NullProbe>().WithData(
         [
             new T287NullProbe { Id = 3, Key = 1 },
@@ -265,7 +265,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_SameContext_TwoPlacements_ShouldNotShareASequence()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
 
         var first = ctx.From<T287NullProbe>()
@@ -288,7 +288,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_DefaultPlacement_ShouldKeepTheProviderDefaultOrdering()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
 
         var asc = ctx.From<T287NullProbe>().OrderBy(x => x.Key).ToList();
@@ -315,7 +315,7 @@ public class T287NullOrderingTests
         FluentActions.Invoking(() => sorting.NullsPosition = Invalid)
             .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("nullsPosition");
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         FluentActions.Invoking(() => ctx.From<T287NullProbe>().OrderBy(x => x.Key, Invalid))
             .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("nullsPosition");
         FluentActions.Invoking(() => ctx.From<T287NullProbe>().OrderBy(1, Invalid))
@@ -325,7 +325,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_InvalidPlacementReachingExecution_ShouldThrowBeforeRunning()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
         var command = ctx.From<T287NullProbe>().OrderBy(x => x.Key).ToCommand();
 
@@ -368,7 +368,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_ForLast_ShouldCarryAndSwapExplicitPlacement()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
         var command = ctx.From<T287NullProbe>()
             .OrderBy(x => x.Key, NullsPosition.First)
@@ -386,7 +386,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_ForLast_ShouldKeepDefaultPlacementDefault()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
         var command = ctx.From<T287NullProbe>().OrderBy(x => x.Key).ToCommand();
 
@@ -400,7 +400,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_Last_ShouldReturnTheLogicalLastRowUnderExplicitPlacement()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         SeedProbe(ctx);
 
         var last = ctx.From<T287NullProbe>()
@@ -418,7 +418,7 @@ public class T287NullOrderingTests
     [Fact]
     public void T287_ProjectedOrdering_ShouldHonourExplicitPlacement()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<T287NullProbe>().WithData(
         [
             new T287NullProbe { Id = 1, Key = null },
@@ -445,7 +445,7 @@ public class T287NullOrderingTests
 
     // ---- helpers ---------------------------------------------------------------------------
 
-    private static void SeedProbe(InMemoryDataContext ctx)
+    private static void SeedProbe(InMemoryDataSession ctx)
     {
         ctx.From<T287NullProbe>().WithData(
         [

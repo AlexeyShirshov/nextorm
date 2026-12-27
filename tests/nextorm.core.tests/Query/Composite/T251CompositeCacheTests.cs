@@ -22,7 +22,7 @@ public class T251CompositeCacheTests
 {
     public T251CompositeCacheTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -135,16 +135,16 @@ public class T251CompositeCacheTests
                 t => new { t.TenantId, t.Id },
                 l => new { l.TagTenantId, l.TagId });
 
-        DataContextCache.Metadata[typeof(CacheBlog)] = blog.Build();
+        DataSessionCache.Metadata[typeof(CacheBlog)] = blog.Build();
 
         var tag = new EntityMetadataBuilder<CacheTag>();
         tag.Property(t => t.TenantId).Key();
         tag.Property(t => t.Id).Key();
-        DataContextCache.Metadata[typeof(CacheTag)] = tag.Build();
+        DataSessionCache.Metadata[typeof(CacheTag)] = tag.Build();
     }
 
     private static QueryCommand<CacheBlog> DirectCommand(
-        IDataContext ctx,
+        IDataSession ctx,
         Expression<Func<CacheBlog, ICollection<CachePost>>> collection)
     {
         var command = ctx.From<CacheBlog>()
@@ -154,7 +154,7 @@ public class T251CompositeCacheTests
         return command;
     }
 
-    private static QueryCommand<CacheBlog> DeclaredManyToManyCommand(IDataContext ctx)
+    private static QueryCommand<CacheBlog> DeclaredManyToManyCommand(IDataSession ctx)
     {
         var command = ctx.From<CacheBlog>()
             .JoinInto(ctx.From<CacheTag>(), (b, t) => true, b => b.Tags)
@@ -163,9 +163,9 @@ public class T251CompositeCacheTests
         return command;
     }
 
-    private static InMemoryDataContext CreateSeeded()
+    private static InMemoryDataSession CreateSeeded()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<CacheBlog>().WithData(
         [
             new CacheBlog { TenantId = 1, Id = 1, Code = 7 },
@@ -233,12 +233,12 @@ public class T251CompositeCacheTests
         // Both registrations declare the same parent type, the same navigation member and the same
         // join predicate; only the trailing foreign-key component differs.
         RegisterBlog(postsForeignKey: p => new { p.TenantId, p.ParentId });
-        using var byParentId = new InMemoryDataContext();
+        using var byParentId = new InMemoryDataSession();
         var byParentIdCommand = DirectCommand(byParentId, b => b.Posts);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterBlog(postsForeignKey: p => new { p.TenantId, p.AltParentId });
-        using var byAltParentId = new InMemoryDataContext();
+        using var byAltParentId = new InMemoryDataSession();
         var byAltParentIdCommand = DirectCommand(byAltParentId, b => b.Posts);
 
         var comparer = byParentIdCommand.GetQueryPlanEqualityComparer();
@@ -250,12 +250,12 @@ public class T251CompositeCacheTests
     public void PrincipalOverride_ShouldChangeThePlanIdentity()
     {
         RegisterBlog(postsPrincipalKey: b => new { b.TenantId, b.Id });
-        using var byId = new InMemoryDataContext();
+        using var byId = new InMemoryDataSession();
         var byIdCommand = DirectCommand(byId, b => b.Posts);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterBlog(postsPrincipalKey: b => new { b.TenantId, b.Code });
-        using var byCode = new InMemoryDataContext();
+        using var byCode = new InMemoryDataSession();
         var byCodeCommand = DirectCommand(byCode, b => b.Posts);
 
         var comparer = byIdCommand.GetQueryPlanEqualityComparer();
@@ -267,7 +267,7 @@ public class T251CompositeCacheTests
     public void JunctionMapping_ShouldChangeThePlanIdentity()
     {
         RegisterBlog();
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var byBlogId = ManyToManyCommand(ctx, l => l.BlogId);
         var byBlogTenantId = ManyToManyCommand(ctx, l => l.BlogTenantId);
@@ -285,12 +285,12 @@ public class T251CompositeCacheTests
     public void JunctionComponentOrder_ShouldChangeThePlanIdentity()
     {
         RegisterBlog(tagsParentForeignKey: l => new { l.BlogTenantId, l.BlogId });
-        using var normal = new InMemoryDataContext();
+        using var normal = new InMemoryDataSession();
         var normalCommand = DeclaredManyToManyCommand(normal);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterBlog(tagsParentForeignKey: l => new { l.BlogId, l.BlogTenantId });
-        using var swapped = new InMemoryDataContext();
+        using var swapped = new InMemoryDataSession();
         var swappedCommand = DeclaredManyToManyCommand(swapped);
 
         var comparer = normalCommand.GetQueryPlanEqualityComparer();
@@ -304,12 +304,12 @@ public class T251CompositeCacheTests
         // Control for the re-registration identity rows: replacing the process-wide metadata with an
         // identical composite mapping must not by itself make two declarations unequal.
         RegisterBlog(postsForeignKey: p => new { p.TenantId, p.ParentId });
-        using var first = new InMemoryDataContext();
+        using var first = new InMemoryDataSession();
         var firstCommand = DirectCommand(first, b => b.Posts);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterBlog(postsForeignKey: p => new { p.TenantId, p.ParentId });
-        using var second = new InMemoryDataContext();
+        using var second = new InMemoryDataSession();
         var secondCommand = DirectCommand(second, b => b.Posts);
 
         var comparer = firstCommand.GetQueryPlanEqualityComparer();
@@ -321,7 +321,7 @@ public class T251CompositeCacheTests
     public void NavigationOccurrence_ShouldChangeThePlanIdentity()
     {
         RegisterBlog();
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var posts = DirectCommand(ctx, b => b.Posts);
         var secondaryPosts = DirectCommand(ctx, b => b.SecondaryPosts);
@@ -335,7 +335,7 @@ public class T251CompositeCacheTests
     }
 
     private static QueryCommand<CacheBlog> ManyToManyCommand(
-        IDataContext ctx,
+        IDataSession ctx,
         Expression<Func<CacheBlogTag, int>> junctionParentForeignKey)
     {
         // A local relationship replaces the declared one for this call, so the navigation member, the
@@ -365,7 +365,7 @@ public class T251CompositeCacheTests
         var childMetadata = new EntityMetadataBuilder<InvalidChild>().Build();
         var navigation = typeof(InvalidParent).GetProperty(nameof(InvalidParent.Children))!;
 
-        DataContextCache.Metadata[typeof(InvalidParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(InvalidParent)] = new EntityMetadata(
             typeof(InvalidParent).Name,
             parentMetadata.Properties.Where(p => p.PropertyInfo != navigation).ToList(),
             relationships:
@@ -387,13 +387,13 @@ public class T251CompositeCacheTests
                     dependentType: typeof(InvalidChild),
                     principalType: typeof(InvalidParent)),
             ]);
-        DataContextCache.Metadata[typeof(InvalidChild)] = childMetadata;
+        DataSessionCache.Metadata[typeof(InvalidChild)] = childMetadata;
     }
 
     private static PropertyInfo Prop(IReadOnlyList<IPropertyMetadata> properties, string name)
         => properties.Single(p => p.PropertyInfo.Name == name).PropertyInfo;
 
-    private static void DeclareInvalid(InMemoryDataContext ctx)
+    private static void DeclareInvalid(InMemoryDataSession ctx)
         => ctx.From<InvalidParent>()
             .JoinInto(
                 ctx.From<InvalidChild>(),
@@ -405,7 +405,7 @@ public class T251CompositeCacheTests
     public void StructurallyInvalidManualRelationship_ShouldThrowBeforeSql_AndRepeatOnSecondAttempt()
     {
         RegisterInvalidParent();
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<InvalidParent>();
         ctx.From<InvalidChild>();
 
@@ -430,7 +430,7 @@ public class T251CompositeCacheTests
     public void RejectedDeclaration_ShouldNotFlipTheSharedCacheFlags_AndNeighboursStillCache()
     {
         RegisterInvalidParent();
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<InvalidParent>();
         ctx.From<InvalidChild>();
         ctx.From<CacheNeighbour>().WithData([new CacheNeighbour { Id = 1, Value = 1 }]);

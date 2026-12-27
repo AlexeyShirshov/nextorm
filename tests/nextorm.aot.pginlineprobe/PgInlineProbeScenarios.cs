@@ -18,9 +18,9 @@ internal static class PgInlineProbeScenarios
     public static int RunAll(string dataDirectory)
     {
         var failures = 0;
-        using var ctx = (PgInlineDataContext)new DataContextBuilder()
+        using var ctx = (PgInlineDataSession)new DataSessionBuilder()
             .UsePgInline(dataDirectory)
-            .CreateDataContext();
+            .CreateDataSession();
 
         failures += Run("typed-dml", () =>
         {
@@ -110,7 +110,7 @@ internal static class PgInlineProbeScenarios
         }
     }
 
-    private static void ExecuteRaw(PgInlineDataContext ctx, string sql, params ProcedureParameter[] parameters)
+    private static void ExecuteRaw(PgInlineDataSession ctx, string sql, params ProcedureParameter[] parameters)
     {
         using var result = parameters.Length == 0 ? ctx.ExecuteRaw(sql) : ctx.ExecuteRaw(sql, parameters);
     }

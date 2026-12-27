@@ -73,10 +73,10 @@ public sealed class JsonStreamingFixture : IDisposable
             }
         }
 
-        Context = new SqliteDataContext(_connection, new DataContextBuilder());
+        Context = new SqliteDataSession(_connection, new DataSessionBuilder());
     }
 
-    public SqliteDataContext Context { get; }
+    public SqliteDataSession Context { get; }
 
     /// <summary>The shared open connection, so a test can build an isolated context without reseeding.</summary>
     public DbConnection Connection => _connection;
@@ -472,7 +472,7 @@ public class JsonStreamingTests : IClassFixture<JsonStreamingFixture>
         }
     }
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
     private readonly JsonStreamingFixture _fixture;
 
     public JsonStreamingTests(JsonStreamingFixture fixture)
@@ -1081,7 +1081,7 @@ public class JsonStreamingTests : IClassFixture<JsonStreamingFixture>
         // A context local to this test, over the fixture's open connection, so registering the
         // interceptor cannot leak into the shared fixture (AddInterceptor has no removal API).
         var interceptor = new RecordingSqlInterceptor();
-        using var context = new SqliteDataContext(_fixture.Connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(_fixture.Connection, new DataSessionBuilder());
         context.AddInterceptor(interceptor);
         context.PurgeQueryCache();
 
@@ -1417,7 +1417,7 @@ public class JsonStreamingTests : IClassFixture<JsonStreamingFixture>
     {
         // A context local to this test so AddInterceptor cannot leak into the shared fixture.
         var interceptor = new RecordingSqlInterceptor();
-        using var context = new SqliteDataContext(_fixture.Connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(_fixture.Connection, new DataSessionBuilder());
         context.AddInterceptor(interceptor);
         context.PurgeQueryCache();
 
@@ -1851,7 +1851,7 @@ public class JsonStreamingTests : IClassFixture<JsonStreamingFixture>
     public void WriteJson_NullParamElement_ShouldBindDbNull()
     {
         var interceptor = new RecordingParameterInterceptor();
-        using var context = new SqliteDataContext(_fixture.Connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(_fixture.Connection, new DataSessionBuilder());
         context.AddInterceptor(interceptor);
         context.PurgeQueryCache();
 
@@ -1877,7 +1877,7 @@ public class JsonStreamingTests : IClassFixture<JsonStreamingFixture>
     public async Task WriteJsonAsync_NullParamElement_ShouldBindDbNull()
     {
         var interceptor = new RecordingParameterInterceptor();
-        using var context = new SqliteDataContext(_fixture.Connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(_fixture.Connection, new DataSessionBuilder());
         context.AddInterceptor(interceptor);
         context.PurgeQueryCache();
 
@@ -1902,7 +1902,7 @@ public class JsonStreamingTests : IClassFixture<JsonStreamingFixture>
     public void WriteJson_FreshNullParamIndex_ShouldBindDbNull()
     {
         var interceptor = new RecordingParameterInterceptor();
-        using var context = new SqliteDataContext(_fixture.Connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(_fixture.Connection, new DataSessionBuilder());
         context.AddInterceptor(interceptor);
         context.PurgeQueryCache();
 
@@ -2013,7 +2013,7 @@ public class JsonStreamingTests : IClassFixture<JsonStreamingFixture>
     [Fact]
     public void DisposedContext_ShouldThrowBeforeOutput()
     {
-        using var context = new SqliteDataContext(_fixture.Connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(_fixture.Connection, new DataSessionBuilder());
         context.Dispose();
         var command = context.From<JsonEntity>().Select(x => x.Id);
         using var stream = new MemoryStream();
@@ -2075,7 +2075,7 @@ public class JsonStreamingTests : IClassFixture<JsonStreamingFixture>
     public void DbSideJsonRoute_ShouldNotUseForJson()
     {
         var interceptor = new RecordingSqlInterceptor();
-        using var context = new SqliteDataContext(_fixture.Connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(_fixture.Connection, new DataSessionBuilder());
         context.AddInterceptor(interceptor);
         context.PurgeQueryCache();
 
@@ -2777,7 +2777,7 @@ public class JsonStreamingTests : IClassFixture<JsonStreamingFixture>
     {
         // A context local to this test so registering the interceptor cannot leak into the shared fixture.
         var interceptor = new RecordingParameterInterceptor();
-        using var context = new SqliteDataContext(_fixture.Connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(_fixture.Connection, new DataSessionBuilder());
         context.AddInterceptor(interceptor);
         context.PurgeQueryCache();
 
@@ -2804,7 +2804,7 @@ public class JsonStreamingTests : IClassFixture<JsonStreamingFixture>
         // so parity is asserted by repeating the JSON write: identical SQL/parameters/bytes prove the
         // shared command/plan state is not mutated by the enum streaming clone.
         var interceptor = new RecordingParameterInterceptor();
-        using var context = new SqliteDataContext(_fixture.Connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(_fixture.Connection, new DataSessionBuilder());
         context.AddInterceptor(interceptor);
         context.PurgeQueryCache();
 

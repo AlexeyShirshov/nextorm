@@ -12,7 +12,7 @@ use the matching `Use…Session` with `CreateDataSession()` or
 
 
 ```csharp
-using var session = new DataContextBuilder()
+using var session = new DataSessionBuilder()
     .UseSqliteSession(databasePath)
     .CreateDataSession();
 ```
@@ -24,20 +24,20 @@ shared MongoDB client or your connected standalone GLIDE client, respectively:
 
 
 ```csharp
-using IDataSession mongo = new DataContextBuilder()
+using IDataSession mongo = new DataSessionBuilder()
     .UseMongoDB(database)
-    .CreateDataContext();
+    .CreateDataSession();
 
-using IDataSession valkey = new DataContextBuilder()
+using IDataSession valkey = new DataSessionBuilder()
     .UseValkey(client, ownsClient: false)
-    .CreateDataContext();
+    .CreateDataSession();
 ```
 
-`CreateDataContext()` returns `IDataContext`, which already implements
+`CreateDataSession()` returns `IDataSession`, which already implements
 `IDataSession`: assigning it doesn't create a second provider or client owner.
 MongoDB doesn't dispose the client; `ownsClient: false` leaves ownership of
 the Valkey client with you. In DI, keep `AddNextOrmContext`, resolve
-`IDataContext` in scope, and pass that same object as `IDataSession`.
+`IDataSession` in scope, and pass that same object as `IDataSession`.
 `UseMongoDB` and `UseValkey` don't set `SessionFactory`: they don't work with
 `CreateDataSession()` or enable direct resolution through `AddNextOrmSession`.
 See [Migrate to the Session API](../getting-started/06-data-session-migration.md).
@@ -51,7 +51,7 @@ Each SQL provider supplies two parts:
 
 1. a **dialect** — a stateless object that renders everything that differs between databases (parameter
    placeholders, paging, quoting, function names, capability flags); and
-2. a **context** — a [`DataContext`](xref:NextORM.Core.DataContext) subclass that knows how to create a connection and parameters, and
+2. a **context** — a [`DataSession`](xref:NextORM.Core.DataSession) subclass that knows how to create a connection and parameters, and
    exposes the dialect through its `Dialect` property.
 
 The core builds SQL through [`ISqlDialect`](xref:NextORM.Core.ISqlDialect). Query behavior—such as
@@ -89,7 +89,7 @@ see the [detailed support matrix](#support-matrix).
 
 ## Registering a provider
 
-Each SQL provider package adds `UseXxx` extension methods on [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder).
+Each SQL provider package adds `UseXxx` extension methods on [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder).
 SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, and ClickHouse also accept an existing
 `DbConnection`. For [libSQL](libsql.md#register-the-provider), pass a connection string to `UseLibSql`.
 For [Valkey](valkey.md#register-the-provider), pass the connected GLIDE client and its ownership
@@ -102,8 +102,8 @@ For example, configure a SQLite context with the builder:
 using NextORM.Core;
 using NextORM.Sqlite;      // or nextorm.sqlserver / nextorm.postgres
 
-var builder = new DataContextBuilder().UseSqlite("app.db");   // provider-specific overload
-using var ctx = builder.CreateDataContext();                   // returns IDataContext
+var builder = new DataSessionBuilder().UseSqlite("app.db");   // provider-specific overload
+using var ctx = builder.CreateDataSession();                   // returns IDataSession
 ```
 
 With dependency injection:
@@ -287,7 +287,7 @@ ISqlDialect clickHouse = ClickHouseDialect.Instance;
 A provider context returns its dialect from an overridden property:
 
 ```csharp
-public class SqliteDataContext : DataContext
+public class SqliteDataSession : DataSession
 {
     public override ISqlDialect Dialect => SqliteDialect.Instance;
     // CreateDbConnection / CreateParam are provider specific.
@@ -304,7 +304,7 @@ Follow a code for the feature description and provider support.
 
 | Code | Feature |
 | --- | --- |
-| [`DCX-003`](../features/index.md#dcx-003) | Data source configuration with `DataContextBuilder` |
+| [`DCX-003`](../features/index.md#dcx-003) | Data source configuration with `DataSessionBuilder` |
 | [`DCX-004`](../features/index.md#dcx-004) | Application-supplied `DbConnection` |
 
 ## See also
@@ -324,7 +324,7 @@ Follow a code for the feature description and provider support.
 
 ---
 
-Source: `src/nextorm.core/DataContext/Dialect/ISqlDialect.cs`, `src/nextorm.core/DataContext/Dialect/SqlDialectBase.cs`,
+Source: `src/nextorm.core/DataSession/Dialect/ISqlDialect.cs`, `src/nextorm.core/DataSession/Dialect/SqlDialectBase.cs`,
 `tests/nextorm.sqlite.tests/Dialect/SqliteDialectTests.cs`, `tests/nextorm.sqlserver.tests/Dialect/SqlServerDialectTests.cs`,
 `tests/nextorm.postgres.tests/Dialect/PostgresDialectTests.cs`, `tests/nextorm.mysql.tests/Dialect/MySqlDialectTests.cs`,
 `tests/nextorm.mariadb.tests/Dialect/MariaDbDialectTests.cs`, `tests/nextorm.clickhouse.tests/Dialect/ClickHouseDialectTests.cs`.

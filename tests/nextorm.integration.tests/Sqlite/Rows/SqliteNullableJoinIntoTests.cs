@@ -9,12 +9,12 @@ namespace NextORM.Integration.Tests;
 public sealed class SqliteNullableJoinIntoTests : IDisposable
 {
     private readonly SqliteTestProvider.IsolatedSqliteDatabase _database = SqliteTestProvider.CreateIsolatedDatabase();
-    private readonly SqliteDataContext _db;
+    private readonly SqliteDataSession _db;
 
     public SqliteNullableJoinIntoTests()
     {
-        _db = new SqliteDataContext(string.Format(SqliteTestProvider.ConnectionString, _database.DatabasePath),
-            new DataContextBuilder());
+        _db = new SqliteDataSession(string.Format(SqliteTestProvider.ConnectionString, _database.DatabasePath),
+            new DataSessionBuilder());
         using var setup = _db.ExecuteRaw("""
             create table nullable_join_parent (Id integer primary key, Tenant integer not null, Link integer);
             create table nullable_join_child (Id integer primary key, Tenant integer, ParentLink integer not null);

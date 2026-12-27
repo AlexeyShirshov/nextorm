@@ -14,8 +14,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var firstOperand = Execute(first, 1, [1, 2]);
         Execute(second, 3, []);
@@ -28,7 +28,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         firstOperand.IsAlive.Should().BeFalse("the shared expression accessor must not retain the first EXISTS operand");
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static WeakReference Execute(SqliteDataContext context, int target, int[] expected)
+        static WeakReference Execute(SqliteDataSession context, int target, int[] expected)
         {
             var operand = Query(context, target);
             var command = context.From<BindingRow>().Where(row => SqlFunctions.Sql.exists(operand))
@@ -47,8 +47,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var firstFactory = Execute(first, 1, [1, 2]);
         Execute(second, 3, []);
@@ -61,7 +61,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         firstFactory.IsAlive.Should().BeFalse("the shared accessor must not own the EXISTS factory");
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static WeakReference Execute(SqliteDataContext context, int target, int[] expected)
+        static WeakReference Execute(SqliteDataSession context, int target, int[] expected)
         {
             var factory = new ExistsFactory(context, target);
             var command = context.From<BindingRow>().Where(row => SqlFunctions.Sql.exists(factory.Create()))
@@ -72,7 +72,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         }
     }
 
-    private sealed class ExistsFactory(SqliteDataContext context, int target)
+    private sealed class ExistsFactory(SqliteDataSession context, int target)
     {
         public QueryCommand<int> Create() => Query(context, target);
     }
@@ -86,8 +86,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var secondConnection = OpenSeededConnection();
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var firstOperand = Execute(first, useIn, 1);
         Execute(second, useIn, 2);
@@ -100,7 +100,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         firstOperand.IsAlive.Should().BeFalse("the SQL renderer must not own a component-supplied operand");
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static WeakReference Execute(SqliteDataContext context, bool useIn, int target)
+        static WeakReference Execute(SqliteDataSession context, bool useIn, int target)
         {
             var token = TestContext.Current.CancellationToken;
             var operand = Query(context, target);

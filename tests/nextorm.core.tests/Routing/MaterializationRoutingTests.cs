@@ -86,23 +86,23 @@ public sealed class MaterializationRoutingTests : IDisposable
         }
     }
 
-    private SqliteDataContext CreateContext(Action<DataRoutingBuilder> configure)
+    private SqliteDataSession CreateContext(Action<DataRoutingBuilder> configure)
     {
-        var builder = new DataContextBuilder().UseDataRouting(routing =>
+        var builder = new DataSessionBuilder().UseDataRouting(routing =>
         {
             routing.UseDefaultTopology(DefaultTopology, DefaultConnectionString());
             configure(routing);
         });
 
-        return new SqliteDataContext(builder);
+        return new SqliteDataSession(builder);
     }
 
-    private SqliteDataContext CreateShardedContext()
+    private SqliteDataSession CreateShardedContext()
     {
         var topology = new ShardTopology(bucketCount: 8, BucketPlacementMode.TableSuffix);
         topology.AddShard("only", ShardConnectionString());
 
-        return new SqliteDataContext(new DataContextBuilder()
+        return new SqliteDataSession(new DataSessionBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology(DefaultTopology, DefaultConnectionString())));
     }
@@ -127,14 +127,14 @@ public sealed class MaterializationRoutingTests : IDisposable
 
     private static void Seed(string connectionString, string sql)
     {
-        using var context = new SqliteDataContext(connectionString, new DataContextBuilder());
+        using var context = new SqliteDataSession(connectionString, new DataSessionBuilder());
         context.EnsureConnectionOpen();
         context.CreateCommand(sql).ExecuteNonQuery();
     }
 
     private static bool TableExists(string connectionString, string table)
     {
-        using var context = new SqliteDataContext(connectionString, new DataContextBuilder());
+        using var context = new SqliteDataSession(connectionString, new DataSessionBuilder());
         context.EnsureConnectionOpen();
 
         using var command = context.CreateCommand(
@@ -144,7 +144,7 @@ public sealed class MaterializationRoutingTests : IDisposable
 
     private static List<string> ReadNames(string connectionString, string table)
     {
-        using var context = new SqliteDataContext(connectionString, new DataContextBuilder());
+        using var context = new SqliteDataSession(connectionString, new DataSessionBuilder());
         context.EnsureConnectionOpen();
 
         using var command = context.CreateCommand($"SELECT Name FROM {table} ORDER BY Id");

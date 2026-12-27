@@ -35,7 +35,7 @@ public sealed class FileContextTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DataContextExecutesFileQueriesThroughQueryCommand(bool xlsx)
+    public async Task DataSessionExecutesFileQueriesThroughQueryCommand(bool xlsx)
     {
         using var root = Directory.CreateTempSubdirectory("nextorm-file-tests-").AsCleanup();
         var path = Path.Combine(root.Path, xlsx ? "fixture.xlsx" : "fixture.csv");
@@ -44,8 +44,8 @@ public sealed class FileContextTests(ITestOutputHelper output)
         else
             File.WriteAllText(path, "Label,Amount\nitem0,10\nitem1,2\nitem2,30\n");
 
-        var builder = new DataContextBuilder();
-        using var context = (DataContext)(xlsx ? builder.UseXlsx(path) : builder.UseCsv(path)).CreateDataContext();
+        var builder = new DataSessionBuilder();
+        using var context = (DataSession)(xlsx ? builder.UseXlsx(path) : builder.UseCsv(path)).CreateDataSession();
         var token = TestContext.Current.CancellationToken;
         var source = context.From<Entry>();
         QueryCommand<int> command = source.Where(row => row.Amount > 0).OrderBy(row => row.Amount)
@@ -69,7 +69,7 @@ public sealed class FileContextTests(ITestOutputHelper output)
         using var root = Directory.CreateTempSubdirectory("nextorm-file-tests-").AsCleanup();
         var path = Path.Combine(root.Path, "fixture.xlsx");
         FileWorkbookFixture.Write(path, xlsx: true, reorder: false);
-        using var context = new DataContextBuilder().UseXlsx(path).CreateDataContext();
+        using var context = new DataSessionBuilder().UseXlsx(path).CreateDataSession();
 
         var entries = context.From<Entry>().Select(row => row.Amount);
         var summary = context.From<SummaryEntry>(configEntity: mapping => mapping.Table("Summary"))
@@ -173,7 +173,7 @@ public sealed class FileContextTests(ITestOutputHelper output)
     [Fact]
     public void ValidateSourceRejectsUnsupportedShapesBeforeOpeningFile()
     {
-        using var context = CsvDataContext();
+        using var context = CsvDataSession();
         var source = context.From<Entry>();
 
         var distinct = () => source.Distinct().Select(r => r.Amount).ToList();
@@ -214,7 +214,7 @@ public sealed class FileContextTests(ITestOutputHelper output)
     [Fact]
     public void ValidateSourceRejectsProviderSpecificShapesBeforeOpeningFile()
     {
-        using var context = CsvDataContext();
+        using var context = CsvDataSession();
         var source = context.From<Entry>();
 
         var settings = () => source.Settings(("max_threads", "1")).Select(r => r.Amount).ToList();
@@ -252,7 +252,7 @@ public sealed class FileContextTests(ITestOutputHelper output)
     [Fact]
     public void ValidateSourceRejectsComponentsAndHintsBeforeOpeningFile()
     {
-        using var context = CsvDataContext();
+        using var context = CsvDataSession();
         var source = context.From<Entry>();
 
         var component = () => source.WithComponent(new RejectedComponent()).Select(r => r.Amount).ToList();
@@ -274,7 +274,7 @@ public sealed class FileContextTests(ITestOutputHelper output)
     [Fact]
     public void ValidateSourceRejectsArrayJoinFormBeforeOpeningFile()
     {
-        using var context = CsvDataContext();
+        using var context = CsvDataSession();
         var source = context.From<Entry>();
 
         var arrayJoin = () => source.ArrayJoin(r => new[] { r.Amount }).Select(r => r.Amount).ToList();
@@ -306,15 +306,15 @@ public sealed class FileContextTests(ITestOutputHelper output)
     [Fact]
     public void ValidateSourceRejectsConfiguredQueryFilters()
     {
-        using var context = CsvDataContext();
+        using var context = CsvDataSession();
         context.From<FilteredEntry>(b => b.HasQueryFilter(r => r.Amount > 0));
 
         var act = () => context.From<FilteredEntry>().Select(r => r.Amount).ToList();
         act.Should().Throw<NotSupportedException>().WithMessage("*does not support configured query filters*");
     }
 
-    private static DataContext CsvDataContext()
-        => (DataContext)new DataContextBuilder().UseCsv("missing-file.csv").CreateDataContext();
+    private static DataSession CsvDataSession()
+        => (DataSession)new DataSessionBuilder().UseCsv("missing-file.csv").CreateDataSession();
 
     [Fact]
     public void ExcelReadsCachedFormulaAndNamesMissingCache()

@@ -110,7 +110,7 @@ public class ClickHouseDialect : SqlDialectBase
     /// <summary>
     /// ClickHouse emulates a table-valued parameter with a native array bound through the driver and
     /// expanded server-side with <c>arrayJoin(@p)</c>: a scalar set is an <c>Array(T)</c> and an entity
-    /// set an <c>Array(Tuple(...))</c>. See <c>ClickHouseDataContext.CreateProcedureParameter</c>.
+    /// set an <c>Array(Tuple(...))</c>. See <c>ClickHouseDataSession.CreateProcedureParameter</c>.
     /// </summary>
     public override bool SupportsTableValuedParameters => true;
 

@@ -6,17 +6,17 @@
 
 ## Регистрация провайдера
 
-На [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder) доступны две перегрузки
-(`src/nextorm.mariadb/DI/MariaDbDataContextOptionsBuilderExtensions.cs`):
+На [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder) доступны две перегрузки
+(`src/nextorm.mariadb/DI/MariaDbDataSessionOptionsBuilderExtensions.cs`):
 
 ```csharp
 using NextORM.Core;
 using NextORM.MariaDb;
 
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseMariaDb("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
 
-using var ctx = builder.CreateDataContext();   // IDataContext
+using var ctx = builder.CreateDataSession();   // IDataSession
 ```
 
 Также можно создать контекст напрямую:
@@ -25,13 +25,13 @@ using var ctx = builder.CreateDataContext();   // IDataContext
 using NextORM.Core;
 using NextORM.MariaDb;
 
-using IDataContext ctx = new MariaDbDataContext(
-    "Server=localhost;Database=app;User ID=app;Password=secret", new DataContextBuilder());
+using IDataSession ctx = new MariaDbDataSession(
+    "Server=localhost;Database=app;User ID=app;Password=secret", new DataSessionBuilder());
 ```
 
 ## Обзор
 
-[`MariaDbDataContext`](xref:NextORM.MariaDb.MariaDbDataContext) (`src/nextorm.mariadb/MariaDbDataContext.cs`) наследуется от [`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext), поэтому
+[`MariaDbDataSession`](xref:NextORM.MariaDb.MariaDbDataSession) (`src/nextorm.mariadb/MariaDbDataSession.cs`) наследуется от [`MySqlDataSession`](xref:NextORM.MySql.MySqlDataSession), поэтому
 использует тот же драйвер `MySqlConnector` и то же управление соединением и параметрами. Он
 возвращает [`Instance`](xref:NextORM.MariaDb.MariaDbDialect.Instance) из свойства `Dialect`.
 
@@ -70,8 +70,8 @@ bulk `Returning*` и поиск по векторам (11.7 и новее). На
 
 ```csharp
 // Явная 13.0+: UPDATE ... RETURNING включён.
-using var ctx = new MariaDbDataContext(
-    "Server=localhost;Database=app;...", new DataContextBuilder(), new Version(13, 0));
+using var ctx = new MariaDbDataSession(
+    "Server=localhost;Database=app;...", new DataSessionBuilder(), new Version(13, 0));
 ```
 
 Та же явно заданная версия определяет доступность нативных функций, появившихся в MariaDB после 11.4.
@@ -97,9 +97,9 @@ MariaDB 11.4 (`add_months`, `to_char`, `nvl`, семейство JSON, посл�
 чтобы зафиксировать одну версию:
 
 ```csharp
-public sealed class MariaDb130DataContext : MariaDbDataContext
+public sealed class MariaDb130DataSession : MariaDbDataSession
 {
-    public MariaDb130DataContext(string connectionString, DataContextBuilder builder)
+    public MariaDb130DataSession(string connectionString, DataSessionBuilder builder)
         : base(connectionString, builder, new Version(13, 0)) { }
 }
 ```
@@ -283,9 +283,9 @@ MariaDB отличается от [MySQL](mysql.md) поддержкой опе�
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-mariadb"></a>[`DCX-001-MARIADB`](#dcx-001-mariadb) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-mariadb"></a>[`DCX-002-MARIADB`](#dcx-002-mariadb) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-mariadb"></a>[`DCX-003-MARIADB`](#dcx-003-mariadb) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-001-mariadb"></a>[`DCX-001-MARIADB`](#dcx-001-mariadb) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mariadb"></a>[`DCX-002-MARIADB`](#dcx-002-mariadb) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-mariadb"></a>[`DCX-003-MARIADB`](#dcx-003-mariadb) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 | <a id="dcx-004-mariadb"></a>[`DCX-004-MARIADB`](#dcx-004-mariadb) | [Переданное приложением соединение `DbConnection`](../features/index.md#dcx-004) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 
 ### Сопоставление данных
@@ -359,7 +359,7 @@ MariaDB отличается от [MySQL](mysql.md) поддержкой опе�
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-mariadb"></a>[`SPE-001-MARIADB`](#spe-001-mariadb) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-mariadb"></a>[`SPE-001-MARIADB`](#spe-001-mariadb) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 | <a id="spe-002-mariadb"></a>[`SPE-002-MARIADB`](#spe-002-mariadb) | [Провайдерный SQL-диалект `ISqlDialect`](../features/index.md#spe-002) | [Карта публичных хуков](../advanced/extensibility.md#карта-публичных-хуков) |
 | <a id="spe-003-mariadb"></a>[`SPE-003-MARIADB`](#spe-003-mariadb) | [Структурное построение SQL-запроса (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Кто что реализует и кто это вызывает](../advanced/extensibility.md#кто-что-реализует-и-кто-это-вызывает) |
 
@@ -392,6 +392,6 @@ MariaDB отличается от [MySQL](mysql.md) поддержкой опе�
 
 ---
 
-Source: `src/nextorm.mariadb/MariaDbDialect.cs`, `src/nextorm.mariadb/MariaDbDataContext.cs`,
-`src/nextorm.mariadb/DI/MariaDbDataContextOptionsBuilderExtensions.cs`,
+Source: `src/nextorm.mariadb/MariaDbDialect.cs`, `src/nextorm.mariadb/MariaDbDataSession.cs`,
+`src/nextorm.mariadb/DI/MariaDbDataSessionOptionsBuilderExtensions.cs`,
 `tests/nextorm.mariadb.tests/Dialect/MariaDbDialectTests.cs`, `tests/nextorm.mariadb.tests/SqlGeneration/SqlGenerationTests.cs`.

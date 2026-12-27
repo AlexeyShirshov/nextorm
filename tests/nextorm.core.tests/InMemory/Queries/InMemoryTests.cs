@@ -102,7 +102,7 @@ public class InMemoryTests
     [Fact]
     public void TestTableSample_ShouldThrow()
     {
-        var act = () => _sut.DataProvider.From<SimpleEntity>(o => o.TableSample(10)).Select(it => new { it.Id }).ToList();
+        var act = () => _sut.DataSession.From<SimpleEntity>(o => o.TableSample(10)).Select(it => new { it.Id }).ToList();
 
         act.Should().Throw<NotSupportedException>().WithMessage("*TABLESAMPLE*");
     }
@@ -191,7 +191,7 @@ public class InMemoryTests
     [Fact]
     public async Task WriteJson_InMemoryEnumEntityBuilder_ShouldStayFailClosed()
     {
-        var builder = _sut.DataProvider.From<InMemoryEnumEntity>();
+        var builder = _sut.DataSession.From<InMemoryEnumEntity>();
         using var stream = new MemoryStream();
         stream.WriteByte(1);
         var position = stream.Position;
@@ -239,7 +239,7 @@ public class InMemoryTests
     [Trait("PDCA", "T216")]
     public void TestSourceLock_ShouldThrow()
     {
-        var act = () => _sut.DataProvider.From<SimpleEntity>(o => o.ForUpdate()).Select(it => new { it.Id }).ToList();
+        var act = () => _sut.DataSession.From<SimpleEntity>(o => o.ForUpdate()).Select(it => new { it.Id }).ToList();
 
         act.Should().Throw<NotSupportedException>().WithMessage("*FOR UPDATE*");
     }
@@ -262,7 +262,7 @@ public class InMemoryTests
     public async Task TestWhere_Subquery()
     {
         var subQuery = _sut.SimpleEntity.Where(it => it.Id >= 1).Select(it => new { it.Id });
-        var r = await _sut.DataProvider.From(subQuery).Where(it => it.Id == 2).Select(it => new { it.Id }).SingleOrDefaultAsync();
+        var r = await _sut.DataSession.From(subQuery).Where(it => it.Id == 2).Select(it => new { it.Id }).SingleOrDefaultAsync();
 
         r.Should().NotBeNull();
         r.Id.Should().Be(2);
@@ -304,7 +304,7 @@ public class InMemoryTests
     {
         // Given
         var query = _sut.SimpleEntity.Select(it => new Tuple<int, int>(it.Id, it.Id + 10));
-        //_sut.DataProvider.Compile(query, false, true, CancellationToken.None);
+        //_sut.DataSession.Compile(query, false, true, CancellationToken.None);
         // When
         await foreach (var item in query.ToAsyncEnumerable())
         {
@@ -434,7 +434,7 @@ public class InMemoryTests
     [Fact]
     public void SelectAny_ShouldReturnData()
     {
-        var cb = new EntityBuilder(_sut.DataProvider);
+        var cb = new EntityBuilder(_sut.DataSession);
         var cmd = (QueryCommand)_sut.SimpleEntity;
         // Given
         var l = cb.Select(_ => SqlFunctions.Sql.exists(cmd)).ToList();
@@ -770,10 +770,10 @@ public class InMemoryTests
     [Fact]
     public void Sample_WithNonFiniteRatio_ShouldThrow()
     {
-        ((Action)(() => _sut.DataProvider.From<SimpleEntity>(o => o.Sample(double.NaN))))
+        ((Action)(() => _sut.DataSession.From<SimpleEntity>(o => o.Sample(double.NaN))))
             .Should().Throw<ArgumentOutOfRangeException>();
 
-        ((Action)(() => _sut.DataProvider.From<SimpleEntity>(o => o.Sample(double.PositiveInfinity))))
+        ((Action)(() => _sut.DataSession.From<SimpleEntity>(o => o.Sample(double.PositiveInfinity))))
             .Should().Throw<ArgumentOutOfRangeException>();
     }
     [Fact]
@@ -958,7 +958,7 @@ public class InMemoryTests
         Seed1To10();
         var sub = _sut.SimpleEntity.Where(it => it.Id <= 3).Select(it => it.Id);
 
-        _sut.DataProvider.From(sub).ToList().Should().BeEquivalentTo([1, 2, 3]);
+        _sut.DataSession.From(sub).ToList().Should().BeEquivalentTo([1, 2, 3]);
     }
     [Fact]
     public void SubquerySource_Count_ShouldReturnRowCount()
@@ -966,7 +966,7 @@ public class InMemoryTests
         Seed1To10();
         var sub = _sut.SimpleEntity.Where(it => it.Id <= 3).Select(it => it.Id);
 
-        _sut.DataProvider.From(sub).Count().Should().Be(3);
+        _sut.DataSession.From(sub).Count().Should().Be(3);
     }
     [Fact]
     public void SetOperation_AsSubquery_Count_ShouldReturnRowCount()
@@ -975,7 +975,7 @@ public class InMemoryTests
         var cmd = _sut.SimpleEntity.Select(it => it.Id)
             .Except(_sut.SimpleEntity.Where(it => it.Id <= 3).Select(it => it.Id));
 
-        _sut.DataProvider.From(cmd).Count().Should().Be(7);
+        _sut.DataSession.From(cmd).Count().Should().Be(7);
     }
 
     private void Seed1To10() =>
@@ -991,7 +991,7 @@ public class InMemoryTests
     {
         // The in-memory provider cannot evaluate a database table-valued function, so it must fail
         // loudly instead of silently returning an empty (or otherwise wrong) result set.
-        var act = () => _sut.DataProvider
+        var act = () => _sut.DataSession
             .From(() => Tvf.SimpleTvf())
             .Select(it => new { it.Id })
             .ToList();
@@ -1004,9 +1004,9 @@ public class InMemoryTests
     {
         // The in-memory provider executes joins row-wise and has no correlated APPLY/LATERAL source
         // (only correlated subqueries in SELECT/WHERE/ORDER BY are supported), so it must fail loudly.
-        var act = () => _sut.DataProvider
+        var act = () => _sut.DataSession
             .From<SimpleEntity>()
-            .CrossApply(s => _sut.DataProvider.From<SimpleEntity>().Where(x => x.Id == s.Id))
+            .CrossApply(s => _sut.DataSession.From<SimpleEntity>().Where(x => x.Id == s.Id))
             .Select(p => new { p.Item1.Id });
 
         act.Should().Throw<NotSupportedException>().WithMessage("*in-memory*");
@@ -1015,7 +1015,7 @@ public class InMemoryTests
     [Fact]
     public void ColumnByName_ShouldThrowClearNotSupported()
     {
-        var act = () => _sut.DataProvider
+        var act = () => _sut.DataSession
             .From<SimpleEntity>()
             .Select(it => new { R = SqlFunctions.Column<int>(it, "id") })
             .ToList();
@@ -1026,7 +1026,7 @@ public class InMemoryTests
     [Fact]
     public void XmlNodesApply_ShouldThrowClearNotSupported()
     {
-        var act = () => _sut.DataProvider
+        var act = () => _sut.DataSession
             .From<SimpleEntity>()
             .CrossApply(s => SqlFunctions.SqlServer.xml_nodes(s.Id.ToString(), "/root/item"))
             .Select(p => new { p.Item1.Id });
@@ -1037,7 +1037,7 @@ public class InMemoryTests
     [Fact]
     public void FromSql_ShouldThrowClearNotSupported()
     {
-        var act = () => _sut.DataProvider
+        var act = () => _sut.DataSession
             .FromSql("select id from simple_entity")
             .Select(t => new { Id = t["id"].AsInt })
             .ToList();
@@ -1291,13 +1291,13 @@ public class InMemoryTests
     {
         var cases = new (string Name, Action Act)[]
         {
-            ("json_array_elements", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.json_array_elements("[1,2]")).Select(r => r.Value).ToList()),
-            ("json_array_elements_text", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.json_array_elements_text("[1,2]")).Select(r => r.Value).ToList()),
-            ("json_each", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.json_each("{\"a\":1}")).Select(r => r.Key).ToList()),
-            ("json_each_text", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.json_each_text("{\"a\":1}")).Select(r => r.Value).ToList()),
-            ("jsonb_path_query_tz", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.jsonb_path_query_tz("{}", "$", "{}", false)).Select(r => r.Value).ToList()),
-            ("json_to_record", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.json_to_record<InMemoryJsonRecordRow>("{}")).Select(r => r.A).ToList()),
-            ("json_to_recordset", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.json_to_recordset<InMemoryJsonRecordRow>("[]")).Select(r => r.A).ToList()),
+            ("json_array_elements", () => _sut.DataSession.From(() => SqlFunctions.Postgres.json_array_elements("[1,2]")).Select(r => r.Value).ToList()),
+            ("json_array_elements_text", () => _sut.DataSession.From(() => SqlFunctions.Postgres.json_array_elements_text("[1,2]")).Select(r => r.Value).ToList()),
+            ("json_each", () => _sut.DataSession.From(() => SqlFunctions.Postgres.json_each("{\"a\":1}")).Select(r => r.Key).ToList()),
+            ("json_each_text", () => _sut.DataSession.From(() => SqlFunctions.Postgres.json_each_text("{\"a\":1}")).Select(r => r.Value).ToList()),
+            ("jsonb_path_query_tz", () => _sut.DataSession.From(() => SqlFunctions.Postgres.jsonb_path_query_tz("{}", "$", "{}", false)).Select(r => r.Value).ToList()),
+            ("json_to_record", () => _sut.DataSession.From(() => SqlFunctions.Postgres.json_to_record<InMemoryJsonRecordRow>("{}")).Select(r => r.A).ToList()),
+            ("json_to_recordset", () => _sut.DataSession.From(() => SqlFunctions.Postgres.json_to_recordset<InMemoryJsonRecordRow>("[]")).Select(r => r.A).ToList()),
         };
 
         foreach (var (name, act) in cases)
@@ -1306,11 +1306,11 @@ public class InMemoryTests
 
         var refusals = new (string Name, Action Act)[]
         {
-            ("json_populate_record", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.json_populate_record<InMemoryJsonRecordRow>(null, "{}", false)).Select(r => r.A).ToList()),
-            ("json_populate_recordset", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.json_populate_recordset<InMemoryJsonRecordRow>(null, "[]", false)).Select(r => r.A).ToList()),
-            ("jsonb_populate_record", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.jsonb_populate_record<InMemoryJsonRecordRow>(null, "{}")).Select(r => r.A).ToList()),
-            ("jsonb_populate_recordset", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.jsonb_populate_recordset<InMemoryJsonRecordRow>(null, "[]")).Select(r => r.A).ToList()),
-            ("json_table", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.json_table<InMemoryJsonRecordRow>("[]", "$[*]")).Select(r => r.A).ToList()),
+            ("json_populate_record", () => _sut.DataSession.From(() => SqlFunctions.Postgres.json_populate_record<InMemoryJsonRecordRow>(null, "{}", false)).Select(r => r.A).ToList()),
+            ("json_populate_recordset", () => _sut.DataSession.From(() => SqlFunctions.Postgres.json_populate_recordset<InMemoryJsonRecordRow>(null, "[]", false)).Select(r => r.A).ToList()),
+            ("jsonb_populate_record", () => _sut.DataSession.From(() => SqlFunctions.Postgres.jsonb_populate_record<InMemoryJsonRecordRow>(null, "{}")).Select(r => r.A).ToList()),
+            ("jsonb_populate_recordset", () => _sut.DataSession.From(() => SqlFunctions.Postgres.jsonb_populate_recordset<InMemoryJsonRecordRow>(null, "[]")).Select(r => r.A).ToList()),
+            ("json_table", () => _sut.DataSession.From(() => SqlFunctions.Postgres.json_table<InMemoryJsonRecordRow>("[]", "$[*]")).Select(r => r.A).ToList()),
         };
 
         foreach (var (name, act) in refusals)
@@ -1329,26 +1329,26 @@ public class InMemoryTests
     {
         var cases = new (string Name, Action Act)[]
         {
-            ("pg_control_system", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_control_system()).Select(r => r.PgControlVersion).ToList()),
-            ("pg_control_init", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_control_init()).Select(r => r.MaxDataAlignment).ToList()),
-            ("pg_control_recovery", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_control_recovery()).Select(r => r.MinRecoveryEndLsn).ToList()),
-            ("pg_control_checkpoint", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_control_checkpoint()).Select(r => r.CheckpointLsn).ToList()),
-            ("pg_get_keywords", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_get_keywords()).Select(r => r.Word).ToList()),
-            ("pg_listening_channels", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_listening_channels()).Select(r => r.Channel).ToList()),
-            ("pg_snapshot_xip", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_snapshot_xip("10:20:")).Select(r => r.Xid).ToList()),
-            ("pg_tablespace_databases", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_tablespace_databases("1663")).Select(r => r.DatabaseOid).ToList()),
-            ("pg_get_catalog_foreign_keys", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_get_catalog_foreign_keys()).Select(r => r.FkTable).ToList()),
-            ("pg_options_to_table", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_options_to_table(new[] { "fillfactor=70" })).Select(r => r.OptionName).ToList()),
-            ("pg_available_wal_summaries", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_available_wal_summaries()).Select(r => r.TimelineId).ToList()),
-            ("pg_get_multixact_members", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_get_multixact_members(1u)).Select(r => r.Xid).ToList()),
-            ("pg_get_object_address", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_get_object_address("table", new[] { "pg_class" }, Array.Empty<string>())).Select(r => r.ClassId).ToList()),
-            ("pg_get_wal_summarizer_state", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_get_wal_summarizer_state()).Select(r => r.SummarizedTli).ToList()),
-            ("pg_last_committed_xact", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_last_committed_xact()).Select(r => r.Xid).ToList()),
-            ("pg_identify_object", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_identify_object("1259", "1259", 0)).Select(r => r.Type).ToList()),
-            ("pg_identify_object_as_address", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_identify_object_as_address("1259", "1259", 0)).Select(r => r.Type).ToList()),
-            ("pg_input_error_info", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_input_error_info("1", "integer")).Select(r => r.Message).ToList()),
-            ("pg_wal_summary_contents", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_wal_summary_contents(1, "0/0", "0/0")).Select(r => r.RelFileNode).ToList()),
-            ("pg_xact_commit_timestamp_origin", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_xact_commit_timestamp_origin(1u)).Select(r => r.RoIdent).ToList()),
+            ("pg_control_system", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_control_system()).Select(r => r.PgControlVersion).ToList()),
+            ("pg_control_init", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_control_init()).Select(r => r.MaxDataAlignment).ToList()),
+            ("pg_control_recovery", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_control_recovery()).Select(r => r.MinRecoveryEndLsn).ToList()),
+            ("pg_control_checkpoint", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_control_checkpoint()).Select(r => r.CheckpointLsn).ToList()),
+            ("pg_get_keywords", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_get_keywords()).Select(r => r.Word).ToList()),
+            ("pg_listening_channels", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_listening_channels()).Select(r => r.Channel).ToList()),
+            ("pg_snapshot_xip", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_snapshot_xip("10:20:")).Select(r => r.Xid).ToList()),
+            ("pg_tablespace_databases", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_tablespace_databases("1663")).Select(r => r.DatabaseOid).ToList()),
+            ("pg_get_catalog_foreign_keys", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_get_catalog_foreign_keys()).Select(r => r.FkTable).ToList()),
+            ("pg_options_to_table", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_options_to_table(new[] { "fillfactor=70" })).Select(r => r.OptionName).ToList()),
+            ("pg_available_wal_summaries", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_available_wal_summaries()).Select(r => r.TimelineId).ToList()),
+            ("pg_get_multixact_members", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_get_multixact_members(1u)).Select(r => r.Xid).ToList()),
+            ("pg_get_object_address", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_get_object_address("table", new[] { "pg_class" }, Array.Empty<string>())).Select(r => r.ClassId).ToList()),
+            ("pg_get_wal_summarizer_state", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_get_wal_summarizer_state()).Select(r => r.SummarizedTli).ToList()),
+            ("pg_last_committed_xact", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_last_committed_xact()).Select(r => r.Xid).ToList()),
+            ("pg_identify_object", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_identify_object("1259", "1259", 0)).Select(r => r.Type).ToList()),
+            ("pg_identify_object_as_address", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_identify_object_as_address("1259", "1259", 0)).Select(r => r.Type).ToList()),
+            ("pg_input_error_info", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_input_error_info("1", "integer")).Select(r => r.Message).ToList()),
+            ("pg_wal_summary_contents", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_wal_summary_contents(1, "0/0", "0/0")).Select(r => r.RelFileNode).ToList()),
+            ("pg_xact_commit_timestamp_origin", () => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_xact_commit_timestamp_origin(1u)).Select(r => r.RoIdent).ToList()),
         };
 
         foreach (var (name, act) in cases)
@@ -1368,12 +1368,12 @@ public class InMemoryTests
     {
         var sources = new (string Name, Action Act)[]
         {
-            ("unnest", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.unnest(new long[] { 1 }, new[] { "a" })).Select(r => r.Value1).ToList()),
-            ("unnest", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.unnest(new long[] { 1 }, new[] { "a" }, new[] { 2 })).Select(r => r.Value1).ToList()),
-            ("unnest_with_ordinality", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.unnest_with_ordinality(new long[] { 1 })).Select(r => r.Value).ToList()),
-            ("unnest_with_ordinality", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.unnest_with_ordinality(new long[] { 1 }, new[] { "a" })).Select(r => r.Value1).ToList()),
-            ("generate_subscripts", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.generate_subscripts(new long[] { 1 }, 1)).Select(r => r.Value).ToList()),
-            ("generate_subscripts", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.generate_subscripts(new long[] { 1 }, 1, true)).Select(r => r.Value).ToList()),
+            ("unnest", () => _sut.DataSession.From(() => SqlFunctions.Postgres.unnest(new long[] { 1 }, new[] { "a" })).Select(r => r.Value1).ToList()),
+            ("unnest", () => _sut.DataSession.From(() => SqlFunctions.Postgres.unnest(new long[] { 1 }, new[] { "a" }, new[] { 2 })).Select(r => r.Value1).ToList()),
+            ("unnest_with_ordinality", () => _sut.DataSession.From(() => SqlFunctions.Postgres.unnest_with_ordinality(new long[] { 1 })).Select(r => r.Value).ToList()),
+            ("unnest_with_ordinality", () => _sut.DataSession.From(() => SqlFunctions.Postgres.unnest_with_ordinality(new long[] { 1 }, new[] { "a" })).Select(r => r.Value1).ToList()),
+            ("generate_subscripts", () => _sut.DataSession.From(() => SqlFunctions.Postgres.generate_subscripts(new long[] { 1 }, 1)).Select(r => r.Value).ToList()),
+            ("generate_subscripts", () => _sut.DataSession.From(() => SqlFunctions.Postgres.generate_subscripts(new long[] { 1 }, 1, true)).Select(r => r.Value).ToList()),
         };
 
         foreach (var (name, act) in sources)
@@ -1385,7 +1385,7 @@ public class InMemoryTests
                 .ToList())
             .Should().Throw<NotSupportedException>().WithMessage("*trim_array*not supported*");
 
-        FluentActions.Invoking(() => _sut.DataProvider
+        FluentActions.Invoking(() => _sut.DataSession
                 .From(() => SqlFunctions.Postgres.unnest<object>(new long[] { 1 }, new long[] { 2 }, new long[] { 3 }, new long[] { 4 }))
                 .Select(r => r))
             .Should().Throw<NotSupportedException>().WithMessage("*unnest function is refused*");
@@ -1421,9 +1421,9 @@ public class InMemoryTests
         // The three full-text tokenizer readers are table-valued sources with no in-memory equivalent.
         var tokenizerSources = new (string Name, Action Act)[]
         {
-            ("ts_debug", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.ts_debug("The quick brown")).Select(r => r.Token).ToList()),
-            ("ts_parse", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.ts_parse("default", "foo")).Select(r => r.Token).ToList()),
-            ("ts_token_type", () => _sut.DataProvider.From(() => SqlFunctions.Postgres.ts_token_type("default")).Select(r => r.Alias).ToList()),
+            ("ts_debug", () => _sut.DataSession.From(() => SqlFunctions.Postgres.ts_debug("The quick brown")).Select(r => r.Token).ToList()),
+            ("ts_parse", () => _sut.DataSession.From(() => SqlFunctions.Postgres.ts_parse("default", "foo")).Select(r => r.Token).ToList()),
+            ("ts_token_type", () => _sut.DataSession.From(() => SqlFunctions.Postgres.ts_token_type("default")).Select(r => r.Alias).ToList()),
         };
 
         foreach (var (name, act) in tokenizerSources)

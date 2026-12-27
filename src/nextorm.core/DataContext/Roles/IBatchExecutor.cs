@@ -8,7 +8,7 @@ namespace NextORM.Core;
 /// <summary>
 /// Execution role of a database-backed context for multi-statement batches (see the public
 /// <c>BatchExtensions.Batch</c> entry). Kept out of
-/// <see cref="IDataContext"/> like the mutation role, so the in-memory context is not forced to
+/// <see cref="IDataSession"/> like the mutation role, so the in-memory context is not forced to
 /// implement it and the public entry points reject a context that does not implement the role.
 /// <para>
 /// Rendering lives on the context (it owns the planner and the dialect); the primitive that turns a

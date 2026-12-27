@@ -20,7 +20,7 @@ public class Issue26StructProjectionBenchmark
     public void Setup()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm.issue26.{Guid.NewGuid():N}.db");
-        _context = new SqliteDataSession($"Data Source='{path}';Pooling=False", new DataContextBuilder());
+        _context = new SqliteDataSession($"Data Source='{path}';Pooling=False", new DataSessionBuilder());
         _context.EnsureConnectionOpen();
         using (var command = _context.CreateCommand($"create table {Table} (id integer primary key); with recursive numbers(id) as (select 1 union all select id + 1 from numbers where id < 10000) insert into {Table} select id from numbers;"))
             command.ExecuteNonQuery();

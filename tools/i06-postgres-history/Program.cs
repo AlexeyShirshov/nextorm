@@ -12,7 +12,7 @@ if (Directory.Exists(output))
 
 var migrations = Directory.CreateDirectory(Path.Combine(output, "migrations")).FullName;
 var snapshots = Directory.CreateDirectory(Path.Combine(output, "snapshots")).FullName;
-var options = new DataContextBuilder();
+var options = new DataSessionBuilder();
 
 Save(1, "initial", PostgresMigrationHistory.Generate(options, migrations, snapshots, false, typeof(Initial)));
 Save(2, "add_model", PostgresMigrationHistory.Generate(options, migrations, snapshots, false,

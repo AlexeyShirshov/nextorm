@@ -15,13 +15,13 @@ public sealed class MariaDbSelectGroupLiveTests : IDisposable
 {
     private static readonly object Gate = new();
     private static bool _seeded;
-    private readonly MariaDbDataContext _ctx;
+    private readonly MariaDbDataSession _ctx;
 
     public MariaDbSelectGroupLiveTests()
     {
         MariaDbContainer.IsAvailable.Should().BeTrue(
             "MariaDB must be reachable: " + (MariaDbContainer.Failure ?? "unavailable"));
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         EnsureSeeded();
     }
 

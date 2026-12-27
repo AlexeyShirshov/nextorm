@@ -17,7 +17,7 @@ public class InMemoryBenchmarkMaterializers
 
     private readonly InMemoryDataRepository _ctx;
     private readonly IEnumerable<SimpleEntity> _data;
-    private EFInMemoryDataContext? _efCtx;
+    private EFInMemoryDataSession? _efCtx;
 
     // Consumed by every benchmark to keep the JIT from eliminating the (otherwise unused) work.
     private long _sink;
@@ -29,12 +29,12 @@ public class InMemoryBenchmarkMaterializers
             data.Add(new SimpleEntity { Id = i });
         _data = data;
 
-        var provider = new InMemoryDataSession();
-        _ctx = new InMemoryDataRepository(provider);
+        var session = new InMemoryDataSession();
+        _ctx = new InMemoryDataRepository(session);
         _ctx.SimpleEntity.WithData(_data);
     }
 
-    private EFInMemoryDataContext EfContext => _efCtx ??= EfInMemory.Create(Rows);
+    private EFInMemoryDataSession EfContext => _efCtx ??= EfInMemory.Create(Rows);
 
     [Benchmark(Baseline = true)]
     public void Nextorm_ToArray()

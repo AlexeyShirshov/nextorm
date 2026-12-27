@@ -4,7 +4,7 @@
 > нет, или обновить её, если строка уже существует. Полный `MERGE` подходит,
 > когда нужны несколько условных веток, например удаление совпавших строк. Обе
 > формы используют
-> [`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateMergeBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+> [`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateMergeBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 > и выполняют явную команду; nextorm не отслеживает изменения и не
 > предоставляет `SaveChanges`. Набор поддерживаемых провайдеров зависит от
 > формы.
@@ -22,7 +22,7 @@
 
 ## Upsert (key merge)
 
-[`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateMergeBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) записывает набор строк-источника в таблицу и позволяет базе по объявленному ключу решить: обновить существующую строку или вставить новую. Источник — одна сущность или батч, ключ совпадения разрешается из маппинга сущности через `OnKeys()`, и обе ветки — `WhenMatchedUpdate()` (присвоить все не-key записываемые колонки из источника) и `WhenNotMatchedInsert()` — обязательны:
+[`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateMergeBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) записывает набор строк-источника в таблицу и позволяет базе по объявленному ключу решить: обновить существующую строку или вставить новую. Источник — одна сущность или батч, ключ совпадения разрешается из маппинга сущности через `OnKeys()`, и обе ветки — `WhenMatchedUpdate()` (присвоить все не-key записываемые колонки из источника) и `WhenNotMatchedInsert()` — обязательны:
 
 ```csharp
 ctx.CreateMergeBuilder<ISimpleEntity>()
@@ -112,7 +112,7 @@ ctx.CreateMergeBuilder<IDest>()
 |---|---|---|---|---|---|
 | SQL Server | да | да | — | да | да |
 | PostgreSQL | да (сервер 15+) | да | да | да | — |
-| SQLite, MySQL, MariaDB | — (только key upsert) | — | — | — | — |
+| SQLite, libSQL, MySQL, MariaDB | — (только key upsert) | — | — | — | — |
 | In-memory | — (только key upsert) | — | — | — | — |
 | ClickHouse | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` |
 
@@ -369,6 +369,7 @@ foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
 | SQL Server | `MERGE ... USING (VALUES ...)` | да | target + source (предлагаемой строки нет) | `OUTPUT inserted.<col>` (key upsert и полный); батчевый захват пишет `$action` и returning-колонки в табличную переменную | все ветки, включая `WHEN NOT MATCHED BY SOURCE` |
 | PostgreSQL | `ON CONFLICT ... DO UPDATE` | да (сервер 15+) | target + source + `excluded` | `RETURNING` (key upsert 9.5+, полный 17+) | `DO NOTHING`; без `BY SOURCE` |
 | SQLite | `ON CONFLICT ... DO UPDATE` | — | target + source + `excluded` | `RETURNING` (key upsert, 3.35+) | только key upsert |
+| libSQL | `ON CONFLICT ... DO UPDATE` | — | target + source + `excluded` | `RETURNING` (key upsert) | только key upsert |
 | MySQL | `ON DUPLICATE KEY UPDATE` | — | target + source + `VALUES(<col>)` | — | только key upsert; нет `RETURNING` |
 | MariaDB | `ON DUPLICATE KEY UPDATE` | — | target + source + `VALUES(<col>)` | — | только key upsert; `RETURNING` не используется для `ON DUPLICATE KEY` |
 | In-memory | применяется к зарегистрированной последовательности | — | — (`NotSupportedException`; upsert без аргументов продолжает применяться) | — | только key upsert, без SQL |

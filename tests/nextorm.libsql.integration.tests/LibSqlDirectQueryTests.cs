@@ -20,7 +20,7 @@ public sealed class LibSqlDirectQueryTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => LibSqlTestProvider.Instance;
 
-    private static void Run(LibSqlDataContext db, params string[] statements)
+    private static void Run(LibSqlDataSession db, params string[] statements)
     {
         foreach (var statement in statements)
         {
@@ -42,7 +42,7 @@ public sealed class LibSqlDirectQueryTests : ProviderTestSuite
     public void CorrelatedPredicate_WithCoalescedNullableColumn_ShouldCompensateNullPerParent()
     {
         Provider.EnsureSeeded();
-        using var db = (LibSqlDataContext)Provider.CreateContext();
+        using var db = (LibSqlDataSession)Provider.CreateContext();
         Run(db,
             "drop table if exists libsql_qcc002_child",
             "drop table if exists libsql_qcc002_parent",
@@ -74,7 +74,7 @@ public sealed class LibSqlDirectQueryTests : ProviderTestSuite
     {
         Provider.EnsureSeeded();
         var observer = new CommandObserver();
-        using var db = (LibSqlDataContext)Provider.CreateContext(new DataContextBuilder().AddInterceptor(observer));
+        using var db = (LibSqlDataSession)Provider.CreateContext(new DataSessionBuilder().AddInterceptor(observer));
         var source = db.From<ISimpleEntity>().Where(row => row.Id > 5);
         var root = source.AsQueryable();
         var filtered = Queryable.Where(root, row => row.Id <= 5 + count);
@@ -100,7 +100,7 @@ public sealed class LibSqlDirectQueryTests : ProviderTestSuite
     {
         Provider.EnsureSeeded();
         var observer = new CommandObserver();
-        using var db = (LibSqlDataContext)Provider.CreateContext(new DataContextBuilder().AddInterceptor(observer));
+        using var db = (LibSqlDataSession)Provider.CreateContext(new DataSessionBuilder().AddInterceptor(observer));
         EnsureOrdersSeeded(db);
         observer.Commands.Clear();
         var app = new AppContext(db);
@@ -138,7 +138,7 @@ public sealed class LibSqlDirectQueryTests : ProviderTestSuite
     {
         Provider.EnsureSeeded();
         var observer = new CommandObserver();
-        using var db = (LibSqlDataContext)Provider.CreateContext(new DataContextBuilder().AddInterceptor(observer));
+        using var db = (LibSqlDataSession)Provider.CreateContext(new DataSessionBuilder().AddInterceptor(observer));
         EnsureOrdersSeeded(db);
         observer.Commands.Clear();
         var app = new AppContext(db);
@@ -171,7 +171,7 @@ public sealed class LibSqlDirectQueryTests : ProviderTestSuite
     public void WithSql_ShouldReplaceTypedQuerySqlAndRebindParameters()
     {
         Provider.EnsureSeeded();
-        using var db = (LibSqlDataContext)Provider.CreateContext();
+        using var db = (LibSqlDataSession)Provider.CreateContext();
         const string sql = "select id from simple_entity where id = @Target";
 
         db.From<ISimpleEntity>().Select(row => row.Id)
@@ -180,7 +180,7 @@ public sealed class LibSqlDirectQueryTests : ProviderTestSuite
             .WithSql(sql, new { Target = 3 }).ToList().Should().Equal(3);
     }
 
-    private static void EnsureOrdersSeeded(LibSqlDataContext db)
+    private static void EnsureOrdersSeeded(LibSqlDataSession db)
     {
         Run(db,
             "drop table if exists libsql_orders",
@@ -241,7 +241,7 @@ public sealed class LibSqlDirectQueryTests : ProviderTestSuite
         public string Name { get; set; } = "";
     }
 
-    private sealed class AppContext(IDataContext context) : RepositoryContext(context)
+    private sealed class AppContext(IDataSession context) : RepositoryContext(context)
     {
         internal IRepository<OrderRow> Orders => Repository<OrderRow>();
         internal IRepository<CustomerRow> Customers => Repository<CustomerRow>();

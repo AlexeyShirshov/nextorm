@@ -25,7 +25,7 @@ public class D193TupleInTests
 
     private EntityBuilder<TupleInMemoryEntity> Source(params TupleInMemoryEntity[] rows)
     {
-        var entity = _sut.DataProvider.From<TupleInMemoryEntity>();
+        var entity = _sut.DataSession.From<TupleInMemoryEntity>();
         entity.WithData(rows);
         return entity;
     }
@@ -336,8 +336,8 @@ public class D193TupleInTests
         source.Where(x => match.Contains(new ValueTuple<int, int?>(x.Id, x.Score))).Any().Should().BeTrue();
         source.Where(x => mismatch.Contains(new ValueTuple<int, int?>(x.Id, x.Score))).Any().Should().BeFalse();
 
-        _sut.DataProvider.AnyCommand.Should().NotBeNull();
-        _sut.DataProvider.AnyCommand!.Value.Cache.Should().BeTrue(
+        _sut.DataSession.AnyCommand.Should().NotBeNull();
+        _sut.DataSession.AnyCommand!.Value.Cache.Should().BeTrue(
             "a tuple IN/Contains inside the shared Any command must not set the sticky Cache=false flag");
     }
 

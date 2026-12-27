@@ -8,7 +8,7 @@
 
 Установите `nextorm.mongodb` и импортируйте `NextORM.MongoDB`. Передайте в `UseMongoDB` объект `IMongoDatabase` из драйвера MongoDB: он определяет, в какой базе NextORM читает и записывает документы. Клиентом владеет приложение; освобождение контекста NextORM не освобождает клиент.
 
-При [внедрении зависимостей](../getting-started/04-dependency-injection.md) зарегистрируйте провайдер через `services.AddNextOrmContext(builder => builder.UseMongoDB(database))`, где `database` получена из общего клиента. Получайте `IDataContext` из области видимости.
+При [внедрении зависимостей](../getting-started/04-dependency-injection.md) зарегистрируйте провайдер через `services.AddNextOrmContext(builder => builder.UseMongoDB(database))`, где `database` получена из общего клиента. Получайте `IDataSession` из области видимости.
 
 ## Базы данных, коллекции и типы C#
 
@@ -29,9 +29,9 @@ using NextORM.Core;
 using NextORM.MongoDB;
 
 using var client = new MongoClient("MONGODB_URI");
-using var context = new DataContextBuilder()
+using var context = new DataSessionBuilder()
     .UseMongoDB(client.GetDatabase("nextorm_demo"))
-    .CreateDataContext();
+    .CreateDataSession();
 
 var inserted = context.CreateInsertBuilder<Product>()
     .Value(p => p.Code, "P1").Value(p => p.Name, "Pen").Insert();
@@ -129,9 +129,9 @@ var page = await context.From<Product>()
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-mongo"></a>[`DCX-001-MONGO`](#dcx-001-mongo) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-mongo"></a>[`DCX-002-MONGO`](#dcx-002-mongo) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-mongo"></a>[`DCX-003-MONGO`](#dcx-003-mongo) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-001-mongo"></a>[`DCX-001-MONGO`](#dcx-001-mongo) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mongo"></a>[`DCX-002-MONGO`](#dcx-002-mongo) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-mongo"></a>[`DCX-003-MONGO`](#dcx-003-mongo) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 
 ### Сопоставление данных
 
@@ -152,7 +152,7 @@ var page = await context.From<Product>()
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-mongo"></a>[`SPE-001-MONGO`](#spe-001-mongo) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-mongo"></a>[`SPE-001-MONGO`](#spe-001-mongo) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 
 ### Интеграции и инструменты
 

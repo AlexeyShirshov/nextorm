@@ -34,8 +34,8 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class T324ApplyStateTests
 {
-    private static SqlServerDataContext CreateContext()
-        => new(T324ApplyFixture.SqlServerConnectionString, new DataContextBuilder());
+    private static SqlServerDataSession CreateContext()
+        => new(T324ApplyFixture.SqlServerConnectionString, new DataSessionBuilder());
 
     // ---------------------------------------------------------------------------------------------
     // S1/S4/S6 — the full assignment set on the receiver is copied exactly as the ordinary join path.
@@ -62,7 +62,7 @@ public class T324ApplyStateTests
     public void Physical_table_source_is_carried()
     {
         using var ctx = CreateContext();
-        var source = DataContextExtensions.From(ctx, "t324_apply_a");
+        var source = DataSessionExtensions.From(ctx, "t324_apply_a");
 
         var joined = source.Join(ctx.From<T324B>(), (r, b) => r["Id"].AsInt == b.Id);
         var applied = source.Join(ctx.From<T324B>(), (r, b) => r["Id"].AsInt == b.Id)
@@ -120,7 +120,7 @@ public class T324ApplyStateTests
     public void Conditional_source_overrides_are_copied_when_the_query_is_null()
     {
         using var ctx = CreateContext();
-        var source = DataContextExtensions.From(ctx, "t324_apply_a")
+        var source = DataSessionExtensions.From(ctx, "t324_apply_a")
             .WithTableName("t324_renamed")
             .WithSchema("dbo")
             .WithDatabase("db")
@@ -148,7 +148,7 @@ public class T324ApplyStateTests
     public void Conditional_table_expression_override_is_copied_when_the_query_is_null()
     {
         using var ctx = CreateContext();
-        var source = DataContextExtensions.From(ctx, "t324_apply_a").WithTableExpression("(select 1 as Id)");
+        var source = DataSessionExtensions.From(ctx, "t324_apply_a").WithTableExpression("(select 1 as Id)");
 
         var joined = source.Join(ctx.From<T324B>(), (r, b) => r["Id"].AsInt == b.Id);
         var applied = source.Join(ctx.From<T324B>(), (r, b) => r["Id"].AsInt == b.Id)
@@ -287,7 +287,7 @@ public class T324ApplyStateTests
     /// physical source form (<c>Table</c>, <c>Query</c>, <c>SourceFrom</c>) and the conditional overrides
     /// are covered by their own cases above.
     /// </summary>
-    private static EntityBuilder<T324A> FullyStated(IDataContext ctx)
+    private static EntityBuilder<T324A> FullyStated(IDataSession ctx)
     {
         var builder = ctx.From<T324A>()
             .IgnoreFilters(typeof(T324B))

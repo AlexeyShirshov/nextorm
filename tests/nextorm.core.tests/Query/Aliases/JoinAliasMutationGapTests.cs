@@ -82,7 +82,7 @@ public class JoinAliasMutationGapTests
     [Fact]
     public void AliasRoot_rejects_a_null_factory_before_touching_the_provider()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<RootProjectionTests.Order>()
             .AliasRoot<

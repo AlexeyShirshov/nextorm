@@ -22,7 +22,7 @@ public sealed class LibSqlDirectLiveTests : ProviderTestSuite
     [Fact]
     public void RenamedColumn_MapsPropertyToPhysicalColumn()
     {
-        using var db = (LibSqlDataContext)Provider.CreateContext();
+        using var db = (LibSqlDataSession)Provider.CreateContext();
 
         var rows = db.From<RenamedRow>()
             .Where(x => x.Id <= 2)
@@ -41,8 +41,8 @@ public sealed class LibSqlDirectLiveTests : ProviderTestSuite
     {
         LibSqlTestProvider.Instance.EnsureSeeded();
         var policy = new RecordingPolicy();
-        using var db = (LibSqlDataContext)LibSqlTestProvider.Instance.CreateContext(
-            new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var db = (LibSqlDataSession)LibSqlTestProvider.Instance.CreateContext(
+            new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         db.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value).ToList().Should().Equal(10);
         db.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value).ToList().Should().Equal(10);
@@ -61,10 +61,10 @@ public sealed class LibSqlDirectLiveTests : ProviderTestSuite
     public void MappingVariant_SelectsTheAlternateTableOnLibSql()
     {
         LibSqlTestProvider.Instance.EnsureSeeded();
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new FixedVariantResolver());
-        using var db = (LibSqlDataContext)LibSqlTestProvider.Instance.CreateContext(builder);
+        using var db = (LibSqlDataSession)LibSqlTestProvider.Instance.CreateContext(builder);
         var beta = new MappingVariant("beta");
 
         db.From<VariantRow>(beta).Select(x => x.Name).Single().Should().Be("beta-row");
@@ -97,7 +97,7 @@ public sealed class LibSqlDirectLiveTests : ProviderTestSuite
     {
         public List<(Type EntityType, EntityOperation Operation)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
             Requests.Add((entityType, operation));
             return false;

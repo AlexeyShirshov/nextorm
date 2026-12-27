@@ -31,7 +31,7 @@ public sealed class UnifiedVectorSearchTests
         public PgVector PgEmbedding { get; set; } = default!;
     }
 
-    private static DbPreparedQueryCommand<T> Prepared<T>(IDataContext context, QueryCommand<T> command)
+    private static DbPreparedQueryCommand<T> Prepared<T>(IDataSession context, QueryCommand<T> command)
         => (DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(command, false, false, CancellationToken.None);
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
@@ -125,10 +125,10 @@ public sealed class UnifiedVectorSearchTests
     [Fact]
     public void VectorSearch_ShouldRejectUnsupportedDialectsDuringPreparation()
     {
-        using var sqlite = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(PlaceholderSqlServer, new DataContextBuilder());
-        using var mySql = new MySqlDataContext(PlaceholderMySql, new DataContextBuilder());
-        using var mariaDb = new MariaDbDataContext(PlaceholderMySql, new DataContextBuilder());
+        using var sqlite = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(PlaceholderSqlServer, new DataSessionBuilder());
+        using var mySql = new MySqlDataSession(PlaceholderMySql, new DataSessionBuilder());
+        using var mariaDb = new MariaDbDataSession(PlaceholderMySql, new DataSessionBuilder());
 
         // ClickHouse is no longer in this rejection list: #631 adds its native vector support, covered
         // by the ClickHouse SQL-generation and live tests. This remaining list pins the dialects that
@@ -142,7 +142,7 @@ public sealed class UnifiedVectorSearchTests
     [Fact]
     public void VectorSearch_ShouldRejectInMemoryAtCallTime()
     {
-        using var inMemory = new InMemoryDataContext();
+        using var inMemory = new InMemoryDataSession();
 
         FluentActions.Invoking(() => inMemory.From<VectorSearchProbe>().VectorSearch(
                 row => row.Embedding,
@@ -172,7 +172,7 @@ public sealed class UnifiedVectorSearchTests
             .Should().ThrowExactly<ArgumentOutOfRangeException>().WithParameterName("topK");
     }
 
-    private static void AssertRejected(IDataContext context, string refusal)
+    private static void AssertRejected(IDataSession context, string refusal)
     {
         var query = context.From<VectorSearchProbe>().VectorSearch(
             row => row.Embedding,

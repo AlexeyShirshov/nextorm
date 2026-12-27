@@ -17,7 +17,7 @@ public class D362SelectGroupTests
         public string? Category { get; set; }
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => NextORM.Tests.PreparedPlanObservation.GetPlan(ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None));
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
@@ -25,7 +25,7 @@ public class D362SelectGroupTests
     [Fact]
     public void SelectGroup_NullProjection_Throws()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
         var act = () => e.SelectGroup<Entity, object>(null!);
         act.Should().Throw<ArgumentNullException>();
@@ -34,7 +34,7 @@ public class D362SelectGroupTests
     [Fact]
     public void SelectGroupHaving_NullCondition_Throws()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
         var act = () => e.SelectGroupHaving<Entity, object>(x => x.Id, null!);
         act.Should().Throw<ArgumentNullException>();
@@ -43,7 +43,7 @@ public class D362SelectGroupTests
     [Fact]
     public void SelectGroup_GeneratesGroupBy()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         Expression<Func<Entity, object>> proj = x => x.Category!;
@@ -56,7 +56,7 @@ public class D362SelectGroupTests
     [Fact]
     public void SelectGroup_InMemory_Throws()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<Entity>();
         var cmd = SelectGroupExtensions.SelectGroup(e, (Expression<Func<Entity, object>>)(x => new { x.Category, Total = x.Score }));
         var act = () => ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
@@ -66,7 +66,7 @@ public class D362SelectGroupTests
     [Fact]
     public void SelectGroupHaving_InMemory_Throws()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<Entity>();
         var cmd = SelectGroupExtensions.SelectGroupHaving(e, x => new { x.Category, Total = x.Score }, r => r.Total > 0);
         var act = () => ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
@@ -88,7 +88,7 @@ public class D362SelectGroupTests
     [Fact]
     public void SelectGroupHaving_ProjectionAlias_MatchesUnderlyingAggregateHaving()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         var aliased = e.SelectGroupHaving(
@@ -105,7 +105,7 @@ public class D362SelectGroupTests
     public void SelectGroupHaving_ScalarProjection_ParameterIsTheValue()
     {
         var threshold = 5;
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         var cmd = SelectGroupExtensions.SelectGroupHaving(
@@ -119,7 +119,7 @@ public class D362SelectGroupTests
     [Fact]
     public void SelectGroupHaving_UnboundMember_Throws()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
         var cmd = SelectGroupExtensions.SelectGroupHaving(
             e, (Expression<Func<Entity, ProjectedRow>>)(x => new ProjectedRow { Id = x.Id }), r => r.Unbound > 0);
@@ -132,7 +132,7 @@ public class D362SelectGroupTests
     [Fact]
     public void SelectGroupHaving_WholeResultReference_Throws()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
         var cmd = SelectGroupExtensions.SelectGroupHaving(
             e, (Expression<Func<Entity, ProjectedRow>>)(x => new ProjectedRow { Id = x.Id }), r => r != null);

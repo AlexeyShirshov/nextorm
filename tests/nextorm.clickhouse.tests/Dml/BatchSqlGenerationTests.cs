@@ -41,6 +41,6 @@ public class BatchSqlGenerationTests
     {
         using var ctx = ClickHouseTestContext.Create();
 
-        ((DataContext)ctx).Dialect.SupportsBatch.Should().BeFalse();
+        ((DataSession)ctx).Dialect.SupportsBatch.Should().BeFalse();
     }
 }

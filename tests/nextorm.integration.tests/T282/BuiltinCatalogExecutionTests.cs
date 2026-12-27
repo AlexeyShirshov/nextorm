@@ -23,7 +23,7 @@ public sealed class T282BuiltinCatalogCollectionDefinition;
 [Collection("T282 builtin catalog")]
 public sealed class BuiltinCatalogExecutionTests : IDisposable
 {
-    private readonly List<IDataContext> _contexts = [];
+    private readonly List<IDataSession> _contexts = [];
 
     public void Dispose()
     {
@@ -31,15 +31,15 @@ public sealed class BuiltinCatalogExecutionTests : IDisposable
             context.Dispose();
     }
 
-    private IDataContext Open(string provider)
+    private IDataSession Open(string provider)
     {
-        IDataContext context = provider switch
+        IDataSession context = provider switch
         {
-            "sqlserver" => new SqlServerDataContext(SqlServerContainer.ConnectionString, new DataContextBuilder()),
-            "postgres" => new PostgresDataContext(PostgresContainer.ConnectionString, new DataContextBuilder()),
-            "mysql" => new MySqlDataContext(MySqlContainer.ConnectionString, new DataContextBuilder()),
-            "mariadb" => new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder()),
-            _ => new ClickHouseDataContext(ClickHouseContainer.ConnectionString, new DataContextBuilder())
+            "sqlserver" => new SqlServerDataSession(SqlServerContainer.ConnectionString, new DataSessionBuilder()),
+            "postgres" => new PostgresDataSession(PostgresContainer.ConnectionString, new DataSessionBuilder()),
+            "mysql" => new MySqlDataSession(MySqlContainer.ConnectionString, new DataSessionBuilder()),
+            "mariadb" => new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder()),
+            _ => new ClickHouseDataSession(ClickHouseContainer.ConnectionString, new DataSessionBuilder())
         };
 
         _contexts.Add(context);
@@ -53,11 +53,11 @@ public sealed class BuiltinCatalogExecutionTests : IDisposable
         available.Should().BeTrue($"provider '{provider}' is unavailable ({failure})");
     }
 
-    private static object? Scalar(IDataContext context, string sql)
+    private static object? Scalar(IDataSession context, string sql)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         var value = command.ExecuteScalar();
         return value is DBNull ? null : value;
     }
@@ -94,7 +94,7 @@ public sealed class BuiltinCatalogExecutionTests : IDisposable
             var cancellationToken = TestContext.Current.CancellationToken;
             await OwnedProviderPhase.RunEndpoint("sqlserver", SqlServerContainer.CreateOwned, static container => container.GetConnectionString(), static endpoint =>
             {
-                using var context = new SqlServerDataContext(endpoint, new DataContextBuilder());
+                using var context = new SqlServerDataSession(endpoint, new DataSessionBuilder());
                 CheckSqlServer(context);
             }, cancellationToken);
             await OwnedProviderPhase.RunEndpoint("postgres", PostgresContainer.CreateOwned, static container =>
@@ -103,22 +103,22 @@ public sealed class BuiltinCatalogExecutionTests : IDisposable
                 return container.GetConnectionString();
             }, static endpoint =>
             {
-                using var context = new PostgresDataContext(endpoint, new DataContextBuilder());
+                using var context = new PostgresDataSession(endpoint, new DataSessionBuilder());
                 CheckPostgres(context);
             }, cancellationToken);
             await OwnedProviderPhase.RunEndpoint("mysql", MySqlContainer.CreateOwned, static container => container.GetConnectionString(), static endpoint =>
             {
-                using var context = new MySqlDataContext(endpoint, new DataContextBuilder());
+                using var context = new MySqlDataSession(endpoint, new DataSessionBuilder());
                 CheckMySql(context);
             }, cancellationToken);
             await OwnedProviderPhase.RunEndpoint("mariadb", MariaDbContainer.CreateOwned, MariaDbContainer.GetConnectionString, static endpoint =>
             {
-                using var context = new MariaDbDataContext(endpoint, new DataContextBuilder());
+                using var context = new MariaDbDataSession(endpoint, new DataSessionBuilder());
                 CheckMariaDb(context);
             }, cancellationToken);
             await OwnedProviderPhase.RunEndpoint("clickhouse", ClickHouseContainer.CreateOwned, static container => container.GetConnectionString(), static endpoint =>
             {
-                using var context = new ClickHouseDataContext(endpoint, new DataContextBuilder());
+                using var context = new ClickHouseDataSession(endpoint, new DataSessionBuilder());
                 CheckClickHouse(context);
             }, cancellationToken);
             return;
@@ -144,7 +144,7 @@ public sealed class BuiltinCatalogExecutionTests : IDisposable
         using (var context = Open("clickhouse"))
             CheckClickHouse(context);
 
-        static void CheckSqlServer(IDataContext context)
+        static void CheckSqlServer(IDataSession context)
         {
             Scalar(context, "select BASE64_ENCODE(0x000102FDFEFF)").Should().Be("AAEC/f7/");
             Bytes(Scalar(context, "select BASE64_DECODE('AAEC/f7/')")).Should().Equal(0, 1, 2, 253, 254, 255);
@@ -156,7 +156,7 @@ public sealed class BuiltinCatalogExecutionTests : IDisposable
             Bytes(Scalar(context, "select CRYPT_GEN_RANDOM(1024)")).Should().HaveCount(1024);
         }
 
-        static void CheckPostgres(IDataContext context)
+        static void CheckPostgres(IDataSession context)
         {
             Scalar(context, "CREATE EXTENSION IF NOT EXISTS pgcrypto").Should().BeNull();
             Scalar(context, "select replace(encode(decode('AAEC/f7/', 'base64'), 'base64'), E'\\n', '')").Should().Be("AAEC/f7/");
@@ -168,7 +168,7 @@ public sealed class BuiltinCatalogExecutionTests : IDisposable
             Bytes(Scalar(context, "select gen_random_bytes(1024)")).Should().HaveCount(1024);
         }
 
-        static void CheckMySql(IDataContext context)
+        static void CheckMySql(IDataSession context)
         {
             Text(Scalar(context, "select REPLACE(REPLACE(TO_BASE64(0x000102FDFEFF), CHAR(13), ''), CHAR(10), '')")).Should().Be("AAEC/f7/");
             Bytes(Scalar(context, "select FROM_BASE64('AAEC/f7/')")).Should().Equal(0, 1, 2, 253, 254, 255);
@@ -180,7 +180,7 @@ public sealed class BuiltinCatalogExecutionTests : IDisposable
             Bytes(Scalar(context, "select RANDOM_BYTES(1024)")).Should().HaveCount(1024);
         }
 
-        static void CheckMariaDb(IDataContext context)
+        static void CheckMariaDb(IDataSession context)
         {
             Text(Scalar(context, "select REPLACE(REPLACE(TO_BASE64(0x000102FDFEFF), CHAR(13), ''), CHAR(10), '')")).Should().Be("AAEC/f7/");
             Bytes(Scalar(context, "select FROM_BASE64('AAEC/f7/')")).Should().Equal(0, 1, 2, 253, 254, 255);
@@ -190,7 +190,7 @@ public sealed class BuiltinCatalogExecutionTests : IDisposable
             Bytes(Scalar(context, "select RANDOM_BYTES(16)")).Should().HaveCount(16);
         }
 
-        static void CheckClickHouse(IDataContext context)
+        static void CheckClickHouse(IDataSession context)
         {
             Scalar(context, "select base64Encode(unhex('000102FDFEFF'))").Should().Be("AAEC/f7/");
             Scalar(context, "select hex(base64Decode('AAEC/f7/'))").Should().Be("000102FDFEFF");
@@ -225,7 +225,7 @@ public sealed class BuiltinCatalogExecutionTests : IDisposable
         rows[0].Data.Should().Equal(1, 2, 3, 4);
     }
 
-    private IDataContext OpenVerified(string provider)
+    private IDataSession OpenVerified(string provider)
     {
         switch (provider)
         {
@@ -252,11 +252,11 @@ public sealed class BuiltinCatalogExecutionTests : IDisposable
         return context;
     }
 
-    private static void Execute(IDataContext context, string sql)
+    private static void Execute(IDataSession context, string sql)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
@@ -288,7 +288,7 @@ public sealed class BuiltinCatalogExecutionTests : IDisposable
         ]
     };
 
-    private void SeedBinaryFixture(IDataContext context, string provider)
+    private void SeedBinaryFixture(IDataSession context, string provider)
     {
         foreach (var sql in BinaryFixtureDdl(provider))
             Execute(context, sql);

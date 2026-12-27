@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 namespace NextORM.Core;
 
 /// <summary>
-/// Host object that lets a global query filter read the current <see cref="IDataContext"/> through a
+/// Host object that lets a global query filter read the current <see cref="IDataSession"/> through a
 /// member access instead of a bare constant. The filter's context parameter is substituted with
 /// <see cref="Context"/>; because the host is reached through a member access, its identity is not part
 /// of the plan or expression-cache key, so two contexts share one cached plan while each execution
@@ -15,17 +15,17 @@ internal sealed class QueryFilterContext
 {
     /// <summary>Creates a host that serves filter reads from <paramref name="context"/>.</summary>
     /// <param name="context">The context whose per-query values the filter reads.</param>
-    public QueryFilterContext(IDataContext context) => Context = context;
+    public QueryFilterContext(IDataSession context) => Context = context;
 
     /// <summary>The context the filter reads its per-query values from.</summary>
-    public IDataContext Context { get; }
+    public IDataSession Context { get; }
 }
 
 /// <summary>
 /// Parameterizes the owner-getter/member subtree of a query filter imported from EF Core. Such a filter
 /// reads its live owning <c>DbContext</c> as
 /// <c>(TContext)&lt;owner-getter&gt;(QueryFilterContext.Context)</c>: the context access is swapped for
-/// an <see cref="IDataContext"/> parameter, an accessor taking the executing context is compiled once
+/// an <see cref="IDataSession"/> parameter, an accessor taking the executing context is compiled once
 /// and cached under a host-free key, and it is invoked with the live host context on every render. The
 /// EF owner instance and the value it produces therefore never enter a process-wide cache, the metadata
 /// or the plan key.
@@ -182,20 +182,20 @@ internal static class QueryFilterContextAccessor
         }
     }
 
-    private static Func<IDataContext, object> GetOrCompile(LambdaExpression accessor)
+    private static Func<IDataSession, object> GetOrCompile(LambdaExpression accessor)
     {
         // The key is the canonical host-free accessor lambda text: the lambda takes only the executing
-        // IDataContext and references no owner instance, so its structural text holds no live context.
+        // IDataSession and references no owner instance, so its structural text holds no live context.
         // Keying on the raw expression through ExpressionKey rooted the context (the key carried the
-        // query command's plan comparer, hence the live IDataContext) process-wide; the string key is
+        // query command's plan comparer, hence the live IDataSession) process-wide; the string key is
         // host-free and equality is by value, so structurally identical accessors from independent
         // contexts still share one compiled delegate; the entry (and key) is released on Clear().
         var key = accessor.ToString();
-        if (DataContextCache.QueryFilterContextAccessors.TryGetValue(key, out var cached))
+        if (DataSessionCache.QueryFilterContextAccessors.TryGetValue(key, out var cached))
             return cached;
 
-        var compiled = (Func<IDataContext, object>)accessor.Compile();
-        DataContextCache.QueryFilterContextAccessors[key] = compiled;
+        var compiled = (Func<IDataSession, object>)accessor.Compile();
+        DataSessionCache.QueryFilterContextAccessors[key] = compiled;
         return compiled;
     }
 
@@ -223,10 +223,10 @@ internal static class QueryFilterContextAccessor
             }
 
             contextAccess = finder._contextAccess;
-            var parameter = Expression.Parameter(typeof(IDataContext), "context");
+            var parameter = Expression.Parameter(typeof(IDataSession), "context");
             var body = new ContextAccessReplacer(parameter).Visit(node)
                 ?? throw new InvalidOperationException("Re-parameterizing the query-filter owner getter produced a null body.");
-            accessorLambda = Expression.Lambda<Func<IDataContext, object>>(Expression.Convert(body, typeof(object)), parameter);
+            accessorLambda = Expression.Lambda<Func<IDataSession, object>>(Expression.Convert(body, typeof(object)), parameter);
             return true;
         }
 
@@ -262,7 +262,7 @@ internal static class QueryFilterContextAccessor
         }
     }
 
-    // Swaps QueryFilterContext.Context for the accessor's IDataContext parameter, so the compiled
+    // Swaps QueryFilterContext.Context for the accessor's IDataSession parameter, so the compiled
     // accessor is independent of the host instance (and therefore of the executing context).
     private sealed class ContextAccessReplacer(ParameterExpression parameter) : ExpressionVisitor
     {
@@ -280,9 +280,9 @@ internal static class QueryFilterContextAccessor
 
 /// <summary>
 /// Owner-free, per-context record of the global query filters a bridge-bound context imported into the
-/// process-wide metadata. When the metadata is later dropped (by <see cref="DataContextCache.Clear"/>
+/// process-wide metadata. When the metadata is later dropped (by <see cref="DataSessionCache.Clear"/>
 /// or a sliding-expiration eviction), the expectation lets the engine refuse to run unfiltered instead
-/// of silently losing the filter. It lives outside <see cref="DataContextCache"/>, which is precisely
+/// of silently losing the filter. It lives outside <see cref="DataSessionCache"/>, which is precisely
 /// why Clear does not erase it.
 /// </summary>
 /// <remarks>
@@ -293,7 +293,7 @@ internal static class QueryFilterContextAccessor
 /// </remarks>
 internal static class QueryFilterExpectations
 {
-    private static readonly ConditionalWeakTable<IDataContext, ExpectedFilters> Registry = new();
+    private static readonly ConditionalWeakTable<IDataSession, ExpectedFilters> Registry = new();
     private static int _registeredExpectationCount;
 
     /// <summary>Number of successful expectation registrations, exposed for tests.</summary>
@@ -308,7 +308,7 @@ internal static class QueryFilterExpectations
     /// <param name="expectations">The imported entity types and their filter keys.</param>
     /// <param name="diagnostic">The bridge-supplied fail-closed message.</param>
     internal static void Register(
-        IDataContext context,
+        IDataSession context,
         IReadOnlyList<(Type EntityType, IReadOnlyList<string> Keys)> expectations,
         string diagnostic)
     {
@@ -326,7 +326,7 @@ internal static class QueryFilterExpectations
     /// <summary>Returns whether <paramref name="context"/> expects an imported filter for <paramref name="entityType"/>.</summary>
     /// <param name="context">The executing context, or <see langword="null"/>.</param>
     /// <param name="entityType">The entity type to test.</param>
-    internal static bool HasExpectation(IDataContext? context, Type entityType)
+    internal static bool HasExpectation(IDataSession? context, Type entityType)
         => context is not null
             && Registry.TryGetValue(context, out var entry)
             && entry.Has(entityType);
@@ -340,7 +340,7 @@ internal static class QueryFilterExpectations
     /// <param name="entityType">The entity type whose resolved filters were read.</param>
     /// <param name="filters">The filters of the resolved metadata.</param>
     /// <exception cref="InvalidOperationException">An expected imported filter is missing.</exception>
-    internal static void EnsureFiltersPresent(IDataContext? context, Type entityType, IReadOnlyList<IQueryFilterMetadata> filters)
+    internal static void EnsureFiltersPresent(IDataSession? context, Type entityType, IReadOnlyList<IQueryFilterMetadata> filters)
     {
         if (context is null
             || !Registry.TryGetValue(context, out var entry)
@@ -358,13 +358,13 @@ internal static class QueryFilterExpectations
     /// Verifies, for every entity type <paramref name="context"/> imported a filter for, that the
     /// process-wide metadata still carries all expected filter keys. This is the render-time fail-closed
     /// funnel: a previously prepared <see cref="QueryCommand"/> skips re-preparation after
-    /// <see cref="DataContextCache.Clear"/> or a sliding eviction, so the per-resolution checks in
+    /// <see cref="DataSessionCache.Clear"/> or a sliding eviction, so the per-resolution checks in
     /// <c>ResolveMetadata</c>/<c>GetFilters</c> never run; this check refuses to render the unfiltered
     /// statement instead. A context with no expectations (every non-bridge context) is untouched.
     /// </summary>
     /// <param name="context">The executing context, or <see langword="null"/> when unknown.</param>
     /// <exception cref="InvalidOperationException">An expected imported filter is missing from the metadata.</exception>
-    internal static void EnsureExpectedFiltersPresent(IDataContext? context)
+    internal static void EnsureExpectedFiltersPresent(IDataSession? context)
     {
         if (context is null || Volatile.Read(ref _registeredExpectationCount) == 0)
             return;
@@ -425,7 +425,7 @@ internal static class QueryFilterExpectations
             {
                 foreach (var (entityType, expected) in _byEntity)
                 {
-                    if (!DataContextCache.Metadata.TryGetValue(entityType, out var metadata)
+                    if (!DataSessionCache.Metadata.TryGetValue(entityType, out var metadata)
                         || !HasAll(metadata.Filters, expected.Keys))
                         throw new InvalidOperationException(expected.Diagnostic);
                 }

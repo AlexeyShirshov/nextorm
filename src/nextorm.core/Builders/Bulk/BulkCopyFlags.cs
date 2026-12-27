@@ -2,7 +2,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// The provider-specific bulk-copy flags requested for a write, passed to the native bulk hooks
-/// <see cref="DataContext.BulkInsertRows"/> and <see cref="DataContext.BulkInsertRowsAsync"/>. A set flag
+/// <see cref="DataSession.BulkInsertRows"/> and <see cref="DataSession.BulkInsertRowsAsync"/>. A set flag
 /// is a request; an unset flag means "not requested", so an explicitly supplied <c>false</c> on
 /// <see cref="BulkInsertOptions"/> never appears here (absence is the off state). Only the SQL Server
 /// native <c>SqlBulkCopy</c> path can express <c>TableLock</c> and <c>FireTriggers</c>;

@@ -49,8 +49,8 @@ public class PgInlinePostgresExecutorTests
     private const string PlannerPlaceholderConnectionString =
         "Host=localhost;Port=5432;Database=nextorm;Username=nextorm;Password=nextorm";
 
-    private static IDataContext CreatePlannerContext()
-        => new PostgresDataContext(PlannerPlaceholderConnectionString, new DataContextBuilder());
+    private static IDataSession CreatePlannerContext()
+        => new PostgresDataSession(PlannerPlaceholderConnectionString, new DataSessionBuilder());
 
     [Fact]
     public void ToList_ParameterizedEntityQuery_ShouldReturnTypedRowDeterminedByTheParameter()
@@ -114,7 +114,7 @@ public class PgInlinePostgresExecutorTests
     public void ToList_WithNonPostgresContext_ShouldRefuseByName()
     {
         var harness = PgInlineHarness.Shared;
-        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        using var sqlite = new SqliteDataSession("Data Source=:memory:;Pooling=False", new DataSessionBuilder());
         var query = sqlite.From<PgInlineItem>().Where(x => x.Id == 42);
 
         var act = () => harness.Executor.ToList<PgInlineItem>(sqlite, query);
@@ -238,7 +238,7 @@ public class PgInlinePostgresExecutorTests
     public void ExecuteInsertReturning_WithNonPostgresContext_ShouldRefuseByName()
     {
         var harness = PgInlineHarness.Shared;
-        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        using var sqlite = new SqliteDataSession("Data Source=:memory:;Pooling=False", new DataSessionBuilder());
         var insert = sqlite.CreateInsertBuilder<PgInlineItem>()
             .Values(new PgInlineItem { Id = 49, Name = "theta", Price = 5m, Active = true })
             .Returning(x => x.Name);
@@ -444,7 +444,7 @@ public class PgInlinePostgresExecutorTests
     public void ExecuteUpdateReturning_WithNonPostgresContext_ShouldRefuseByName()
     {
         var harness = PgInlineHarness.Shared;
-        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        using var sqlite = new SqliteDataSession("Data Source=:memory:;Pooling=False", new DataSessionBuilder());
         var update = sqlite.CreateUpdateBuilder<PgInlineItem>()
             .Set(x => x.Name, "should-not-write")
             .Where(x => x.Id == 69)
@@ -637,7 +637,7 @@ public class PgInlinePostgresExecutorTests
     public void ExecuteDeleteReturning_WithNonPostgresContext_ShouldRefuseByName()
     {
         var harness = PgInlineHarness.Shared;
-        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        using var sqlite = new SqliteDataSession("Data Source=:memory:;Pooling=False", new DataSessionBuilder());
         var delete = sqlite.CreateDeleteBuilder<PgInlineItem>()
             .Where(x => x.Id == 79)
             .Returning(x => x.Name);
@@ -652,7 +652,7 @@ public class PgInlinePostgresExecutorTests
     public void SqlOnlyContext_PrepareSqlQuery_ShouldFormPostgresSelectAndExecutorShouldRunItLive()
     {
         var harness = PgInlineHarness.Shared;
-        using var ctx = new PostgresSqlDataContext(new DataContextBuilder());
+        using var ctx = new PostgresSqlDataSession(new DataSessionBuilder());
 
         var id = 42;
         var name = "alpha";
@@ -678,7 +678,7 @@ public class PgInlinePostgresExecutorTests
     [Fact]
     public void SqlOnlyContext_ExecuteQuery_ShouldRefuseByNameBeforeAnyConnection()
     {
-        using var ctx = new PostgresSqlDataContext(new DataContextBuilder());
+        using var ctx = new PostgresSqlDataSession(new DataSessionBuilder());
         var query = ctx.From<PgInlineItem>().Where(x => x.Id == 42);
 
         var act = () => query.ToList();
@@ -2743,7 +2743,7 @@ public class PgInlinePostgresExecutorTests
     public async Task TxAsyncInsert_WithNonPostgresContext_ShouldRefuseByName()
     {
         var harness = PgInlineHarness.Shared;
-        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        using var sqlite = new SqliteDataSession("Data Source=:memory:;Pooling=False", new DataSessionBuilder());
 
         using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
         {
@@ -3055,7 +3055,7 @@ public class PgInlinePostgresExecutorTests
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
-        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        using var sqlite = new SqliteDataSession("Data Source=:memory:;Pooling=False", new DataSessionBuilder());
 
         using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
         {
@@ -3407,7 +3407,7 @@ public class PgInlinePostgresExecutorTests
         var ctx = CreatePlannerContext();
         harness.Executor.Execute(
             "insert into pginline_items (id, name, price, active) values (231, 'async-before-231', 18.1, true)");
-        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        using var sqlite = new SqliteDataSession("Data Source=:memory:;Pooling=False", new DataSessionBuilder());
 
         using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
         {
@@ -3954,7 +3954,7 @@ public class PgInlinePostgresExecutorTests
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
-        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        using var sqlite = new SqliteDataSession("Data Source=:memory:;Pooling=False", new DataSessionBuilder());
         harness.Executor.Execute(
             "insert into pginline_items (id, name, price, active) values (212, 'async-before-212', 21.2, true)");
 

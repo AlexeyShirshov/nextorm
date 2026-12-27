@@ -18,11 +18,11 @@ namespace NextORM.Sqlite.Tests;
 [Collection("Query plan cache")]
 public class T251CompositeProviderSqlTests
 {
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
-    private static string SqlOf(IDataContext ctx, QueryCommand cmd)
-        => ((DbPreparedQueryCommand<object?>)((DataContext)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
+    private static string SqlOf(IDataSession ctx, QueryCommand cmd)
+        => ((DbPreparedQueryCommand<object?>)((DataSession)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     private static string Canon(string sql)
     {
@@ -36,13 +36,13 @@ public class T251CompositeProviderSqlTests
         return Regex.Replace(s, @"\s+", " ").Trim().ToLowerInvariant();
     }
 
-    private static IDataContext CreateContext() => SqliteTestContext.Create();
+    private static IDataSession CreateContext() => SqliteTestContext.Create();
 
     private static void RegisterGraph()
     {
         var blog = new EntityMetadataBuilder<T251Blog>();
         blog.HasMany(b => b.Posts, p => new { p.TenantId, p.BlogId });
-        DataContextCache.Metadata[typeof(T251Blog)] = blog.Build();
+        DataSessionCache.Metadata[typeof(T251Blog)] = blog.Build();
 
         var post = new EntityMetadataBuilder<T251Post>();
         post.HasOne(p => p.Blog, p => new { p.TenantId, p.BlogId }, b => new { b.TenantId, b.Id })
@@ -53,60 +53,60 @@ public class T251CompositeProviderSqlTests
                 l => new { l.TenantId, l.PostId },
                 t => new { t.TenantId, t.Id },
                 l => new { l.TenantId, l.TagId });
-        DataContextCache.Metadata[typeof(T251Post)] = post.Build();
+        DataSessionCache.Metadata[typeof(T251Post)] = post.Build();
 
         var comment = new EntityMetadataBuilder<T251Comment>();
         comment.HasOne(c => c.Post, c => new { c.TenantId, c.PostId }, p => new { p.TenantId, p.Id });
-        DataContextCache.Metadata[typeof(T251Comment)] = comment.Build();
+        DataSessionCache.Metadata[typeof(T251Comment)] = comment.Build();
 
-        DataContextCache.Metadata[typeof(T251Tag)] = new EntityMetadataBuilder<T251Tag>().Build();
-        DataContextCache.Metadata[typeof(T251TagLink)] = new EntityMetadataBuilder<T251TagLink>().Build();
+        DataSessionCache.Metadata[typeof(T251Tag)] = new EntityMetadataBuilder<T251Tag>().Build();
+        DataSessionCache.Metadata[typeof(T251TagLink)] = new EntityMetadataBuilder<T251TagLink>().Build();
     }
 
     private static void RegisterOneToOne()
     {
         var parent = new EntityMetadataBuilder<T251ProfileParent>();
         parent.HasOneToOne(p => p.Profile, p => new { p.TenantId, p.Id }, c => new { c.TenantId, c.ParentId });
-        DataContextCache.Metadata[typeof(T251ProfileParent)] = parent.Build();
-        DataContextCache.Metadata[typeof(T251Profile)] = new EntityMetadataBuilder<T251Profile>().Build();
+        DataSessionCache.Metadata[typeof(T251ProfileParent)] = parent.Build();
+        DataSessionCache.Metadata[typeof(T251Profile)] = new EntityMetadataBuilder<T251Profile>().Build();
     }
 
     private static void RegisterExplicitPrincipal()
     {
         var owner = new EntityMetadataBuilder<T251Owner>();
         owner.HasMany(o => o.Items, i => new { i.TenantId, i.OwnerCode }, o => new { o.TenantId, o.Code });
-        DataContextCache.Metadata[typeof(T251Owner)] = owner.Build();
+        DataSessionCache.Metadata[typeof(T251Owner)] = owner.Build();
 
         var item = new EntityMetadataBuilder<T251Item>();
         item.HasOne(i => i.Owner, i => new { i.TenantId, i.OwnerCode }, o => new { o.TenantId, o.Code });
-        DataContextCache.Metadata[typeof(T251Item)] = item.Build();
+        DataSessionCache.Metadata[typeof(T251Item)] = item.Build();
     }
 
     private static void RegisterNullableFirst()
     {
         var parent = new EntityMetadataBuilder<T251NullableFirstParent>();
         parent.HasMany(p => p.Children, c => new { c.TenantId, c.ParentId }, p => new { p.TenantId, p.Id });
-        DataContextCache.Metadata[typeof(T251NullableFirstParent)] = parent.Build();
-        DataContextCache.Metadata[typeof(T251NullableFirstChild)] = new EntityMetadataBuilder<T251NullableFirstChild>().Build();
+        DataSessionCache.Metadata[typeof(T251NullableFirstParent)] = parent.Build();
+        DataSessionCache.Metadata[typeof(T251NullableFirstChild)] = new EntityMetadataBuilder<T251NullableFirstChild>().Build();
     }
 
     private static void RegisterNullableLast()
     {
         var parent = new EntityMetadataBuilder<T251NullableLastParent>();
         parent.HasMany(p => p.Children, c => new { c.TenantId, c.ParentId }, p => new { p.TenantId, p.Id });
-        DataContextCache.Metadata[typeof(T251NullableLastParent)] = parent.Build();
-        DataContextCache.Metadata[typeof(T251NullableLastChild)] = new EntityMetadataBuilder<T251NullableLastChild>().Build();
+        DataSessionCache.Metadata[typeof(T251NullableLastParent)] = parent.Build();
+        DataSessionCache.Metadata[typeof(T251NullableLastChild)] = new EntityMetadataBuilder<T251NullableLastChild>().Build();
     }
 
     private static void RegisterReversed()
     {
         var parent = new EntityMetadataBuilder<T251ReversedParent>();
         parent.HasMany(p => p.Children, c => new { c.ParentId, c.TenantId }, p => new { p.Id, p.TenantId });
-        DataContextCache.Metadata[typeof(T251ReversedParent)] = parent.Build();
+        DataSessionCache.Metadata[typeof(T251ReversedParent)] = parent.Build();
 
         var child = new EntityMetadataBuilder<T251ReversedChild>();
         child.HasOne(c => c.Parent, c => new { c.ParentId, c.TenantId }, p => new { p.Id, p.TenantId });
-        DataContextCache.Metadata[typeof(T251ReversedChild)] = child.Build();
+        DataSessionCache.Metadata[typeof(T251ReversedChild)] = child.Build();
     }
 
     [Fact]

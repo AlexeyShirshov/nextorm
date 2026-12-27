@@ -350,7 +350,7 @@ public class JoinReturningIdentitySqlGenerationTests
 
     // --- helpers ---
 
-    private static string UpdateSql(IDataContext ctx, int arity, bool identityLambda = false) => arity switch
+    private static string UpdateSql(IDataSession ctx, int arity, bool identityLambda = false) => arity switch
     {
         2 => BuildUpdate2(ctx, identityLambda).ToSql(),
         3 => BuildUpdate3(ctx, identityLambda).ToSql(),
@@ -358,7 +358,7 @@ public class JoinReturningIdentitySqlGenerationTests
         _ => throw new ArgumentOutOfRangeException(nameof(arity)),
     };
 
-    private static string DeleteSql(IDataContext ctx, int arity, bool identityLambda = false) => arity switch
+    private static string DeleteSql(IDataSession ctx, int arity, bool identityLambda = false) => arity switch
     {
         2 => BuildDelete2(ctx, identityLambda).ToSql(),
         3 => BuildDelete3(ctx, identityLambda).ToSql(),
@@ -366,40 +366,40 @@ public class JoinReturningIdentitySqlGenerationTests
         _ => throw new ArgumentOutOfRangeException(nameof(arity)),
     };
 
-    private static UpdateJoinReturningBuilder<Projection<IMergeEntity, IMergeEntity>, Projection<IMergeEntity, IMergeEntity>> BuildUpdate2(IDataContext ctx, bool lambda)
+    private static UpdateJoinReturningBuilder<Projection<IMergeEntity, IMergeEntity>, Projection<IMergeEntity, IMergeEntity>> BuildUpdate2(IDataSession ctx, bool lambda)
     {
         var update = Join2(ctx).CreateUpdateJoinBuilder().Set(p => p.Item1.Name, "x");
         return lambda ? update.Returning(p => p) : update.Returning();
     }
 
-    private static UpdateJoinReturningBuilder<Projection<IMergeEntity, IMergeEntity, IMergeEntity>, Projection<IMergeEntity, IMergeEntity, IMergeEntity>> BuildUpdate3(IDataContext ctx, bool lambda)
+    private static UpdateJoinReturningBuilder<Projection<IMergeEntity, IMergeEntity, IMergeEntity>, Projection<IMergeEntity, IMergeEntity, IMergeEntity>> BuildUpdate3(IDataSession ctx, bool lambda)
     {
         var update = Join3(ctx).CreateUpdateJoinBuilder().Set(p => p.Item1.Name, "x");
         return lambda ? update.Returning(p => p) : update.Returning();
     }
 
-    private static UpdateJoinReturningBuilder<Projection<IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity>, Projection<IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity>> BuildUpdate8(IDataContext ctx, bool lambda)
+    private static UpdateJoinReturningBuilder<Projection<IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity>, Projection<IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity>> BuildUpdate8(IDataSession ctx, bool lambda)
     {
         var update = Join8(ctx).CreateUpdateJoinBuilder().Set(p => p.Item1.Name, "x");
         return lambda ? update.Returning(p => p) : update.Returning();
     }
 
-    private static DeleteJoinReturningBuilder<Projection<IMergeEntity, IMergeEntity>, Projection<IMergeEntity, IMergeEntity>> BuildDelete2(IDataContext ctx, bool lambda)
+    private static DeleteJoinReturningBuilder<Projection<IMergeEntity, IMergeEntity>, Projection<IMergeEntity, IMergeEntity>> BuildDelete2(IDataSession ctx, bool lambda)
         => lambda ? Join2(ctx).CreateDeleteJoinBuilder().Returning(p => p) : Join2(ctx).CreateDeleteJoinBuilder().Returning();
 
-    private static DeleteJoinReturningBuilder<Projection<IMergeEntity, IMergeEntity, IMergeEntity>, Projection<IMergeEntity, IMergeEntity, IMergeEntity>> BuildDelete3(IDataContext ctx, bool lambda)
+    private static DeleteJoinReturningBuilder<Projection<IMergeEntity, IMergeEntity, IMergeEntity>, Projection<IMergeEntity, IMergeEntity, IMergeEntity>> BuildDelete3(IDataSession ctx, bool lambda)
         => lambda ? Join3(ctx).CreateDeleteJoinBuilder().Returning(p => p) : Join3(ctx).CreateDeleteJoinBuilder().Returning();
 
-    private static DeleteJoinReturningBuilder<Projection<IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity>, Projection<IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity>> BuildDelete8(IDataContext ctx, bool lambda)
+    private static DeleteJoinReturningBuilder<Projection<IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity>, Projection<IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity>> BuildDelete8(IDataSession ctx, bool lambda)
         => lambda ? Join8(ctx).CreateDeleteJoinBuilder().Returning(p => p) : Join8(ctx).CreateDeleteJoinBuilder().Returning();
 
-    private static JoinedEntityBuilder<IMergeEntity, IMergeEntity> Join2(IDataContext ctx)
+    private static JoinedEntityBuilder<IMergeEntity, IMergeEntity> Join2(IDataSession ctx)
         => ctx.From<IMergeEntity>().Join(ctx.From<IMergeEntity>(), (a, b) => a.Id == b.Id);
 
-    private static JoinedEntityBuilder<IMergeEntity, IMergeEntity, IMergeEntity> Join3(IDataContext ctx)
+    private static JoinedEntityBuilder<IMergeEntity, IMergeEntity, IMergeEntity> Join3(IDataSession ctx)
         => Join2(ctx).Join(ctx.From<IMergeEntity>(), (a, b) => a.Item1.Id == b.Id);
 
-    private static JoinedEntityBuilder<IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity> Join8(IDataContext ctx)
+    private static JoinedEntityBuilder<IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity, IMergeEntity> Join8(IDataSession ctx)
         => Join3(ctx)
             .Join(ctx.From<IMergeEntity>(), (a, b) => a.Item1.Id == b.Id)
             .Join(ctx.From<IMergeEntity>(), (a, b) => a.Item1.Id == b.Id)
@@ -407,7 +407,7 @@ public class JoinReturningIdentitySqlGenerationTests
             .Join(ctx.From<IMergeEntity>(), (a, b) => a.Item1.Id == b.Id)
             .Join(ctx.From<IMergeEntity>(), (a, b) => a.Item1.Id == b.Id);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText.Replace("\r\n", "\n");
 
     [SqlTable("identity_derived_entity")]

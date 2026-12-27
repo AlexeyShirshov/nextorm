@@ -38,11 +38,11 @@ public sealed class T348U1Row : IT348U1Row
 
 /// <summary>A context declared for SQL Server 2025 (major 17).</summary>
 internal sealed class T348V17LiveContext(string connectionString)
-    : SqlServerDataContext(new Version(17, 0), connectionString);
+    : SqlServerDataSession(new Version(17, 0), connectionString);
 
 /// <summary>A context declared for SQL Server 2022 (major 16).</summary>
 internal sealed class T348V16LiveContext(string connectionString)
-    : SqlServerDataContext(new Version(16, 0), connectionString);
+    : SqlServerDataSession(new Version(16, 0), connectionString);
 
 /// <summary>
 /// T348 (#282) U1 live evidence on the real 2025 engine: the four exemplars execute with their values,
@@ -1094,17 +1094,17 @@ public sealed class T348SqlServer2025FunctionsTests : IDisposable
         Report($"T348LIVE-2025 declared16 refusals=10 executions_before_control=0 left_shift=4 executions_total={counter.Executions} outcome=ok");
     }
 
-    private static void ShouldRefuse<T>(IDataContext ctx, QueryCommand<T> command, string message)
+    private static void ShouldRefuse<T>(IDataSession ctx, QueryCommand<T> command, string message)
     {
-        var act = () => ((DataContext)ctx).GetPreparedQueryCommand(
+        var act = () => ((DataSession)ctx).GetPreparedQueryCommand(
             command, createEnumerator: false, storeInCache: false, CancellationToken.None);
 
         act.Should().Throw<NotSupportedException>().WithMessage(message);
     }
 
-    private static void ShouldGroupingRefuse<T>(IDataContext ctx, QueryCommand<T> command, string message)
+    private static void ShouldGroupingRefuse<T>(IDataSession ctx, QueryCommand<T> command, string message)
     {
-        var act = () => ((DataContext)ctx).GetPreparedQueryCommand(
+        var act = () => ((DataSession)ctx).GetPreparedQueryCommand(
             command, createEnumerator: false, storeInCache: false, CancellationToken.None);
 
         act.Should().Throw<BuildSqlCommandException>().WithMessage(message);

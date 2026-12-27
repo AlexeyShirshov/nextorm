@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Dapper;
 using LinqToDB;
-using IDataContext = NextORM.Core.IDataContext;
+using IDataSession = NextORM.Core.IDataSession;
 using Microsoft.Extensions.Logging;
 using BenchmarkDotNet.Jobs;
 using NextORM.Core;
@@ -17,17 +17,17 @@ namespace NextORM.Benchmark;
 public class SqliteBenchmarkAny
 {
     const int Iterations = 100;
-    private IDataContext _db = null!;
+    private IDataSession _db = null!;
     private TestDataRepository _ctx = null!;
     private IPreparedBufferedQueryCommand<bool> _cmd = null!;
     // private QueryCommand<bool> _cmdFilter;
     // private QueryCommand<bool> _cmdFilterParam;
-    private EFDataContext _efCtx = null!;
+    private EFDataSession _efCtx = null!;
     private SqliteConnection _conn = null!;
-    private Func<EFDataContext, int, Task<bool>> _efCompiled = null!;
+    private Func<EFDataSession, int, Task<bool>> _efCompiled = null!;
     private Linq2DbDataRepository _linq2Db;
-    // private readonly Func<EFDataContext, Task<bool>> _efCompiledFilter = EF.CompileAsyncQuery((EFDataContext ctx) => ctx.SimpleEntities.Where(it => it.Id > 5).Any());
-    // private readonly Func<EFDataContext, int, Task<bool>> _efCompiledFilterParam = EF.CompileAsyncQuery((EFDataContext ctx, int id) => ctx.SimpleEntities.Where(it => it.Id > id).Any());
+    // private readonly Func<EFDataSession, Task<bool>> _efCompiledFilter = EF.CompileAsyncQuery((EFDataSession ctx) => ctx.SimpleEntities.Where(it => it.Id > 5).Any());
+    // private readonly Func<EFDataSession, int, Task<bool>> _efCompiledFilterParam = EF.CompileAsyncQuery((EFDataSession ctx, int id) => ctx.SimpleEntities.Where(it => it.Id > id).Any());
     //private ILoggerFactory? _logFactory;
     public SqliteBenchmarkAny() : this(false) { }
     public SqliteBenchmarkAny(bool withLogging = false)
@@ -43,7 +43,7 @@ public class SqliteBenchmarkAny
 
     private void SetupNext(bool withLogging)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(GetDatabasePath());
         if (withLogging)
         {
@@ -51,7 +51,7 @@ public class SqliteBenchmarkAny
             builder.UseLoggerFactory(logFactory);
             builder.LogSensitiveData(true);
         }
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
 
         _cmd = _ctx.SimpleEntity.Where(e => e.Id == SqlFunctions.Parameter<int>(0)).AnyCommand().PrepareBuffered();
@@ -73,7 +73,7 @@ public class SqliteBenchmarkAny
 
     private void SetupEF(bool withLogging)
     {
-        var efBuilder = new DbContextOptionsBuilder<EFDataContext>();
+        var efBuilder = new DbContextOptionsBuilder<EFDataSession>();
         efBuilder.UseSqlite(@$"Filename={GetDatabasePath()}");
         efBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
         if (withLogging)
@@ -83,9 +83,9 @@ public class SqliteBenchmarkAny
             efBuilder.EnableSensitiveDataLogging(true);
         }
 
-        _efCtx = new EFDataContext(efBuilder.Options);
+        _efCtx = new EFDataSession(efBuilder.Options);
 
-        _efCompiled = EF.CompileAsyncQuery((EFDataContext ctx, int i) => ctx.SimpleEntities.Any(e => e.Id == i));
+        _efCompiled = EF.CompileAsyncQuery((EFDataSession ctx, int i) => ctx.SimpleEntities.Any(e => e.Id == i));
     }
     // [GlobalSetup(Targets = new[] { nameof(NextormCached) })]
     // public void PrepareNext()
@@ -104,7 +104,7 @@ public class SqliteBenchmarkAny
     // public void CompileEFQueries()
     // {
     //     SetupEF(false);
-    //     _efCompiled = EF.CompileAsyncQuery((EFDataContext ctx) => ctx.SimpleEntities.Any());
+    //     _efCompiled = EF.CompileAsyncQuery((EFDataSession ctx) => ctx.SimpleEntities.Any());
     // }
     // [GlobalSetup(Targets = new[] { nameof(EFCore) })]
     // public void PrepareEFCore()

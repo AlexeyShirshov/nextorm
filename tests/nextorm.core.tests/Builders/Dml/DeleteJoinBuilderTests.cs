@@ -12,7 +12,7 @@ public class DeleteJoinBuilderTests
     [Fact]
     public void InMemory_DeleteJoin_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -24,7 +24,7 @@ public class DeleteJoinBuilderTests
     [Fact]
     public async Task InMemory_DeleteJoinAsync_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -36,7 +36,7 @@ public class DeleteJoinBuilderTests
     [Fact]
     public void OuterJoin_Delete_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .LeftJoin(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -48,7 +48,7 @@ public class DeleteJoinBuilderTests
     [Fact]
     public void FourTableJoin_Delete_ShouldReachTheGate()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -62,7 +62,7 @@ public class DeleteJoinBuilderTests
     [Fact]
     public void FiveTableJoin_Delete_ShouldReachTheGate()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -77,7 +77,7 @@ public class DeleteJoinBuilderTests
     [Fact]
     public void SixTableJoin_Delete_ShouldReachTheGate()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -93,7 +93,7 @@ public class DeleteJoinBuilderTests
     [Fact]
     public void SevenTableJoin_ToSql_ShouldReachTheGate()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -110,7 +110,7 @@ public class DeleteJoinBuilderTests
     [Fact]
     public void EightTableJoin_ToSql_ShouldReachTheGate()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)

@@ -5,5 +5,5 @@ namespace NextORM.MySql.Tests.QueryComponents;
 
 public sealed class ExtremeRowExSqlGenerationTests : ExtremeRowExSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => MySqlTestContext.Create();
+    protected override IDataSession CreateContext() => MySqlTestContext.Create();
 }

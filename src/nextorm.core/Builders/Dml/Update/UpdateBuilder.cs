@@ -5,7 +5,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Fluent builder for an <c>UPDATE</c> statement, started with
-/// <see cref="DataContextExtensions.CreateUpdateBuilder{TEntity}(IDataContext, Action{EntityMetadataBuilder{TEntity}}?)"/>.
+/// <see cref="DataSessionExtensions.CreateUpdateBuilder{TEntity}(IDataSession, Action{EntityMetadataBuilder{TEntity}}?)"/>.
 /// The columns to write are supplied with <see cref="Set{TValue}(Expression{Func{TEntity, TValue}}, TValue)"/>,
 /// <see cref="Set{TValue}(Expression{Func{TEntity, TValue}}, Expression{Func{TEntity, TValue}})"/> or
 /// <see cref="Set(TEntity)"/>; the rows to change are selected with <see cref="Where"/>. Omitting
@@ -19,7 +19,7 @@ namespace NextORM.Core;
 /// <typeparam name="TEntity">The mapped entity type whose rows are updated.</typeparam>
 public sealed class UpdateBuilder<TEntity>
 {
-    private readonly IDataContext _dataContext;
+    private readonly IDataSession _dataSession;
     private readonly IEntityMetadata _metadata;
     private readonly IEntityMetadata _targetMetadata;
     private readonly MappingVariant _mappingVariant;
@@ -28,16 +28,16 @@ public sealed class UpdateBuilder<TEntity>
     private EntityBuilder<TEntity>? _filter;
     private QueryFilterScope _filterScope = QueryFilterScope.None;
 
-    internal UpdateBuilder(IDataContext dataContext, IEntityMetadata metadata, MappingVariant mappingVariant = default, IEntityMetadata? targetMetadata = null)
+    internal UpdateBuilder(IDataSession dataSession, IEntityMetadata metadata, MappingVariant mappingVariant = default, IEntityMetadata? targetMetadata = null)
     {
-        _dataContext = dataContext;
+        _dataSession = dataSession;
         _metadata = metadata;
         _mappingVariant = mappingVariant;
         _targetMetadata = targetMetadata ?? metadata;
     }
 
     /// <summary>The context the update executes on.</summary>
-    internal IDataContext DataContext => _dataContext;
+    internal IDataSession DataSession => _dataSession;
 
     /// <summary>Whether the caller supplied an explicit <c>Where(...)</c> predicate; used by out-of-ADO.NET executors (for example PgInline) that refuse an unbounded update in their slice.</summary>
     internal bool HasExplicitPredicate => _filter is not null;
@@ -84,7 +84,7 @@ public sealed class UpdateBuilder<TEntity>
     /// Writes every mapped, writable column of <paramref name="entity"/>. Key, identity and computed
     /// columns are excluded automatically. Combine with <see cref="Where"/> to select the row(s); this
     /// form does not build the filter from the entity's key (use
-    /// <see cref="DataContextExtensions.Update{TEntity}(IDataContext, TEntity)"/> for that).
+    /// <see cref="DataSessionExtensions.Update{TEntity}(IDataSession, TEntity)"/> for that).
     /// </summary>
     /// <param name="entity">The entity whose column values are written.</param>
     /// <returns>This builder, for chaining.</returns>
@@ -125,7 +125,7 @@ public sealed class UpdateBuilder<TEntity>
     {
         ArgumentNullException.ThrowIfNull(predicate);
 
-        _filter = (_filter ?? _dataContext.From<TEntity>()).Where(predicate);
+        _filter = (_filter ?? _dataSession.From<TEntity>()).Where(predicate);
         return this;
     }
 
@@ -233,10 +233,10 @@ public sealed class UpdateBuilder<TEntity>
     /// <exception cref="NotSupportedException">The context is not database-backed (for example the in-memory provider), or the provider cannot express <c>UPDATE</c>.</exception>
     public string ToSql()
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Render(BuildCommand());
 
-        throw new NotSupportedException($"{_dataContext.GetType().Name} cannot render SQL: it is not a database-backed context.");
+        throw new NotSupportedException($"{_dataSession.GetType().Name} cannot render SQL: it is not a database-backed context.");
     }
 
     /// <summary>
@@ -254,7 +254,7 @@ public sealed class UpdateBuilder<TEntity>
     /// <exception cref="InvalidOperationException">The context has no shard router or no shard is configured.</exception>
     public ShardUpdateBuilder<TEntity> AcrossBuckets(int? parallelism = null)
     {
-        var router = ShardQueryExecution.RequireShardRouter(_dataContext);
+        var router = ShardQueryExecution.RequireShardRouter(_dataSession);
         var (buckets, owners) = ShardQueryExecution.ResolveAllBuckets(router);
         return new ShardUpdateBuilder<TEntity>(this, buckets, owners, parallelism);
     }
@@ -291,10 +291,10 @@ public sealed class UpdateBuilder<TEntity>
     // copies executing in parallel never share mutable builder state.
     internal UpdateBuilder<TEntity> ForBucket(MappingVariant variant)
     {
-        var targetMetadata = variant != MappingVariant.Default && _dataContext is DataContext scopedDataContext
-            ? scopedDataContext.EntityMetadataProvider.GetMetadata(typeof(TEntity), variant)
+        var targetMetadata = variant != MappingVariant.Default && _dataSession is DataSession scopedDataSession
+            ? scopedDataSession.EntityMetadataProvider.GetMetadata(typeof(TEntity), variant)
             : _metadata;
-        var clone = new UpdateBuilder<TEntity>(_dataContext, _metadata, variant, targetMetadata);
+        var clone = new UpdateBuilder<TEntity>(_dataSession, _metadata, variant, targetMetadata);
         clone._assignments.AddRange(_assignments);
         clone._dynamicColumns = _dynamicColumns;
         clone._filter = _filter;
@@ -398,7 +398,7 @@ public sealed class UpdateBuilder<TEntity>
     // key form (where only the injected target filter remains) honor IgnoreFilters.
     private EntityBuilder<TEntity> FilterSource()
     {
-        var source = _filter ?? _dataContext.From<TEntity>();
+        var source = _filter ?? _dataSession.From<TEntity>();
         if (_mappingVariant != MappingVariant.Default)
             source = source.CopyWithMappingVariant(_mappingVariant);
 
@@ -477,7 +477,7 @@ public sealed class UpdateBuilder<TEntity>
 
     private int Execute(UpdateCommand command)
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Execute(command);
 
         throw Unsupported();
@@ -485,7 +485,7 @@ public sealed class UpdateBuilder<TEntity>
 
     private Task<int> ExecuteAsync(UpdateCommand command, CancellationToken cancellationToken)
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Execute(command, cancellationToken);
 
         throw Unsupported();
@@ -493,7 +493,7 @@ public sealed class UpdateBuilder<TEntity>
 
     private IMutationExecutor RequireExecutor()
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor;
 
         throw Unsupported();
@@ -501,5 +501,5 @@ public sealed class UpdateBuilder<TEntity>
 
     private NotSupportedException Unsupported()
         => new(
-            $"{_dataContext.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL or MariaDB).");
+            $"{_dataSession.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL or MariaDB).");
 }

@@ -345,7 +345,7 @@ public sealed class TestFactory : IMigrationDesignTimeFactory
     public static bool Idempotent { get; set; }
 
     public MigrationDesignTime CreateMigrationDesignTime() => new(
-        new DataContextBuilder(),
+        new DataSessionBuilder(),
         Models,
         new MigrationToolSettings(Provider, MigrationDirectory, SnapshotDirectory, RemoveObjects) { Idempotent = Idempotent });
 }
@@ -412,16 +412,16 @@ public sealed class MigrationDesignTimeValidationTests
     {
         FluentActions.Invoking(() => new MigrationDesignTime(null!, [typeof(Inventory)], ValidSettings))
             .Should().Throw<ArgumentNullException>().WithParameterName("options");
-        FluentActions.Invoking(() => new MigrationDesignTime(new DataContextBuilder(), null!, ValidSettings))
+        FluentActions.Invoking(() => new MigrationDesignTime(new DataSessionBuilder(), null!, ValidSettings))
             .Should().Throw<ArgumentNullException>().WithParameterName("models");
-        FluentActions.Invoking(() => new MigrationDesignTime(new DataContextBuilder(), [typeof(Inventory)], null!))
+        FluentActions.Invoking(() => new MigrationDesignTime(new DataSessionBuilder(), [typeof(Inventory)], null!))
             .Should().Throw<ArgumentNullException>().WithParameterName("settings");
     }
 
     [Fact]
     public void Empty_model_list_is_rejected()
     {
-        FluentActions.Invoking(() => new MigrationDesignTime(new DataContextBuilder(), [], ValidSettings))
+        FluentActions.Invoking(() => new MigrationDesignTime(new DataSessionBuilder(), [], ValidSettings))
             .Should().Throw<ArgumentException>().WithParameterName("models");
     }
 

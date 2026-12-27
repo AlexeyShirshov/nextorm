@@ -11,7 +11,7 @@ public sealed class PostgresCapturedPercentileTests
     public void Percentile_ShouldBindAndValidateEveryCapturedFraction(bool useQueryCache)
     {
         Assert.SkipUnless(PostgresContainer.IsAvailable, PostgresContainer.Failure ?? "PostgreSQL is not available.");
-        using var context = PostgresTestProvider.Instance.CreateContext(new DataContextBuilder().UseQueryCache(useQueryCache));
+        using var context = PostgresTestProvider.Instance.CreateContext(new DataSessionBuilder().UseQueryCache(useQueryCache));
         var source = context.FromSql("""
             select amount from (values (10::double precision), (20::double precision), (30::double precision)) as sample(amount)
             """);

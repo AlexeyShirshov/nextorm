@@ -16,10 +16,10 @@ internal static class T326JsonTestSupport
 }
 
 /// <summary>A context type that can be constructed unversioned or with a version (mixed-use guard).</summary>
-internal sealed class T326MixedVersionContext : SqlServerDataContext
+internal sealed class T326MixedVersionContext : SqlServerDataSession
 {
     public T326MixedVersionContext()
-        : base(T326JsonTestSupport.PlaceholderConnectionString, new DataContextBuilder())
+        : base(T326JsonTestSupport.PlaceholderConnectionString, new DataSessionBuilder())
     {
     }
 
@@ -30,7 +30,7 @@ internal sealed class T326MixedVersionContext : SqlServerDataContext
 }
 
 /// <summary>A context type used with two different declared versions (two-versions guard).</summary>
-internal sealed class T326TwoVersionContext : SqlServerDataContext
+internal sealed class T326TwoVersionContext : SqlServerDataSession
 {
     public T326TwoVersionContext(Version serverVersion)
         : base(serverVersion, T326JsonTestSupport.PlaceholderConnectionString)
@@ -39,7 +39,7 @@ internal sealed class T326TwoVersionContext : SqlServerDataContext
 }
 
 /// <summary>A context type declared for SQL Server 2016 (gate closed).</summary>
-internal sealed class T326V16Context : SqlServerDataContext
+internal sealed class T326V16Context : SqlServerDataSession
 {
     public T326V16Context()
         : base(new Version(16, 0), T326JsonTestSupport.PlaceholderConnectionString)
@@ -48,7 +48,7 @@ internal sealed class T326V16Context : SqlServerDataContext
 }
 
 /// <summary>A context type declared for SQL Server 2025 (gate open).</summary>
-internal sealed class T326V17Context : SqlServerDataContext
+internal sealed class T326V17Context : SqlServerDataSession
 {
     public T326V17Context()
         : base(new Version(17, 0), T326JsonTestSupport.PlaceholderConnectionString)
@@ -58,7 +58,7 @@ internal sealed class T326V17Context : SqlServerDataContext
 
 /// <summary>Exercises the version-first <see cref="DbConnection"/> constructor.</summary>
 internal sealed class T326ConnectionContext(DbConnection connection)
-    : SqlServerDataContext(new Version(16, 0), connection);
+    : SqlServerDataSession(new Version(16, 0), connection);
 
 /// <summary>
 /// T326 (#326) — the SQL Server JSON storage gate. The native <c>json</c> column exists on SQL Server
@@ -97,10 +97,10 @@ public class SqlServerJsonColumnCapabilityTests
     [Fact]
     public void VersionFirstConstructors_ShouldExistAndRejectANullVersion()
     {
-        FluentActions.Invoking(() => new SqlServerDataContext((Version)null!, T326JsonTestSupport.PlaceholderConnectionString))
+        FluentActions.Invoking(() => new SqlServerDataSession((Version)null!, T326JsonTestSupport.PlaceholderConnectionString))
             .Should().Throw<ArgumentNullException>().WithParameterName("serverVersion");
 
-        FluentActions.Invoking(() => new SqlServerDataContext((Version)null!, new SqlConnection(T326JsonTestSupport.PlaceholderConnectionString)))
+        FluentActions.Invoking(() => new SqlServerDataSession((Version)null!, new SqlConnection(T326JsonTestSupport.PlaceholderConnectionString)))
             .Should().Throw<ArgumentNullException>().WithParameterName("serverVersion");
     }
 
@@ -144,7 +144,7 @@ public class SqlServerJsonColumnRegistrationTests
             .WithMessage($"*{nameof(T326MixedVersionContext)}*")
             .WithMessage("*unset (null)*")
             .WithMessage("*17.0*")
-            .WithMessage("*derive a distinct DataContext subclass*");
+            .WithMessage("*derive a distinct DataSession subclass*");
     }
 
     [Fact]
@@ -204,8 +204,8 @@ public class SqlServerJsonColumnRefusalTests
         var counter = new CommandCounter();
         context.AddInterceptor(counter);
 
-        var dataContext = (DataContext)context;
-        var act = () => dataContext.GetPreparedQueryCommand(
+        var dataSession = (DataSession)context;
+        var act = () => dataSession.GetPreparedQueryCommand(
             context.From<IT326NativeJsonRow>().Where(x => x.Id == 1).Select(x => x.Data),
             createEnumerator: false,
             storeInCache: false,

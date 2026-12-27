@@ -220,7 +220,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     {
         // BIGINT UNSIGNED has no signed CLR counterpart, so it is read through the row reader's
         // DbDataReader.GetFieldValue<ulong> accessor shared with ClickHouse UInt64.
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From<IMySqlUInt64Entity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Value })
@@ -235,7 +235,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Fact]
     public void UInt64Projection_ShouldMaterializeValueAboveInt64Max()
     {
-        var value = _sut.DataProvider
+        var value = _sut.DataSession
             .From<IMySqlUInt64Entity>()
             .OrderByDescending(x => x.Value)
             .Select(x => x.Value)
@@ -247,7 +247,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Fact]
     public void NullableUInt64_ShouldMaterializeNullAndValue()
     {
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From<IMySqlUInt64Entity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Maybe })
@@ -261,7 +261,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Fact]
     public void Cte_Recursive_WithDistinctUnion_ShouldProduceNumberSeries()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var anchor = _sut.SimpleEntity.Where(s => s.Id == 1).Select(s => new CommonTestSuite.CteNumberRow { n = s.Id });
         var step = ctx.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new CommonTestSuite.CteNumberRow { n = t["n"].AsInt + 1 });
@@ -290,7 +290,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Fact]
     public void ColumnCollation_ShouldApplyDeclaredBinaryCollation()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists collation_probe");
         Execute(ctx, "create table collation_probe (id bigint, name varchar(50)) character set utf8mb4");
 
@@ -447,7 +447,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_Parameter_ShouldRoundTripThroughProviderParameter()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var value = Random.Shared.Next(1, 1_000_000);
 
         using var result = ctx.ExecuteRaw("select @v + 1 as value", [new ProcedureParameter("v", value)]);
@@ -458,7 +458,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteProcedure_WithInAndOutputAndSelect_ShouldReadSetAndOutput()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "p_raw_" + Guid.NewGuid().ToString("N")[..20];
 
         Execute(ctx, $"create procedure {proc}(in p_id int, out p_label varchar(50)) begin select p_id as value; set p_label = 'label'; end");
@@ -487,7 +487,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Fact]
     public async Task ExecuteProcedureAsync_WithInAndOutputAndSelect_ShouldReadSetAndOutput()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "p_raw_a_" + Guid.NewGuid().ToString("N")[..20];
 
         Execute(ctx, $"create procedure {proc}(in p_id int, out p_label varchar(50)) begin select p_id as value; set p_label = 'label'; end");
@@ -573,7 +573,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_Scalar_ShouldUseJsonTable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using (var result = ctx.ExecuteRaw(
             "select count(*) as c from JSON_TABLE(@ids, '$[*]' COLUMNS(value INT PATH '$')) as t",
@@ -594,7 +594,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_Entity_ShouldUseJsonTable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var rows = new[]
         {
@@ -619,7 +619,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_EmptyScalar_ShouldReturnNoRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select count(*) as c from JSON_TABLE(@ids, '$[*]' COLUMNS(value INT PATH '$')) as t",
@@ -632,7 +632,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_EmptyEntity_ShouldReturnNoRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select t.Id, t.Name from JSON_TABLE(@rows, '$[*]' COLUMNS(Id INT PATH '$.Id', Name varchar(100) PATH '$.Name')) as t",
@@ -645,7 +645,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public async Task ExecuteRawAsync_TableParameter_Scalar_ShouldUseJsonTable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         await using var result = await ctx.ExecuteRawAsync(
             "select sum(t.value) as s from JSON_TABLE(@ids, '$[*]' COLUMNS(value INT PATH '$')) as t",
@@ -663,7 +663,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameterWithTypeName_ShouldThrowArgumentException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var act = () => ctx.ExecuteRaw(
             "select 1",
@@ -684,7 +684,7 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
     [Trait("PDCA", "T219")]
     public void SessionIdentity_MySqlFunctions_ShouldExecuteAndMatchNativeValues()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var projected = _sut.SimpleEntity.Where(x => x.Id == 1)
             .Select(_ => new
@@ -725,10 +725,10 @@ public sealed class MySqlSpecificTests : ProviderTestSuite
         public string CurrentUser { get; set; } = "";
     }
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

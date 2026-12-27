@@ -22,14 +22,14 @@ public class T260PostgresFunctionCapabilityTests
     private const string UuidV7Refusal =
         "The uuidv7 function is not supported by this provider.";
 
-    private static IDataContext Context<TMarker>(Version? serverVersion)
+    private static IDataSession Context<TMarker>(Version? serverVersion)
         => PostgresTestContext.CreateVersioned<TMarker>(serverVersion);
 
-    private static string PreparedSql<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string PreparedSql<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText;
 
-    private static void AssertRefused<T>(IDataContext ctx, QueryCommand<T> command, string message)
+    private static void AssertRefused<T>(IDataSession ctx, QueryCommand<T> command, string message)
     {
         var prepare = () => ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None);
 
@@ -184,7 +184,7 @@ public class T260PostgresFunctionCapabilityTests
 
         // The gate answers by function name, so every argument shape gets the same answer; only the
         // enabled 18.0 array_sort arm asks for rendered SQL instead of a refusal (V12/V13).
-        void AssertEveryShapeRefused(IDataContext ctx, bool sortEnabled = false)
+        void AssertEveryShapeRefused(IDataSession ctx, bool sortEnabled = false)
         {
             void AssertSortRefused<T>(QueryCommand<T> command)
             {

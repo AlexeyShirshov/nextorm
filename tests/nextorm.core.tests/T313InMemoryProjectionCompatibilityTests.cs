@@ -21,9 +21,9 @@ public class T313InMemoryProjectionCompatibilityTests
     private const string EnumScalarMessage =
         "Enum scalar projections without a value converter are not supported in a server-side query.";
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<T313MemEntity>().WithData(
         [
             new T313MemEntity

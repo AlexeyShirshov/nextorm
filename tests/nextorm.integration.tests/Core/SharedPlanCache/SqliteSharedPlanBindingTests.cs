@@ -20,7 +20,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     public async Task NativeAny_DoesNotUseThePlainAliasForAComponent(bool asynchronous)
     {
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var plain = Filter(context, 1);
         plain.Any().Should().BeTrue();
         var hits = QueryPlanStore.NativeHits;
@@ -37,7 +37,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     public void ScalarCount_DoesNotUseThePlainArtifactForAComponent()
     {
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var plain = context.From<BindingRow>();
         plain.Count().Should().Be(2);
         plain.WithComponent(new AdditivePredicateComponent<BindingRow>(BeyondSeededRows)).Count().Should().Be(0);
@@ -57,9 +57,9 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
         using var warmConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
-        using var warm = new SqliteDataContext(warmConnection, new DataContextBuilder());
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
+        using var warm = new SqliteDataSession(warmConnection, new DataSessionBuilder());
 
         List(warm, 1).Should().Equal(1);
         List(warm, 1).Should().Equal(1);
@@ -87,9 +87,9 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
         using var warmConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
-        using var warm = new SqliteDataContext(warmConnection, new DataContextBuilder());
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
+        using var warm = new SqliteDataSession(warmConnection, new DataSessionBuilder());
 
         // Build each context's Any wrapper without minting a command for the native statement.
         Filter(first, 1).OrderBy(row => row.Id).Any().Should().BeTrue();
@@ -119,8 +119,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var token = TestContext.Current.CancellationToken;
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var beforeRecipe = ParamRefreshRecipe.FastBindHits;
         var beforeFallback = QueryPlanner.FallbackRefreshes;
@@ -148,7 +148,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     {
         var tap = new BindingTap();
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(tap));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(tap));
 
         // Change the shape, so prior binding tests can't have populated this entry.
         var query = Filter(context, 2).OrderByDescending(row => row.Id).Select(row => row.Id);
@@ -167,7 +167,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     public void DerivedProjection_DoesNotPublishItsColumnsAsEntityMetadata()
     {
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var inner = context.From(TableName).Select(row => new
         {
             Id = SqlFunctions.Column<int>(row, "Id"),
@@ -178,7 +178,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         var values = context.From(source).OrderBy(row => row.Id).Select(row => row.DerivedValue).ToList();
 
         values.Should().Equal(11, 12);
-        DataContextCache.SelectListCache.ContainsKey(inner.ResultType!).Should().BeFalse(
+        DataSessionCache.SelectListCache.ContainsKey(inner.ResultType!).Should().BeFalse(
             "a derived column shape belongs to its defining query, not to the shared CLR type");
     }
 
@@ -189,8 +189,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var secondConnection = OpenSeededConnection();
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var firstQuery = Build(first, new Dictionary<int, int> { [1] = 10, [2] = 20 });
         var secondQuery = Build(second, new Dictionary<int, int> { [1] = 20, [2] = 10 });
@@ -209,7 +209,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         key.QueryCommand.Should().NotBeSameAs(firstQuery);
         key.QueryCommand.LookupPartitions.Should().BeNull("the published key only needs the lookup's entry count");
 
-        static QueryCommand<int> Build(SqliteDataContext context, Dictionary<int, int> lookup)
+        static QueryCommand<int> Build(SqliteDataSession context, Dictionary<int, int> lookup)
             => context.From<BindingRow>().Where(row => lookup[row.Id] == 20).Select(row => row.Id);
     }
 
@@ -220,8 +220,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var secondConnection = OpenSeededConnection();
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var token = TestContext.Current.CancellationToken;
         var firstInvocation = first.GetPreparedQueryCommand(Build(first, [1]), false, true, token);
@@ -233,7 +233,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         secondTap.LastParameters.Should().Equal((0, "p0", 2));
         BoundQueryInvocation<int>.GetPlan(secondInvocation).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(firstInvocation));
 
-        static QueryCommand<int> Build(SqliteDataContext context, int[] values)
+        static QueryCommand<int> Build(SqliteDataSession context, int[] values)
             => context.From<BindingRow>().Where(row => values.Contains(row.Id)).Select(row => row.Id);
     }
 
@@ -244,8 +244,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
         var owner = Expression.Constant(new DerivedTarget());
         var token = TestContext.Current.CancellationToken;
 
@@ -257,7 +257,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         firstTap.LastParameters.Should().Equal((0, "Target", 1));
         secondTap.LastParameters.Should().Equal((0, "Target", 2));
 
-        QueryCommand<int> Build(SqliteDataContext context, Type declaringType)
+        QueryCommand<int> Build(SqliteDataSession context, Type declaringType)
         {
             var row = Expression.Parameter(typeof(BindingRow), "row");
             var id = Expression.Property(row, nameof(BindingRow.Id));
@@ -274,24 +274,24 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
-        var previousAccessors = DataContextCache.ExpressionsCache.Values.ToArray();
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
+        var previousAccessors = DataSessionCache.ExpressionsCache.Values.ToArray();
 
         var firstOwner = Execute(first, 1);
-        var accessor = DataContextCache.ExpressionsCache.Values.Except(previousAccessors).Should().ContainSingle().Which;
+        var accessor = DataSessionCache.ExpressionsCache.Values.Except(previousAccessors).Should().ContainSingle().Which;
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
         firstOwner.IsAlive.Should().BeFalse("the compiled accessor cache must not own the first request");
 
         Execute(second, 2);
-        DataContextCache.ExpressionsCache.Values.Except(previousAccessors).Should().ContainSingle().Which.Should().BeSameAs(accessor);
+        DataSessionCache.ExpressionsCache.Values.Except(previousAccessors).Should().ContainSingle().Which.Should().BeSameAs(accessor);
         firstTap.LastParameters.Should().Equal((0, "Value", 1));
         secondTap.LastParameters.Should().Equal((0, "Value", 2));
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static WeakReference Execute(SqliteDataContext context, int value)
+        static WeakReference Execute(SqliteDataSession context, int value)
         {
             var owner = new ScalarAccessorOwner(value);
             var row = Expression.Parameter(typeof(BindingRow), "row");
@@ -315,8 +315,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
         var a = new RawRecipeOwner(0, 3, 1);
         var b = new RawRecipeOwner(0, 3, 2);
         var token = TestContext.Current.CancellationToken;
@@ -344,7 +344,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         secondTap.LastParameters.Should().Equal((0, "Low", 0), (1, "High", 3), (2, "Target", 2));
         BoundQueryInvocation<int>.GetPlan(secondInvocation).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(firstInvocation));
 
-        QueryCommand<int> Build(SqliteDataContext context, RawRecipeOwner target)
+        QueryCommand<int> Build(SqliteDataSession context, RawRecipeOwner target)
         {
             var row = Expression.Parameter(typeof(BindingRow), "row");
             var id = Expression.Property(row, nameof(BindingRow.Id));
@@ -367,8 +367,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var (firstOwner, plan) = Execute(first, 1);
         GC.Collect();
@@ -382,7 +382,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         secondTap.LastParameters.Should().Equal((0, "NestedTarget", 2));
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (WeakReference Owner, DbPreparedQueryCommand<int>? Plan) Execute(SqliteDataContext context, int target)
+        static (WeakReference Owner, DbPreparedQueryCommand<int>? Plan) Execute(SqliteDataSession context, int target)
         {
             var owner = new NestedPredicateOwner(target);
             var inner = context.From<BindingRow>().Where(row => row.Id == owner.NestedTarget)
@@ -401,7 +401,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     public void CorrelatedSqlPlan_DoesNotKeepTheLiveOuterRegistry()
     {
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var (registry, storedPlan) = Execute(context);
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -410,7 +410,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         storedPlan.QueryCommand.ReferencedQueries.Should().NotBeEmpty();
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (WeakReference Registry, QueryPlan Plan) Execute(SqliteDataContext context)
+        static (WeakReference Registry, QueryPlan Plan) Execute(SqliteDataSession context)
         {
             var innerSource = context.From<CorrelationRow>();
             var command = context.From<BindingRow>()
@@ -438,8 +438,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var firstBuilder = Execute(first, 1, [1, 2]);
         Execute(second, 3, []);
@@ -451,7 +451,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         firstBuilder.IsAlive.Should().BeFalse("the cached getter must not hold the first builder");
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static WeakReference Execute(SqliteDataContext context, int target, int[] expected)
+        static WeakReference Execute(SqliteDataSession context, int target, int[] expected)
         {
             var subquery = Filter(context, target);
             var query = context.From<BindingRow>().Where(row => subquery.Any()).OrderBy(row => row.Id).Select(row => row.Id);
@@ -468,8 +468,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var firstCommand = Execute(first, 1);
         Execute(second, 2);
@@ -481,7 +481,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         firstCommand.IsAlive.Should().BeFalse("the cached accessor must not hold the first scalar subquery command");
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static WeakReference Execute(SqliteDataContext context, int target)
+        static WeakReference Execute(SqliteDataSession context, int target)
         {
             var subquery = Query(context, target);
             var query = context.From<BindingRow>().OrderBy(row => row.Id)
@@ -509,10 +509,10 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().UseCommandTimeout(7).AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().UseCommandTimeout(19).AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().UseCommandTimeout(7).AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().UseCommandTimeout(19).AddInterceptor(secondTap));
 
-        static List<int> ReadRows(SqliteDataContext context) => context.From<BindingRow>().Select(row => row.Id).ToList();
+        static List<int> ReadRows(SqliteDataSession context) => context.From<BindingRow>().Select(row => row.Id).ToList();
 
         ReadRows(first).Should().BeEquivalentTo([1, 2]);
         ReadRows(second).Should().BeEquivalentTo([1, 2]);
@@ -529,7 +529,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     public void NativeList_ClearThenReadPrimaryStore_DoesNotReuseTheOldNativeEntry()
     {
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         List(context, 1).Should().Equal(1);
         var previousHits = QueryPlanStore.NativeHits;
         List(context, 2).Should().Equal(2);
@@ -547,7 +547,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         QueryPlanStore.NativeHits.Should().BeGreaterThan(previousHits, "the replacement is available to the next call");
     }
 
-    private static IAsyncEnumerator<int> OrdinaryStream(SqliteDataContext context, int target, bool forceFallback, CancellationToken cancellationToken)
+    private static IAsyncEnumerator<int> OrdinaryStream(SqliteDataSession context, int target, bool forceFallback, CancellationToken cancellationToken)
     {
         var builder = Filter(context, target);
         // A simple column sort can use the binding recipe; a computed sort still takes the fallback.
@@ -557,15 +557,15 @@ public sealed partial class SqliteSharedPlanBindingTests
         return builder.Select(row => row.Id).CreateAsyncEnumerator(cancellationToken);
     }
 
-    private static EntityBuilder<BindingRow> Filter(SqliteDataContext context, int target)
+    private static EntityBuilder<BindingRow> Filter(SqliteDataSession context, int target)
         => context.From<BindingRow>().Where(row => row.Id == target);
 
-    private static QueryCommand<int> Query(SqliteDataContext context, int target)
+    private static QueryCommand<int> Query(SqliteDataSession context, int target)
         => context.From<BindingRow>().Where(row => row.Id == target).Select(row => row.Id);
 
-    private static List<int> List(SqliteDataContext context, int target) => Query(context, target).ToList();
+    private static List<int> List(SqliteDataSession context, int target) => Query(context, target).ToList();
 
-    private static Task<List<int>> ListAsync(SqliteDataContext context, int target, CancellationToken cancellationToken)
+    private static Task<List<int>> ListAsync(SqliteDataSession context, int target, CancellationToken cancellationToken)
         => Query(context, target).ToListAsync(cancellationToken);
 
     private static SqliteConnection OpenSeededConnection()

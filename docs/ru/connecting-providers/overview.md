@@ -12,7 +12,7 @@
 
 
 ```csharp
-using var session = new DataContextBuilder()
+using var session = new DataSessionBuilder()
     .UseSqliteSession(databasePath)
     .CreateDataSession();
 ```
@@ -24,20 +24,20 @@ MongoDB или подключённый standalone-клиент GLIDE соотв
 
 
 ```csharp
-using IDataSession mongo = new DataContextBuilder()
+using IDataSession mongo = new DataSessionBuilder()
     .UseMongoDB(database)
-    .CreateDataContext();
+    .CreateDataSession();
 
-using IDataSession valkey = new DataContextBuilder()
+using IDataSession valkey = new DataSessionBuilder()
     .UseValkey(client, ownsClient: false)
-    .CreateDataContext();
+    .CreateDataSession();
 ```
 
-`CreateDataContext()` возвращает `IDataContext`, который уже реализует
+`CreateDataSession()` возвращает `IDataSession`, который уже реализует
 `IDataSession`: преобразование не создаёт ни второй провайдер, ни владельца
 клиента. MongoDB не освобождает клиент; для Valkey `ownsClient: false`
 оставляет клиента у вызывающего кода. В DI сохраняйте `AddNextOrmContext`,
-разрешайте `IDataContext` в области и передавайте тот же объект как `IDataSession`.
+разрешайте `IDataSession` в области и передавайте тот же объект как `IDataSession`.
 `UseMongoDB` и `UseValkey` не заполняют `SessionFactory`: они не работают
 с `CreateDataSession()` и не дают прямого разрешения через `AddNextOrmSession`.
 См. [переход на Session API](../getting-started/06-data-session-migration.md).
@@ -51,7 +51,7 @@ using IDataSession valkey = new DataContextBuilder()
 
 1. **диалект** — объект без состояния, который формирует различающийся для баз данных SQL: маркеры
    параметров, постраничную выборку, заключение имён в кавычки, имена функций и проверку возможностей; и
-2. **контекст** — подкласс [`DataContext`](xref:NextORM.Core.DataContext), который знает, как создавать соединение и параметры, и
+2. **контекст** — подкласс [`DataSession`](xref:NextORM.Core.DataSession), который знает, как создавать соединение и параметры, и
    предоставляет диалект через своё свойство `Dialect`.
 
 Ядро строит SQL через [`ISqlDialect`](xref:NextORM.Core.ISqlDialect). Поведение запросов — проекции,
@@ -89,7 +89,7 @@ using IDataSession valkey = new DataContextBuilder()
 
 ## Регистрация провайдера
 
-Каждый пакет SQL-провайдера добавляет методы расширения `UseXxx` для [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder).
+Каждый пакет SQL-провайдера добавляет методы расширения `UseXxx` для [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder).
 SQLite, PostgreSQL, SQL Server, MySQL, MariaDB и ClickHouse также принимают существующий
 `DbConnection`. Для [libSQL](libsql.md#регистрация-провайдера) передайте строку подключения в `UseLibSql`.
 Для [Valkey](valkey.md#регистрация-провайдера) передайте подключённый клиент GLIDE и признак владения
@@ -102,8 +102,8 @@ SQLite, PostgreSQL, SQL Server, MySQL, MariaDB и ClickHouse также прин
 using NextORM.Core;
 using NextORM.Sqlite;      // или nextorm.sqlserver / nextorm.postgres
 
-var builder = new DataContextBuilder().UseSqlite("app.db");   // перегрузка для конкретного провайдера
-using var ctx = builder.CreateDataContext();                   // возвращает IDataContext
+var builder = new DataSessionBuilder().UseSqlite("app.db");   // перегрузка для конкретного провайдера
+using var ctx = builder.CreateDataSession();                   // возвращает IDataSession
 ```
 
 Для регистрации через внедрение зависимостей используйте:
@@ -287,7 +287,7 @@ ISqlDialect clickHouse = ClickHouseDialect.Instance;
 Контекст провайдера возвращает свой диалект из переопределённого свойства:
 
 ```csharp
-public class SqliteDataContext : DataContext
+public class SqliteDataSession : DataSession
 {
     public override ISqlDialect Dialect => SqliteDialect.Instance;
     // CreateDbConnection / CreateParam are provider specific.
@@ -304,7 +304,7 @@ public class SqliteDataContext : DataContext
 
 | Код | Фича |
 | --- | --- |
-| [`DCX-003`](../features/index.md#dcx-003) | Настройка источника через `DataContextBuilder` |
+| [`DCX-003`](../features/index.md#dcx-003) | Настройка источника через `DataSessionBuilder` |
 | [`DCX-004`](../features/index.md#dcx-004) | Переданное приложением соединение `DbConnection` |
 
 ## См. также
@@ -324,7 +324,7 @@ public class SqliteDataContext : DataContext
 
 ---
 
-Source: `src/nextorm.core/DataContext/Dialect/ISqlDialect.cs`, `src/nextorm.core/DataContext/Dialect/SqlDialectBase.cs`,
+Source: `src/nextorm.core/DataSession/Dialect/ISqlDialect.cs`, `src/nextorm.core/DataSession/Dialect/SqlDialectBase.cs`,
 `tests/nextorm.sqlite.tests/Dialect/SqliteDialectTests.cs`, `tests/nextorm.sqlserver.tests/Dialect/SqlServerDialectTests.cs`,
 `tests/nextorm.postgres.tests/Dialect/PostgresDialectTests.cs`, `tests/nextorm.mysql.tests/Dialect/MySqlDialectTests.cs`,
 `tests/nextorm.mariadb.tests/Dialect/MariaDbDialectTests.cs`, `tests/nextorm.clickhouse.tests/Dialect/ClickHouseDialectTests.cs`.

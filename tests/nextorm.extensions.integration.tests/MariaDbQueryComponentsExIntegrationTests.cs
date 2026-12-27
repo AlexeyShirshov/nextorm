@@ -14,12 +14,12 @@ public sealed class MariaDbQueryComponentsExIntegrationTests : IDisposable
 {
     private static readonly object Gate = new();
     private static bool _seeded;
-    private readonly MariaDbDataContext _ctx;
+    private readonly MariaDbDataSession _ctx;
 
     public MariaDbQueryComponentsExIntegrationTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         EnsureSeeded();
     }
 

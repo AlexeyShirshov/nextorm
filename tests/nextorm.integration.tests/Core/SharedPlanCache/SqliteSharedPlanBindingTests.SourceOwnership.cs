@@ -38,8 +38,8 @@ public sealed partial class SqliteSharedPlanBindingTests
             using var secondConnection = OpenSeededConnection();
             var firstTap = new BindingTap();
             var secondTap = new BindingTap();
-            using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-            using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+            using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+            using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
             var token = TestContext.Current.CancellationToken;
 
             var firstQuery = Build(first, 1, recursive);
@@ -65,7 +65,7 @@ public sealed partial class SqliteSharedPlanBindingTests
                 new WeakReference(columnShape), anchorShape is null ? null : new WeakReference(anchorShape));
         }
 
-        static QueryCommand<int> Build(SqliteDataContext context, int target, bool recursive)
+        static QueryCommand<int> Build(SqliteDataSession context, int target, bool recursive)
         {
             var anchor = context.From<BindingRow>().Where(row => row.Id == target)
                 .Select(row => new CteBindingRow { Number = row.Id });
@@ -84,8 +84,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var secondConnection = OpenSeededConnection();
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var (owner, holder) = Execute(first, firstTap, 1);
         GC.Collect();
@@ -99,7 +99,7 @@ public sealed partial class SqliteSharedPlanBindingTests
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static (WeakReference Owner, DbPreparedQueryCommand<int> Holder) Execute(
-            SqliteDataContext context, BindingTap tap, int value)
+            SqliteDataSession context, BindingTap tap, int value)
         {
             var bag = new RawSourceBag { Value = value };
             var source = context.FromSql("select @Value as Id", bag);
@@ -128,8 +128,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var secondConnection = OpenSeededConnection();
         var firstTap = new JsonSourceTap();
         var secondTap = new JsonSourceTap();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var (factory, argument, holder) = Execute(first, "[11]", 11);
         GC.Collect();
@@ -146,7 +146,7 @@ public sealed partial class SqliteSharedPlanBindingTests
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static (WeakReference Factory, WeakReference Argument, DbPreparedQueryCommand<long>? Holder) Execute(
-            SqliteDataContext context, string document, long expected)
+            SqliteDataSession context, string document, long expected)
         {
             var factory = new JsonEachFactory("json_each");
             var argument = new JsonSourceArgument(document);

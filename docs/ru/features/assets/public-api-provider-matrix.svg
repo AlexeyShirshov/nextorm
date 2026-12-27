@@ -211,13 +211,13 @@
           </g>
         </g>
         <g data-category="data.context">
-          <g data-feature="Контекст IDataContext и освобождение ресурсов&#10;Регистрация IDataContext в DI" data-subcategory="data.context.core">
+          <g data-feature="Контекст IDataSession и освобождение ресурсов&#10;Регистрация IDataSession в DI" data-subcategory="data.context.core">
             <rect x="40" y="522" width="1560" height="57" fill="#f3f6fb" />
             <text x="56" y="539" font-size="13" font-weight="700" fill="#204986">data.context.core</text>
             <text x="58" y="557" font-size="12" fill="#204986" font-weight="700" data-feature-code="DCX-001">DCX-001</text>
-            <text x="136" y="557" font-size="13" data-label="capability">Контекст IDataContext и освобождение ресурсов</text>
+            <text x="136" y="557" font-size="13" data-label="capability">Контекст IDataSession и освобождение ресурсов</text>
             <text x="58" y="574" font-size="12" fill="#204986" font-weight="700" data-feature-code="DCX-002">DCX-002</text>
-            <text x="136" y="574" font-size="13" data-label="capability">Регистрация IDataContext в DI</text>
+            <text x="136" y="574" font-size="13" data-label="capability">Регистрация IDataSession в DI</text>
             <rect x="640" y="522" width="78" height="57" fill="#e8f4ed" />
             <text x="679.0" y="556.5" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="SQLite">✓</text>
             <rect x="720" y="522" width="78" height="57" fill="#e8f4ed" />
@@ -277,11 +277,11 @@
           </g>
         </g>
         <g data-category="spi.engine">
-          <g data-feature="Роли планирования и выполнения IDataContext" data-subcategory="spi.engine.core">
+          <g data-feature="Роли планирования и выполнения IDataSession" data-subcategory="spi.engine.core">
             <rect x="40" y="621" width="1560" height="40" fill="#f3f6fb" />
             <text x="56" y="638" font-size="13" font-weight="700" fill="#204986">spi.engine.core</text>
             <text x="58" y="656" font-size="12" fill="#204986" font-weight="700" data-feature-code="SPE-001">SPE-001</text>
-            <text x="136" y="656" font-size="13" data-label="capability">Роли планирования и выполнения IDataContext</text>
+            <text x="136" y="656" font-size="13" data-label="capability">Роли планирования и выполнения IDataSession</text>
             <rect x="640" y="621" width="78" height="40" fill="#e8f4ed" />
             <text x="679.0" y="647.0" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="SQLite">✓</text>
             <rect x="720" y="621" width="78" height="40" fill="#e8f4ed" />
@@ -840,10 +840,10 @@
         <g data-category="data.context" data-family-core="data.context.rdbms.core">
           <rect x="40" y="1750" width="1560" height="24" fill="#fff0d8" />
           <text x="52" y="1767" fill="#75460a" font-size="14" font-weight="700">data.context.rdbms.core — создание и жизнь контекста</text>
-          <g data-feature="Настройка источника через DataContextBuilder">
+          <g data-feature="Настройка источника через DataSessionBuilder">
             <rect x="40" y="1775" width="1560" height="24" fill="#f3f6fb" />
             <text x="58" y="1792" font-size="12" fill="#75460a" font-weight="700" data-feature-code="DCX-003">DCX-003</text>
-            <text x="136" y="1792" font-size="13" data-label="capability">Настройка источника через DataContextBuilder</text>
+            <text x="136" y="1792" font-size="13" data-label="capability">Настройка источника через DataSessionBuilder</text>
             <rect x="640" y="1775" width="78" height="24" fill="#e8f4ed" />
             <text x="679.0" y="1793.0" text-anchor="middle" font-size="16" font-weight="700" fill="#126247" data-provider="SQLite">✓</text>
             <rect x="720" y="1775" width="78" height="24" fill="#e8f4ed" />

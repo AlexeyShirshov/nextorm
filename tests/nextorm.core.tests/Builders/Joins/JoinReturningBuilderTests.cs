@@ -14,7 +14,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void DeleteJoinReturning_NullProjection_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Expression<Func<Projection<ConventionalEntity, ConventionalEntity>, int>> projection = null!;
 
@@ -39,7 +39,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void UpdateJoinReturning_NullProjection_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Expression<Func<Projection<ConventionalEntity, ConventionalEntity>, int>> projection = null!;
 
@@ -54,7 +54,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void DeleteJoinReturning_IdentityProjection_ShouldBeAccepted()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var builder = ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -74,7 +74,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void UpdateJoinReturning_IdentityProjection_ShouldBeAccepted()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var builder = ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -94,7 +94,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void DeleteJoinReturning_IdentityProjection_Arity3_ShouldParse()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var builder = ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -108,7 +108,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void UpdateJoinReturning_IdentityProjection_Arity3_ShouldParse()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var builder = ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -122,7 +122,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void InMemory_UpdateJoinReturning_ToList_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -137,7 +137,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void InMemory_DeleteJoinReturning_ToList_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -151,7 +151,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void InMemory_UpdateJoinReturning_ToSql_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -166,7 +166,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void InMemory_DeleteJoinReturning_ToSql_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)
@@ -180,7 +180,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void UpdateJoinReturning_ScalarAnonymousCtorAndMemberInit_ShouldParse()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () =>
         {
@@ -211,7 +211,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void DeleteJoinReturning_ScalarCtorAndMemberInit_ShouldParse()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () =>
         {
@@ -237,7 +237,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void JoinedReturningProjection_CastMember_ShouldParse()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConventionalEntity>();
 
         // A cast over a mapped member is unwrapped and accepted; the walker still visits its UnaryExpression.
@@ -257,7 +257,7 @@ public class JoinReturningBuilderTests
     [InlineData("invocation")]
     public void JoinedReturningProjection_WalkerShapes_ShouldRejectNonMemberProjection(string shape)
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConventionalEntity>(); // register the real-entity slot metadata
 
         LambdaExpression projection = shape switch
@@ -279,7 +279,7 @@ public class JoinReturningBuilderTests
     [Fact]
     public void JoinedReturningProjection_UnresolvableReferencedSlot_ShouldThrowQueryPreparationException()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConventionalEntity>(); // register the real-entity slot metadata
 
         // The second slot is neither a registered entity nor a reachable shape (it has no readable public

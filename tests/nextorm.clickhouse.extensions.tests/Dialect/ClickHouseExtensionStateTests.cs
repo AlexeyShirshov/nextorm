@@ -27,12 +27,12 @@ public class ClickHouseExtensionStateTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         return (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd) => Normalize(Prepare(ctx, cmd).SqlStmt!);
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd) => Normalize(Prepare(ctx, cmd).SqlStmt!);
 
     [Fact]
     public void ArrayJoinElement_CarriesProjectionIndependentState()

@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Dapper;
 using LinqToDB;
-using IDataContext = NextORM.Core.IDataContext;
+using IDataSession = NextORM.Core.IDataSession;
 using Microsoft.Extensions.Logging;
 using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Columns;
@@ -20,19 +20,19 @@ namespace NextORM.Benchmark;
 public class SqliteBenchmarkWhere
 {
     const int Iterations = 100;
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _ctx;
     private readonly IPreparedStreamingQueryCommand<SimpleEntity> _cmd;
     private readonly IPreparedBufferedQueryCommand<SimpleEntity> _cmdToList;
-    private readonly EFDataContext _efCtx;
+    private readonly EFDataSession _efCtx;
     private readonly SqliteConnection _conn;
-    private readonly Func<EFDataContext, int, IAsyncEnumerable<SimpleEntity>> _efCompiled = EF.CompileAsyncQuery((EFDataContext ctx, int i) => ctx.SimpleEntities.Where(it => it.Id == i));
+    private readonly Func<EFDataSession, int, IAsyncEnumerable<SimpleEntity>> _efCompiled = EF.CompileAsyncQuery((EFDataSession ctx, int i) => ctx.SimpleEntities.Where(it => it.Id == i));
     private readonly Linq2DbDataRepository _linq2Db;
     private readonly ILoggerFactory? _logFactory;
     public SqliteBenchmarkWhere() : this(false) { }
     public SqliteBenchmarkWhere(bool withLogging = false)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         var filepath = BenchDb.FilePath;
         builder.UseSqliteSession(filepath);
         if (withLogging)
@@ -41,7 +41,7 @@ public class SqliteBenchmarkWhere
             builder.UseLoggerFactory(_logFactory);
             builder.LogSensitiveData(true);
         }
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
@@ -49,7 +49,7 @@ public class SqliteBenchmarkWhere
 
         _cmdToList = _ctx.SimpleEntity.Where(it => it.Id == SqlFunctions.Parameter<int>(0)).PrepareBuffered();
 
-        var efBuilder = new DbContextOptionsBuilder<EFDataContext>();
+        var efBuilder = new DbContextOptionsBuilder<EFDataSession>();
         efBuilder.UseSqlite(@$"Filename={filepath}");
         efBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
         if (withLogging)
@@ -58,9 +58,9 @@ public class SqliteBenchmarkWhere
             efBuilder.EnableSensitiveDataLogging(true);
         }
 
-        _efCtx = new EFDataContext(efBuilder.Options);
+        _efCtx = new EFDataSession(efBuilder.Options);
 
-        _conn = new SqliteConnection(((SqliteDataSession)_ctx.DataContext).ConnectionString);
+        _conn = new SqliteConnection(((SqliteDataSession)_ctx.DataSession).ConnectionString);
         _conn.Open();
 
         _linq2Db = new Linq2DbDataRepository();
@@ -93,7 +93,7 @@ public class SqliteBenchmarkWhere
     //     for (var i = 0; i < Iterations; i++)
     //     {
     //         var p = i;
-    //         // var cmd = new QueryCommand<SimpleEntity>(_ctx.DataProvider,
+    //         // var cmd = new QueryCommand<SimpleEntity>(_ctx.DataSession,
     //         //     (ISimpleEntity entity) => new SimpleEntity { Id = entity.Id },
     //         //     (ISimpleEntity it) => it.Id == p);
     //         var cmd = _ctx.SimpleEntity.Where(it => it.Id == p).Select(entity => new { entity.Id });

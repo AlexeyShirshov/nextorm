@@ -80,9 +80,9 @@ public class T360NestedDto
 
 public class CompositeOrderByTests
 {
-    private static InMemoryDataContext CreateContext(params T360MemEntity[] data)
+    private static InMemoryDataSession CreateContext(params T360MemEntity[] data)
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<T360MemEntity>().WithData(data);
         return ctx;
     }
@@ -216,7 +216,7 @@ public class CompositeOrderByTests
     [Fact]
     public void Tuple_NestedAndRest8_Expands()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var composite = ctx.From<T360MemEntity>()
             .OrderBy(x => ValueTuple.Create(x.A, x.B, x.Id, x.A, x.B, x.Id, x.A, ValueTuple.Create(x.B, x.Id)));
         composite.Sorting.Should().HaveCount(9);
@@ -256,7 +256,7 @@ public class CompositeOrderByTests
     {
         // 8+ element tuple written through the CONSTRUCTOR (the factory form is the other test): the 8th
         // slot carries a nested 2-tuple, so the declaration order is A,B,Id,A,B,Id,A + B,Id = 9 keys.
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var composite = ctx.From<T360MemEntity>().OrderBy(x =>
             new ValueTuple<int, int, int, int, int, int, int, ValueTuple<int, int>>(
                 x.A, x.B, x.Id, x.A, x.B, x.Id, x.A, new ValueTuple<int, int>(x.B, x.Id)));
@@ -273,7 +273,7 @@ public class CompositeOrderByTests
     [Fact]
     public void Tuple_ConstructorRest8_Tuple_ExpandsNineKeys()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var composite = ctx.From<T360MemEntity>().OrderBy(x =>
             new Tuple<int, int, int, int, int, int, int, Tuple<int, int>>(
                 x.A, x.B, x.Id, x.A, x.B, x.Id, x.A, new Tuple<int, int>(x.B, x.Id)));
@@ -365,7 +365,7 @@ public class CompositeOrderByTests
     [MemberData(nameof(NegativeShapeRows))]
     public void NonExpandable_EveryShape_ThrowsNamedMessage_AndLeavesPriorSortingUnchanged(T360NegativeShape shape)
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var builder = ctx.From<T360MemEntity>().OrderBy(x => x.Id);
         var beforeList = builder.Sorting;
         var before = builder.Sorting!.ToArray();
@@ -482,18 +482,18 @@ public class CompositeOrderByTests
 
     // ---- helpers ---------------------------------------------------------------------------
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
     // Raw generated SQL exactly as rendered: no line-ending normalization, no trimming. The expected values
     // are literal strings with explicit "\n" separators, so a CRLF byte would surface as a real difference.
-    private static string SqlOf<T>(IDataContext ctx, EntityBuilder<T> builder)
+    private static string SqlOf<T>(IDataSession ctx, EntityBuilder<T> builder)
         => Prepare(ctx, builder.ToCommand()).DbCommand.CommandText;
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Prepare(ctx, cmd).DbCommand.CommandText;
 
-    private static void AssertCompositeMatchesChained(InMemoryDataContext ctx, EntityBuilder<T360MemEntity> composite, EntityBuilder<T360MemEntity> chained)
+    private static void AssertCompositeMatchesChained(InMemoryDataSession ctx, EntityBuilder<T360MemEntity> composite, EntityBuilder<T360MemEntity> chained)
     {
         composite.Sorting.Should().NotBeNull();
         chained.Sorting.Should().NotBeNull();
@@ -521,7 +521,7 @@ public class CompositeOrderByTests
     [Fact]
     public void Composite_AstPlanKey_Anonymous()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var composite = ctx.From<T360MemEntity>().OrderBy(x => new { x.B, x.A });
         var chained = ctx.From<T360MemEntity>().OrderBy(x => x.B).ThenBy(x => x.A);
         AssertCompositeMatchesChained(ctx, composite, chained);
@@ -530,7 +530,7 @@ public class CompositeOrderByTests
     [Fact]
     public void Composite_AstPlanKey_ValueTupleLiteral()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var composite = ctx.From<T360MemEntity>().OrderBy(x => new ValueTuple<int, int>(x.B, x.A));
         var chained = ctx.From<T360MemEntity>().OrderBy(x => x.B).ThenBy(x => x.A);
         AssertCompositeMatchesChained(ctx, composite, chained);
@@ -539,7 +539,7 @@ public class CompositeOrderByTests
     [Fact]
     public void Composite_AstPlanKey_ValueTupleCreate()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var composite = ctx.From<T360MemEntity>().OrderBy(x => ValueTuple.Create(x.B, x.A));
         var chained = ctx.From<T360MemEntity>().OrderBy(x => x.B).ThenBy(x => x.A);
         AssertCompositeMatchesChained(ctx, composite, chained);
@@ -548,7 +548,7 @@ public class CompositeOrderByTests
     [Fact]
     public void Composite_AstPlanKey_TupleNew()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var composite = ctx.From<T360MemEntity>().OrderBy(x => new Tuple<int, int>(x.B, x.A));
         var chained = ctx.From<T360MemEntity>().OrderBy(x => x.B).ThenBy(x => x.A);
         AssertCompositeMatchesChained(ctx, composite, chained);
@@ -557,7 +557,7 @@ public class CompositeOrderByTests
     [Fact]
     public void Composite_AstPlanKey_TupleCreate()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var composite = ctx.From<T360MemEntity>().OrderBy(x => Tuple.Create(x.B, x.A));
         var chained = ctx.From<T360MemEntity>().OrderBy(x => x.B).ThenBy(x => x.A);
         AssertCompositeMatchesChained(ctx, composite, chained);
@@ -566,7 +566,7 @@ public class CompositeOrderByTests
     [Fact]
     public void Composite_AstPlanKey_MemberInitClass()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var composite = ctx.From<T360MemEntity>().OrderBy(x => new T360KeyDto { B = x.B, A = x.A });
         var chained = ctx.From<T360MemEntity>().OrderBy(x => x.B).ThenBy(x => x.A);
         AssertCompositeMatchesChained(ctx, composite, chained);
@@ -575,7 +575,7 @@ public class CompositeOrderByTests
     [Fact]
     public void Composite_AstPlanKey_MemberInitStruct()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var composite = ctx.From<T360MemEntity>().OrderBy(x => new T360KeyStruct { B = x.B, A = x.A });
         var chained = ctx.From<T360MemEntity>().OrderBy(x => x.B).ThenBy(x => x.A);
         AssertCompositeMatchesChained(ctx, composite, chained);
@@ -586,7 +586,7 @@ public class CompositeOrderByTests
     [Fact]
     public void ScalarConstruction_PreservedAsSingleSorting()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
 
         var b1 = ctx.From<T360MemEntity>().OrderBy(x => new DateTime(2020, 1, 1));
         b1.Sorting.Should().HaveCount(1);
@@ -640,7 +640,7 @@ public class CompositeOrderByTests
     [Fact]
     public void OrdinalOrderBy_PreservesSql()
     {
-        using var ctx = new SqlServerDataContext(SqlServerPlaceholder, new DataContextBuilder());
+        using var ctx = new SqlServerDataSession(SqlServerPlaceholder, new DataSessionBuilder());
         var builder = ctx.From<T360MemEntity>().OrderBy(1);
         builder.Sorting.Should().HaveCount(1);
         builder.Sorting![0].ColumnIndex.Should().Be(1);
@@ -651,7 +651,7 @@ public class CompositeOrderByTests
     [Fact]
     public void RepeatedOrderBy_PreservesSql()
     {
-        using var ctx = new SqlServerDataContext(SqlServerPlaceholder, new DataContextBuilder());
+        using var ctx = new SqlServerDataSession(SqlServerPlaceholder, new DataSessionBuilder());
         var builder = ctx.From<T360MemEntity>().OrderBy(x => x.A).OrderBy(x => x.B);
         builder.Sorting.Should().HaveCount(2);
         var sql = SqlOf(ctx, builder);

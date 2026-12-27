@@ -37,12 +37,12 @@ public sealed class ClickHouseRoutingLiveTests
             SeedRouteTable(MainDatabase, "default");
             SeedRouteTable(RoutedDatabase, "routed");
 
-            var builder = new DataContextBuilder().UseDataRouting(routing =>
+            var builder = new DataSessionBuilder().UseDataRouting(routing =>
             {
                 routing.UseDefaultTopology("main", WithDatabase(MainDatabase));
                 routing.AddTopology(new FixedTopology("crm", WithDatabase(RoutedDatabase)));
             });
-            using var context = new ClickHouseDataContext(builder);
+            using var context = new ClickHouseDataSession(builder);
 
             context.From<Ch624RoutedRow>().Select(x => x.Name).ToList()
                 .Should().Equal(new[] { "routed" }, "the [RouteTo] entity must run on the crm topology connection");
@@ -72,10 +72,10 @@ public sealed class ClickHouseRoutingLiveTests
             topology.AddShard("shard-b", WithDatabase(ShardBDatabase));
             SeedShardTables();
 
-            var builder = new DataContextBuilder()
+            var builder = new DataSessionBuilder()
                 .UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", WithDatabase(ShardMainDatabase)));
-            using var context = new ClickHouseDataContext(builder);
+            using var context = new ClickHouseDataSession(builder);
 
             var (tenantA, bucketA) = FindTenant(topology, "shard-a");
             var (tenantB, bucketB) = FindTenant(topology, "shard-b");
@@ -117,20 +117,20 @@ public sealed class ClickHouseRoutingLiveTests
 
     private static void ExecuteAdmin(string sql)
     {
-        using var admin = new ClickHouseDataContext(ClickHouseContainer.ConnectionString, new DataContextBuilder());
+        using var admin = new ClickHouseDataSession(ClickHouseContainer.ConnectionString, new DataSessionBuilder());
         Execute(admin, sql);
     }
 
     private static void Execute(string database, string sql)
     {
-        using var context = new ClickHouseDataContext(WithDatabase(database), new DataContextBuilder());
+        using var context = new ClickHouseDataSession(WithDatabase(database), new DataSessionBuilder());
         Execute(context, sql);
     }
 
-    private static void Execute(IDataContext context, string sql)
+    private static void Execute(IDataSession context, string sql)
     {
-        ((DataContext)context).EnsureConnectionOpen();
-        using var cmd = ((DataContext)context).CreateCommand(sql);
+        ((DataSession)context).EnsureConnectionOpen();
+        using var cmd = ((DataSession)context).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 

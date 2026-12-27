@@ -15,12 +15,12 @@ public class JoinIntoManyToManyInMemoryTests
 {
     public JoinIntoManyToManyInMemoryTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<ManyToManyJoinParent>(b => b
                 .HasManyThrough<ManyToManyJoinChild, ManyToManyJoinLink, int, int>(
                     p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId))
@@ -140,7 +140,7 @@ public class JoinIntoManyToManyInMemoryTests
     [Fact]
     public void SameParentChildDistinctOccurrences_ShouldKeepBothElements()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ManyToManyJoinParent>(b => b
                 .HasManyThrough<ManyToManyJoinChild, ManyToManyJoinLink, int, int>(
                     p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId))
@@ -165,7 +165,7 @@ public class JoinIntoManyToManyInMemoryTests
     [Fact]
     public void SameParentChildAndOccurrence_ShouldCollapseToOneElement()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ManyToManyJoinParent>(b => b
                 .HasManyThrough<ManyToManyJoinChild, ManyToManyJoinLink, int, int>(
                     p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId))
@@ -191,7 +191,7 @@ public class JoinIntoManyToManyInMemoryTests
     [Fact]
     public void DistinctChildren_ShouldYieldDistinctElements()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ManyToManyJoinParent>(b => b
                 .HasManyThrough<ManyToManyJoinChild, ManyToManyJoinLink, int, int>(
                     p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId))
@@ -231,7 +231,7 @@ public class JoinIntoManyToManyInMemoryTests
     [Fact]
     public void DanglingJunctionRowDoesNotSuppressMatchingChild()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ManyToManyJoinParent>(b => b
                 .HasManyThrough<ManyToManyJoinChild, ManyToManyJoinLink, int, int>(
                     p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId))
@@ -281,7 +281,7 @@ public class JoinIntoManyToManyInMemoryTests
     [Fact]
     public void MixedCardinalities_ShouldPopulateEveryNavigation()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<MixedCardinalityParent>(b => b
                 .HasOneToOne(p => p.Profile, p => p.Id, c => c.ParentId)
                 .HasMany(p => p.Children, c => c.ParentId)

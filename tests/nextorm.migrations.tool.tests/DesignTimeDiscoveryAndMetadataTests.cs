@@ -53,7 +53,7 @@ public sealed class DesignTimeDiscoveryAndMetadataTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
 
             var initial = SqliteMigrationHistory.Generate(options, sql, snapshots, false, designModels);
             initial.Should().NotBeNull();
@@ -98,7 +98,7 @@ public sealed class DesignTimeDiscoveryAndMetadataTests
         var explicitModel = UnmarkedModel(NewModule(), "InitExplicitModel");
 
         // Fresh dynamic types: no metadata has been published for them yet.
-        DataContextCache.Metadata.ContainsKey(table).Should().BeFalse();
+        DataSessionCache.Metadata.ContainsKey(table).Should().BeFalse();
 
         var models = MigrationModels.InitializeFromMetadata(
             [first.Assembly, second.Assembly, first.Assembly],
@@ -109,18 +109,18 @@ public sealed class DesignTimeDiscoveryAndMetadataTests
         models.Should().NotContain(unmarked).And.NotContain(abstractModel).And.NotContain(openGeneric);
 
         // Preliminary initialization published metadata for the annotated-plus-explicit scope.
-        DataContextCache.Metadata.ContainsKey(table).Should().BeTrue();
-        DataContextCache.Metadata[table].TableName.Should().Be("init_first_table");
-        DataContextCache.Metadata[sqlTable].TableName.Should().Be("init_second_table");
-        DataContextCache.Metadata[explicitModel].TableName.Should().Be("InitExplicitModel");
-        DataContextCache.Metadata.ContainsKey(unmarked).Should().BeFalse();
+        DataSessionCache.Metadata.ContainsKey(table).Should().BeTrue();
+        DataSessionCache.Metadata[table].TableName.Should().Be("init_first_table");
+        DataSessionCache.Metadata[sqlTable].TableName.Should().Be("init_second_table");
+        DataSessionCache.Metadata[explicitModel].TableName.Should().Be("InitExplicitModel");
+        DataSessionCache.Metadata.ContainsKey(unmarked).Should().BeFalse();
 
-        var published = DataContextCache.Metadata[table];
+        var published = DataSessionCache.Metadata[table];
         var repeated = MigrationModels.InitializeFromMetadata(
             [first.Assembly, second.Assembly],
             explicitModel, table);
         repeated.Should().Contain([explicitModel, table, sqlTable]);
-        DataContextCache.Metadata[table].Should().BeSameAs(published);
+        DataSessionCache.Metadata[table].Should().BeSameAs(published);
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class DesignTimeDiscoveryAndMetadataTests
         // A fluent mapping published before the call (here by a static constructor) and an
         // entity the caller initialized beforehand are already in the metadata, so the
         // factory variant must return them even though neither is annotated nor explicit.
-        using (var context = new InMemoryDataContext())
+        using (var context = new InMemoryDataSession())
         {
             context.From<FluentPreRegisteredModel>(mapping =>
                 mapping.Table("fluent_pre_registered_table"));
@@ -145,9 +145,9 @@ public sealed class DesignTimeDiscoveryAndMetadataTests
         models.Should().Contain(typeof(ManuallyAddedModel));
         models.Should().Contain(typeof(StaticCtorFluentModel));
         models.Should().OnlyHaveUniqueItems();
-        DataContextCache.Metadata[typeof(FluentPreRegisteredModel)].TableName
+        DataSessionCache.Metadata[typeof(FluentPreRegisteredModel)].TableName
             .Should().Be("fluent_pre_registered_table");
-        DataContextCache.Metadata[typeof(StaticCtorFluentModel)].TableName
+        DataSessionCache.Metadata[typeof(StaticCtorFluentModel)].TableName
             .Should().Be("static_ctor_fluent_table");
     }
 
@@ -164,7 +164,7 @@ public sealed class DesignTimeDiscoveryAndMetadataTests
             var designTime = new ExplicitPocoFactory().CreateMigrationDesignTime();
 
             designTime.Models.Should().ContainSingle().Which.Should().Be(typeof(PlainExportModel));
-            designTime.Options.Should().BeOfType<DataContextBuilder>();
+            designTime.Options.Should().BeOfType<DataSessionBuilder>();
             designTime.Settings.Provider.Should().Be(MigrationProviderKind.Sqlite);
 
             var generated = SqliteMigrationHistory.Generate(
@@ -256,7 +256,7 @@ public sealed class ExplicitPocoFactory : IMigrationDesignTimeFactory
     public static string SnapshotDirectory { get; set; } = string.Empty;
 
     public MigrationDesignTime CreateMigrationDesignTime() => new(
-        new DataContextBuilder(),
+        new DataSessionBuilder(),
         [typeof(PlainExportModel)],
         new MigrationToolSettings(MigrationProviderKind.Sqlite, MigrationDirectory, SnapshotDirectory));
 }
@@ -282,7 +282,7 @@ public sealed class StaticCtorFluentModel
 
     static StaticCtorFluentModel()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<StaticCtorFluentModel>(mapping =>
             mapping.Table("static_ctor_fluent_table"));
     }

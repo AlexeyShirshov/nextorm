@@ -109,20 +109,20 @@ public sealed class Cycle7SqlBuilderTests : ProviderTestSuite
 
     protected override ITestProvider Provider => SqliteTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

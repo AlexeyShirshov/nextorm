@@ -8,7 +8,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_ShouldPersistEveryRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = Enumerable.Range(0, 25).Select(i => new InsertEntity { Name = marker, Age = i }).ToList();
 
@@ -23,7 +23,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_MaxBatchSize_ShouldPersistEveryRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = Enumerable.Range(0, 25).Select(i => new InsertEntity { Name = marker, Age = i }).ToList();
 
@@ -38,7 +38,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_EmptySource_ShouldWriteNothing()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var written = ctx.CreateBulkInsertBuilder<IInsertEntity>().Values(Array.Empty<InsertEntity>()).BulkInsert();
 
@@ -48,7 +48,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_NotifyAfter_ShouldReportCumulativeProgress()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = Enumerable.Range(0, 25).Select(i => new InsertEntity { Name = marker, Age = i }).ToList();
         var seen = new List<int>();
@@ -68,7 +68,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_NotifyAfterThrows_ShouldPropagate()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = Enumerable.Range(0, 25).Select(i => new InsertEntity { Name = marker, Age = i }).ToList();
 
@@ -84,7 +84,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_ProgressCancellation_ShouldThrowOperationCanceled()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = Enumerable.Range(0, 25).Select(i => new InsertEntity { Name = marker, Age = i }).ToList();
         using var cts = new CancellationTokenSource();
@@ -104,7 +104,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return inserted rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = Enumerable.Range(0, 3).Select(i => new InsertEntity { Name = marker, Age = i }).ToList();
 
@@ -120,7 +120,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_DestinationOverride_ShouldWriteToOverriddenTable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = Enumerable.Range(0, 5).Select(i => new BulkDestinationEntity { Name = marker, Age = i }).ToList();
 
@@ -135,7 +135,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_KeepIdentity_OnNonIdentityTable_ShouldNotEmitIdentityInsert()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var first = Random.Shared.Next(1_000_000, 2_000_000_000);
         int[] ids = [first, first + 1];
         var rows = ids.Select(id => new DeleteEntity { Id = id, Name = "keep_identity", Age = id % 100 }).ToList();
@@ -160,7 +160,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsIgnoreDuplicates, "This provider cannot skip conflicting rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var id = Random.Shared.NextInt64(8_000_000_000L, 9_000_000_000L);
 
@@ -185,7 +185,7 @@ public abstract partial class CommonTestSuite
             Provider.SupportsIgnoreDuplicates && Provider.SupportsInsertReturning,
             "This provider cannot both skip conflicting rows and return written rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var id = Random.Shared.NextInt64(9_000_000_000L, 10_000_000_000L);
 
@@ -220,7 +220,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_DefaultPathControl_ShouldKeepTheHistoricalCallShapeAndRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = T305Rows(marker, 25);
 
@@ -244,7 +244,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_KeepIdentityTrue_ShouldWriteTheExplicitIdentityValues()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var first = Random.Shared.NextInt64(4_100_000_000_000L, 4_200_000_000_000L);
         long[] ids = [first, first + 1, first + 2];
@@ -268,7 +268,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_KeepIdentity_WithoutAnIdentityColumn_ShouldBeAHonouredNoEffect()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var first = Random.Shared.Next(1_700_000_000, 1_950_000_000);
         int[] ids = [first, first + 1];
 
@@ -291,7 +291,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_MaxParameters_ShouldSplitWithoutDroppingRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = T305Rows(marker, 25);
 
@@ -309,7 +309,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_MaxSqlLength_ShouldSplitWithoutDroppingRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = T305Rows(marker, 25);
 
@@ -325,7 +325,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_MaxBatchSize_ShouldSplitAtEveryBoundary()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = T305Rows(marker, 23);
         var seen = new List<int>();
@@ -345,7 +345,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_RegularTarget_ShouldWriteToTheOrdinaryTable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = T305Rows(marker, 5);
 
@@ -361,7 +361,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_ServerName_ShouldBeRefusedBeforeTheSourceIsRead()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var source = new T305CountingSource(T305Rows(InsertMarker(), 2));
 
         var act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Server("remote"))
@@ -376,7 +376,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_LocalTemporaryWithDatabaseName_ShouldBeRefusedBeforeTheSourceIsRead()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var source = new T305CountingSource(T305Rows(InsertMarker(), 2));
 
         var act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o
@@ -394,7 +394,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void BulkInsert_ExpiredTimeout_ShouldThrowTimeoutExceptionWithoutAReplay()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         var act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Timeout(TimeSpan.FromMilliseconds(20)))
@@ -415,7 +415,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task BulkInsertAsync_ShouldAwaitTheWriteAndLeaveTheConnectionUsable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var rows = T305Rows(marker, 25);
         using var progressCancellation = new CancellationTokenSource();

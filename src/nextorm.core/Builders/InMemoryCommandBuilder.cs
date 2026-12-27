@@ -30,7 +30,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Extension methods that register the data an <c>EntityBuilder&lt;TEntity&gt;</c> queries when it runs
-/// on the in-memory provider (<c>InMemoryDataContext</c>). Calls on any other provider are no-ops.
+/// on the in-memory provider (<c>InMemoryDataSession</c>). Calls on any other provider are no-ops.
 /// </summary>
 public static class InMemoryCommandBuilderExtensions
 {
@@ -45,7 +45,7 @@ public static class InMemoryCommandBuilderExtensions
     /// <returns>The same builder, to allow chaining.</returns>
     public static EntityBuilder<TEntity> WithData<TEntity>(this EntityBuilder<TEntity> builder, IEnumerable<TEntity>? data)
     {
-        if (builder.DataProvider is InMemoryDataContext inMemoryProvider)
+        if (builder.DataSession is InMemoryDataSession inMemoryProvider)
         {
             inMemoryProvider.Data[typeof(TEntity)] = data;
         }
@@ -63,7 +63,7 @@ public static class InMemoryCommandBuilderExtensions
     /// <returns>The same builder, to allow chaining.</returns>
     public static EntityBuilder<TEntity> WithAsyncData<TEntity>(this EntityBuilder<TEntity> builder, IAsyncEnumerable<TEntity>? data)
     {
-        if (builder.DataProvider is InMemoryDataContext inMemoryProvider)
+        if (builder.DataSession is InMemoryDataSession inMemoryProvider)
         {
             inMemoryProvider.Data[typeof(TEntity)] = data;
         }

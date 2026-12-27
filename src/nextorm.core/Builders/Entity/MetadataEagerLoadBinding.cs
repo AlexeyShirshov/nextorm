@@ -299,7 +299,7 @@ internal static class MetadataEagerLoadResolver
     /// </summary>
     /// <typeparam name="TEntity">The entity being loaded from.</typeparam>
     /// <typeparam name="TChild">The related entity type selected by the navigation expression.</typeparam>
-    /// <param name="dataProvider">The context that owns the parent query.</param>
+    /// <param name="dataSession">The context that owns the parent query.</param>
     /// <param name="navigation">The navigation-selecting lambda.</param>
     /// <param name="route">The cardinality route the caller selected.</param>
     /// <param name="requestedMode">The requested eager-load mode.</param>
@@ -311,13 +311,13 @@ internal static class MetadataEagerLoadResolver
     /// are structurally invalid.
     /// </exception>
     public static MetadataEagerLoadBinding<TEntity, TChild> Resolve<TEntity, TChild>(
-        IDataContext dataProvider,
+        IDataSession dataSession,
         LambdaExpression navigation,
         MetadataEagerLoadRoute route,
         EagerLoadMode requestedMode,
         string form)
     {
-        ArgumentNullException.ThrowIfNull(dataProvider);
+        ArgumentNullException.ThrowIfNull(dataSession);
         ArgumentNullException.ThrowIfNull(navigation);
 
         var property = StripConvert(navigation.Body) as MemberExpression is { Member: PropertyInfo member }
@@ -327,7 +327,7 @@ internal static class MetadataEagerLoadResolver
 
         ValidateNavigationShape<TChild>(property, route, form);
 
-        var relationship = FindDeclaredRelationship(dataProvider, typeof(TEntity), property)
+        var relationship = FindDeclaredRelationship(dataSession, typeof(TEntity), property)
             ?? throw new NotSupportedException(
                 $"{form} cannot load '{typeof(TEntity).Name}.{property.Name}': no relationship is declared for that navigation. " +
                 "Declare it with HasMany/HasOne/HasOneToOne/HasManyThrough or [Relationship]; LoadWith does not infer relationships from conventions.");
@@ -381,7 +381,7 @@ internal static class MetadataEagerLoadResolver
     /// <typeparam name="TEntity">The entity being loaded from.</typeparam>
     /// <typeparam name="TChild">The related entity type.</typeparam>
     /// <typeparam name="TKey">The explicit key type shared by both selectors.</typeparam>
-    /// <param name="dataProvider">The context that owns the parent query.</param>
+    /// <param name="dataSession">The context that owns the parent query.</param>
     /// <param name="collection">The parent-side collection member.</param>
     /// <param name="parentKey">The explicit parent key selector.</param>
     /// <param name="childKey">The explicit child key selector.</param>
@@ -390,7 +390,7 @@ internal static class MetadataEagerLoadResolver
     /// relationship of that navigation, otherwise <see langword="null"/>.
     /// </returns>
     internal static string? TryResolveEquivalentPlanShape<TEntity, TChild, TKey>(
-        IDataContext dataProvider,
+        IDataSession dataSession,
         Expression<Func<TEntity, ICollection<TChild>>> collection,
         Expression<Func<TEntity, TKey>> parentKey,
         Expression<Func<TChild, TKey>> childKey)
@@ -400,7 +400,7 @@ internal static class MetadataEagerLoadResolver
             if (StripConvert(collection.Body) is not MemberExpression { Member: PropertyInfo navigation })
                 return null;
 
-            var relationship = FindDeclaredRelationship(dataProvider, typeof(TEntity), navigation);
+            var relationship = FindDeclaredRelationship(dataSession, typeof(TEntity), navigation);
             if (relationship is null
                 || relationship.Kind != RelationshipKind.OneToMany
                 || relationship.RelatedType != typeof(TChild))
@@ -473,17 +473,17 @@ internal static class MetadataEagerLoadResolver
     /// recognised on a declared navigation: a scalar collection column (<c>byte[]</c>, an array or range-returning
     /// SQL function) is an ordinary projected value and must never be taken for, or refused as, a slot.
     /// </summary>
-    /// <param name="dataProvider">The context that owns the projection.</param>
+    /// <param name="dataSession">The context that owns the projection.</param>
     /// <param name="entityType">The projected entity type.</param>
     /// <param name="property">The projected member.</param>
     /// <returns><see langword="true"/> when the member is a declared navigation.</returns>
-    internal static bool HasDeclaredRelationship(IDataContext dataProvider, Type entityType, PropertyInfo property)
+    internal static bool HasDeclaredRelationship(IDataSession dataSession, Type entityType, PropertyInfo property)
     {
-        ArgumentNullException.ThrowIfNull(dataProvider);
+        ArgumentNullException.ThrowIfNull(dataSession);
         ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(property);
 
-        return FindDeclaredRelationship(dataProvider, entityType, property) is not null;
+        return FindDeclaredRelationship(dataSession, entityType, property) is not null;
     }
 
     /// <summary>
@@ -491,17 +491,17 @@ internal static class MetadataEagerLoadResolver
     /// or <see langword="null"/> when no relationship is declared for it. Used by projection-slot recognition,
     /// which must tell a collection navigation from a reference one before binding either.
     /// </summary>
-    /// <param name="dataProvider">The context that owns the query.</param>
+    /// <param name="dataSession">The context that owns the query.</param>
     /// <param name="entityType">The entity that declares the navigation.</param>
     /// <param name="property">The navigation property.</param>
     /// <returns>The declared relationship kind, or <see langword="null"/>.</returns>
-    internal static RelationshipKind? DeclaredRelationshipKind(IDataContext dataProvider, Type entityType, PropertyInfo property)
+    internal static RelationshipKind? DeclaredRelationshipKind(IDataSession dataSession, Type entityType, PropertyInfo property)
     {
-        ArgumentNullException.ThrowIfNull(dataProvider);
+        ArgumentNullException.ThrowIfNull(dataSession);
         ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(property);
 
-        return FindDeclaredRelationship(dataProvider, entityType, property)?.Kind;
+        return FindDeclaredRelationship(dataSession, entityType, property)?.Kind;
     }
 
     /// <summary>
@@ -511,9 +511,9 @@ internal static class MetadataEagerLoadResolver
     /// later configured registration of the base type is not shadowed). Matching is by declared
     /// navigation only, so two navigations to the same related type (buyer/seller) stay distinct.
     /// </summary>
-    private static IRelationshipMetadata? FindDeclaredRelationship(IDataContext dataProvider, Type entityType, PropertyInfo property)
+    private static IRelationshipMetadata? FindDeclaredRelationship(IDataSession dataSession, Type entityType, PropertyInfo property)
     {
-        var metadata = DataContextExtensions.ResolveMetadata(dataProvider, entityType);
+        var metadata = DataSessionExtensions.ResolveMetadata(dataSession, entityType);
         var match = Match(metadata, property);
         if (match is not null)
             return match;
@@ -523,7 +523,7 @@ internal static class MetadataEagerLoadResolver
             || !declaringType.IsAssignableFrom(entityType))
             return null;
 
-        return DataContextCache.Metadata.TryGetValue(declaringType, out var declaringMetadata)
+        return DataSessionCache.Metadata.TryGetValue(declaringType, out var declaringMetadata)
                && !string.IsNullOrEmpty(declaringMetadata.TableName)
             ? Match(declaringMetadata, property)
             : null;
@@ -640,11 +640,11 @@ internal static class MetadataEagerLoadResolver
 /// <typeparam name="TChild">The related entity type.</typeparam>
 internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TEntity>, IEagerSingleQueryStitch<TEntity>, IMetadataEagerLoadSpec
 {
-    private readonly Func<IDataContext, EntityBuilder<TChild>> _childQuery;
-    private readonly ConditionalWeakTable<IDataContext, Lazy<EntityBuilder<TChild>>> _resolvedChildren = new();
+    private readonly Func<IDataSession, EntityBuilder<TChild>> _childQuery;
+    private readonly ConditionalWeakTable<IDataSession, Lazy<EntityBuilder<TChild>>> _resolvedChildren = new();
     // The many-to-many single-query layout (link readers plus assignment) built while planning, so the
     // stitcher can reuse the flat declaration's link-aware assignment contract instead of rebuilding it.
-    private readonly ConditionalWeakTable<IDataContext, IJoinIntoManyToManySpec> _manyToManyLayouts = new();
+    private readonly ConditionalWeakTable<IDataSession, IJoinIntoManyToManySpec> _manyToManyLayouts = new();
     private readonly MetadataEagerLoadKeyPlan<TEntity, TChild> _keyPlan;
     private readonly Expression<Func<TEntity, ICollection<TChild>>>? _collectionExpression;
     private readonly EagerLoadSpec<TEntity, TChild, object>? _collection;
@@ -658,7 +658,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     public MetadataEagerLoadSpec(
         MetadataEagerLoadBinding<TEntity, TChild> binding,
         Expression<Func<TEntity, ICollection<TChild>>>? collection,
-        Func<IDataContext, EntityBuilder<TChild>> childQuery)
+        Func<IDataSession, EntityBuilder<TChild>> childQuery)
     {
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(childQuery);
@@ -738,9 +738,9 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     public string PlanShapeKey => Binding.ShapeKey;
 
     /// <inheritdoc/>
-    IEagerLoadNodeSource IEagerLoadNodeSpec.ResolveChildNodeSource(IDataContext context) => ResolveChild(context);
+    IEagerLoadNodeSource IEagerLoadNodeSpec.ResolveChildNodeSource(IDataSession context) => ResolveChild(context);
 
-    void IEagerLoadNodeSpec.DescribeSplitAccess(DataContext context, QueryFilterScope parentScope,
+    void IEagerLoadNodeSpec.DescribeSplitAccess(DataSession context, QueryFilterScope parentScope,
         List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
     {
         if (Binding.Relationship.Kind == RelationshipKind.ManyToMany)
@@ -750,23 +750,23 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
         EntityBuilderEagerLoading.DescribeSplitChild(context, BuildChild(context, parentScope), requirements, cancellationToken);
     }
 
-    private static EntityAccessRequirements? DescribeJunctionAccess<TJunction>(DataContext context, CancellationToken cancellationToken)
-        => DataContext.DescribePreparedAccess(context.PrepareTerminal(context.From<TJunction>().ToCommand(), cancellationToken, null));
+    private static EntityAccessRequirements? DescribeJunctionAccess<TJunction>(DataSession context, CancellationToken cancellationToken)
+        => DataSession.DescribePreparedAccess(context.PrepareTerminal(context.From<TJunction>().ToCommand(), cancellationToken, null));
 
     /// <inheritdoc/>
-    bool IEagerLoadSpec<TEntity>.RequiresPerParentTopN(IDataContext context)
+    bool IEagerLoadSpec<TEntity>.RequiresPerParentTopN(IDataSession context)
         => EntityBuilderEagerLoading.HasPerParentTopN(ResolveChild(context));
 
     /// <inheritdoc/>
-    void IEagerLoadSpec<TEntity>.ValidatePerParentPaging(IDataContext context)
+    void IEagerLoadSpec<TEntity>.ValidatePerParentPaging(IDataSession context)
         => EntityBuilderEagerLoading.ValidatePerParentPagingChild(ResolveChild(context));
 
     /// <inheritdoc/>
-    int IEagerLoadNodeSpec.SubtreeItemCount(IDataContext context)
+    int IEagerLoadNodeSpec.SubtreeItemCount(IDataSession context)
         => EntityBuilderEagerLoading.SubtreeItemCount(this, context);
 
     /// <inheritdoc/>
-    void IEagerLoadSpec<TEntity>.Execute(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+    void IEagerLoadSpec<TEntity>.Execute(IDataSession context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
         EntityAccessRequirements.Grant? accessGrant)
     {
         if (parents.Count == 0)
@@ -788,7 +788,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     }
 
     /// <inheritdoc/>
-    async Task IEagerLoadSpec<TEntity>.ExecuteAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+    async Task IEagerLoadSpec<TEntity>.ExecuteAsync(IDataSession context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
         CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
         if (parents.Count == 0)
@@ -810,7 +810,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     }
 
     /// <inheritdoc/>
-    IJoinIntoSpec<TEntity> IEagerLoadSpec<TEntity>.ToJoinIntoSpec(IDataContext context, QueryFilterScope parentScope, out FromExpression childSource)
+    IJoinIntoSpec<TEntity> IEagerLoadSpec<TEntity>.ToJoinIntoSpec(IDataSession context, QueryFilterScope parentScope, out FromExpression childSource)
     {
         var built = BuildSingleQuery(context, parentScope, baseItemNumber: 1, parentItemNumber: 1);
         childSource = built.Joins[built.Joins.Count - 1].From
@@ -820,7 +820,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     }
 
     /// <inheritdoc/>
-    EagerLoadSingleQueryPlan<TEntity> IEagerLoadSpec<TEntity>.PlanSingleQuery(IDataContext context, QueryFilterScope parentScope, int baseItemNumber, int parentItemNumber)
+    EagerLoadSingleQueryPlan<TEntity> IEagerLoadSpec<TEntity>.PlanSingleQuery(IDataSession context, QueryFilterScope parentScope, int baseItemNumber, int parentItemNumber)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -841,7 +841,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
         IReadOnlyList<PropertyInfo> columns,
         int parentColumn,
         int childColumn,
-        IDataContext context)
+        IDataSession context)
         => StitchSingleQueryCore(parents, rows, columns, parentColumn, childColumn, context);
 
     /// <summary>
@@ -850,7 +850,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     /// route preserves the parents (left join) and pairs component <c>i</c> of the parent key with
     /// component <c>i</c> of the child key, never by member name and never only the first component.
     /// </summary>
-    private SingleQueryBuild BuildSingleQuery(IDataContext context, QueryFilterScope parentScope, int baseItemNumber, int parentItemNumber)
+    private SingleQueryBuild BuildSingleQuery(IDataSession context, QueryFilterScope parentScope, int baseItemNumber, int parentItemNumber)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(parentScope);
@@ -870,7 +870,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     // for a nested graph.
     // ---------------------------------------------------------------------------------------------
 
-    private SingleQueryBuild BuildCollectionSingleQuery(IDataContext context, QueryFilterScope parentScope, int baseItemNumber, int parentItemNumber)
+    private SingleQueryBuild BuildCollectionSingleQuery(IDataSession context, QueryFilterScope parentScope, int baseItemNumber, int parentItemNumber)
     {
         var child = ResolveChild(context);
         var nestedSpecs = ((IEagerLoadNodeSource)child).EagerLoadNodeSpecs;
@@ -964,7 +964,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     // parent, and a null navigation when nothing matches.
     // ---------------------------------------------------------------------------------------------
 
-    private SingleQueryBuild BuildReferenceSingleQuery(IDataContext context, int parentItemNumber)
+    private SingleQueryBuild BuildReferenceSingleQuery(IDataSession context, int parentItemNumber)
     {
         var child = ResolveChild(context);
         EnsureReferenceChildIsSupported(child);
@@ -995,7 +995,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     // valid link occurrence and never multiplying sibling collections.
     // ---------------------------------------------------------------------------------------------
 
-    private SingleQueryBuild BuildManyToManySingleQuery(IDataContext context, int parentItemNumber)
+    private SingleQueryBuild BuildManyToManySingleQuery(IDataSession context, int parentItemNumber)
     {
         var child = ResolveChild(context);
         var paged = EntityBuilderEagerLoading.HasPerParentTopN(child);
@@ -1049,7 +1049,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
         IReadOnlyList<PropertyInfo> columns,
         int parentColumn,
         int childColumn,
-        IDataContext context)
+        IDataSession context)
     {
         if (!_manyToManyLayouts.TryGetValue(context, out var layout))
             throw new InvalidOperationException(
@@ -1160,7 +1160,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
         IReadOnlyList<PropertyInfo> columns,
         int parentColumn,
         int childColumn,
-        IDataContext context)
+        IDataSession context)
     {
         if (Binding.IsReference)
         {
@@ -1261,12 +1261,12 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     /// </summary>
     /// <param name="context">The context that owns the parent query.</param>
     /// <returns>The reusable child builder.</returns>
-    internal EntityBuilder<TChild> ResolveChild(IDataContext context)
+    internal EntityBuilder<TChild> ResolveChild(IDataSession context)
         => _resolvedChildren.GetValue(
             context,
             ctx => new Lazy<EntityBuilder<TChild>>(() => ValidateChild(ctx), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
-    private EntityBuilder<TChild> ValidateChild(IDataContext context)
+    private EntityBuilder<TChild> ValidateChild(IDataSession context)
     {
         var child = _childQuery(context)
             ?? throw new NotSupportedException(
@@ -1281,7 +1281,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
         return child;
     }
 
-    private EntityBuilder<TChild> BuildChild(IDataContext context, QueryFilterScope parentScope)
+    private EntityBuilder<TChild> BuildChild(IDataSession context, QueryFilterScope parentScope)
         => ResolveChild(context).WithFilterScope(parentScope);
 
     private EagerLoadSpec<TEntity, TChild, object> CollectionSpec()
@@ -1293,7 +1293,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     // Reference route: buffered full-identity resolution and assignment.
     // ---------------------------------------------------------------------------------------------
 
-    private void ExecuteReference(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+    private void ExecuteReference(IDataSession context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
         EntityAccessRequirements.Grant? accessGrant)
     {
         var child = BuildChild(context, parentScope);
@@ -1314,7 +1314,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
             EntityBuilderEagerLoading.ExecuteLoadedChildren(child, assigned, accessGrant);
     }
 
-    private async Task ExecuteReferenceAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+    private async Task ExecuteReferenceAsync(IDataSession context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
         CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
         var child = BuildChild(context, parentScope);
@@ -1381,7 +1381,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     // Many-to-many route: one batched junction read and one batched child read per bounded chunk.
     // ---------------------------------------------------------------------------------------------
 
-    private void ExecuteManyToMany(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+    private void ExecuteManyToMany(IDataSession context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
         EntityAccessRequirements.Grant? accessGrant)
     {
         var child = BuildChild(context, parentScope);
@@ -1395,7 +1395,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
             EntityBuilderEagerLoading.ExecuteLoadedChildren(child, loaded, accessGrant);
     }
 
-    private async Task ExecuteManyToManyAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+    private async Task ExecuteManyToManyAsync(IDataSession context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
         CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
         var child = BuildChild(context, parentScope);
@@ -1424,7 +1424,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     }
 
     private Dictionary<object, List<TChild>> LoadManyToMany(
-        IDataContext context,
+        IDataSession context,
         EntityBuilder<TChild> child,
         IReadOnlyList<TEntity> parents,
         List<TChild> loaded, EntityAccessRequirements.Grant? accessGrant)
@@ -1450,7 +1450,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     }
 
     private async Task<Dictionary<object, List<TChild>>> LoadManyToManyAsync(
-        IDataContext context,
+        IDataSession context,
         EntityBuilder<TChild> child,
         IReadOnlyList<TEntity> parents,
         List<TChild> loaded,
@@ -1642,12 +1642,12 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
             nameof(LoadJunctionRowsAsyncCore),
             BindingFlags.NonPublic | BindingFlags.Static)!;
 
-    private static IReadOnlyList<object> LoadJunctionRows(IDataContext context, Type junctionType, LambdaExpression predicate,
+    private static IReadOnlyList<object> LoadJunctionRows(IDataSession context, Type junctionType, LambdaExpression predicate,
         EntityAccessRequirements.Grant? accessGrant)
         => (IReadOnlyList<object>)JunctionLoadMethod.MakeGenericMethod(junctionType).Invoke(null, [context, predicate, accessGrant])!;
 
     private static Task<IReadOnlyList<object>> LoadJunctionRowsAsync(
-        IDataContext context,
+        IDataSession context,
         Type junctionType,
         LambdaExpression predicate,
         CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
@@ -1655,7 +1655,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
             .MakeGenericMethod(junctionType)
             .Invoke(null, [context, predicate, cancellationToken, accessGrant])!;
 
-    private static IReadOnlyList<object> LoadJunctionRowsCore<TJunction>(IDataContext context, LambdaExpression predicate,
+    private static IReadOnlyList<object> LoadJunctionRowsCore<TJunction>(IDataSession context, LambdaExpression predicate,
         EntityAccessRequirements.Grant? accessGrant)
     {
         var typed = (Expression<Func<TJunction, bool>>)predicate;
@@ -1669,7 +1669,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     }
 
     private static async Task<IReadOnlyList<object>> LoadJunctionRowsAsyncCore<TJunction>(
-        IDataContext context,
+        IDataSession context,
         LambdaExpression predicate,
         CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
@@ -1800,6 +1800,6 @@ internal sealed class MetadataEagerLoadJoinIntoSpec<TEntity, TChild> : IJoinInto
         IReadOnlyList<PropertyInfo> columns,
         int parentColumn,
         int childColumn,
-        IDataContext context)
+        IDataSession context)
         => _owner.StitchSingleQueryCore(parents, rows, columns, parentColumn, childColumn, context);
 }

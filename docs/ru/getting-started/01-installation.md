@@ -63,7 +63,7 @@ NextORM отделяет движок запросов от драйверов �
 
 * `nextorm` (сборка `nextorm.core`) содержит построитель и компилятор запросов, метаданные сущностей,
   средства внедрения зависимостей, кэш планов и провайдер in-memory
-  ([`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext)). Пакет ссылается на
+  ([`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession)). Пакет ссылается на
   `Microsoft.Extensions.DependencyInjection`, `Microsoft.Extensions.Logging` и
   `Microsoft.Extensions.ObjectPool`, но не на драйвер базы данных.
 * Каждый пакет провайдера добавляет контекст и расширение регистрации `Use…`. Пакет провайдера
@@ -80,14 +80,15 @@ NextORM отделяет движок запросов от драйверов �
 | Пакет | Идентификатор пакета | Добавляет | Драйвер |
 |---|---|---|---|
 | Основной | `nextorm` | Движок запросов, метаданные, DI, провайдер in-memory | — |
-| SQLite | `nextorm.sqlite` | [`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext), [`UseSqlite`](xref:NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `Microsoft.Data.Sqlite` |
-| SQL Server | `nextorm.sqlserver` | [`SqlServerDataContext`](xref:NextORM.SqlServer.SqlServerDataContext), [`UseSqlServer`](xref:NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServer(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `Microsoft.Data.SqlClient` |
-| PostgreSQL | `nextorm.postgres` | [`PostgresDataContext`](xref:NextORM.Postgres.PostgresDataContext), [`UsePostgres`](xref:NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgres(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `Npgsql` |
-| MySQL | `nextorm.mysql` | [`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext), [`UseMySql`](xref:NextORM.MySql.MySqlDataContextOptionsBuilderExtensions.UseMySql(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `MySqlConnector` |
-| MariaDB | `nextorm.mariadb` | [`MariaDbDataContext`](xref:NextORM.MariaDb.MariaDbDataContext), [`UseMariaDb`](xref:NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDb(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `MySqlConnector` |
-| ClickHouse | `nextorm.clickhouse` | [`ClickHouseDataContext`](xref:NextORM.ClickHouse.ClickHouseDataContext), [`UseClickHouse`](xref:NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `ClickHouse.Driver` |
+| SQLite | `nextorm.sqlite` | [`SqliteDataSession`](xref:NextORM.Sqlite.SqliteDataSession), [`UseSqlite`](xref:NextORM.Sqlite.SqliteDataSessionOptionsBuilderExtensions.UseSqlite(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)) | `Microsoft.Data.Sqlite` |
+| libSQL | `nextorm.libsql` | [`LibSqlDataSession`](xref:NextORM.LibSql.LibSqlDataSession), [`UseLibSql`](xref:NextORM.LibSql.LibSqlDataSessionOptionsBuilderExtensions.UseLibSql(NextORM.Core.DataSessionBuilder,System.String)) | `Turso.Data.Sqlite.Provider` |
+| SQL Server | `nextorm.sqlserver` | [`SqlServerDataSession`](xref:NextORM.SqlServer.SqlServerDataSession), [`UseSqlServer`](xref:NextORM.SqlServer.SqlServerDataSessionOptionsBuilderExtensions.UseSqlServer(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)) | `Microsoft.Data.SqlClient` |
+| PostgreSQL | `nextorm.postgres` | [`PostgresDataSession`](xref:NextORM.Postgres.PostgresDataSession), [`UsePostgres`](xref:NextORM.Postgres.PostgresDataSessionOptionsBuilderExtensions.UsePostgres(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)) | `Npgsql` |
+| MySQL | `nextorm.mysql` | [`MySqlDataSession`](xref:NextORM.MySql.MySqlDataSession), [`UseMySql`](xref:NextORM.MySql.MySqlDataSessionOptionsBuilderExtensions.UseMySql(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)) | `MySqlConnector` |
+| MariaDB | `nextorm.mariadb` | [`MariaDbDataSession`](xref:NextORM.MariaDb.MariaDbDataSession), [`UseMariaDb`](xref:NextORM.MariaDb.MariaDbDataSessionOptionsBuilderExtensions.UseMariaDb(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)) | `MySqlConnector` |
+| ClickHouse | `nextorm.clickhouse` | [`ClickHouseDataSession`](xref:NextORM.ClickHouse.ClickHouseDataSession), [`UseClickHouse`](xref:NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions.UseClickHouse(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)) | `ClickHouse.Driver` |
 | Расширения (необязательно) | `nextorm.extensions` | [`SelectWhereMin`](xref:NextORM.Extensions.ExtremeRowExtensions) / [`SelectWhereMax`](xref:NextORM.Extensions.ExtremeRowExtensions) и [`SelectGroup`](xref:NextORM.Extensions.SelectGroupExtensions) / [`SelectGroupHaving`](xref:NextORM.Extensions.SelectGroupExtensions) поверх `nextorm.core` | — |
-| EF Core (необязательно) | `nextorm.entityframeworkcore` | [`CreateNextOrmContext`](xref:NextORM.EntityFrameworkCore.EntityFrameworkCoreExtensions.CreateNextOrmContext(Microsoft.EntityFrameworkCore.DbContext,System.Action{NextORM.Core.DataContextBuilder})) — запросы nextorm поверх существующего соединения и транзакции `DbContext` | `Microsoft.EntityFrameworkCore.Relational` |
+| EF Core (необязательно) | `nextorm.entityframeworkcore` | [`CreateNextOrmContext`](xref:NextORM.EntityFrameworkCore.EntityFrameworkCoreExtensions.CreateNextOrmContext(Microsoft.EntityFrameworkCore.DbContext,System.Action{NextORM.Core.DataSessionBuilder})) — запросы nextorm поверх существующего соединения и транзакции `DbContext` | `Microsoft.EntityFrameworkCore.Relational` |
 
 Провайдер in-memory находится в основном пакете, поэтому доступен без установки провайдера.
 
@@ -120,7 +121,7 @@ NextORM отделяет движок запросов от драйверов �
 * [Быстрый старт](02-quickstart.md) - полная минимальная программа.
 * [Сущности и метаданные](03-entities-and-metadata.md) - атрибуты, отображение интерфейс/класс и
   режим [`TableAlias`](xref:NextORM.Core.TableAlias) без сущностей.
-* [Внедрение зависимостей](04-dependency-injection.md) - регистрация контекста с помощью [`AddNextOrmContext`](xref:NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{NextORM.Core.DataContextBuilder}))
+* [Внедрение зависимостей](04-dependency-injection.md) - регистрация контекста с помощью [`AddNextOrmContext`](xref:NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{NextORM.Core.DataSessionBuilder}))
   и методы `Use…` провайдеров.
 * [Пакет расширений](../advanced/extensions-package.md) - необязательные операторы
   `nextorm.extensions` и когда использовать их вместо встроенных.

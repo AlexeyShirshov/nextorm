@@ -21,7 +21,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         using var connection = new SqliteConnection("Data Source=:memory:");
         Seed(connection);
         var tap = new BindingTap();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(tap));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(tap));
 
         var (plan, liveQuery, firstComponent, firstContext) = ExecuteAcrossContexts(context);
         tap.Parameters.Should().Equal((0, "target", 2));
@@ -40,12 +40,12 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static (DbPreparedQueryCommand<int> Plan, QueryCommand<int> LiveQuery, WeakReference Component, WeakReference Context)
-            ExecuteAcrossContexts(SqliteDataContext second)
+            ExecuteAcrossContexts(SqliteDataSession second)
         {
             using var firstConnection = new SqliteConnection("Data Source=:memory:");
             Seed(firstConnection);
             var firstTap = new BindingTap();
-            using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
+            using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
             var (firstQuery, firstPlan) = Execute(first, 1);
             var (secondQuery, secondPlan) = Execute(second, 2);
             secondPlan.Should().BeSameAs(firstPlan, "equivalent live descriptors describe one plan");
@@ -53,7 +53,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
             return (firstPlan, secondQuery, new WeakReference(firstQuery.Components!.Single()), new WeakReference(first));
         }
 
-        static (QueryCommand<int> Query, DbPreparedQueryCommand<int> Plan) Execute(SqliteDataContext ctx, int target)
+        static (QueryCommand<int> Query, DbPreparedQueryCommand<int> Plan) Execute(SqliteDataSession ctx, int target)
         {
             var query = ctx.From<GroupRow>().WithTag("external extrema ownership")
                 .Where(row => row.Id >= target).ExternalSelectWhereMin(row => row.Id, row => row.Id);
@@ -74,8 +74,8 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         Seed(secondConnection);
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var (firstPlan, firstComponent, firstOwner) = Execute(first, 1);
         var (secondPlan, _, _) = Execute(second, 2);
@@ -93,7 +93,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static (DbPreparedQueryCommand<int> Plan, WeakReference Component, WeakReference Owner) Execute(
-            SqliteDataContext context, int target)
+            SqliteDataSession context, int target)
         {
             var owner = new HavingOwner(target);
             var command = context.From<GroupRow>()
@@ -116,8 +116,8 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         using var secondConnection = new SqliteConnection("Data Source=:memory:");
         Seed(firstConnection);
         Seed(secondConnection);
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder());
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder());
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder());
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder());
 
         var (firstPlan, firstComponent, _) = Execute(first);
         var before = RecipeReuses();
@@ -134,7 +134,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         GC.KeepAlive(firstPlan);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (DbPreparedQueryCommand<int> Plan, WeakReference Component, bool KeptOwnComponent) Execute(SqliteDataContext context)
+        static (DbPreparedQueryCommand<int> Plan, WeakReference Component, bool KeptOwnComponent) Execute(SqliteDataSession context)
         {
             var command = context.From<GroupRow>()
                 .WithTag("raw select group ownership")
@@ -154,8 +154,8 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         using var secondConnection = new SqliteConnection("Data Source=:memory:");
         Seed(firstConnection);
         Seed(secondConnection);
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder());
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder());
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder());
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder());
 
         var (firstPlan, owner) = Execute(first);
         var reuses = RecipeReuses();
@@ -170,7 +170,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         GC.KeepAlive(firstPlan);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (DbPreparedQueryCommand<int> Plan, WeakReference Owner) Execute(SqliteDataContext context)
+        static (DbPreparedQueryCommand<int> Plan, WeakReference Owner) Execute(SqliteDataSession context)
         {
             var owner = new HavingOwner(100);
             Expression<Func<GroupRow, int>> fallback = row => row.Id + owner.Target;
@@ -191,8 +191,8 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         Seed(secondConnection);
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var (plan, capture) = Warm(first, second);
         firstTap.Parameters.Should().Equal((0, "Target", 1));
@@ -205,11 +205,11 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         GC.KeepAlive(plan);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (DbPreparedQueryCommand<int> Plan, WeakReference Capture) Warm(SqliteDataContext first, SqliteDataContext second)
+        static (DbPreparedQueryCommand<int> Plan, WeakReference Capture) Warm(SqliteDataSession first, SqliteDataSession second)
         {
             var owner = new HavingOwner(1);
             var token = TestContext.Current.CancellationToken;
-            QueryCommand<int> Build(SqliteDataContext context) => context.From<GroupRow>()
+            QueryCommand<int> Build(SqliteDataSession context) => context.From<GroupRow>()
                 .WithTag("captured raw select group ownership")
                 .SelectGroupHaving(row => row.Id, id => id == owner.Target);
 
@@ -226,7 +226,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         }
     }
 
-    private static int RecipeReuses() => (int)typeof(DataContext).Assembly.GetType("NextORM.Core.QueryPlanner", throwOnError: true)!
+    private static int RecipeReuses() => (int)typeof(DataSession).Assembly.GetType("NextORM.Core.QueryPlanner", throwOnError: true)!
         .GetProperty("RecipeReuses", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
 
     [Fact]
@@ -236,8 +236,8 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         using var secondConnection = new SqliteConnection("Data Source=:memory:");
         Seed(firstConnection);
         Seed(secondConnection);
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder());
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder());
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder());
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder());
 
         var (firstPlan, firstComponent, _) = Execute(first);
         var before = RecipeReuses();
@@ -254,7 +254,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         GC.KeepAlive(firstPlan);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (DbPreparedQueryCommand<int> Plan, WeakReference Component, bool KeptOwnComponent) Execute(SqliteDataContext context)
+        static (DbPreparedQueryCommand<int> Plan, WeakReference Component, bool KeptOwnComponent) Execute(SqliteDataSession context)
         {
             var right = context.From<GroupRow>().SelectGroupHaving(row => row.Id, id => id > 1);
             var component = right.Components!.Single();
@@ -279,8 +279,8 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         using var secondConnection = new SqliteConnection("Data Source=:memory:");
         Seed(firstConnection);
         Seed(secondConnection);
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder());
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder());
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder());
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder());
 
         var (firstPlan, firstComponent, _) = Execute(first, withSibling);
         var before = RecipeReuses();
@@ -298,7 +298,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static (DbPreparedQueryCommand<int> Plan, WeakReference Component, bool KeptOwnComponent) Execute(
-            SqliteDataContext context, bool withSibling)
+            SqliteDataSession context, bool withSibling)
         {
             const string name = "issue16_owned_group";
             var body = context.From<GroupRow>().SelectGroupHaving(row => row.Id, id => id > 1);
@@ -326,8 +326,8 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         Seed(secondConnection);
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         var (plan, capture) = Warm(first, second, useCte);
         var targetOrdinal = useCte ? 0 : 1;
@@ -342,7 +342,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static (DbPreparedQueryCommand<int> Plan, WeakReference Capture) Warm(
-            SqliteDataContext first, SqliteDataContext second, bool useCte)
+            SqliteDataSession first, SqliteDataSession second, bool useCte)
         {
             var owner = new HavingOwner(2);
             Expression<Func<int, bool>> having = id => id == owner.Target;
@@ -351,7 +351,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
             var (entityFilter, cteFilter) = OuterFilters(new OuterFilter(1, 0));
             var token = TestContext.Current.CancellationToken;
 
-            QueryCommand<int> Build(SqliteDataContext context)
+            QueryCommand<int> Build(SqliteDataSession context)
             {
                 var body = context.From<GroupRow>().SelectGroupHaving(row => row.Id, having);
                 if (useCte)

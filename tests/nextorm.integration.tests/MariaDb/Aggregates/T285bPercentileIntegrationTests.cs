@@ -20,7 +20,7 @@ public sealed class T285bPercentileMariaDbTests : IDisposable
     private const string CreateTableSql =
         "create table t285b_maria_value (id int not null primary key, val int null, grp int null)";
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     /// <summary>
     /// Fails closed when the MariaDB server is unavailable (the same contract as
@@ -36,7 +36,7 @@ public sealed class T285bPercentileMariaDbTests : IDisposable
                 + "missing database cannot look like a pass: start the container runtime and set DOCKER_HOST.");
         }
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
     }
 
     public void Dispose() => _ctx.Dispose();
@@ -221,8 +221,8 @@ public sealed class T285bPercentileMariaDbTests : IDisposable
 
     private void Execute(string sql)
     {
-        ((DataContext)_ctx).EnsureConnectionOpen();
-        using var command = ((DataContext)_ctx).CreateCommand(sql);
+        ((DataSession)_ctx).EnsureConnectionOpen();
+        using var command = ((DataSession)_ctx).CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 }

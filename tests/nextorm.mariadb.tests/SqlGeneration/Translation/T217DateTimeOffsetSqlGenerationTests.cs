@@ -23,14 +23,14 @@ public interface IT217DtoEntity
 /// T217 (#217) MariaDB SQL-generation coverage for the server-side <see cref="DateTimeOffset"/>
 /// translation. MariaDB inherits the MySQL wall-time contract (the stored <c>datetime(6)</c> does not
 /// preserve the original offset), but has its own dialect/version surface, so these assertions are
-/// written against <see cref="MariaDbDataContext"/> and its version-aware construction rather than
+/// written against <see cref="MariaDbDataSession"/> and its version-aware construction rather than
 /// copied from the MySQL provider.
 /// </summary>
 public class T217DateTimeOffsetSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     [Fact]

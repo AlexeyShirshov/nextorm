@@ -69,7 +69,7 @@ internal static class T320SsTvf
 /// The class runs in the serialized "T320 runtime TVF plan identity" collection
 /// (<see cref="CollectionDefinitionAttribute.DisableParallelization"/>): its H/I facts assert
 /// prepared-command <em>identity</em> across a capture change, while a concurrent
-/// <c>PurgeQueryCache()</c> (or <see cref="DataContextCache.Clear"/>) anywhere in the process bumps the
+/// <c>PurgeQueryCache()</c> (or <see cref="DataSessionCache.Clear"/>) anywhere in the process bumps the
 /// process-wide plan-store generation and evicts every thread's thread-local plan dictionary. The next
 /// "cache hit" then legitimately re-prepares and returns a different <c>DbPreparedQueryCommand</c> —
 /// correct product behaviour, but not the identity these regression tests are about, so the class must
@@ -85,10 +85,10 @@ public class T320RuntimeTvfSqlTests(ITestOutputHelper output)
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> command, bool storeInCache)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> command, bool storeInCache)
         => Prepare(ctx, command, storeInCache, out _);
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> command, bool storeInCache, out object?[]? values)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> command, bool storeInCache, out object?[]? values)
     {
         var invocation = ctx.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None);
         values = (invocation as BoundQueryInvocation<T>)?.Values;

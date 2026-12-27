@@ -27,7 +27,7 @@ public class SortingGroupingCancellationTests
 
     public SortingGroupingCancellationTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     /// <summary>
@@ -51,7 +51,7 @@ public class SortingGroupingCancellationTests
     [Fact]
     public void T241_PreCancelled_Sorting_ThrowsOperationCanceled()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var command = ctx.From<SimpleEntity>().OrderBy(x => x.Id).ToCommand();
 
         Action act = () => command.PrepareCommand(PreCancelled);
@@ -67,7 +67,7 @@ public class SortingGroupingCancellationTests
     [Fact]
     public void T241_PreCancelled_Grouping_ThrowsOperationCanceled()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var command = ctx.From<SimpleEntity>().GroupBy(e => new { e.Id, Mod = e.Id % 2 }).ToCommand();
 
         Action act = () => command.PrepareCommand(PreCancelled);
@@ -99,7 +99,7 @@ public class SortingGroupingCancellationTests
     [Fact]
     public void T241_ActiveAndNone_InMemorySortingGrouping_KeepResults()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<SimpleEntity>().WithData(new[]
         {
             new SimpleEntity { Id = 1 },

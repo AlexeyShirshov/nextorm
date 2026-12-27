@@ -11,7 +11,7 @@ namespace NextORM.Sqlite.Tests;
 /// </summary>
 public class TupleExecutionTests
 {
-    private static (IDataContext Ctx, string Path) CreateDb()
+    private static (IDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-tuple-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -25,7 +25,7 @@ public class TupleExecutionTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }

@@ -16,9 +16,9 @@ public class T307InMemoryProjectionControlsTests
     private const string PinnedMessage =
         "The ValueTuple projection 'System.ValueTuple`2[System.Int64,System.String]' at Select position 0 is not supported; project an explicit type or use Tuple.Create.";
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<T307MemoryEntity>().WithData(
         [
             new T307MemoryEntity { Id = 1, Name = "alpha", Score = 10 },

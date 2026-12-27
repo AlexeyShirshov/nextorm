@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using BenchmarkDotNet.Jobs;
 using System.Linq.Expressions;
 using NextORM.Core;
-using DataContext = NextORM.Core.DataContext;
+using DataSession = NextORM.Core.DataSession;
 
 namespace NextORM.Benchmark;
 
@@ -26,19 +26,19 @@ public class BenchmarkQueryCommand
     {
         var filepath = BenchDb.FilePath;
 
-        var builder = new DataContextBuilder
+        var builder = new DataSessionBuilder
         {
             //  CacheExpressions = false
         };
         builder.UseSqliteSession(filepath);
-        _nonCacheCtx = new TestDataRepository((IDataContext)builder.CreateDataSession());
+        _nonCacheCtx = new TestDataRepository((IDataSession)builder.CreateDataSession());
 
-        builder = new DataContextBuilder
+        builder = new DataSessionBuilder
         {
             // CacheExpressions = true
         };
         builder.UseSqliteSession(filepath);
-        _ctx = new TestDataRepository((IDataContext)builder.CreateDataSession());
+        _ctx = new TestDataRepository((IDataSession)builder.CreateDataSession());
 
         Command = _ctx.LargeEntity.Where(it => it.Id == SqlFunctions.Parameter<int>(0)).Select(it => new LargeEntity { Id = it.Id, Str = it.Str, Dt = it.Dt });
 
@@ -48,7 +48,7 @@ public class BenchmarkQueryCommand
     // [Benchmark()]
     // public void CacheExpressions()
     // {
-    //     DataContextCache.ExpressionsCache.Clear();
+    //     DataSessionCache.ExpressionsCache.Clear();
     //     Workload(_ctx);
     // }
     // [Benchmark()]

@@ -1,6 +1,6 @@
 # Interceptors
 
-Use interceptors to observe SQL query preparation, command execution, or connection opening without deriving from `DataContext`.
+Use interceptors to observe SQL query preparation, command execution, or connection opening without deriving from `DataSession`.
 
 ## Overview
 
@@ -44,11 +44,11 @@ public sealed class PreparationLogger : IQueryPreparationInterceptor
 To register an instance, call `AddPreparationInterceptor` on the builder before creating the context:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSqlite("app.db")
     .AddPreparationInterceptor(new PreparationLogger());
 
-using var ctx = builder.CreateDataContext();
+using var ctx = builder.CreateDataSession();
 ```
 
 To resolve the interceptor from dependency injection (DI), register the implementation as a service and call `AddInterceptor<T>()` in the context configuration:
@@ -61,7 +61,7 @@ services.AddNextOrmContext(builder => builder
     .AddInterceptor<PreparationLogger>());
 ```
 
-Both registrations apply to the contexts the builder creates. An existing `DataContext` has no method for adding a preparation interceptor.
+Both registrations apply to the contexts the builder creates. An existing `DataSession` has no method for adding a preparation interceptor.
 
 ## A query interceptor
 
@@ -107,11 +107,11 @@ public sealed class TimingInterceptor : IQueryInterceptor
 To apply an instance to every context the builder creates, call `AddInterceptor` on the builder:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSqlite("app.db")
     .AddInterceptor(new TimingInterceptor());
 
-using var ctx = builder.CreateDataContext();
+using var ctx = builder.CreateDataSession();
 ```
 
 To resolve the interceptor from DI, register its type and use `AddInterceptor<T>()`:
@@ -124,7 +124,7 @@ services.AddNextOrmContext(builder => builder
     .AddInterceptor<TimingInterceptor>());
 ```
 
-To register an instance for one existing context, call `ctx.AddInterceptor(new TimingInterceptor())` on a `DataContext`. This method isn't part of `IDataContext`.
+To register an instance for one existing context, call `ctx.AddInterceptor(new TimingInterceptor())` on a `DataSession`. This method isn't part of `IDataSession`.
 
 ## A connection interceptor
 
@@ -157,11 +157,11 @@ public sealed class AuditConnectionInterceptor : IConnectionInterceptor
 To apply an instance to every context the builder creates, call `AddInterceptor` on the builder:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSqlite("app.db")
     .AddInterceptor(new AuditConnectionInterceptor());
 
-using var ctx = builder.CreateDataContext();
+using var ctx = builder.CreateDataSession();
 ```
 
 To resolve the interceptor from DI, register its type and use `AddInterceptor<T>()`:
@@ -174,7 +174,7 @@ services.AddNextOrmContext(builder => builder
     .AddInterceptor<AuditConnectionInterceptor>());
 ```
 
-To register an instance for one existing context, call `ctx.AddInterceptor(new AuditConnectionInterceptor())` on a `DataContext`. This method isn't part of `IDataContext`.
+To register an instance for one existing context, call `ctx.AddInterceptor(new AuditConnectionInterceptor())` on a `DataSession`. This method isn't part of `IDataSession`.
 
 ## Registration rules
 
@@ -184,13 +184,13 @@ The supplied type must be a closed reference type implementing at least one inte
 
 The builder deduplicates instances by their runtime type and type registrations by the supplied service type. The first registration for a given key wins, even when you mix instance and type registrations. Within each pipeline, NextORM calls the interceptors in registration order. Interceptors added directly to a context run after the builder-configured interceptors.
 
-With a standalone builder, a type registration causes `CreateDataContext()` to throw `InvalidOperationException` before it invokes the context factory. This also applies to the EF Core bridge (`CreateNextOrmContext`): pass an instance to the builder in `configure`. With a DI-backed builder, an unregistered service type fails during service resolution, also before the factory runs.
+With a standalone builder, a type registration causes `CreateDataSession()` to throw `InvalidOperationException` before it invokes the context factory. This also applies to the EF Core bridge (`CreateNextOrmContext`): pass an instance to the builder in `configure`. With a DI-backed builder, an unregistered service type fails during service resolution, also before the factory runs.
 
 If you share one interceptor instance across contexts, its callbacks can run concurrently. Keep only one active operation per context and per connection. Adding a command or connection interceptor to a context doesn't change the callbacks already selected for an event.
 
 ## Limitations
 
-* These interceptors apply to SQL contexts. `InMemoryDataContext` doesn't invoke them.
+* These interceptors apply to SQL contexts. `InMemoryDataSession` doesn't invoke them.
 * Command callbacks don't observe SQL batch execution. See [Trace SQL batches](06-telemetry.md#trace-sql-batches).
 * There is no exception translation interceptor. To map a provider exception to an application exception, handle it around the terminal operation. For a streaming query, handle it during enumeration.
 

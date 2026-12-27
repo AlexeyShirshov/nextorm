@@ -34,7 +34,7 @@ public class AliasSameAliasRuntimeTests
         }
 
         var sql = new SqlRecordingInterceptor();
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder().AddInterceptor(sql));
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder().AddInterceptor(sql));
         try
         {
             var orders = ctx.From<Order>(b => b.Table("orders"));

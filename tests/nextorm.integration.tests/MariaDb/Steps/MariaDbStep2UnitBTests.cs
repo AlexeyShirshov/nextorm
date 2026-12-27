@@ -8,13 +8,13 @@ namespace NextORM.Integration.Tests;
 
 public sealed class MariaDbStep2UnitBTests : IDisposable
 {
-    private readonly MariaDbDataContext? _ctx;
+    private readonly MariaDbDataSession? _ctx;
 
     public MariaDbStep2UnitBTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Execute("drop temporary table if exists mdfn_probe");
         Execute("create temporary table mdfn_probe (id int not null primary key)");
         Execute("insert into mdfn_probe (id) values (1)");
@@ -23,7 +23,7 @@ public sealed class MariaDbStep2UnitBTests : IDisposable
     [Fact]
     public void InheritedJsonNames_ShouldMatchServerEvaluation()
     {
-        var ctx = (DataContext)_ctx!;
+        var ctx = (DataSession)_ctx!;
 
         Vendor(ctx, "select json_insert('{\"a\":1}','$.b','2')").Should().Be(
             Project(_ctx!, x => SqlFunctions.MySql.json_insert("{\"a\":1}", "$.b", "2")));
@@ -74,7 +74,7 @@ public sealed class MariaDbStep2UnitBTests : IDisposable
     [InlineData("xxh32")]
     public void VersionGatedXxhNames_OnA13_1Context_ShouldReachTheServerAndSurfaceThe1305Refusal(string name)
     {
-        Func<MariaDbDataContext, object?> translate = name switch
+        Func<MariaDbDataSession, object?> translate = name switch
         {
             "xxh3" => c => Project<ulong?>(c, x => SqlFunctions.MySql.xxh3("abc")),
             "xxh32" => c => Project<long?>(c, x => SqlFunctions.MySql.xxh32("abc")),
@@ -86,8 +86,8 @@ public sealed class MariaDbStep2UnitBTests : IDisposable
                 $"{name} must be refused before any SQL on the unversioned 11.4 target")
             .WithMessage($"*The {name} function is not supported by this provider.*");
 
-        using var versioned = new MariaDbDataContext(
-            MariaDbContainer.ConnectionString, new DataContextBuilder(), new Version(13, 1));
+        using var versioned = new MariaDbDataSession(
+            MariaDbContainer.ConnectionString, new DataSessionBuilder(), new Version(13, 1));
 
         // The versioned context owns its own connection: the probe table must exist there, so a later
         // 1146 cannot masquerade as the absent function.
@@ -122,10 +122,10 @@ public sealed class MariaDbStep2UnitBTests : IDisposable
         }
     }
 
-    private static T Project<T>(MariaDbDataContext ctx, System.Linq.Expressions.Expression<Func<MdfnProbe, T>> projection) =>
+    private static T Project<T>(MariaDbDataSession ctx, System.Linq.Expressions.Expression<Func<MdfnProbe, T>> projection) =>
         ctx.From<MdfnProbe>().Where(x => x.Id == 1).Select(projection).ToList()[0]!;
 
-    private object? Vendor(DataContext ctx, string sql)
+    private object? Vendor(DataSession ctx, string sql)
     {
         ctx.EnsureConnectionOpen();
         using var cmd = ctx.CreateCommand(sql);
@@ -135,9 +135,9 @@ public sealed class MariaDbStep2UnitBTests : IDisposable
 
     private void Execute(string sql) => ExecuteOn(_ctx!, sql);
 
-    private static void ExecuteOn(MariaDbDataContext context, string sql)
+    private static void ExecuteOn(MariaDbDataSession context, string sql)
     {
-        var ctx = (DataContext)context;
+        var ctx = (DataSession)context;
         ctx.EnsureConnectionOpen();
         using var command = ctx.CreateCommand(sql);
         command.ExecuteNonQuery();

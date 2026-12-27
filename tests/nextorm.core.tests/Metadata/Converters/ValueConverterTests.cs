@@ -172,7 +172,7 @@ public class ValueConverterTests
     [Fact]
     public void InMemory_ConvertedProperty_ShouldApplyPredicateAndProjectionAsClr()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var data = new[]
         {
             new AttributedConverterEntity { Id = 1, Status = ProbeStatus.Active },

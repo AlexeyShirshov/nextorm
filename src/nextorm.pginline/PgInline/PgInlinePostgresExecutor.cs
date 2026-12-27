@@ -12,7 +12,7 @@ namespace NextORM.Postgres;
 /// engine (an embedded PostgreSQL server running in the calling process) and materialises the
 /// buffered result with the ordinary Nextorm row materialisation. This is the first native slice
 /// of issue #461: the statement text and the parameter values come from the same planner a normal
-/// <see cref="PostgresSqlDataContext"/> query uses, but execution and reading use only the PgInline
+/// <see cref="PostgresSqlDataSession"/> query uses, but execution and reading use only the PgInline
 /// API — no Npgsql and no ADO.NET objects participate in this path, including planning, which
 /// renders through a neutral (ADO-free) planner representation — and
 /// <c>nextorm.core</c> carries no PgInline dependency.
@@ -23,7 +23,7 @@ namespace NextORM.Postgres;
 /// second open of the same data directory in the process fails; after a clean disposal the same
 /// directory can be reopened in the same process (PgInline 0.1.12), so a host creates one
 /// executor per data directory at a time. The caller keeps ownership of the
-/// <see cref="IDataContext"/> passed to <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult})"/>
+/// <see cref="IDataSession"/> passed to <see cref="ToList{TResult}(IDataSession, QueryCommand{TResult})"/>
 /// (for an insert, the context the builder was created on).
 /// The slice is synchronous and buffered: streaming, batches, COPY, procedures and
 /// routing are not part of it, and a query, insert, update or delete that needs one of them (a non-default mapping
@@ -31,14 +31,14 @@ namespace NextORM.Postgres;
 /// silently running somewhere else. One consumer-owned local synchronous native transaction is
 /// supported for the insert, query, update and delete forms (<see cref="BeginNativeTransaction()"/> +
 /// <see cref="ExecuteInsertReturning{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> +
-/// <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult}, PgInlinePostgresTransaction)"/> +
+/// <see cref="ToList{TResult}(IDataSession, QueryCommand{TResult}, PgInlinePostgresTransaction)"/> +
 /// <see cref="ExecuteUpdateReturning{TEntity, TResult}(UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> +
 /// <see cref="ExecuteDeleteReturning{TEntity, TResult}(DeleteReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>);
 /// while it is active every other entry point refuses loudly instead of implicitly joining,
 /// auto-committing or ending it. One consumer-owned local asynchronous native transaction is
 /// supported for the insert, query, update and delete forms (<see cref="BeginNativeTransactionAsync()"/> +
 /// <see cref="ExecuteInsertReturningAsync{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> +
-/// <see cref="ToListAsync{TResult}(IDataContext, QueryCommand{TResult}, PgInlinePostgresTransaction)"/> +
+/// <see cref="ToListAsync{TResult}(IDataSession, QueryCommand{TResult}, PgInlinePostgresTransaction)"/> +
 /// <see cref="ExecuteUpdateReturningAsync{TEntity, TResult}(UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> +
 /// <see cref="ExecuteDeleteReturningAsync{TEntity, TResult}(DeleteReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> +
 /// <see cref="PgInlinePostgresTransaction.CommitAsync()"/>/<see cref="PgInlinePostgresTransaction.RollbackAsync()"/>);
@@ -100,7 +100,7 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     /// either normal ending the session accepts further supported work. The insert, query, update and delete forms
     /// run inside it, through
     /// <see cref="ExecuteInsertReturning{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>,
-    /// <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult}, PgInlinePostgresTransaction)"/>,
+    /// <see cref="ToList{TResult}(IDataSession, QueryCommand{TResult}, PgInlinePostgresTransaction)"/>,
     /// <see cref="ExecuteUpdateReturning{TEntity, TResult}(UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> and
     /// <see cref="ExecuteDeleteReturning{TEntity, TResult}(DeleteReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>;
     /// while the transaction is active every other entry point refuses loudly instead of implicitly
@@ -139,7 +139,7 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     /// <c>UPDATE … WHERE … RETURNING</c> form and the accepted parameterized single-table
     /// <c>DELETE … WHERE … RETURNING</c> form: the returned handle is used only through
     /// <see cref="ExecuteInsertReturningAsync{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>,
-    /// <see cref="ToListAsync{TResult}(IDataContext, QueryCommand{TResult}, PgInlinePostgresTransaction)"/>,
+    /// <see cref="ToListAsync{TResult}(IDataSession, QueryCommand{TResult}, PgInlinePostgresTransaction)"/>,
     /// <see cref="ExecuteUpdateReturningAsync{TEntity, TResult}(UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> and
     /// <see cref="ExecuteDeleteReturningAsync{TEntity, TResult}(DeleteReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>
     /// and ended explicitly with <see cref="PgInlinePostgresTransaction.CommitAsync()"/> or
@@ -204,12 +204,12 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     /// The query or context needs a facility outside this slice (routing variant, open transaction,
     /// entity-access policies, a pending batch, or a column/parameter type with no PgInline mapping).
     /// </exception>
-    public List<TResult> ToList<TResult>(IDataContext context, QueryCommand<TResult> query)
+    public List<TResult> ToList<TResult>(IDataSession context, QueryCommand<TResult> query)
         => ToListCore(context, query, storeInCache: true);
 
     /// <summary>
     /// Executes <paramref name="query"/> exactly as
-    /// <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult})"/>, but inside the
+    /// <see cref="ToList{TResult}(IDataSession, QueryCommand{TResult})"/>, but inside the
     /// consumer-owned native transaction <paramref name="transaction"/>: the statement runs on that
     /// transaction's PgInline session, so it sees the state created by the transactional insert in
     /// the same still-open transaction (including its uncommitted rows) before any commit. Reading
@@ -238,7 +238,7 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     /// I/O of this call and does not change the active transaction's outcome.
     /// </exception>
     public List<TResult> ToList<TResult>(
-        IDataContext context,
+        IDataSession context,
         QueryCommand<TResult> query,
         PgInlinePostgresTransaction transaction)
     {
@@ -276,7 +276,7 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
 
     /// <summary>
     /// Asynchronously executes <paramref name="query"/> exactly as
-    /// <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult}, PgInlinePostgresTransaction)"/>,
+    /// <see cref="ToList{TResult}(IDataSession, QueryCommand{TResult}, PgInlinePostgresTransaction)"/>,
     /// but inside the consumer-owned native transaction <paramref name="transaction"/> begun with
     /// <see cref="BeginNativeTransactionAsync()"/>: the statement is dispatched through that
     /// transaction's asynchronous PgInline query, so it sees the state created by the asynchronous
@@ -311,7 +311,7 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     /// I/O of this call and does not change the active transaction's outcome.
     /// </exception>
     public Task<List<TResult>> ToListAsync<TResult>(
-        IDataContext context,
+        IDataSession context,
         QueryCommand<TResult> query,
         PgInlinePostgresTransaction transaction)
         => ToListAsync(context, query, transaction, CancellationToken.None);
@@ -319,7 +319,7 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     /// <summary>
     /// Asynchronously executes <paramref name="query"/> inside the active asynchronous native
     /// transaction with cancellation support; see
-    /// <see cref="ToListAsync{TResult}(IDataContext, QueryCommand{TResult}, PgInlinePostgresTransaction)"/>.
+    /// <see cref="ToListAsync{TResult}(IDataSession, QueryCommand{TResult}, PgInlinePostgresTransaction)"/>.
     /// A pre-cancelled token refuses the call before any database I/O without ending the transaction.
     /// </summary>
     /// <typeparam name="TResult">The materialised row type.</typeparam>
@@ -329,7 +329,7 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     /// <param name="cancellationToken">Cancels preparation and execution.</param>
     /// <returns>A task yielding every result row visible inside the transaction.</returns>
     public async Task<List<TResult>> ToListAsync<TResult>(
-        IDataContext context,
+        IDataSession context,
         QueryCommand<TResult> query,
         PgInlinePostgresTransaction transaction,
         CancellationToken cancellationToken)
@@ -370,14 +370,14 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     }
 
     private (string Sql, PgInline.PgParameter[] Parameters, Func<IPgInlineRow, TResult> Mapper)
-        PrepareTransactionalQuery<TResult>(IDataContext context, QueryCommand<TResult> query)
+        PrepareTransactionalQuery<TResult>(IDataSession context, QueryCommand<TResult> query)
     {
-        if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect)
+        if (context is not DataSession dataSessionDialect || dataSessionDialect.Dialect is not PostgresDialect)
             throw new ArgumentException(
                 "The PgInline query path requires a database context whose dialect is PostgreSQL; the supplied context renders a different dialect or is not a database context.",
                 nameof(context));
 
-        var dialect = (PostgresDialect)dataContextDialect.Dialect;
+        var dialect = (PostgresDialect)dataSessionDialect.Dialect;
 
         if (query.MappingVariant != MappingVariant.Default)
             throw new NotSupportedException(
@@ -388,14 +388,14 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
                 "The PgInline query path does not join an open ADO.NET transaction; commit or roll it back first. " +
                 "The native-transaction overload does not accept an open ADO.NET transaction either.");
 
-        if (dataContextDialect.HasEntityAccessPolicy || DataContext.StaticEntityAccessPolicies is { Length: > 0 })
+        if (dataSessionDialect.HasEntityAccessPolicy || DataSession.StaticEntityAccessPolicies is { Length: > 0 })
             throw new NotSupportedException(
                 "The PgInline query path does not evaluate entity-access policies yet and refuses to bypass them silently.");
 
         // Neutral planning: the planner renders the statement and the parameter descriptors
         // (name + CLR value) without constructing any DbCommand/DbParameter — the ADO-free
         // representation this path requires (issue #461, criterion 461.2).
-        var neutral = dataContextDialect.PrepareNeutralQuery(query, CancellationToken.None);
+        var neutral = dataSessionDialect.PrepareNeutralQuery(query, CancellationToken.None);
 
         // Transactional shape boundary: this entry runs a simple parameterized SELECT from ONE
         // ordinary table only. Planning above is in-memory rendering with no database I/O yet, so
@@ -603,12 +603,12 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
         PrepareInsertReturning<TEntity, TResult>(InsertReturningBuilder<TEntity, TResult> insert)
     {
         var context = insert.ReturningContext;
-        if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect)
+        if (context is not DataSession dataSessionDialect || dataSessionDialect.Dialect is not PostgresDialect)
             throw new ArgumentException(
                 "The PgInline INSERT … RETURNING path requires a database context whose dialect is PostgreSQL; the builder's context renders a different dialect or is not a database context.",
                 nameof(insert));
 
-        var dialect = (PostgresDialect)dataContextDialect.Dialect;
+        var dialect = (PostgresDialect)dataSessionDialect.Dialect;
 
         if (insert.IsIdentityFunctionForm)
             throw new NotSupportedException(
@@ -653,13 +653,13 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
                 "The PgInline INSERT … RETURNING path does not join an open ADO.NET transaction; commit or roll it back first. " +
                 "The native-transaction overload does not accept an open ADO.NET transaction either.");
 
-        if (dataContextDialect.HasEntityAccessPolicy || DataContext.StaticEntityAccessPolicies is { Length: > 0 })
+        if (dataSessionDialect.HasEntityAccessPolicy || DataSession.StaticEntityAccessPolicies is { Length: > 0 })
             throw new NotSupportedException(
                 "The PgInline INSERT … RETURNING path does not evaluate entity-access policies yet and refuses to bypass them silently.");
 
         // Neutral planning: the mutation renderer produces the statement and the parameter
         // descriptors (name + CLR value) without constructing any DbCommand/DbParameter.
-        var neutral = dataContextDialect.PrepareNeutralMutation(command);
+        var neutral = dataSessionDialect.PrepareNeutralMutation(command);
         var (names, pgParameters) = ConvertParameters(neutral.Parameters);
         var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
 
@@ -798,13 +798,13 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     private (string Sql, PgInline.PgParameter[] Parameters, Func<IPgInlineRow, TResult> Mapper)
         PrepareUpdateReturning<TEntity, TResult>(UpdateReturningBuilder<TEntity, TResult> update)
     {
-        var context = update.DataContext;
-        if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect)
+        var context = update.DataSession;
+        if (context is not DataSession dataSessionDialect || dataSessionDialect.Dialect is not PostgresDialect)
             throw new ArgumentException(
                 "The PgInline UPDATE … RETURNING path requires a database context whose dialect is PostgreSQL; the builder's context renders a different dialect or is not a database context.",
                 nameof(update));
 
-        var dialect = (PostgresDialect)dataContextDialect.Dialect;
+        var dialect = (PostgresDialect)dataSessionDialect.Dialect;
 
         if (update.HasOutputInto)
             throw new NotSupportedException(
@@ -849,13 +849,13 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
                 "The PgInline UPDATE … RETURNING path does not join an open ADO.NET transaction; commit or roll it back first. " +
                 "The native-transaction overload does not accept an open ADO.NET transaction either.");
 
-        if (dataContextDialect.HasEntityAccessPolicy || DataContext.StaticEntityAccessPolicies is { Length: > 0 })
+        if (dataSessionDialect.HasEntityAccessPolicy || DataSession.StaticEntityAccessPolicies is { Length: > 0 })
             throw new NotSupportedException(
                 "The PgInline UPDATE … RETURNING path does not evaluate entity-access policies yet and refuses to bypass them silently.");
 
         // Neutral planning: the mutation renderer produces the statement and the parameter
         // descriptors (name + CLR value) without constructing any DbCommand/DbParameter.
-        var neutral = dataContextDialect.PrepareNeutralMutation(command);
+        var neutral = dataSessionDialect.PrepareNeutralMutation(command);
         var (names, pgParameters) = ConvertParameters(neutral.Parameters);
         var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
 
@@ -1074,13 +1074,13 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     private (string Sql, PgInline.PgParameter[] Parameters, Func<IPgInlineRow, TResult> Mapper)
         PrepareDeleteReturning<TEntity, TResult>(DeleteReturningBuilder<TEntity, TResult> delete)
     {
-        var context = delete.DataContext;
-        if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect)
+        var context = delete.DataSession;
+        if (context is not DataSession dataSessionDialect || dataSessionDialect.Dialect is not PostgresDialect)
             throw new ArgumentException(
                 "The PgInline DELETE … RETURNING path requires a database context whose dialect is PostgreSQL; the builder's context renders a different dialect or is not a database context.",
                 nameof(delete));
 
-        var dialect = (PostgresDialect)dataContextDialect.Dialect;
+        var dialect = (PostgresDialect)dataSessionDialect.Dialect;
 
         if (delete.HasOutputInto)
             throw new NotSupportedException(
@@ -1140,13 +1140,13 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
                 "The PgInline DELETE … RETURNING path does not join an open ADO.NET transaction; commit or roll it back first. " +
                 "The native-transaction overload does not accept an open ADO.NET transaction either.");
 
-        if (dataContextDialect.HasEntityAccessPolicy || DataContext.StaticEntityAccessPolicies is { Length: > 0 })
+        if (dataSessionDialect.HasEntityAccessPolicy || DataSession.StaticEntityAccessPolicies is { Length: > 0 })
             throw new NotSupportedException(
                 "The PgInline DELETE … RETURNING path does not evaluate entity-access policies yet and refuses to bypass them silently.");
 
         // Neutral planning: the mutation renderer produces the statement and the parameter
         // descriptors (name + CLR value) without constructing any DbCommand/DbParameter.
-        var neutral = dataContextDialect.PrepareNeutralMutation(command);
+        var neutral = dataSessionDialect.PrepareNeutralMutation(command);
         var (names, pgParameters) = ConvertParameters(neutral.Parameters);
         var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
 

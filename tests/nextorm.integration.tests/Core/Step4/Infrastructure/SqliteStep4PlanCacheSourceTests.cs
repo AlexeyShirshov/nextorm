@@ -8,7 +8,7 @@ namespace NextORM.Integration.Tests;
 /// Step 4, batch 2 — plan-cache identity of query sources on live SQLite:
 /// <c>src/nextorm.core/Expressions/Comparers/FromExpressionPlanEqualityComparer.cs</c> through the cache lookups a
 /// repeated query performs (table name, table function, subquery and raw source arms) plus the
-/// <c>Prepare()</c>/<c>storeInCache:false</c> contract of <c>DataContext</c>.
+/// <c>Prepare()</c>/<c>storeInCache:false</c> contract of <c>DataSession</c>.
 /// <para>
 /// The comparer is never called directly: equal and unequal shapes are executed twice and the facts assert
 /// the computed rows, so a shared plan must still return the right rows and a distinct plan must not leak
@@ -29,14 +29,14 @@ public sealed class SqliteStep4PlanCacheSourceTests : ProviderTestSuite
 
     public SqliteStep4PlanCacheSourceTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>Two structurally identical table-function sources share one cached plan and keep their rows.</summary>
     [Fact]
@@ -113,7 +113,7 @@ public sealed class SqliteStep4PlanCacheSourceTests : ProviderTestSuite
         prepared.ToList(Context, 9203).Should().Equal(9203);
         prepared.ToList(Context, 9202).Should().Equal(9202, 9203);
 
-        var uncached = (DbPreparedQueryCommand<int>)((DataContext)Context)
+        var uncached = (DbPreparedQueryCommand<int>)((DataSession)Context)
             .GetPreparedQueryCommand(
                 Context.From<S4PcRow>().Where(x => x.Grp == 2).Select(x => x.Amount),
                 false,

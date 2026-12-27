@@ -33,7 +33,7 @@ public static class NextormQueryableExtensions
     public static IQueryable<TResult> AsQueryable<TResult>(this QueryCommand<TResult> command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var context = command.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
         return new NextormQueryProvider<TResult>(context.From(command), command).Root;
     }
 
@@ -114,7 +114,7 @@ public static class NextormQueryableExtensions
 internal static class NativeQueryableSource
 {
     internal static QueryCommand<TResult> RequireCommand<TResult>(
-        IQueryable<TResult> source, IDataContext? expectedContext, string paramName)
+        IQueryable<TResult> source, IDataSession? expectedContext, string paramName)
     {
         ArgumentNullException.ThrowIfNull(source, paramName);
         if (source is not INextormCommandQuery<TResult> native)
@@ -125,7 +125,7 @@ internal static class NativeQueryableSource
         return command;
     }
 
-    internal static QueryCommand RequireCommand(object source, Type elementType, IDataContext? expectedContext, string paramName)
+    internal static QueryCommand RequireCommand(object source, Type elementType, IDataSession? expectedContext, string paramName)
     {
         ArgumentNullException.ThrowIfNull(source, paramName);
         foreach (var iface in source.GetType().GetInterfaces())
@@ -143,11 +143,11 @@ internal static class NativeQueryableSource
         throw new ArgumentException("The queryable source must be a native NextORM query of the requested row type.", paramName);
     }
 
-    internal static void RequireSameContext(QueryCommand command, IDataContext? expectedContext, string paramName)
+    internal static void RequireSameContext(QueryCommand command, IDataSession? expectedContext, string paramName)
     {
         if (expectedContext is not null
-            && command.DataContext is not null
-            && !ReferenceEquals(command.DataContext, expectedContext))
+            && command.DataSession is not null
+            && !ReferenceEquals(command.DataSession, expectedContext))
             throw new ArgumentException("The queryable source belongs to a different data context.", paramName);
     }
 }

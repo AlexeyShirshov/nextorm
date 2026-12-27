@@ -9,7 +9,7 @@ namespace NextORM.Postgres.Tests;
 /// </summary>
 public class QuotenameRejectionTests
 {
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     [Fact]
@@ -30,7 +30,7 @@ public class QuotenameRejectionTests
         AssertUnsupported(ctx, e.Select(x => new { V = SqlFunctions.SqlServer.quotename(value, quote) }));
     }
 
-    private static void AssertUnsupported<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static void AssertUnsupported<T>(IDataSession ctx, QueryCommand<T> cmd)
         => FluentActions.Invoking(() => SqlOf(ctx, cmd))
             .Should().Throw<NotSupportedException>().WithMessage("*quotename*not supported*");
 }

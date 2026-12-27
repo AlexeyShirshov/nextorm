@@ -183,7 +183,7 @@ public sealed class CountByDistinctByTests
         });
     }
 
-    private static void WithSource(Action<SqliteDataContext, CommandObserver, IQueryable<CountByRow>> test, bool empty = false)
+    private static void WithSource(Action<SqliteDataSession, CommandObserver, IQueryable<CountByRow>> test, bool empty = false)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-countby-{Guid.NewGuid():N}.db");
         try
@@ -198,7 +198,7 @@ public sealed class CountByDistinctByTests
             setup.ExecuteNonQuery();
 
             var observer = new CommandObserver();
-            using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(observer));
+            using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(observer));
             test(context, observer, context.From<CountByRow>().AsQueryable());
         }
         finally

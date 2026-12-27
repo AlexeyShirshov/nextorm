@@ -20,12 +20,12 @@ public abstract class Issue625LiveBase : ProviderTestSuite
 {
     protected Issue625LiveBase() => SeedOwnTables();
 
-    protected IDataContext CreateContext(DataContextBuilder builder) => Provider.CreateContext(builder);
+    protected IDataSession CreateContext(DataSessionBuilder builder) => Provider.CreateContext(builder);
 
     private void SeedOwnTables()
     {
-        using var seedContext = Provider.CreateContext(new DataContextBuilder());
-        var context = (DataContext)seedContext;
+        using var seedContext = Provider.CreateContext(new DataSessionBuilder());
+        var context = (DataSession)seedContext;
         context.EnsureConnectionOpen();
 
         foreach (var sql in new[]
@@ -51,7 +51,7 @@ public abstract class Issue625LiveBase : ProviderTestSuite
     [Fact]
     public void Qln001_AsQueryableWhereSelect_ReturnsFilteredProjection()
     {
-        using var context = CreateContext(new DataContextBuilder());
+        using var context = CreateContext(new DataSessionBuilder());
 
         var rows = context.From<I625Order>()
             .AsQueryable()
@@ -69,7 +69,7 @@ public abstract class Issue625LiveBase : ProviderTestSuite
     public void Qln002_RepositoryRootFilteredProjectionMatchesControlAndDefers()
     {
         var observer = new CommandObserver();
-        using var context = CreateContext(new DataContextBuilder().AddInterceptor(observer));
+        using var context = CreateContext(new DataSessionBuilder().AddInterceptor(observer));
         var app = new AppContext(context);
 
         IQueryable<I625Order> assigned = app.Orders;
@@ -108,7 +108,7 @@ public abstract class Issue625LiveBase : ProviderTestSuite
     public void Qln003_JoinBetweenRepositoriesMatchesControl()
     {
         var observer = new CommandObserver();
-        using var context = CreateContext(new DataContextBuilder().AddInterceptor(observer));
+        using var context = CreateContext(new DataSessionBuilder().AddInterceptor(observer));
         var app = new AppContext(context);
 
         var candidate =
@@ -140,7 +140,7 @@ public abstract class Issue625LiveBase : ProviderTestSuite
     public void Dmp002_RenamedPhysicalColumn_FiltersAndProjectsThroughMetadataName()
     {
         var observer = new CommandObserver();
-        using var context = CreateContext(new DataContextBuilder().AddInterceptor(observer));
+        using var context = CreateContext(new DataSessionBuilder().AddInterceptor(observer));
 
         var rows = context.From<I625RenamedRow>()
             .Where(r => r.Points >= 20)
@@ -168,7 +168,7 @@ public abstract class Issue625LiveBase : ProviderTestSuite
             builder.SetMinimumLevel(LogLevel.Debug);
             builder.AddProvider(sink);
         });
-        using var context = CreateContext(new DataContextBuilder().UseLoggerFactory(factory));
+        using var context = CreateContext(new DataSessionBuilder().UseLoggerFactory(factory));
 
         var rows = context.From<I625Order>()
             .Where(o => o.Amount > 100)
@@ -190,15 +190,15 @@ public abstract class Issue625LiveBase : ProviderTestSuite
     public void Dob003_ConnectionInterceptor_RaisesOpeningAndOpenedOnce()
     {
         var recorder = new ConnectionRecorder();
-        using var context = CreateContext(new DataContextBuilder().AddInterceptor(recorder));
+        using var context = CreateContext(new DataSessionBuilder().AddInterceptor(recorder));
 
-        ((DataContext)context).EnsureConnectionOpen();
+        ((DataSession)context).EnsureConnectionOpen();
 
         recorder.Events.Should().Equal("opening", "opened");
-        recorder.LastEventData.DataContext.Should().BeSameAs(context);
+        recorder.LastEventData.DataSession.Should().BeSameAs(context);
         recorder.LastEventData.Connection.Should().NotBeNull();
 
-        ((DataContext)context).EnsureConnectionOpen();
+        ((DataSession)context).EnsureConnectionOpen();
 
         recorder.Events.Should().Equal("opening", "opened");
     }
@@ -209,9 +209,9 @@ public abstract class Issue625LiveBase : ProviderTestSuite
     public void Dob004_PreparationInterceptor_ObservesTimedMissAndProbes()
     {
         var receiver = new TimedPreparationReceiver();
-        using var context = CreateContext(new DataContextBuilder().AddPreparationInterceptor(receiver));
+        using var context = CreateContext(new DataSessionBuilder().AddPreparationInterceptor(receiver));
 
-        ((DataContext)context).PurgeQueryCache();
+        ((DataSession)context).PurgeQueryCache();
         var ids = context.From<I625Order>().Where(o => o.Amount > 100).Select(o => o.Id).ToList();
 
         ids.OrderBy(x => x).Should().Equal(1, 3);
@@ -231,12 +231,12 @@ public abstract class Issue625LiveBase : ProviderTestSuite
     public void Dob005_EntityAccessPolicy_AllowsThenDeniesSelect()
     {
         var policy = new RecordingPolicy();
-        using var context = CreateContext(new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = CreateContext(new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         // A plan cached by an earlier policy-less execution of the same shape carries no access
         // audit and would be refused as unprovenanced; start from a purged cache (as the SQLite
         // preparation test does) so this context prepares its own audited plan.
-        ((DataContext)context).PurgeQueryCache();
+        ((DataSession)context).PurgeQueryCache();
 
         // Per-row oracle for the allowed phase: with the policy allowing Select, an unfiltered
         // read returns exactly the full seed subset {1,2,3} and the filtered read exactly
@@ -258,7 +258,7 @@ public abstract class Issue625LiveBase : ProviderTestSuite
             .WithMessage($"*Entity access denied: Select on '*{nameof(I625Order)}'*");
     }
 
-    private sealed class AppContext(IDataContext context) : RepositoryContext(context)
+    private sealed class AppContext(IDataSession context) : RepositoryContext(context)
     {
         internal IRepository<I625Order> Orders => Repository<I625Order>();
         internal IRepository<I625Customer> Customers => Repository<I625Customer>();
@@ -302,7 +302,7 @@ public abstract class Issue625LiveBase : ProviderTestSuite
         internal bool DenySelect { get; set; }
         internal List<(Type, EntityOperation)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
             Requests.Add((entityType, operation));
             return DenySelect && entityType == typeof(I625Order) && operation == EntityOperation.Select;

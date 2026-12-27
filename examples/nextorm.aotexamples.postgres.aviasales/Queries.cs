@@ -19,7 +19,7 @@ public static class AviasalesQueries
     // projected into the named `DelayChainRow`; the outer query names the root and the joined table
     // (`WithAlias(Alias.DelayChain)` + `Alias.Airplane`). The named type is required by the alias
     // surface (#229), which renders the chain's concrete type and refuses an anonymous one.
-    public static async Task<object> AircraftDelayChains(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> AircraftDelayChains(IDataSession ctx, CancellationToken ct)
     {
         // CTE flight_delays (delay_minutes + LAG over the same partition).
         var flightDelays = ctx.From<ITimetable>()
@@ -78,7 +78,7 @@ public static class AviasalesQueries
     // plain AVG(CASE ...) over day_of_week. flight_occupancy is projected into the named
     // `FlightOccupancyRow`, so the outer chain can name every join (`WithAlias(Alias.Occupancy)` +
     // `Alias.Capacity`/`Alias.Airplane`); an anonymous chain type is refused by the alias surface (#229).
-    public static async Task<object> BusinessOccupancyMatrix(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> BusinessOccupancyMatrix(IDataSession ctx, CancellationToken ct)
     {
         // CTE flight_business_capacity: COUNT(*) over the business seats per airplane.
         var capacity = ctx.From<ISeat>()
@@ -156,7 +156,7 @@ public static class AviasalesQueries
 
     // 3. Sql/passenger_noshow_analysis.sql — WITH passenger_flight_history, passenger_stats
     // WORKING: two typed CTEs (`AsCte`); passenger_stats groups passenger_flight_history with member access.
-    public static async Task<object> PassengerNoShowAnalysis(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> PassengerNoShowAnalysis(IDataSession ctx, CancellationToken ct)
     {
         // CTE passenger_flight_history: carries the is_noshow flag exactly as the original.
         var history = ctx.From<ITicket>().WithAlias(Alias.Ticket)
@@ -207,7 +207,7 @@ public static class AviasalesQueries
     // 4. Sql/rolling_revenue_metrics.sql — WITH daily_revenue, then SUM/AVG windows
     // WORKING: typed CTE daily_revenue (`AsCte`); the outer query reads it with member access and applies
     // framed windows.
-    public static async Task<object> RollingRevenueMetrics(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> RollingRevenueMetrics(IDataSession ctx, CancellationToken ct)
     {
         // CTE daily_revenue.
         var daily = ctx.From<IBooking>()
@@ -247,7 +247,7 @@ public static class AviasalesQueries
     // intermediate join step (#229).
     // `avg`/`stdev` are projected as nullable (`(decimal?)`) so the one-month-per-route case stays
     // distinguishable from zero.
-    public static async Task<object> RouteNetworkAbcXyz(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> RouteNetworkAbcXyz(IDataSession ctx, CancellationToken ct)
     {
         // CTE route_monthly_revenue. SelectGroup infers the GROUP BY keys from the projection: the
         // route expression and the month (first-appearance order), so the two aggregate calls never
@@ -313,7 +313,7 @@ public static class AviasalesQueries
 
     // 6. top_routes_by_city
     // WORKING: RANK() OVER (PARTITION BY city ORDER BY revenue DESC) top-N per group.
-    public static async Task<object> TopRoutesByCity(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> TopRoutesByCity(IDataSession ctx, CancellationToken ct)
     {
         var routeRevenue = ctx.From<ITimetable>().WithAlias(Alias.Timetable)
             .Join<ISegment>((f, tf) => f.Timetable.FlightId == tf.FlightId, Alias.Segment)
@@ -358,7 +358,7 @@ public static class AviasalesQueries
 
     // 7. airport_otp
     // WORKING: conditional aggregation (SUM(CASE…)) plus a derived-query HAVING-equivalent filter.
-    public static async Task<object> AirportOnTimePerformance(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> AirportOnTimePerformance(IDataSession ctx, CancellationToken ct)
     {
         var flights = ctx.From<ITimetable>().WithAlias(Alias.Timetable)
             .Join<IAirportData>((f, dep) => f.Timetable.DepartureAirport == dep.AirportCode, Alias.Departure)
@@ -404,7 +404,7 @@ public static class AviasalesQueries
 
     // 8. delay_percentiles_by_model
     // WORKING: percentile_disc(...) WITHIN GROUP (ORDER BY …).
-    public static async Task<object> DelayPercentilesByModel(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> DelayPercentilesByModel(IDataSession ctx, CancellationToken ct)
     {
         var stats = ctx.From<ITimetable>().WithAlias(Alias.Timetable)
             .Join<IAirplaneData>((f, a) => f.Timetable.AirplaneCode == a.AirplaneCode, Alias.Airplane)
@@ -430,7 +430,7 @@ public static class AviasalesQueries
 
     // 9. frequent_flyers
     // WORKING: string_agg + HAVING count() >= 5 + LIMIT.
-    public static async Task<object> FrequentFlyers(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> FrequentFlyers(IDataSession ctx, CancellationToken ct)
     {
         var rows = await ctx.From<ITicket>().WithAlias(Alias.Ticket)
             .Join<ISegment>((t, tf) => t.Ticket.TicketNo == tf.TicketNo, Alias.Segment)
@@ -457,7 +457,7 @@ public static class AviasalesQueries
 
     // 10. passenger_growth_mom
     // WORKING: LAG over a monthly aggregate.
-    public static async Task<object> PassengerGrowth(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> PassengerGrowth(IDataSession ctx, CancellationToken ct)
     {
         var monthly = ctx.From<ITimetable>().WithAlias(Alias.Timetable)
             .Join<ISegment>((f, tf) => f.Timetable.FlightId == tf.FlightId, Alias.Segment)
@@ -498,7 +498,7 @@ public static class AviasalesQueries
 
     // 11. cancellation_by_route
     // WORKING: conditional COUNT + rate, top-N.
-    public static async Task<object> CancellationByRoute(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> CancellationByRoute(IDataSession ctx, CancellationToken ct)
     {
         var perRoute = ctx.From<ITimetable>().WithAlias(Alias.Timetable)
             .Join<IAirportData>((f, dep) => f.Timetable.DepartureAirport == dep.AirportCode, Alias.Departure)

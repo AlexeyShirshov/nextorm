@@ -17,7 +17,7 @@ public class ExternalGroupingTests
         public string? Category { get; set; }
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
@@ -25,7 +25,7 @@ public class ExternalGroupingTests
     [Fact]
     public void ExternalGroup_GeneratesGroupBy()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         var cmd = e.ExternalGroup(x => new { x.Category, Total = x.Score }, x => x.Category!);
@@ -38,7 +38,7 @@ public class ExternalGroupingTests
     [Fact]
     public void ExternalGroup_HavingOnly_PlacesHaving()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         var cmd = e.ExternalGroup(x => new { x.Category, Total = x.Score }, x => x.Category!, having: x => x.Score > 5);
@@ -50,7 +50,7 @@ public class ExternalGroupingTests
     [Fact]
     public void ExternalGroup_HavingAndExistingHaving_AndedOnce()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         // Source already has a Having; operator contributes another -> both AND-ed once.
@@ -65,7 +65,7 @@ public class ExternalGroupingTests
     [Fact]
     public void ExternalGroup_NoComponent_ControlUnchanged()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         var cmd = e.Select(x => x.Id);
@@ -77,7 +77,7 @@ public class ExternalGroupingTests
     [Fact]
     public void ExternalGroup_ZeroKeys_IsGlobalAggregation()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         // Zero keys = explicit global aggregation.

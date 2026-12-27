@@ -16,7 +16,7 @@ if (args.Length != 1)
 }
 
 Console.WriteLine($"connection={args[0]}");
-using var context = new SqliteDataContext($"Data Source='{args[0]}';Default Timeout=30", new DataContextBuilder());
+using var context = new SqliteDataSession($"Data Source='{args[0]}';Default Timeout=30", new DataSessionBuilder());
 Run("interface-entity", () =>
 {
     var ids = context.From<ISimpleEntity>().OrderBy(x => x.Id).Select(x => x.Id).ToList();
@@ -210,9 +210,9 @@ Run("join-into", () =>
 });
 Run("load-with-single-query", () =>
 {
-    using var eagerContext = new SqliteDataContext(
+    using var eagerContext = new SqliteDataSession(
         $"Data Source='{args[0]}';Default Timeout=30",
-        new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
     var counter = new AotQueryCounter();
     eagerContext.AddInterceptor(counter);
     var parents = eagerContext.From<AotRelCustomer>()
@@ -223,9 +223,9 @@ Run("load-with-single-query", () =>
 });
 Run("load-with-nested-single-query", () =>
 {
-    using var eagerContext = new SqliteDataContext(
+    using var eagerContext = new SqliteDataSession(
         $"Data Source='{args[0]}';Default Timeout=30",
-        new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
     var counter = new AotQueryCounter();
     eagerContext.AddInterceptor(counter);
     var parents = eagerContext.From<AotRelCustomer>()
@@ -267,7 +267,7 @@ return 0;
 
 static void RunComponentSlices(string databasePath)
 {
-    using var context = new SqliteDataContext($"Data Source='{databasePath}';Default Timeout=30", new DataContextBuilder());
+    using var context = new SqliteDataSession($"Data Source='{databasePath}';Default Timeout=30", new DataSessionBuilder());
     try
     {
         var minRows = context.From<SimpleEntity>().SelectWhereMin(entity => entity.Id).ToList();
@@ -314,9 +314,9 @@ static void RunManyToManySingleQuerySlice(string databasePath)
     const int secondTagId = parentId + 301;
     const int firstLinkId = parentId + 400;
 
-    using var context = new SqliteDataContext(
+    using var context = new SqliteDataSession(
         $"Data Source='{databasePath}';Default Timeout=30",
-        new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
     context.From<AotJunctionTag>();
     context.From<AotJunctionLink>();
     context.From<AotJunctionParent>(builder => builder
@@ -401,9 +401,9 @@ static void RunCompositeManyToManySingleQuerySlice(string databasePath)
 
     EnsureCompositeJunctionTables(databasePath);
 
-    using var context = new SqliteDataContext(
+    using var context = new SqliteDataSession(
         $"Data Source='{databasePath}';Default Timeout=30",
-        new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
     RegisterCompositeJunctionNavigation(context);
 
     context.CreateDeleteBuilder<AotCompositeJunctionLink>()
@@ -478,8 +478,8 @@ static void RunJoinIntoKeyTypeMatrix(string databasePath)
 {
     try
     {
-        using var context = new SqliteDataContext(
-            $"Data Source='{databasePath}';Default Timeout=30", new DataContextBuilder());
+        using var context = new SqliteDataSession(
+            $"Data Source='{databasePath}';Default Timeout=30", new DataSessionBuilder());
         var counter = new AotQueryCounter();
         context.AddInterceptor(counter);
 
@@ -592,7 +592,7 @@ static string FormatKeyGraph<TParent, TChild>(
     return $"graph={graph};commands={commandCount}";
 }
 
-static void RegisterCompositeJunctionNavigation(IDataContext context)
+static void RegisterCompositeJunctionNavigation(IDataSession context)
 {
     context.From<AotCompositeJunctionTag>();
     context.From<AotCompositeJunctionLink>();

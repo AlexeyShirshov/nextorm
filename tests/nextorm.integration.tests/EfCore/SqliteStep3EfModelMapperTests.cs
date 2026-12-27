@@ -111,7 +111,7 @@ public sealed class SqliteStep3EfModelMapperTests
             using var db = new ContextD(Options<ContextD>());
             NextOrmModelMapper.Register(db.Model);
 
-            var metadata = DataContextCache.Metadata[typeof(S3EfRowD)];
+            var metadata = DataSessionCache.Metadata[typeof(S3EfRowD)];
             metadata.TableName.Should().Be("s3_ef_d", "the explicitly published mapping stays authoritative");
             metadata.Filters.Should().HaveCount(2, "the core anonymous filter plus the EF anonymous filter");
 
@@ -160,7 +160,7 @@ public sealed class SqliteStep3EfModelMapperTests
             using var db = new ContextF(Options<ContextF>());
             NextOrmModelMapper.Register(db.Model);
 
-            var filters = DataContextCache.Metadata[typeof(S3EfRowF)].Filters;
+            var filters = DataSessionCache.Metadata[typeof(S3EfRowF)].Filters;
             filters.Should().ContainSingle();
             filters[0].Key.Should().Be("ef_named", "a named import without a collision is preserved by key");
 
@@ -190,8 +190,8 @@ public sealed class SqliteStep3EfModelMapperTests
             .UseSqlite($"Data Source='{path ?? NewPath()}';Pooling=False")
             .Options;
 
-    private static SqliteDataContext NextContext(string path)
-        => new($"Data Source='{path}';Pooling=False", new DataContextBuilder());
+    private static SqliteDataSession NextContext(string path)
+        => new($"Data Source='{path}';Pooling=False", new DataSessionBuilder());
 
     private static void CreateDatabase(string path, params string[] statements)
     {

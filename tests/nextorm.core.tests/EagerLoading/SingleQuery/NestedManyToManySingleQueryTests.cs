@@ -25,7 +25,7 @@ public sealed class NestedManyToManySingleQueryTests
 {
     public NestedManyToManySingleQueryTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     [SqlTable("t353_mn_root")]
@@ -113,7 +113,7 @@ public sealed class NestedManyToManySingleQueryTests
     /// mid 12 owns none. The junction also carries a dangling link (mid 10 -> tag 999) whose tag row does not
     /// exist, so an outer join must not invent a tag.
     /// </summary>
-    private static (SqliteDataContext Ctx, string Path, SqlRecordingInterceptor Recorder) CreateDb()
+    private static (SqliteDataSession Ctx, string Path, SqlRecordingInterceptor Recorder) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-t353-mn-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -136,14 +136,14 @@ public sealed class NestedManyToManySingleQueryTests
             cmd.ExecuteNonQuery();
         }
 
-        var context = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var context = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         var recorder = new SqlRecordingInterceptor();
         context.AddInterceptor(recorder);
         return (context, path, recorder);
     }
 
     /// <summary>Registers the many-to-many metadata the nested declarations bind through.</summary>
-    private static void RegisterMetadata(SqliteDataContext context)
+    private static void RegisterMetadata(SqliteDataSession context)
     {
         _ = context.From<Root>(cfg => cfg
             .HasManyThrough<Tag, RootTag, int, int>(r => r.Tags, r => r.Id, l => l.RootId, t => t.Id, l => l.TagId));

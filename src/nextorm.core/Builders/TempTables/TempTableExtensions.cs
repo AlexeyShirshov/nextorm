@@ -4,7 +4,7 @@ namespace NextORM.Core;
 /// Materialises a query into a table: <c>CREATE TABLE ... AS SELECT</c> (PostgreSQL, SQLite, MySQL, MariaDB),
 /// <c>SELECT ... INTO</c> (SQL Server) or <c>CREATE TABLE ... ENGINE = MergeTree ... AS SELECT</c>
 /// (ClickHouse). The row shape is taken from the query's projection; the created table is addressed later
-/// with <see cref="DataContextExtensions.From(IDataContext, string)"/>. Unlike a common table expression,
+/// with <see cref="DataSessionExtensions.From(IDataSession, string)"/>. Unlike a common table expression,
 /// which is reusable only within one statement, the created table can be reused by later
 /// queries. Temporary tables remain session-scoped, as described below.
 /// <para>
@@ -30,7 +30,7 @@ public static class TempTableExtensions
     public static void ToTempTable<TResult>(this EntityBuilder<TResult> builder, string name, CreateTableOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        Execute(builder.DataProvider, builder.ToCommand(), name, temporary: true, options);
+        Execute(builder.DataSession, builder.ToCommand(), name, temporary: true, options);
     }
 
     /// <summary>Materialises a builder's query into the temporary table <paramref name="name"/>, configuring the options fluently.</summary>
@@ -43,7 +43,7 @@ public static class TempTableExtensions
     public static void ToTempTable<TResult>(this EntityBuilder<TResult> builder, string name, Func<CreateTableOptionsBuilder, CreateTableOptionsBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        Execute(builder.DataProvider, builder.ToCommand(), name, temporary: true, CreateTableOptionsBuilder.Build(configure));
+        Execute(builder.DataSession, builder.ToCommand(), name, temporary: true, CreateTableOptionsBuilder.Build(configure));
     }
 
     /// <summary>Materialises a built query into the temporary table <paramref name="name"/>.</summary>
@@ -76,7 +76,7 @@ public static class TempTableExtensions
     public static Task ToTempTableAsync<TResult>(this EntityBuilder<TResult> builder, string name, CreateTableOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return ExecuteAsync(builder.DataProvider, builder.ToCommand(), name, temporary: true, options, cancellationToken);
+        return ExecuteAsync(builder.DataSession, builder.ToCommand(), name, temporary: true, options, cancellationToken);
     }
 
     /// <summary>Asynchronously materialises a builder's query into the temporary table, configuring the options fluently.</summary>
@@ -91,7 +91,7 @@ public static class TempTableExtensions
     public static Task ToTempTableAsync<TResult>(this EntityBuilder<TResult> builder, string name, Func<CreateTableOptionsBuilder, CreateTableOptionsBuilder> configure, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return ExecuteAsync(builder.DataProvider, builder.ToCommand(), name, temporary: true, CreateTableOptionsBuilder.Build(configure), cancellationToken);
+        return ExecuteAsync(builder.DataSession, builder.ToCommand(), name, temporary: true, CreateTableOptionsBuilder.Build(configure), cancellationToken);
     }
 
     /// <summary>Asynchronously materialises a built query into a temporary table.</summary>
@@ -127,7 +127,7 @@ public static class TempTableExtensions
     public static string ToTempTableSql<TResult>(this EntityBuilder<TResult> builder, string name, CreateTableOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return Render(builder.DataProvider, builder.ToCommand(), name, temporary: true, options);
+        return Render(builder.DataSession, builder.ToCommand(), name, temporary: true, options);
     }
 
     /// <summary>Renders the temporary-table statement a builder's query would execute, configuring the options fluently and without executing it.</summary>
@@ -141,7 +141,7 @@ public static class TempTableExtensions
     public static string ToTempTableSql<TResult>(this EntityBuilder<TResult> builder, string name, Func<CreateTableOptionsBuilder, CreateTableOptionsBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return Render(builder.DataProvider, builder.ToCommand(), name, temporary: true, CreateTableOptionsBuilder.Build(configure));
+        return Render(builder.DataSession, builder.ToCommand(), name, temporary: true, CreateTableOptionsBuilder.Build(configure));
     }
 
     /// <summary>Renders the temporary-table statement a built query would execute, without executing it.</summary>
@@ -174,7 +174,7 @@ public static class TempTableExtensions
     public static void ToTable<TResult>(this EntityBuilder<TResult> builder, string name, CreateTableOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        Execute(builder.DataProvider, builder.ToCommand(), name, temporary: false, options);
+        Execute(builder.DataSession, builder.ToCommand(), name, temporary: false, options);
     }
 
     /// <summary>Materialises a builder's query into the persistent table <paramref name="name"/>, configuring the options fluently.</summary>
@@ -187,7 +187,7 @@ public static class TempTableExtensions
     public static void ToTable<TResult>(this EntityBuilder<TResult> builder, string name, Func<CreateTableOptionsBuilder, CreateTableOptionsBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        Execute(builder.DataProvider, builder.ToCommand(), name, temporary: false, CreateTableOptionsBuilder.Build(configure));
+        Execute(builder.DataSession, builder.ToCommand(), name, temporary: false, CreateTableOptionsBuilder.Build(configure));
     }
 
     /// <summary>Materialises a built query into the persistent table <paramref name="name"/>.</summary>
@@ -220,7 +220,7 @@ public static class TempTableExtensions
     public static Task ToTableAsync<TResult>(this EntityBuilder<TResult> builder, string name, CreateTableOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return ExecuteAsync(builder.DataProvider, builder.ToCommand(), name, temporary: false, options, cancellationToken);
+        return ExecuteAsync(builder.DataSession, builder.ToCommand(), name, temporary: false, options, cancellationToken);
     }
 
     /// <summary>Asynchronously materialises a builder's query into the persistent table, configuring the options fluently.</summary>
@@ -235,7 +235,7 @@ public static class TempTableExtensions
     public static Task ToTableAsync<TResult>(this EntityBuilder<TResult> builder, string name, Func<CreateTableOptionsBuilder, CreateTableOptionsBuilder> configure, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return ExecuteAsync(builder.DataProvider, builder.ToCommand(), name, temporary: false, CreateTableOptionsBuilder.Build(configure), cancellationToken);
+        return ExecuteAsync(builder.DataSession, builder.ToCommand(), name, temporary: false, CreateTableOptionsBuilder.Build(configure), cancellationToken);
     }
 
     /// <summary>Asynchronously materialises a built query into a persistent table.</summary>
@@ -271,7 +271,7 @@ public static class TempTableExtensions
     public static string ToTableSql<TResult>(this EntityBuilder<TResult> builder, string name, CreateTableOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return Render(builder.DataProvider, builder.ToCommand(), name, temporary: false, options);
+        return Render(builder.DataSession, builder.ToCommand(), name, temporary: false, options);
     }
 
     /// <summary>Renders the persistent-table statement a builder's query would execute, configuring the options fluently and without executing it.</summary>
@@ -285,7 +285,7 @@ public static class TempTableExtensions
     public static string ToTableSql<TResult>(this EntityBuilder<TResult> builder, string name, Func<CreateTableOptionsBuilder, CreateTableOptionsBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return Render(builder.DataProvider, builder.ToCommand(), name, temporary: false, CreateTableOptionsBuilder.Build(configure));
+        return Render(builder.DataSession, builder.ToCommand(), name, temporary: false, CreateTableOptionsBuilder.Build(configure));
     }
 
     /// <summary>Renders the persistent-table statement a built query would execute, without executing it.</summary>
@@ -312,7 +312,7 @@ public static class TempTableExtensions
     /// <summary>
     /// Wraps a built query in a lazy temporary-table source. Nothing is executed: the table is
     /// materialised (and read) only when a query reads the source through
-    /// <see cref="DataContextExtensions.From{TResult}(IDataContext, TempTableSource{TResult})"/>.
+    /// <see cref="DataSessionExtensions.From{TResult}(IDataSession, TempTableSource{TResult})"/>.
     /// </summary>
     /// <typeparam name="TResult">The query's projected row type.</typeparam>
     /// <param name="query">The query whose rows fill the table.</param>
@@ -397,7 +397,7 @@ public static class TempTableExtensions
         return executor.RenderTemporarySourceBatch(query).ToSql();
     }
 
-    private static void Execute<TResult>(IDataContext context, QueryCommand<TResult> source, string name, bool temporary, CreateTableOptions? options)
+    private static void Execute<TResult>(IDataSession context, QueryCommand<TResult> source, string name, bool temporary, CreateTableOptions? options)
     {
         var command = BuildCommand(source, name, temporary, options);
         var executor = RequireExecutor(context);
@@ -413,7 +413,7 @@ public static class TempTableExtensions
         executor.Execute(command);
     }
 
-    private static async Task ExecuteAsync<TResult>(IDataContext context, QueryCommand<TResult> source, string name, bool temporary, CreateTableOptions? options, CancellationToken cancellationToken)
+    private static async Task ExecuteAsync<TResult>(IDataSession context, QueryCommand<TResult> source, string name, bool temporary, CreateTableOptions? options, CancellationToken cancellationToken)
     {
         var command = BuildCommand(source, name, temporary, options);
         var executor = RequireExecutor(context);
@@ -427,7 +427,7 @@ public static class TempTableExtensions
         await executor.Execute(command, cancellationToken).ConfigureAwait(false);
     }
 
-    private static string Render<TResult>(IDataContext context, QueryCommand<TResult> source, string name, bool temporary, CreateTableOptions? options)
+    private static string Render<TResult>(IDataSession context, QueryCommand<TResult> source, string name, bool temporary, CreateTableOptions? options)
     {
         var command = BuildCommand(source, name, temporary, options);
         var executor = RequireExecutor(context);
@@ -472,21 +472,21 @@ public static class TempTableExtensions
     internal static string NextTempTableName()
         => "__nextorm_temp_" + Guid.NewGuid().ToString("N")[..8];
 
-    private static IDataContext ContextOf<TResult>(QueryCommand<TResult> query)
+    private static IDataSession ContextOf<TResult>(QueryCommand<TResult> query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return query.DataContext
+        return query.DataSession
             ?? throw new NotSupportedException("The query is not bound to a data context; build it from a context with From<T>().");
     }
 
-    private static IDataContext ContextOf(QueryCommand query)
+    private static IDataSession ContextOf(QueryCommand query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return query.DataContext
+        return query.DataSession
             ?? throw new NotSupportedException("The query is not bound to a data context; build it from a context with From<T>().");
     }
 
-    private static IMutationExecutor RequireExecutor(IDataContext context)
+    private static IMutationExecutor RequireExecutor(IDataSession context)
     {
         ArgumentNullException.ThrowIfNull(context);
 

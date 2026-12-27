@@ -21,9 +21,9 @@ public sealed class LibSqlRoutingConstructionTests
     [Fact]
     public void BuilderOnly_WithoutRouting_ShouldRefuseByName()
     {
-        var builder = new DataContextBuilder().UseLibSql();
+        var builder = new DataSessionBuilder().UseLibSql();
 
-        FluentActions.Invoking(() => builder.CreateDataContext())
+        FluentActions.Invoking(() => builder.CreateDataSession())
             .Should().Throw<InvalidOperationException>()
             .WithMessage("*builder-only libSQL context requires routing*UseLibSql(connectionString)*");
     }
@@ -31,11 +31,11 @@ public sealed class LibSqlRoutingConstructionTests
     [Fact]
     public void BuilderOnly_WithRoutingAndDefault_ShouldConstructDirectContext()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseLibSql()
             .UseDataRouting(routing => routing.UseDefaultTopology("main", DirectA));
 
-        using var context = (LibSqlDataContext)builder.CreateDataContext();
+        using var context = (LibSqlDataSession)builder.CreateDataSession();
 
         context.ConnectionString.Should().Be(DirectA);
     }
@@ -46,22 +46,22 @@ public sealed class LibSqlRoutingConstructionTests
         var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
         topology.AddShard("server-a", DirectA);
         topology.AddShard("server-b", DirectB);
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseLibSql()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", DirectA));
 
-        using var context = builder.CreateDataContext();
+        using var context = builder.CreateDataSession();
 
-        context.Should().BeOfType<LibSqlDataContext>();
+        context.Should().BeOfType<LibSqlDataSession>();
     }
 
     [Fact]
     public void StringEntry_UnroutedDirect_ShouldKeepConstructing()
     {
-        var builder = new DataContextBuilder().UseLibSql(DirectA);
+        var builder = new DataSessionBuilder().UseLibSql(DirectA);
 
-        using var context = (LibSqlDataContext)builder.CreateDataContext();
+        using var context = (LibSqlDataSession)builder.CreateDataSession();
 
         context.ConnectionString.Should().Be(DirectA);
     }
@@ -69,21 +69,21 @@ public sealed class LibSqlRoutingConstructionTests
     [Fact]
     public void StringEntry_UnroutedReplica_ShouldKeepConstructing()
     {
-        var builder = new DataContextBuilder().UseLibSql(ReplicaA);
+        var builder = new DataSessionBuilder().UseLibSql(ReplicaA);
 
-        using var context = builder.CreateDataContext();
+        using var context = builder.CreateDataSession();
 
-        context.Should().BeOfType<LibSqlDataContext>();
+        context.Should().BeOfType<LibSqlDataSession>();
     }
 
     [Fact]
     public void StringEntry_WithRouting_ShouldKeepBuilderAloneGateForDirectString()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseLibSql(DirectA)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", DirectA));
 
-        FluentActions.Invoking(() => builder.CreateDataContext())
+        FluentActions.Invoking(() => builder.CreateDataSession())
             .Should().Throw<InvalidOperationException>()
             .WithMessage("*created from the builder alone*UseDefaultTopology instead*");
     }
@@ -95,11 +95,11 @@ public sealed class LibSqlRoutingConstructionTests
     [Fact]
     public void StringEntry_WithRoutingAndReplica_KeepsBuilderAloneGate()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseLibSql(ReplicaA)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", DirectA));
 
-        FluentActions.Invoking(() => builder.CreateDataContext())
+        FluentActions.Invoking(() => builder.CreateDataSession())
             .Should().Throw<InvalidOperationException>()
             .WithMessage("*created from the builder alone*UseDefaultTopology instead*");
     }
@@ -107,11 +107,11 @@ public sealed class LibSqlRoutingConstructionTests
     [Fact]
     public void ReplicaRouting_TopologyHostWithReplicaPath_ShouldBeRefusedAtConstruction()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseLibSql()
             .UseDataRouting(routing => routing.UseDefaultTopology("main", ReplicaA));
 
-        FluentActions.Invoking(() => builder.CreateDataContext())
+        FluentActions.Invoking(() => builder.CreateDataSession())
             .Should().Throw<InvalidOperationException>()
             .WithMessage("*libSQL replica routing is not supported in routed or sharded contexts*");
     }
@@ -122,12 +122,12 @@ public sealed class LibSqlRoutingConstructionTests
         var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
         topology.AddShard("server-a", ReplicaA);
         topology.AddShard("server-b", DirectB);
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseLibSql()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", DirectA));
 
-        FluentActions.Invoking(() => builder.CreateDataContext())
+        FluentActions.Invoking(() => builder.CreateDataSession())
             .Should().Throw<InvalidOperationException>()
             .WithMessage("*libSQL replica routing is not supported in routed or sharded contexts*");
     }
@@ -135,13 +135,13 @@ public sealed class LibSqlRoutingConstructionTests
     [Fact]
     public void ReplicaRouting_CustomTopologyHostWithReplicaPath_ShouldBeRefusedBeforeSql()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseLibSql()
             .UseDataRouting(routing => routing
                 .AddTopology(new FixedTopology("main", ReplicaA))
                 .UseDefaultTopology("main"));
 
-        using var context = (LibSqlDataContext)builder.CreateDataContext();
+        using var context = (LibSqlDataSession)builder.CreateDataSession();
 
         FluentActions.Invoking(() => context.EnsureConnectionOpen())
             .Should().Throw<InvalidOperationException>()
@@ -151,10 +151,10 @@ public sealed class LibSqlRoutingConstructionTests
     [Fact]
     public async Task ReplicaRouting_SyncOnRoutedDirectContext_ShouldBeRefusedByName()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseLibSql()
             .UseDataRouting(routing => routing.UseDefaultTopology("main", DirectA));
-        using var context = (LibSqlDataContext)builder.CreateDataContext();
+        using var context = (LibSqlDataSession)builder.CreateDataSession();
 
         await FluentActions.Awaiting(() => context.Sync())
             .Should().ThrowAsync<InvalidOperationException>()

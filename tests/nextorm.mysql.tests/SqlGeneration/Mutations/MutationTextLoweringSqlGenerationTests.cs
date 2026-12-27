@@ -94,10 +94,10 @@ public class MutationTextLoweringSqlGenerationTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static RecordingCommand Capture(Action<MySqlDataContext> act)
+    private static RecordingCommand Capture(Action<MySqlDataSession> act)
     {
         var connection = new RecordingConnection();
-        using var ctx = new MySqlDataContext(connection, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(connection, new DataSessionBuilder());
         act(ctx);
         return connection.Command ?? throw new InvalidOperationException("The mutation did not create a command.");
     }
@@ -258,7 +258,7 @@ public class MutationTextLoweringSqlGenerationTests
     public void Insert_SecondBuildWithAChangedValue_ShouldReRenderTheLiteral()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MySqlDataContext(connection, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(connection, new DataSessionBuilder());
 
         ctx.CreateInsertBuilder<LoweringEntity>().Value(x => x.Text, "a").Insert();
         var first = Normalize(connection.Command!.CommandText);

@@ -8,7 +8,7 @@ namespace NextORM.Core.Tests.PreparedCommands;
 /// AC05b-1 of plan r=4 — deterministic counting of prepared-command mints over <b>K = 5</b> executions,
 /// with no timing, allocation or log-text observation. The count is read from the existing
 /// per-(plan, connection) mint seam <c>DbPreparedQueryCommand&lt;TResult&gt;.CreatedCommandCount</c>
-/// (<c>src/nextorm.core/DataContext/Cache/Commands/DbPreparedQueryCommand.cs:108</c>), incremented inside
+/// (<c>src/nextorm.core/DataSession/Cache/Commands/DbPreparedQueryCommand.cs:108</c>), incremented inside
 /// <c>Acquire</c> right after the one command-creation call site
 /// <c>PreparedCommandFactory.Create</c> (<c>:232</c> / <c>:241</c> call, <c>:249</c> increment). The kept
 /// numbers are exact integers, so an off-by-one in any of them fails the case; a <c>None</c> policy that
@@ -17,8 +17,8 @@ namespace NextORM.Core.Tests.PreparedCommands;
 /// The owner's "Default" policy has no separate enum member in this project: it is
 /// <c>default(PrepareOptions)</c>, i.e. buffered execution with
 /// <see cref="PreparedCommandCache.Connection"/>. Every case drives the real production path — a real
-/// <see cref="SqliteDataContext"/> over a file-backed SQLite database, the real
-/// <c>PrepareOptions</c>/<c>QueryCommand.Prepare</c> entry point and the real <c>DataContext.ToList</c>
+/// <see cref="SqliteDataSession"/> over a file-backed SQLite database, the real
+/// <c>PrepareOptions</c>/<c>QueryCommand.Prepare</c> entry point and the real <c>DataSession.ToList</c>
 /// terminal over the instrumented connection from <see cref="PreparedCommandHarness"/>.
 /// </para>
 /// </summary>
@@ -36,7 +36,7 @@ public class PrepareCommandCountTests
         try
         {
             using var connection = PreparedCommandHarness.OpenProbe(path);
-            using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+            using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
             var prepared = PrepareDefault(ctx);
 
             prepared.CachePolicy.Should().Be(PreparedCommandCache.Connection,
@@ -72,7 +72,7 @@ public class PrepareCommandCountTests
         try
         {
             using var connection = PreparedCommandHarness.OpenProbe(path);
-            using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+            using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
 
             // A separate prepared object for the None policy keeps its counter unambiguous, and the
             // same query shape is planned twice so both objects share the plan but not their state.
@@ -133,7 +133,7 @@ public class PrepareCommandCountTests
         try
         {
             using var first = PreparedCommandHarness.OpenProbe(path);
-            using var firstContext = new SqliteDataContext(first, new DataContextBuilder());
+            using var firstContext = new SqliteDataSession(first, new DataSessionBuilder());
             var prepared = PrepareDefault(firstContext);
 
             Execute(firstContext, prepared, "the first connection must return the seeded rows");
@@ -142,7 +142,7 @@ public class PrepareCommandCountTests
             firstBinding.Should().NotBeNull();
 
             using var second = PreparedCommandHarness.OpenProbe(path);
-            using var secondContext = new SqliteDataContext(second, new DataContextBuilder());
+            using var secondContext = new SqliteDataSession(second, new DataSessionBuilder());
 
             for (var i = 1; i <= K; i++)
             {
@@ -173,7 +173,7 @@ public class PrepareCommandCountTests
         try
         {
             using var connection = PreparedCommandHarness.OpenProbe(path);
-            using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+            using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
             var prepared = PrepareDefault(ctx);
 
             Execute(ctx, prepared, "the open connection must return the seeded rows");
@@ -210,13 +210,13 @@ public class PrepareCommandCountTests
         }
     }
 
-    private static DbPreparedQueryCommand<int> PrepareDefault(SqliteDataContext ctx)
+    private static DbPreparedQueryCommand<int> PrepareDefault(SqliteDataSession ctx)
     {
         var command = ctx.From<PreparedCommandHarness.PreparedProbeRow>().OrderBy(x => x.Id).Select(x => x.Id);
         return (DbPreparedQueryCommand<int>)((PreparedBufferedQueryCommand<int>)
             command.PrepareBuffered(default, TestContext.Current.CancellationToken)).Command;
     }
 
-    private static void Execute(SqliteDataContext ctx, IPreparedQueryCommand<int> prepared, string because)
+    private static void Execute(SqliteDataSession ctx, IPreparedQueryCommand<int> prepared, string because)
         => ctx.ToList(prepared, ReadOnlySpan<object?>.Empty).Should().Equal(new[] { 1, 2 }, because);
 }

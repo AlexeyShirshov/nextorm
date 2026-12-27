@@ -17,7 +17,7 @@ public sealed class ClickHouseMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             Type[] models = [typeof(ForeignKeyChild), typeof(ForeignKeyParent)];
             var initial = ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, models)!.Value;
             initial.Sql.Should().Contain("`fk_parent_id`").And.NotContain("FOREIGN KEY");
@@ -54,7 +54,7 @@ public sealed class ClickHouseMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             var initial = ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename))!.Value;
             File.WriteAllText(Path.Combine(sql, "1_initial.sql"), initial.Sql);
             File.WriteAllText(Path.Combine(snapshots, "1_initial.snapshot.json"), initial.Snapshot);
@@ -83,7 +83,7 @@ public sealed class ClickHouseMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             var initial = ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename))!.Value;
             File.WriteAllText(Path.Combine(sql, "1_initial.sql"), initial.Sql);
             File.WriteAllText(Path.Combine(snapshots, "1_initial.snapshot.json"), initial.Snapshot);
@@ -160,7 +160,7 @@ public sealed class ClickHouseMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             var initial = ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename))!.Value;
             File.WriteAllText(Path.Combine(sql, "1_initial.sql"), initial.Sql);
             File.WriteAllText(Path.Combine(snapshots, "1_initial.snapshot.json"), initial.Snapshot);
@@ -216,7 +216,7 @@ public sealed class ClickHouseMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             void Save((long Version, string Sql, string Snapshot) value)
             {
                 File.WriteAllText(Path.Combine(sql, $"{value.Version}_generated.sql"), value.Sql);

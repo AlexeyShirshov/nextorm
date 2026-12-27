@@ -35,7 +35,7 @@ is an error. The visitor throws `NotSupportedException` and mentions `Over` in t
 To number rows within a partition, pass the partition key and ordering key to `.Over(...)`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -99,7 +99,7 @@ The aggregate variants carry an `_over` suffix so they do not clash with the sca
 `rank()` leaves a gap after a tie, `dense_rank()` does not. Both use the [`WindowOrder`](xref:NextORM.Core.WindowOrder) overload here:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -118,7 +118,7 @@ A descending key is written with `SqlFunctions.Sql.desc`. When several keys (or 
 use the `WindowOrder[]` overload; partitions are supplied through the array overload:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -139,7 +139,7 @@ partition expression and the `WindowOrder` directly as the first two arguments, 
 the third. The generated SQL is identical to the one-element array form above:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -165,7 +165,7 @@ select id, row_number() over (partition by nullableint order by id desc) as 'r',
 boundary; a `null` value in an existing row is returned unchanged:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -192,7 +192,7 @@ yield the default where the standard function would return a partition row:
 ```csharp
 var startingFrame = WindowFrame.Rows(WindowFrameBound.CurrentRow, WindowFrameBound.Following(1));
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -214,7 +214,7 @@ select id,
 ## Windowed aggregates
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -236,7 +236,7 @@ dialects keep the native argument — exactly as described in
 A running average therefore never loses the fraction:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Select(e => new
     {
         e.Id,
@@ -285,7 +285,7 @@ units and [`WindowFrameBound`](xref:NextORM.Core.WindowFrameBound) has the bound
 A framed running aggregate and a sliding window:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -323,7 +323,7 @@ rendering a single SQL `WINDOW` clause. Declare it with
 `Over("name")`; build the `ORDER BY` keys with the builder's `Asc`/`Desc` helpers.
 
 ```csharp
-var e = dataContext.From<IComplexEntity>();
+var e = dataSession.From<IComplexEntity>();
 
 var rows = e
     .Window("w", partitionBy: [x => x.Int], orderBy: [e.Asc(x => x.Id)])
@@ -360,7 +360,7 @@ var named = e.Window("w", orderBy: [e.Asc(x => x.Id)]).Select(x =>
     SqlFunctions.Sql.lag(x.Int).RespectNulls().Over("w"));
 ```
 
-Configure the `PostgresDataContext` with the server version (for example,
+Configure the `PostgresDataSession` with the server version (for example,
 `new Version(19, 0)` for PostgreSQL 19.0). Explicit modifiers are rejected
 on older or unconfigured PostgreSQL versions and on other providers.
 
@@ -407,6 +407,7 @@ member is refused by every provider — it never aliases the continuous form.
 | Provider | Behaviour |
 |---|---|
 | SQLite | Full `OVER` support, named windows, `GROUPS` and `EXCLUDE`; column aliases single-quoted (`as 'rn'`). |
+| libSQL | Full `OVER` support, named windows, `GROUPS` and `EXCLUDE`; column aliases single-quoted (`as 'rn'`). |
 | SQL Server | Full `OVER` support; no named windows, no `GROUPS`, no `EXCLUDE`, no `nth_value`; aliases bracket-quoted (`as [rn]`). |
 | PostgreSQL | Full `OVER` support, named windows, `GROUPS` (11+) and `EXCLUDE`; aliases double-quoted (`as "rn"`). |
 | MySQL | `OVER` support and named windows; no `GROUPS`, no `EXCLUDE`; column aliases backtick-quoted (`` as `rn` ``). |

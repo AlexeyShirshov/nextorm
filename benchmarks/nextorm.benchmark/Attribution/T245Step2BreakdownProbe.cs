@@ -57,9 +57,9 @@ internal static class T245Step2BreakdownProbe
             ? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(dbPath))).ToLowerInvariant()
             : "missing";
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(dbPath);
-        var context = (IDataContext)builder.CreateDataSession();
+        var context = (IDataSession)builder.CreateDataSession();
         var ctx = new TestDataRepository(context);
         ((IConnectionManager)context).EnsureConnectionOpen();
 
@@ -243,7 +243,7 @@ internal static class T245Step2BreakdownProbe
         return Task.FromResult(0);
     }
 
-    private static RecipeProbe ProbeRecipeCounters(IDataContext context, TestDataRepository ctx, bool isExcept)
+    private static RecipeProbe ProbeRecipeCounters(IDataSession context, TestDataRepository ctx, bool isExcept)
     {
         QueryPlanner.ResetCounters();
         var cmd = isExcept

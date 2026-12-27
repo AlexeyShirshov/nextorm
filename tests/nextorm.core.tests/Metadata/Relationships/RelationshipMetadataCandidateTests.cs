@@ -12,7 +12,7 @@ public class RelationshipMetadataCandidateTests
 {
     public RelationshipMetadataCandidateTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     public sealed class ConcParent
@@ -38,8 +38,8 @@ public class RelationshipMetadataCandidateTests
             .HasOne(c => c.Parent, c => c.ParentId)
             .Build();
 
-        DataContextCache.Metadata[typeof(ConcParent)] = parent;
-        DataContextCache.Metadata[typeof(ConcChild)] = child;
+        DataSessionCache.Metadata[typeof(ConcParent)] = parent;
+        DataSessionCache.Metadata[typeof(ConcChild)] = child;
 
         var relationship = parent.Relationships[0];
         var failures = new ConcurrentQueue<string>();
@@ -78,7 +78,7 @@ public class RelationshipMetadataCandidateTests
         var parent = new EntityMetadataBuilder<ConcParent>()
             .HasMany(p => p.Children, c => c.ParentId)
             .Build();
-        DataContextCache.Metadata[typeof(ConcParent)] = parent;
+        DataSessionCache.Metadata[typeof(ConcParent)] = parent;
 
         // The related side is not registered yet; Inverse is resolved (once) here and the null result is
         // cached, so a later registration must be completed before the first Inverse read.
@@ -87,7 +87,7 @@ public class RelationshipMetadataCandidateTests
         var child = new EntityMetadataBuilder<ConcChild>()
             .HasOne(c => c.Parent, c => c.ParentId)
             .Build();
-        DataContextCache.Metadata[typeof(ConcChild)] = child;
+        DataSessionCache.Metadata[typeof(ConcChild)] = child;
 
         parent.Relationships[0].Inverse.Should().BeNull(
             "Inverse is lazily resolved exactly once, so both sides must be registered before it is read");

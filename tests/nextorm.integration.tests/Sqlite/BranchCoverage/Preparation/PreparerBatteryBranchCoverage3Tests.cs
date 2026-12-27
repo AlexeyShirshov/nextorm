@@ -12,7 +12,7 @@ namespace NextORM.Integration.Tests;
 /// wide slice of <c>QueryCommand.QueryPreparer</c> runs for a single preparation, and the live rows are
 /// asserted against the class-owned <c>pa3_*</c> marker tables (dropped, created and seeded by this
 /// class's own DDL in the constructor - no global seed-table writes, no global seed-table counts and no
-/// <c>InMemoryDataContext</c>).
+/// <c>InMemoryDataSession</c>).
 /// </summary>
 ///
 /// <para>
@@ -66,13 +66,13 @@ public sealed class PreparerBatteryBranchCoverage3Tests : ProviderTestSuite
 
     public PreparerBatteryBranchCoverage3Tests() => ExecuteRaw(Ddl);
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }

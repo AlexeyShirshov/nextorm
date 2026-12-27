@@ -36,7 +36,7 @@ public abstract class CteReference
 /// <summary>
 /// Typed self-reference to a recursive common table expression. The step callback receives this instance
 /// and reads the anchor's rows through
-/// <see cref="DataContextExtensions.From{TResult}(IDataContext, CteReference{TResult})"/>. Use it only
+/// <see cref="DataSessionExtensions.From{TResult}(IDataSession, CteReference{TResult})"/>. Use it only
 /// while the factory runs that callback; a captured or foreign reference is rejected before a database
 /// command is built.
 /// </summary>
@@ -54,7 +54,7 @@ public sealed class CteReference<TResult> : CteReference
 /// <typeparamref name="TResult"/>.
 /// <para>
 /// Create it from a query with <see cref="QueryCommand{TResult}.AsCte(string)"/> and read it with
-/// <see cref="DataContextExtensions.From{T}(IDataContext, Cte{T})"/>. The CTE acts as a projection source,
+/// <see cref="DataSessionExtensions.From{T}(IDataSession, Cte{T})"/>. The CTE acts as a projection source,
 /// not a mapped entity: member reads use the defining query's output columns, even when
 /// <typeparamref name="TResult"/> is an entity type.
 /// </para>

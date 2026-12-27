@@ -15,15 +15,15 @@ public sealed class ConnectionInterceptorTests
     public void ConnectionInterceptor_RaisesOpeningForTheLibSqlContext()
     {
         var interceptor = new RecordingConnectionInterceptor();
-        using var context = (LibSqlDataContext)new DataContextBuilder()
+        using var context = (LibSqlDataSession)new DataSessionBuilder()
             .UseLibSql("Data Source=http://localhost:1")
             .AddInterceptor(interceptor)
-            .CreateDataContext();
+            .CreateDataSession();
 
         context.EnsureConnectionOpen();
 
         interceptor.Events.Should().Equal("opening", "opened");
-        interceptor.LastEventData.DataContext.Should().BeSameAs(context);
+        interceptor.LastEventData.DataSession.Should().BeSameAs(context);
         interceptor.LastEventData.Connection.Should().BeSameAs(context.GetConnection());
     }
 

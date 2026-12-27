@@ -79,7 +79,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private static QueryCommand<TElement> WrapExtremeBy<TElement>(
         QueryCommand<TElement> command, LambdaExpression selector, bool isMax)
     {
-        var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var context = command.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
         var reboundSorting = command.Sorting is { Length: > 0 } sorting
             ? TryBindDerivedSorting(command, sorting)
             : [];
@@ -92,7 +92,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         var keys = ExtremeBySupport.BuildExtremeSortKeys(reboundKey, isMax);
         var sourceOrdering = ExtremeBySupport.RemoveSortKeysAlreadyPresent(reboundSorting, keys);
-        var fallback = ExtremeBySupport.BuildFallbackSortKeys<TElement>(context is InMemoryDataContext);
+        var fallback = ExtremeBySupport.BuildFallbackSortKeys<TElement>(context is InMemoryDataSession);
         fallback = ExtremeBySupport.RemoveFallbackSortKeysAlreadyPresent(fallback, keys, sourceOrdering);
         var limited = WrapResult(WithoutPresentationOrder(command)).Limit(1);
         limited.SetSorting([.. keys, .. sourceOrdering, .. fallback]);

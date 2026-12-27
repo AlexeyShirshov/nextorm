@@ -27,7 +27,7 @@ public class SqliteBenchmarkWarmDecompose
 
     private static readonly long[] CapturedInValues = { 1, 3, 10 };
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _ctx;
     private readonly QueryCommand<CteJoinRow> _reusedCte;
     private readonly QueryCommand<int> _reusedRecursiveCte;
@@ -48,9 +48,9 @@ public class SqliteBenchmarkWarmDecompose
 
     public SqliteBenchmarkWarmDecompose()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _dbType = _db.GetType();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
@@ -437,13 +437,13 @@ public class SqliteBenchmarkWarmDecompose
     // assembly through InternalsVisibleTo("nextorm.benchmark")):
     //   QueryCommand.CaptureRawShape(QueryCommand)                             Query/QueryCommand.QueryPreparer.cs:3889
     //   QueryCommand.RawShape.Fingerprint                                      Query/QueryCommand.QueryPreparer.cs:3685
-    //   QueryPlanStore.TryGetRaw(Type, RawShape, QueryCommand, out QueryPlan?)  DataContext/Cache/QueryPlanStore.cs:118
+    //   QueryPlanStore.TryGetRaw(Type, RawShape, QueryCommand, out QueryPlan?)  DataSession/Cache/QueryPlanStore.cs:118
     //   QueryCommand.CaptureRawGraph() / ApplyPreparationFrom(QueryCommand)    Query/QueryCommand.QueryPreparer.cs:4382/:4363
     //   QueryCommand.GetOrCreatePlanKey(string?)                               Query/QueryCommand.Plan.cs:30
     //   QueryCommand.IsPrepared / HasEverPrepared                              Query/QueryCommand.cs:521/:96
-    //   QueryPlanner.RecipeReuses / RecipeApplyMismatches                      DataContext/QueryPlanner.cs:56/:62
+    //   QueryPlanner.RecipeReuses / RecipeApplyMismatches                      DataSession/QueryPlanner.cs:56/:62
     //   QueryCommand<TResult>.ToListAsync()                                    Query/QueryCommand.TResult.cs:310
-    //   IDataContext.GetPreparedQueryCommand(cmd, false, true, ct)              DataContext/DataContext.cs:319
+    //   IDataSession.GetPreparedQueryCommand(cmd, false, true, ct)              DataSession/DataSession.cs:319
     //
     // INCLUSIVE phases, deliberately nested so each isolated cost is the difference of two adjacent
     // arms (no graph is ever counted twice; every arm builds its own fresh graph per iteration):

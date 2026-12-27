@@ -283,9 +283,9 @@ public sealed class JsonNumericReaderBindingTests : ProviderTestSuite
             context.From<INullableInt32NumericRow>().OrderBy(x => x.Id).Select(x => x.Value),
             ExpectedNullableScalar));
 
-    private void WithTable(Action<IDataContext> test)
+    private void WithTable(Action<IDataSession> test)
     {
-        var context = _sut.DataProvider;
+        var context = _sut.DataSession;
         try
         {
             Execute(context, $"drop table if exists {Table}");
@@ -336,10 +336,10 @@ public sealed class JsonNumericReaderBindingTests : ProviderTestSuite
         }).Should().Throw<InvalidCastException>();
     }
 
-    private static void Execute(IDataContext context, string sql)
+    private static void Execute(IDataSession context, string sql)
     {
-        ((DataContext)context).EnsureConnectionOpen();
-        using var command = ((DataContext)context).CreateCommand(sql);
+        ((DataSession)context).EnsureConnectionOpen();
+        using var command = ((DataSession)context).CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 }

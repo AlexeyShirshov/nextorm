@@ -23,7 +23,7 @@
 ## Упорядочивание по выражению
 
 ```csharp
-var last = await dataContext.From<SimpleEntity>()
+var last = await dataSession.From<SimpleEntity>()
     .OrderByDescending(it => it.Id)
     .Select(it => it.Id)
     .FirstAsync();
@@ -48,7 +48,7 @@ select id
 По возрастанию - значение по умолчанию, и оно явно не записывается:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .OrderBy(it => it.Int)
     .OrderByDescending(it => it.Id)
     .Select(it => new { it.Id })
@@ -85,7 +85,7 @@ SQL идентичен эквивалентной цепочке, наприме
 обычный способ упорядочить по вычисляемой колонке без повторения выражения:
 
 ```csharp
-var last = await dataContext.From<SimpleEntity>()
+var last = await dataSession.From<SimpleEntity>()
     .Select(it => it.Id)
     .OrderByDescending(1)
     .First();
@@ -114,7 +114,7 @@ select id
 соответствующую выходную колонку, поэтому в `ORDER BY` попадает исходное выражение, а не алиас:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .GroupBy(it => it.Int)
     .Select(it => new { it.Int, Count = SqlFunctions.Sql.count() })
     .OrderByDescending(it => it.Count)
@@ -141,7 +141,7 @@ limit 10 offset 0
 `Limit(int)` ограничивает число строк, а `Offset(int)` пропускает строки перед результатом:
 
 ```csharp
-var page = await dataContext.From<SimpleEntity>()
+var page = await dataSession.From<SimpleEntity>()
     .Offset(1)
     .Select(it => it.Id)
     .FirstAsync();
@@ -169,7 +169,7 @@ PostgreSQL, `top(1)` в SQL Server; см. ниже). Обычный `Limit(5).Se
 `Page(limit, offset)` задаёт обе границы одним вызовом:
 
 ```csharp
-var page = await dataContext.From<SimpleEntity>()
+var page = await dataSession.From<SimpleEntity>()
     .Page(5, 10)
     .Select(it => it.Id)
     .ToListAsync();
@@ -178,6 +178,7 @@ var page = await dataContext.From<SimpleEntity>()
 | Провайдер | SQL для `Page(5, 10)` |
 |---|---|
 | SQLite | `select id from simple_entity limit 5 offset 10` |
+| libSQL | `select id from simple_entity limit 5 offset 10` |
 | PostgreSQL | `select id from simple_entity limit 5 offset 10` |
 | SQL Server | `select id from simple_entity order by (select null as anyorder) offset 10 rows fetch next 5 rows only` |
 
@@ -190,6 +191,7 @@ SQL Server отклоняет `OFFSET ... FETCH` без `ORDER BY`, поэтом
 | Провайдер | `Limit(5)` | `Offset(10)` | `Page(5, 10)` |
 |---|---|---|---|
 | SQLite | `limit 5` | `limit -1 offset 10` | `limit 5 offset 10` |
+| libSQL | `limit 5` | `limit -1 offset 10` | `limit 5 offset 10` |
 | SQL Server | `select top(5) ...` | `offset 10 rows` (плюс подставленный `ORDER BY`) | `offset 10 rows fetch next 5 rows only` (плюс подставленный `ORDER BY`) |
 | PostgreSQL | `limit 5` | `offset 10` | `limit 5 offset 10` |
 
@@ -227,7 +229,7 @@ SQL Server отклоняет `OFFSET ... FETCH` без `ORDER BY`, поэтом
 своё направление и размещение, поэтому смешанные вторичные ключи допустимы:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .OrderBy(it => it.Int, NullsPosition.Last)
     .ThenBy(it => it.Id, OrderDirection.Desc, NullsPosition.First)
     .Select(it => new { it.Id })
@@ -260,7 +262,7 @@ MySQL и MariaDB синтаксиса `NULLS FIRST`/`NULLS LAST` нет, поэ�
 
 | Провайдер | `ASC` / `First` | `DESC` / `Last` |
 |---|---|---|
-| SQLite, PostgreSQL, ClickHouse | `k NULLS FIRST` | `k desc NULLS LAST` |
+| SQLite, libSQL, PostgreSQL, ClickHouse | `k NULLS FIRST` | `k desc NULLS LAST` |
 | SQL Server, MySQL, MariaDB | `CASE WHEN k IS NULL THEN 0 ELSE 1 END ASC, k` | `CASE WHEN k IS NULL THEN 1 ELSE 0 END ASC, k desc` |
 
 `k` — квалифицированный и заквотированный SQL ключа. У эмулирующих провайдеров параметризованный ключ
@@ -275,6 +277,7 @@ MySQL и MariaDB синтаксиса `NULLS FIRST`/`NULLS LAST` нет, поэ�
 | Провайдер | `ASC` | `DESC` |
 |---|---|---|
 | SQLite | nulls first | nulls last |
+| libSQL | nulls first | nulls last |
 | SQL Server | nulls first | nulls last |
 | MySQL | nulls first | nulls last |
 | MariaDB | nulls first | nulls last |
@@ -288,7 +291,7 @@ SQL-провайдеров, `DESC` не переносит группу `NULL` �
 результата.
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .OrderByDescending(it => it.Int)
     .Select(it => new { it.Id })
     .ToListAsync();
@@ -325,7 +328,7 @@ Server.
 Сравнение задаётся на каждый ключ: ключи без явного сравнения сохраняют прежнее поведение по коллации, в том числе в смеси с явными ключами. Оно сочетается с `OrderDirection` и `NullsPosition`, а составной селектор применяет его к каждому развёрнутому ключу:
 
 ```csharp
-var rows = await dataContext.From<SqliteSchema>()
+var rows = await dataSession.From<SqliteSchema>()
     .Where(row => row.Column4 != null)
     .OrderBy(row => row.Column0, SortComparison.Ordinal)
     .ThenBy(row => row.Column1, SortComparison.Ordinal)
@@ -351,7 +354,7 @@ order by type collate binary, name collate binary
 после `ORDER BY` и перед финальным `LIMIT`:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
+var rows = await dataSession.From<IComplexEntity>()
     .OrderBy(x => x.Id)
     .LimitBy(2, x => x.Int)
     .Select(x => new { x.Id, x.Int })
@@ -373,7 +376,7 @@ select id, nullableint
 положительного лимита страницы и `ORDER BY`:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
+var rows = await dataSession.From<IComplexEntity>()
     .OrderBy(x => x.Int)
     .Limit(3)
     .WithTies()
@@ -415,7 +418,7 @@ select top(3) with ties id, nullableint
 | [`SingleOrDefault`](xref:NextORM.Core.EntityBuilderExtensions.SingleOrDefault``1(NextORM.Core.EntityBuilder{``0})) / [`SingleOrDefaultAsync`](xref:NextORM.Core.EntityBuilderExtensions.SingleOrDefaultAsync``1(NextORM.Core.EntityBuilder{``0},System.Object[])) | единственная строка или `default`, если пуста; выбрасывает, если больше одной |
 
 ```csharp
-var first = await dataContext.From<SimpleEntity>()
+var first = await dataSession.From<SimpleEntity>()
     .OrderBy(it => it.Id)
     .Select(it => it.Id)
     .FirstAsync();
@@ -434,7 +437,7 @@ select id
 | 1 |
 
 ```csharp
-var only = await dataContext.From<SimpleEntity>()
+var only = await dataSession.From<SimpleEntity>()
     .Where(it => it.Id == 2)
     .Select(it => it.Id)
     .SingleAsync();
@@ -470,7 +473,7 @@ SQL-терминал, такой как `First`, может оставить с�
 генерируют предикат `exists(...)` и читают одно логическое значение:
 
 ```csharp
-var exists = await dataContext.From<SimpleEntity>()
+var exists = await dataSession.From<SimpleEntity>()
     .Where(it => it.Id == 100)
     .AnyAsync();
 ```
@@ -511,6 +514,7 @@ select exists(select *
 | Провайдер | Поведение |
 |---|---|
 | SQLite | `LIMIT` / `OFFSET`; offset без limit генерирует `limit -1 offset n`; null по умолчанию сортируются как наименьшее значение, явное размещение нативное (`NULLS FIRST`/`NULLS LAST`). |
+| libSQL | `LIMIT` / `OFFSET`; offset без limit генерирует `limit -1 offset n`; null по умолчанию сортируются как наименьшее значение, явное размещение нативное (`NULLS FIRST`/`NULLS LAST`). |
 | SQL Server | `TOP(n)`, когда нет offset; иначе `OFFSET n ROWS` / `FETCH NEXT n ROWS ONLY` с подставленным `ORDER BY`; null по умолчанию сортируются как наименьшее значение, явное размещение эмулируется префиксом `CASE`. |
 | PostgreSQL | `LIMIT` / `OFFSET`; null по умолчанию сортируются как наибольшее значение, явное размещение нативное (`NULLS FIRST`/`NULLS LAST`). |
 | MySQL | `LIMIT` / `OFFSET`; offset без limit генерирует `limit 18446744073709551615 offset n`; null по умолчанию сортируются как наименьшее значение (первыми по возрастанию), явное размещение эмулируется префиксом `CASE`. |

@@ -18,7 +18,7 @@ using System.Text.Json;
 
 var document = JsonDocument.Parse("""{"name":"Alice","tags":["a","b"]}""");
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.json_get_text(SqlFunctions.Parameter<JsonDocument>(0), "name") == "Alice")
     .Select(e => new { e.Id })
     .ToList(document);
@@ -32,11 +32,11 @@ select id
 The aggregates collapse a result set into a single JSON document:
 
 ```csharp
-var json = dataContext.From<IComplexEntity>()
+var json = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.Postgres.jsonb_agg(e.String))
     .First();
 
-var person = dataContext.From<IComplexEntity>()
+var person = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.Postgres.jsonb_build_object("id", e.Id, "name", e.String))
     .First();
 ```
@@ -242,7 +242,7 @@ surface over the `JSON_EXTRACT`/`JSON_SET` family. The path is a JSONPath string
 a scalar while `json_query` returns an object/array fragment:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Id = SqlFunctions.SqlServer.json_value(e.String, "$.id"),
@@ -282,7 +282,7 @@ called through `SqlFunctions.SqlServer` and render `xmlcol.method(...)`; the XQu
 must be string literals (both are emitted verbatim, with embedded single quotes escaped):
 
 ```csharp
-var rows = dataContext.From<IXmlEntity>()
+var rows = dataSession.From<IXmlEntity>()
     .Select(x => new
     {
         Value = SqlFunctions.SqlServer.xml_value<string>(x.Payload, "(/root/item)[1]", "nvarchar(100)"),
@@ -318,7 +318,7 @@ It unfolds the XML value into one row per node selected by the XQuery and render
 `<xml>.nodes('xpath') as [alias]([value])`:
 
 ```csharp
-var rows = dataContext.From<IXmlEntity>()
+var rows = dataSession.From<IXmlEntity>()
     .CrossApply(x => SqlFunctions.SqlServer.xml_nodes(x.Payload, "/root/item"))
     .Select(p => new
     {

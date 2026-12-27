@@ -17,7 +17,7 @@ public sealed record PostgresMigrationForeignKey(string Name, string DependentSc
 
 internal static class PostgresMigrationForeignKeys
 {
-    internal static void RejectCrossDatabase(DataContextBuilder options, Type[] models, PostgresMigrationForeignKey key)
+    internal static void RejectCrossDatabase(DataSessionBuilder options, Type[] models, PostgresMigrationForeignKey key)
     {
         if (options.ShardTopology is not { PlacementMode: BucketPlacementMode.SchemaPerBucket } topology)
             return;

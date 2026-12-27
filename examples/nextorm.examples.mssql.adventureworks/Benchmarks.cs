@@ -31,7 +31,7 @@ public class AdventureWorksBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _nextorm = new AdventureWorksRepositoryContext(new SqlServerDataSession(ConnectionString, new DataContextBuilder()));
+        _nextorm = new AdventureWorksRepositoryContext(new SqlServerDataSession(ConnectionString, new DataSessionBuilder()));
         _linq2db = new DataConnection(new DataOptions()
             .UseSqlServer(ConnectionString, SqlServerVersion.v2022, SqlServerProvider.MicrosoftDataSqlClient));
     }

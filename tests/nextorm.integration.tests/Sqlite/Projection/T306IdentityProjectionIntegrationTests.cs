@@ -28,9 +28,9 @@ public sealed class T306IdentityProjectionIntegrationTests : ProviderTestSuite
 
     public T306IdentityProjectionIntegrationTests()
     {
-        var dataContext = (DataContext)_sut.DataProvider;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(Ddl);
+        var dataSession = (DataSession)_sut.DataSession;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(Ddl);
         command.ExecuteNonQuery();
     }
 
@@ -39,12 +39,12 @@ public sealed class T306IdentityProjectionIntegrationTests : ProviderTestSuite
     [Fact]
     public void IdentityProjection_ShouldMaterializeTheSameRowsAsTheControl()
     {
-        var identity = _sut.DataProvider.From<T306EntityParent>()
+        var identity = _sut.DataSession.From<T306EntityParent>()
             .OrderBy(x => x.Id)
             .Select(x => x)
             .ToList();
 
-        var control = _sut.DataProvider.From<T306EntityParent>()
+        var control = _sut.DataSession.From<T306EntityParent>()
             .OrderBy(x => x.Id)
             .ToList();
 

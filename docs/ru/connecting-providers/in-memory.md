@@ -1,6 +1,6 @@
 # Провайдер In-memory
 
-> [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) выполняет запросы по внутрипроцессным коллекциям CLR; используйте его для модульных тестов и тестов формы запросов/кэша планов, где запускать базу данных не нужно.
+> [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) выполняет запросы по внутрипроцессным коллекциям CLR; используйте его для модульных тестов и тестов формы запросов/кэша планов, где запускать базу данных не нужно.
 
 **Предварительные требования:** [Обзор провайдеров](overview.md) · [Внедрение зависимостей](../getting-started/04-dependency-injection.md)
 
@@ -11,19 +11,19 @@
 ```csharp
 using NextORM.Core;
 
-services.AddNextOrmContext<InMemoryDataContext>();
+services.AddNextOrmContext<InMemoryDataSession>();
 ```
 
-Или зарегистрируйте провайдер на `DataContextBuilder` (`DCX-003-MEM`):
+Или зарегистрируйте провайдер на `DataSessionBuilder` (`DCX-003-MEM`):
 
 ```csharp
 using NextORM.Core;
 
-var builder = new DataContextBuilder().UseInMemoryContext();
-using var ctx = (InMemoryDataContext)builder.CreateDataContext();
+var builder = new DataSessionBuilder().UseInMemoryContext();
+using var ctx = (InMemoryDataSession)builder.CreateDataSession();
 ```
 
-Прямое создание контекста через `new InMemoryDataContext()` остаётся доступно и не изменяется.
+Прямое создание контекста через `new InMemoryDataSession()` остаётся доступно и не изменяется.
 
 Параметры построителя для контекста in-memory:
 
@@ -43,7 +43,7 @@ using var ctx = (InMemoryDataContext)builder.CreateDataContext();
 ```csharp
 using NextORM.Core;
 
-using var ctx = new InMemoryDataContext();
+using var ctx = new InMemoryDataSession();
 ctx.From<SimpleEntity>().WithData(new[]
 {
     new SimpleEntity { Id = 1 },
@@ -61,17 +61,17 @@ var ids = ctx.From<SimpleEntity>()
 ## Обзор
 
 Провайдер in-memory встроен в `nextorm` (без дополнительного пакета) и находится в
-`src/nextorm.core/DataContext/InMemory/InMemoryDataContext.cs`. Публичный тип — [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext), который
-напрямую реализует [`IDataContext`](xref:NextORM.Core.IDataContext) — у него нет диалекта, нет соединения и нет SQL, и он вычисляет
+`src/nextorm.core/DataSession/InMemory/InMemoryDataSession.cs`. Публичный тип — [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession), который
+напрямую реализует [`IDataSession`](xref:NextORM.Core.IDataSession) — у него нет диалекта, нет соединения и нет SQL, и он вычисляет
 дерево выражений запроса по данным, которые вы к нему присоединяете.
 
-В отличие от SQL-провайдеров, [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) не требует строки подключения. Метаданные запросов и списки
-выборки являются общими для процесса с SQL-провайдерами через [`DataContextCache`](xref:NextORM.Core.DataContextCache), тогда как скомпилированные
+В отличие от SQL-провайдеров, [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) не требует строки подключения. Метаданные запросов и списки
+выборки являются общими для процесса с SQL-провайдерами через [`DataSessionCache`](xref:NextORM.Core.DataSessionCache), тогда как скомпилированные
 делегаты привязаны к экземпляру (они захватывают контекст, для которого были скомпилированы).
 
 Используйте его, когда вы хотите:
 
-- модульные тесты для кода приложения, который зависит от [`IDataContext`](xref:NextORM.Core.IDataContext);
+- модульные тесты для кода приложения, который зависит от [`IDataSession`](xref:NextORM.Core.IDataSession);
 - быстрые тесты формы запросов, проекции и поведения соединений без контейнера или файла;
 - тесты неявного кэша планов ([`QueryPlanEqualityComparer`](xref:NextORM.Core.QueryPlanEqualityComparer), [`GetCacheVersion`](xref:NextORM.Core.QueryPlan.GetCacheVersion)).
 
@@ -254,9 +254,9 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-mem"></a>[`DCX-001-MEM`](#dcx-001-mem) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-mem"></a>[`DCX-002-MEM`](#dcx-002-mem) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-mem"></a>[`DCX-003-MEM`](#dcx-003-mem) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация и использование](#регистрация-и-использование) |
+| <a id="dcx-001-mem"></a>[`DCX-001-MEM`](#dcx-001-mem) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mem"></a>[`DCX-002-MEM`](#dcx-002-mem) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-mem"></a>[`DCX-003-MEM`](#dcx-003-mem) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация и использование](#регистрация-и-использование) |
 
 ### Сопоставление данных
 
@@ -274,7 +274,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-mem"></a>[`SPE-001-MEM`](#spe-001-mem) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-mem"></a>[`SPE-001-MEM`](#spe-001-mem) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 
 ### Интеграции и инструменты
 
@@ -295,5 +295,5 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 
 Source: `tests/nextorm.core.tests/InMemory/Queries/InMemoryTests.cs:28,46,55,212,226,244,349,374`,
 `tests/nextorm.core.tests/InMemory/Queries/InMemoryJoinTests.cs:14,47,64,107,145,162`,
-`src/nextorm.core/DataContext/InMemory/InMemoryDataContext.cs`,
+`src/nextorm.core/DataSession/InMemory/InMemoryDataSession.cs`,
 `src/nextorm.core/Builders/InMemoryCommandBuilder.cs`.

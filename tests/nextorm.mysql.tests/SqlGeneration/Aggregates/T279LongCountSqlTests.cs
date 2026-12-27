@@ -19,7 +19,7 @@ public class T279LongCountSqlTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     [Fact]
@@ -94,8 +94,8 @@ public class T279LongCountSqlTests
     [Fact]
     public void MariaDbLongCountProjection_ShouldUseSharedMySqlDialect()
     {
-        using var mysql = new MySqlDataContext(ConnectionString, new DataContextBuilder());
-        using var mariaDb = new MariaDbDataContext(ConnectionString, new DataContextBuilder());
+        using var mysql = new MySqlDataSession(ConnectionString, new DataSessionBuilder());
+        using var mariaDb = new MariaDbDataSession(ConnectionString, new DataSessionBuilder());
         var outerMySql = mysql.From<IComplexEntity>();
         var innerMySql = mysql.From<ISimpleEntity>();
         var outerMaria = mariaDb.From<IComplexEntity>();

@@ -302,10 +302,10 @@ Slots are materialized by the eager-loading route, so the **whole projected grap
 resolves — split by default, one denormalized statement when the context opts into single-query:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSqlite(connection)
     .UseEagerLoadMode(EagerLoadMode.SingleQuery);
-using var ctx = builder.CreateDataContext();
+using var ctx = builder.CreateDataSession();
 
 var posts = ctx.From<Post>()
     .Select(p => new { p.Id, p.Comments })
@@ -426,7 +426,7 @@ statements** and is a `NotSupportedException`:
 | `Distinct`, `Union`, `Except`, `Intersect` or a join inside a slot chain | `p.Comments.Distinct()…` | the slot operator whitelist |
 | explicit grouping composed with the projection | `GroupBy` / `SelectGroup` (NextORM.Extensions) plus a slot | *"cannot be combined with grouping"* |
 | an outer terminal other than `ToList`/`ToArray` | `.ToEnumerable()` on the slot-bearing command | *"supports only ToList() and ToArray()"* |
-| the in-memory provider | any slot over `InMemoryDataContext` | *"requires a SQL provider"* |
+| the in-memory provider | any slot over `InMemoryDataSession` | *"requires a SQL provider"* |
 | an unsupported destination shape | `HashSet<T>`, `object`, a custom collection | the seven-shape list |
 | a collection expression that is not a slot | `p.Comments.ToHashSet()`, an unsupported operator on the navigation | *"not a supported collection slot"* |
 | a nested slot inside an inline child shape | a child `new { … }` in the direct form that carries a slot | *"nested slot must be declared inside an adapter Select(...)"* |

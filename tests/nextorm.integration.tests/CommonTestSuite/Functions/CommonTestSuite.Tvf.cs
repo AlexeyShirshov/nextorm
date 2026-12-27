@@ -34,7 +34,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTableValuedFunctions, Provider.TableValuedFunctionSkipReason);
 
-        var values = _sut.DataProvider
+        var values = _sut.DataSession
             .From(() => Tvf.JsonEach("[1,2,3]"))
             .Select(r => r.Value)
             .ToList();
@@ -47,7 +47,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTableValuedFunctions, Provider.TableValuedFunctionSkipReason);
 
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From(() => Tvf.JsonEach("[1,2,3]"))
             .Join(_sut.SimpleEntity, (j, s) => j.Value == s.Id)
             .Select(p => p.Item2.Id)
@@ -61,7 +61,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTableValuedFunctions, Provider.TableValuedFunctionSkipReason);
 
-        var values = _sut.DataProvider
+        var values = _sut.DataSession
             .From(() => Tvf.JsonEach("[3,1,2]"))
             .Where(r => r.Value > 1)
             .OrderByDescending(r => r.Value)
@@ -76,7 +76,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTableValuedFunctions, Provider.TableValuedFunctionSkipReason);
 
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From(() => Tvf.JsonEach("[1,1,2]"))
             .GroupBy(r => new { r.Value })
             .Select(g => new { g.Value, Cnt = SqlFunctions.Sql.count() })

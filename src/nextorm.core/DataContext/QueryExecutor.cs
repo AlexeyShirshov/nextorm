@@ -9,14 +9,14 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Execution axis of a database-backed context: turns a prepared command into a <see cref="DbCommand"/>,
-/// runs it and materialises the result. Extracted out of <c>DataContext</c> so the context no longer owns
+/// runs it and materialises the result. Extracted out of <c>DataSession</c> so the context no longer owns
 /// the execution algorithm (SRP). Everything it needs arrives as a constructor dependency — the
 /// connection role, the parameter factory, the logging configuration and the disposal state — so it
 /// never sees the concrete context (DIP).
 /// </summary>
 internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 {
-    private readonly IDataContext _context;
+    private readonly IDataSession _context;
     private readonly IConnectionManager _connectionManager;
     private readonly Func<MappingVariant, IReadOnlyList<Type>?, CommandKind, IConnectionManager> _managerFor;
     private readonly Func<DbCommand, string, object?, DbParameter> _createParam;
@@ -38,7 +38,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     private SqlStringLiteralPolicy? _stringLiteralPolicy;
 
     internal QueryExecutor(
-        IDataContext context,
+        IDataSession context,
         IConnectionManager connectionManager,
         Func<MappingVariant, IReadOnlyList<Type>?, CommandKind, IConnectionManager> managerFor,
         Func<DbCommand, string, object?, DbParameter> createParam,
@@ -357,7 +357,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <summary>
     /// Creates a fresh <see cref="DbCommand"/> for a raw/procedure command, binding each descriptor
     /// through the provider's command-aware
-    /// <see cref="DataContext.CreateProcedureParameter(DbCommand, ProcedureParameter)"/> hook.
+    /// <see cref="DataSession.CreateProcedureParameter(DbCommand, ProcedureParameter)"/> hook.
     /// </summary>
     private DbCommand CreateRawCommand(string commandText, IReadOnlyList<ProcedureParameter> parameters, CommandType commandType)
         => CreateCommand(commandText, new ProcedureParameterState(parameters, _createProcedureParam), BindProcedureParameters, commandType);
@@ -425,7 +425,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     internal CommandReaderOwner OpenReader(string commandText, IReadOnlyList<ProcedureParameter> parameters, CommandType commandType)
     {
         CheckDisposed();
-        (_context as DataContext)?.CheckRawSqlAllowed();
+        (_context as DataSession)?.CheckRawSqlAllowed();
         DemandAccess(null);
         DbCommand? command = null;
         try
@@ -462,7 +462,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     internal async Task<CommandReaderOwner> OpenReaderAsync(string commandText, IReadOnlyList<ProcedureParameter> parameters, CommandType commandType, CancellationToken cancellationToken)
     {
         CheckDisposed();
-        (_context as DataContext)?.CheckRawSqlAllowed();
+        (_context as DataSession)?.CheckRawSqlAllowed();
         DemandAccess(null);
         DbCommand? command = null;
         try
@@ -513,7 +513,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <returns>An owner of the open reader and its command.</returns>
     internal CommandReaderOwner OpenLobReader<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, ReadOnlySpan<object?> @params)
     {
-        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataContext));
+        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataSession));
 
         // Ownership path 1/5: acquire the per-connection lease, bind, open the reader, then transfer the
         // command and the lease to the owner. Any failure before the transfer fails the lease, which
@@ -541,7 +541,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <returns>A task producing an owner of the open reader and its command.</returns>
     internal async Task<CommandReaderOwner> OpenLobReaderAsync<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, object[]? @params, CancellationToken cancellationToken)
     {
-        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataContext));
+        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataSession));
 
         // Ownership path 2/5, asynchronous counterpart of OpenLobReader.
         var lease = await AcquireLeaseAsync(compiledQuery, @params, cancellationToken).ConfigureAwait(false);
@@ -571,7 +571,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <returns>An owner of the open reader and its command.</returns>
     internal CommandReaderOwner OpenResultReader<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, ReadOnlySpan<object?> @params)
     {
-        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataContext));
+        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataSession));
 
         // Ownership path 3/5: see OpenLobReader. The finally-dispose hazard that used to live here (a
         // failed open disposing a still-published plan command) is gone: the lease evicts a poisoned
@@ -599,7 +599,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <returns>A task producing an owner of the open reader and its command.</returns>
     internal async Task<CommandReaderOwner> OpenResultReaderAsync<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, object[]? @params, CancellationToken cancellationToken)
     {
-        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataContext));
+        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataSession));
 
         // Ownership path 4/5, asynchronous counterpart of OpenResultReader.
         var lease = await AcquireLeaseAsync(compiledQuery, @params, cancellationToken).ConfigureAwait(false);
@@ -848,7 +848,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     private void CheckPreparedRawSql<TResult>(DbPreparedQueryCommand<TResult> plan)
     {
         if (plan.UsesRawSql)
-            (_context as DataContext)?.CheckRawSqlAllowed();
+            (_context as DataSession)?.CheckRawSqlAllowed();
     }
 
     private static Func<IDataRecord, TResult>? GetInvocationMapper<TResult>(
@@ -1071,11 +1071,11 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     /// <summary>
     /// The context's <see cref="TimeOnly"/> policy, or the generic refusal when the executing context is not
-    /// a <see cref="DataContext"/>: an execution path that cannot see the provider policy must fail closed
+    /// a <see cref="DataSession"/>: an execution path that cannot see the provider policy must fail closed
     /// instead of assuming support.
     /// </summary>
     private string? TimeOnlyProjectionRefusal
-        => _context is DataContext context ? context.TimeOnlyProjectionRefusalValue : TimeOnlyProjectionReader.GenericRefusal;
+        => _context is DataSession context ? context.TimeOnlyProjectionRefusalValue : TimeOnlyProjectionReader.GenericRefusal;
 
     /// <summary>
     /// Refuses a <see cref="TimeOnly"/> scalar projection before the command runs when the provider has no
@@ -1271,7 +1271,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     [Conditional("DEBUG")]
     private void CheckDisposed()
     {
-        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataContext));
+        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataSession));
     }
 
     // The buffered first/single terminals share one lease lifecycle: acquire before binding, fail (which
@@ -1613,7 +1613,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <param name="native">Whether the prepared command carries a native <c>FOR JSON</c> document column to copy instead of managed row serialization.</param>
     internal void WriteJson<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, JsonRowWriter? rowWriter, JsonShapePlan plan, Stream output, JsonStreamOptions options, ReadOnlySpan<object?> @params, bool native)
     {
-        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataContext));
+        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataSession));
         ThrowIfJsonBatch(compiledQuery);
 
         if (native)
@@ -1677,7 +1677,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <param name="native">Whether the prepared command carries a native <c>FOR JSON</c> document column to copy instead of managed row serialization.</param>
     internal async Task WriteJsonAsync<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, JsonRowWriter? rowWriter, JsonShapePlan plan, Stream output, JsonStreamOptions options, object[]? @params, CancellationToken cancellationToken, bool native)
     {
-        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataContext));
+        ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataSession));
         ThrowIfJsonBatch(compiledQuery);
 
         if (native)

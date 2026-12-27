@@ -144,9 +144,9 @@ is called through the option-only overload and takes just the token:
 ```csharp
 app.MapGet("/orders", async (HttpContext http, DateTime from, decimal minTotal, CancellationToken ct) =>
 {
-    using var ctx = new DataContextBuilder()
+    using var ctx = new DataSessionBuilder()
         .UsePostgres(connectionString)
-        .CreateDataContext();
+        .CreateDataSession();
 
     http.Response.ContentType = "application/x-ndjson; charset=utf-8";
 
@@ -396,7 +396,7 @@ The `QueryCommand<TResult>` form is the type `Select` returns; the `EntityBuilde
 ### Usage
 
 ```csharp
-using var ctx = new DataContextBuilder().UsePostgres(connectionString).CreateDataContext();
+using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
 
 // QueryCommand<TResult> surface: project the columns you want in the file.
 await using var file = File.Create("orders.csv");
@@ -507,9 +507,9 @@ The terminal writes to `destination` and **never closes or disposes it**: the ca
 // Minimal API: stream a query straight into the response body.
 app.MapGet("/orders.csv", async (HttpContext http, CancellationToken ct) =>
 {
-    using var ctx = new DataContextBuilder()
+    using var ctx = new DataSessionBuilder()
         .UsePostgres(connectionString)
-        .CreateDataContext();
+        .CreateDataSession();
 
     http.Response.ContentType = "text/csv; charset=utf-8";
     http.Response.Headers.ContentDisposition = "attachment; filename=orders.csv";
@@ -530,7 +530,7 @@ await ctx.From<Order>().WriteCsvAsync(file);
 ### Ownership, cancellation and errors
 
 * **Stream ownership.** The destination `Stream` is never closed by the terminal — on success, cancellation or error. Dispose it yourself when you opened it.
-* **Reader/command ownership.** The terminal opens a per-call command and reader and releases both when it returns (or throws); the [`DataContext`](xref:NextORM.Core.DataContext) stays alive and usable.
+* **Reader/command ownership.** The terminal opens a per-call command and reader and releases both when it returns (or throws); the [`DataSession`](xref:NextORM.Core.DataSession) stays alive and usable.
 * **Cancellation.** The token is honoured while reading rows and, on the async path, while writing to the destination; a chunked `byte[]` field is checked between `GetBytes` reads and passed to every destination write, so cancellation is observed at chunk granularity, not in the middle of a blocking provider read. A cancelled export throws `OperationCanceledException` without closing the destination stream.
 * **Write errors.** An exception from the destination stream (a broken socket, a full disk) propagates after the reader and command are released; the destination is still left open.
 

@@ -14,19 +14,19 @@ Keep the same connection settings, scope, and owner during the migration.
 
 | Compatibility API | Session API |
 |---|---|
-| `IDataContext`, `DataContext` | `IDataSession`, `DataSession` |
-| `SqliteDataContext`, `PostgresDataContext`, `SqlServerDataContext` | `SqliteDataSession`, `PostgresDataSession`, `SqlServerDataSession` |
-| `MySqlDataContext`, `MariaDbDataContext`, `ClickHouseDataContext` | `MySqlDataSession`, `MariaDbDataSession`, `ClickHouseDataSession` |
-| `InMemoryDataContext` | `InMemoryDataSession` |
-| `RepositoryContext.DataContext`, `IRepository<T>.DataContext` | `RepositoryContext.Session`, `IRepository<T>.Session` |
+| `IDataSession`, `DataSession` | `IDataSession`, `DataSession` |
+| `SqliteDataSession`, `PostgresDataSession`, `SqlServerDataSession` | `SqliteDataSession`, `PostgresDataSession`, `SqlServerDataSession` |
+| `MySqlDataSession`, `MariaDbDataSession`, `ClickHouseDataSession` | `MySqlDataSession`, `MariaDbDataSession`, `ClickHouseDataSession` |
+| `InMemoryDataSession` | `InMemoryDataSession` |
+| `RepositoryContext.DataSession`, `IRepository<T>.DataSession` | `RepositoryContext.Session`, `IRepository<T>.Session` |
 | `AddNextOrmContext`, `AddKeyedNextOrmContext` | `AddNextOrmSession`, `AddKeyedNextOrmSession` |
-| `CreateDataContext` | `CreateDataSession` |
+| `CreateDataSession` | `CreateDataSession` |
 
-`RepositoryContext` and `DataContextBuilder` keep their names. The table
+`RepositoryContext` and `DataSessionBuilder` keep their names. The table
 describes corresponding entry points, not interchangeable signatures:
 `IDataSession` exposes entity query entry through `From<T>()`; extensions
-requiring `IDataContext`, such as prepared-command execution with an explicit
-provider argument, still take `IDataContext`.
+requiring `IDataSession`, such as prepared-command execution with an explicit
+provider argument, still take `IDataSession`.
 
 ## Migrate registration and calls
 
@@ -51,7 +51,7 @@ provider argument, still take `IDataContext`.
 2. Change the application context constructor to take `IDataSession` and pass
    it to `base(session)`. Use `app.Session.From<Customer>()` or start from a
    named repository such as `app.Customers.Query()`. Keep a compatibility
-   `DataContext` access for operations that still require the old contract.
+   `DataSession` access for operations that still require the old contract.
 3. Verify the migration in an active scope. Resolve `IDataSession`, check it
    is the same object as `app.Session` and `app.Customers.Session`, and run
    a representative read. The context and repositories borrow the session;
@@ -71,5 +71,5 @@ No removal of the compatibility API is scheduled by this change.
 
 To roll back the application migration, restore your old registration and
 provider arguments together. Don't register both paths expecting them to
-share one instance: `IDataContext` and `IDataSession` are different service
+share one instance: `IDataSession` and `IDataSession` are different service
 keys, and independently registering both paths can create two providers.

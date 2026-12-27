@@ -13,7 +13,7 @@ public sealed class LibSqlIntegrationTests : CommonTestSuite
     [Fact]
     public void DirectMode_ParameterizedFromSql_RebindsCapturedValues()
     {
-        using var db = (LibSqlDataContext)Provider.CreateContext();
+        using var db = (LibSqlDataSession)Provider.CreateContext();
         const string sql = "select @value as value";
 
         foreach (var value in new[] { "first", "second-'" })

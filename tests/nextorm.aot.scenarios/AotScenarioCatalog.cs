@@ -42,7 +42,7 @@ public static partial class AotScenarioCatalog
         new("many-to-many-load-with", ManyToManyLoadWith)
     ];
 
-    private static object? Paging(IDataContext context)
+    private static object? Paging(IDataSession context)
         => string.Join(",", context.From<AotSimpleEntity>()
             .OrderBy(x => x.Id)
             .Offset(2)
@@ -50,28 +50,28 @@ public static partial class AotScenarioCatalog
             .Select(x => x.Id)
             .ToList());
 
-    private static object? AggregateCountDistinct(IDataContext context)
+    private static object? AggregateCountDistinct(IDataSession context)
         => context.From<AotComplexEntity>()
             .Select(x => SqlFunctions.Sql.count_distinct(x.Int))
             .First()
             .ToString(CultureInfo.InvariantCulture);
 
-    private static object? AggregateAvg(IDataContext context)
+    private static object? AggregateAvg(IDataSession context)
         => Convert.ToString(context.From<AotComplexEntity>()
             .Select(x => SqlFunctions.Sql.avg(x.Id))
             .First(), CultureInfo.InvariantCulture);
 
-    private static object? AggregateMin(IDataContext context)
+    private static object? AggregateMin(IDataSession context)
         => Convert.ToString(context.From<AotComplexEntity>()
             .Select(x => SqlFunctions.Sql.min(x.Int))
             .First(), CultureInfo.InvariantCulture);
 
-    private static object? AggregateMax(IDataContext context)
+    private static object? AggregateMax(IDataSession context)
         => Convert.ToString(context.From<AotComplexEntity>()
             .Select(x => SqlFunctions.Sql.max(x.Int))
             .First(), CultureInfo.InvariantCulture);
 
-    private static object? Join(IDataContext context)
+    private static object? Join(IDataSession context)
     {
         var rows = context.From<AotOrder>()
             .Join<AotPerson>((order, person) => order.BuyerId == person.Id)
@@ -82,7 +82,7 @@ public static partial class AotScenarioCatalog
         return string.Join(";", rows.Select(row => $"{row.Id}:{row.Name ?? "null"}"));
     }
 
-    private static object? PreparedReuse(IDataContext context)
+    private static object? PreparedReuse(IDataSession context)
     {
         // Prepared explicitly, then executed twice: the second execution must reuse the prepared
         // statement and its parameter binding instead of preparing again.
@@ -98,7 +98,7 @@ public static partial class AotScenarioCatalog
     /// overloads (selector and no-selector). The no-selector entity shape builds its projection from
     /// metadata, one lambda per mapped property, so it also covers a nullable <c>DateTime</c> column.
     /// </summary>
-    private static object? TerminalAny(IDataContext context)
+    private static object? TerminalAny(IDataSession context)
     {
         var command = context.From<AotSimpleEntity>()
             .Where(x => x.Id > 5)
@@ -107,7 +107,7 @@ public static partial class AotScenarioCatalog
         return $"any={command.ExecuteScalar(context, throwIfNull: true)}";
     }
 
-    private static object? TerminalFirstScalar(IDataContext context)
+    private static object? TerminalFirstScalar(IDataSession context)
     {
         var command = context.From<AotSimpleEntity>()
             .OrderBy(x => x.Id)
@@ -116,7 +116,7 @@ public static partial class AotScenarioCatalog
         return $"first={command.FirstOrDefault(context)}";
     }
 
-    private static object? TerminalFirstEntity(IDataContext context)
+    private static object? TerminalFirstEntity(IDataSession context)
     {
         var command = context.From<AotComplexEntity>()
             .OrderBy(x => x.Id)
@@ -128,7 +128,7 @@ public static partial class AotScenarioCatalog
             : $"{row.Id}:{row.String ?? "null"}:{row.Timestamp?.Ticks.ToString(CultureInfo.InvariantCulture) ?? "null"}";
     }
 
-    private static object? TerminalSingleScalar(IDataContext context)
+    private static object? TerminalSingleScalar(IDataSession context)
     {
         var command = context.From<AotSimpleEntity>()
             .Where(x => x.Id == 3)
@@ -137,7 +137,7 @@ public static partial class AotScenarioCatalog
         return $"single={command.SingleOrDefault(context)}";
     }
 
-    private static object? TerminalSingleEntity(IDataContext context)
+    private static object? TerminalSingleEntity(IDataSession context)
     {
         var command = context.From<AotComplexEntity>()
             .Where(x => x.Id == 2)
@@ -149,7 +149,7 @@ public static partial class AotScenarioCatalog
             : $"{row.Id}:{row.Numeric?.ToString(CultureInfo.InvariantCulture) ?? "null"}";
     }
 
-    private static object? WindowFunction(IDataContext context)
+    private static object? WindowFunction(IDataSession context)
     {
         var rows = context.From<AotSimpleEntity>()
             .OrderBy(x => x.Id)
@@ -159,7 +159,7 @@ public static partial class AotScenarioCatalog
         return string.Join(";", rows.Select(row => $"{row.Id}:{row.Running.ToString(CultureInfo.InvariantCulture)}"));
     }
 
-    private static object? ValueConverters(IDataContext context)
+    private static object? ValueConverters(IDataSession context)
     {
         // Both directions of a converter: the write binds the model value through the converter, the read
         // applies it back. The update is idempotent, so the JIT control and the native arm share the row
@@ -175,7 +175,7 @@ public static partial class AotScenarioCatalog
             $"{row.Id}:{row.Amount.ToString(CultureInfo.InvariantCulture)}:{row.Payload?.Name ?? "null"}/{row.Payload?.Value.ToString(CultureInfo.InvariantCulture) ?? "null"}"));
     }
 
-    private static object? RelationshipLoadWith(IDataContext context)
+    private static object? RelationshipLoadWith(IDataSession context)
     {
         // The navigation, its keys and the child mapping all come from the entity metadata: the shape runs
         // only if the compile-time description carries the [Relationship] declaration.
@@ -187,7 +187,7 @@ public static partial class AotScenarioCatalog
             $"{customer.Id}:{customer.Name ?? "null"}[{string.Join(",", customer.Orders.OrderBy(order => order.Id).Select(order => order.Id))}]"));
     }
 
-    private static object? Cte(IDataContext context)
+    private static object? Cte(IDataSession context)
     {
         var recent = context.From<AotSimpleEntity>()
             .Where(x => x.Id > 7)

@@ -115,7 +115,7 @@ Go to Declaration относятся к функциям самой IDE: пом�
        int Id { get; }
    }
 
-   var rows = dataContext.From<IOrder>().ToList();
+   var rows = dataSession.From<IOrder>().ToList();
    ```
 
 2. Соберите проект и вызовите Find Usages / Find All References на `IOrder`.

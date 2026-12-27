@@ -6,7 +6,7 @@ using NextORM.Core;
 namespace NextORM.EntityFrameworkCore;
 
 /// <summary>
-/// EF Core options extension that carries the optional nextorm <see cref="DataContextBuilder"/>
+/// EF Core options extension that carries the optional nextorm <see cref="DataSessionBuilder"/>
 /// configuration stored by <c>UseNextOrm</c>.
 /// </summary>
 /// <remarks>
@@ -16,12 +16,12 @@ namespace NextORM.EntityFrameworkCore;
 /// </remarks>
 internal sealed class NextOrmOptionsExtension : IDbContextOptionsExtension
 {
-    public NextOrmOptionsExtension(Action<DataContextBuilder>? configure)
+    public NextOrmOptionsExtension(Action<DataSessionBuilder>? configure)
     {
         Configure = configure;
     }
 
-    public Action<DataContextBuilder>? Configure { get; }
+    public Action<DataSessionBuilder>? Configure { get; }
 
     public DbContextOptionsExtensionInfo Info => new ExtensionInfo(this);
 

@@ -17,15 +17,15 @@ dotnet add package nextorm.pginline
 
 `UsePgInline(dataDirectory)` works exactly like `UseSqlite(filepath)` for SQLite: pass the
 embedded engine's data directory (created when missing) to the builder, and the created
-[`PgInlineDataContext`](xref:NextORM.Postgres.PgInlineDataContext) executes the ordinary fluent
+[`PgInlineDataSession`](xref:NextORM.Postgres.PgInlineDataSession) executes the ordinary fluent
 API against the embedded engine in your process. No separate executor object and no
-`PostgresSqlDataContext` planning context are involved. The database schema must exist before
+`PostgresSqlDataSession` planning context are involved. The database schema must exist before
 you execute a mapped query.
 
 ```csharp
-using var ctx = new DataContextBuilder()
+using var ctx = new DataSessionBuilder()
     .UsePgInline(dataDirectory)
-    .CreateDataContext();
+    .CreateDataSession();
 
 var rows = ctx.From<Item>().Where(x => x.Id == 42).ToList();
 ```
@@ -102,4 +102,4 @@ transaction is active at a time; nested or concurrent transactions are refused.
 
 - [PostgreSQL provider](postgres.md)
 - [Provider overview](overview.md)
-- [`PgInlineDataContext`](xref:NextORM.Postgres.PgInlineDataContext)
+- [`PgInlineDataSession`](xref:NextORM.Postgres.PgInlineDataSession)

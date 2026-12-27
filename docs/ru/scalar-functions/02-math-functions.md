@@ -18,7 +18,7 @@
 | `Math.Atan2(y, x)` | `atan2(y, x)` (SQL Server: `atn2(y, x)`) | |
 
 ```csharp
-var values = dataContext.From<IComplexEntity>()
+var values = dataSession.From<IComplexEntity>()
     .Select(e => Math.Abs(e.Id - 5))
     .ToList();
 // ids 1, 2, 3 -> 4, 3, 2
@@ -55,7 +55,7 @@ select abs((id - 5))
 для двухаргументной формы использует своё написание `atn2`.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Angle = SqlFunctions.Sql.degrees(SqlFunctions.Sql.pi()),
@@ -79,7 +79,7 @@ NULL-защитой:
 | `set_bit(value, offset, bitValue)` | `SET_BIT`, трёхаргументная форма | тип самого операнда |
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Shifted = SqlFunctions.SqlServer.left_shift((int?)1, 2),        // 4
@@ -145,7 +145,7 @@ function requires SQL Server major version 16 or later; declared major version: 
 не ноль. На закреплённой версии 25.8 `log2(8) = 3`, `cbrt(8) = 2`, `exp2(3) = 8` и `exp10(2) = 100`.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         L2 = SqlFunctions.ClickHouse.log2((double)e.Id),
@@ -264,7 +264,7 @@ PostgreSQL 13. Все три возвращают NULL для NULL-аргуме�
 нули — это не `round`/`trunc`, значимые цифры не меняются:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Scale = SqlFunctions.Postgres.scale(12.3400m),

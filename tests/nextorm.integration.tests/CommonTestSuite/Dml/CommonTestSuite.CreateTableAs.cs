@@ -11,7 +11,7 @@ public abstract partial class CommonTestSuite
     public void CreateTableAs_TempTable_ShouldBeReadableOnTheSameContext()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect, "This provider cannot materialise a query into a temporary table.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "ctas-" + Guid.NewGuid().ToString("N");
         var keep = Random.Shared.Next(1_000_000, int.MaxValue);
         var drop = keep + 1;
@@ -40,7 +40,7 @@ public abstract partial class CommonTestSuite
     public void TempTableSource_ShouldMaterialiseOnRead()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect && Provider.SupportsBatch, "This provider cannot run a CTAS batch.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "lazy-" + Guid.NewGuid().ToString("N");
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
 
@@ -66,7 +66,7 @@ public abstract partial class CommonTestSuite
     public void TempTableSource_ShouldRematerialiseOnEachExecution()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect && Provider.SupportsBatch, "This provider cannot run a CTAS batch.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "lazy-repeat-" + Guid.NewGuid().ToString("N");
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
 
@@ -93,7 +93,7 @@ public abstract partial class CommonTestSuite
     public void TempTableSource_NestedTempTables_ShouldWork()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect && Provider.SupportsBatch, "This provider cannot run a CTAS batch.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "lazy-nested-" + Guid.NewGuid().ToString("N");
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
 
@@ -114,7 +114,7 @@ public abstract partial class CommonTestSuite
     public void TempTableSource_Any_ShouldSeeTheMaterialisedRows()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect && Provider.SupportsBatch, "This provider cannot run a CTAS batch.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "lazy-any-" + Guid.NewGuid().ToString("N");
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
 
@@ -135,7 +135,7 @@ public abstract partial class CommonTestSuite
     public async Task TempTableSource_ShouldStreamTheRows()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect && Provider.SupportsBatch, "This provider cannot run a CTAS batch.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "lazy-stream-" + Guid.NewGuid().ToString("N");
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
 
@@ -159,7 +159,7 @@ public abstract partial class CommonTestSuite
     public void TempTableSource_ScalarTerminals_ShouldWork()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect && Provider.SupportsBatch, "This provider cannot run a CTAS batch.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "lazy-scalar-" + Guid.NewGuid().ToString("N");
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
 
@@ -183,7 +183,7 @@ public abstract partial class CommonTestSuite
     public void TempTableSource_UnsupportedProvider_ShouldThrow()
     {
         Assert.SkipUnless(!Provider.SupportsTemporaryCreateTableAsSelect, "This provider materialises a query into a temporary table.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
 
         var source = ctx.From<IDeleteEntity>().Where(x => x.Id == id).Select(x => new { x.Id }).AsTempTable();
@@ -197,7 +197,7 @@ public abstract partial class CommonTestSuite
     public void CreateTableAs_TempTableIfNotExists_ShouldBeRepeatable()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect, "This provider cannot materialise a query into a temporary table.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
         var name = CreateTableAsName(id);
         var options = new CreateTableOptions { IfNotExists = true };
@@ -216,7 +216,7 @@ public abstract partial class CommonTestSuite
     public void CreateTableAs_WithCteBody_ShouldBeReadableOnTheSameContext()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect, "This provider cannot materialise a query into a temporary table.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
         var name = CreateTableAsName(id);
 
@@ -237,7 +237,7 @@ public abstract partial class CommonTestSuite
     public void CreateTableAs_Table_ShouldBeReadableOnTheSameContext()
     {
         Assert.SkipUnless(Provider.SupportsCreateTableAsSelect, "This provider cannot materialise a query into a table.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "ctas-" + Guid.NewGuid().ToString("N");
         var keep = Random.Shared.Next(1_000_000, int.MaxValue);
         var name = CreateTableAsName(keep);
@@ -275,7 +275,7 @@ public abstract partial class CommonTestSuite
     public void CreateTableAs_TableDropExisting_ShouldReplaceTheTable()
     {
         Assert.SkipUnless(Provider.SupportsCreateTableAsSelect, "This provider cannot materialise a query into a table.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "ctas-drop-" + Guid.NewGuid().ToString("N");
         var first = Random.Shared.Next(1_000_000, int.MaxValue);
         var second = first + 1;
@@ -311,7 +311,7 @@ public abstract partial class CommonTestSuite
     public void CreateTableAs_UnsupportedProvider_ShouldThrow()
     {
         Assert.SkipUnless(!Provider.SupportsTemporaryCreateTableAsSelect, "This provider materialises a query into a temporary table.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var act = () => ctx.From<IDeleteEntity>().Select(x => new { x.Id }).ToTempTable(CreateTableAsName(1));
 
@@ -322,7 +322,7 @@ public abstract partial class CommonTestSuite
     public void Batch_CreateTempTableThenQuery_ShouldReadTheTableInTheSameBatch()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect && Provider.SupportsBatch, "This provider cannot run a CTAS batch.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "batch-" + Guid.NewGuid().ToString("N");
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
         var name = CreateTableAsName(id);
@@ -347,7 +347,7 @@ public abstract partial class CommonTestSuite
     public async Task Batch_CreateTempTableThenQueryAsync_ShouldReadTheTableInTheSameBatch()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect && Provider.SupportsBatch, "This provider cannot run a CTAS batch.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "batch-async-" + Guid.NewGuid().ToString("N");
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
         var name = CreateTableAsName(id);
@@ -372,7 +372,7 @@ public abstract partial class CommonTestSuite
     public async Task Batch_CreateTempTableThenQuery_ToAsyncEnumerable_ShouldStreamTheRows()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect && Provider.SupportsBatch, "This provider cannot run a CTAS batch.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
         var name = CreateTableAsName(id);
 
@@ -396,7 +396,7 @@ public abstract partial class CommonTestSuite
     public void Batch_CapturedParameterWithSameName_ShouldNotCollideAcrossStatements()
     {
         Assert.SkipUnless(Provider.SupportsTemporaryCreateTableAsSelect && Provider.SupportsBatch, "This provider cannot run a CTAS batch.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
         var name = CreateTableAsName(id);
 
@@ -421,7 +421,7 @@ public abstract partial class CommonTestSuite
     public void Batch_UpdateThenQuery_ShouldSeeTheUpdateInTheSameBatch()
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot run batches.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
         var marker = "batch-update-" + Guid.NewGuid().ToString("N");
 
@@ -442,7 +442,7 @@ public abstract partial class CommonTestSuite
     public async Task Batch_UpdateThenQueryAsync_ShouldSeeTheUpdateInTheSameBatch()
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot run batches.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
         var marker = "batch-update-async-" + Guid.NewGuid().ToString("N");
 
@@ -463,7 +463,7 @@ public abstract partial class CommonTestSuite
     public void Batch_DeleteThenQuery_ShouldSeeTheDeletionInTheSameBatch()
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot run batches.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
 
         ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -485,7 +485,7 @@ public abstract partial class CommonTestSuite
     public void Batch_InsertThenQuery_ShouldSeeTheInsertInTheSameBatch()
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot run batches.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
         var marker = "batch-insert-" + Guid.NewGuid().ToString("N");
 
@@ -502,7 +502,7 @@ public abstract partial class CommonTestSuite
     public void Batch_TwoMutations_ShouldShareParameterSequence()
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot run batches.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
         var marker = "batch-two-" + Guid.NewGuid().ToString("N");
 
@@ -528,7 +528,7 @@ public abstract partial class CommonTestSuite
     public void Batch_UnsupportedProvider_ShouldThrow()
     {
         Assert.SkipUnless(!Provider.SupportsBatch, "This provider supports batches.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var name = CreateTableAsName(1);
 
         var act = () => ctx.CreateBatchBuilder()

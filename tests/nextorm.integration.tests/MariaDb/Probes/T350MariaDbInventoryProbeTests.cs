@@ -108,7 +108,7 @@ public sealed class T350MariaDbInventoryProbeTests : IDisposable
         string? providerError = null;
         try
         {
-            using var ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+            using var ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
             ctx.EnsureConnectionOpen();
             using var command = ctx.CreateCommand("SELECT VERSION()");
             var value = command.ExecuteScalar();

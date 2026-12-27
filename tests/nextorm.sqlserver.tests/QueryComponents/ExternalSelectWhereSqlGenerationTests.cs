@@ -5,5 +5,5 @@ namespace NextORM.SqlServer.Tests.QueryComponents;
 
 public sealed class ExternalSelectWhereSqlGenerationTests : ExternalSelectWhereSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => SqlServerTestContext.Create();
+    protected override IDataSession CreateContext() => SqlServerTestContext.Create();
 }

@@ -37,7 +37,7 @@ public class SqliteBenchmarkJsonStreamPhase2
 
     private readonly MemoryStream _sink = new();
 
-    private IDataContext _db = null!;
+    private IDataSession _db = null!;
     private EntityBuilder<Phase2JsonItem> _items = null!;
     private EntityBuilder<Phase2JsonParent> _parents = null!;
     private EntityBuilder<Phase2JsonChild> _children = null!;
@@ -65,9 +65,9 @@ public class SqliteBenchmarkJsonStreamPhase2
             cmd.ExecuteNonQuery();
         }
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(_path);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         Seed();

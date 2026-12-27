@@ -27,14 +27,14 @@ public class SqliteBenchmarkFeaturePlanBuild
 
     private static readonly long[] CapturedInValues = { 1, 3, 10 };
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _ctx;
 
     public SqliteBenchmarkFeaturePlanBuild()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
     }

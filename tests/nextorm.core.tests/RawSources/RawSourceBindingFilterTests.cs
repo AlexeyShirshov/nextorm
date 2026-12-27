@@ -8,7 +8,7 @@ namespace NextORM.Core.Tests;
 /// <summary>
 /// D5 task A: the decision matrix and diagnostics data of <c>BindEntity</c> global-filter injection
 /// on a raw <c>FromSql</c>/<c>From(string)</c> source. These are provider-free: they run the
-/// preparation pipeline over <see cref="InMemoryDataContext"/> and inspect the resolved condition and
+/// preparation pipeline over <see cref="InMemoryDataSession"/> and inspect the resolved condition and
 /// the collected skip records, never SQL text (that is pinned in the per-provider SQL-generation
 /// tests) and never log emission (that is pinned in <c>RawSourceBindingDiagnosticsTests</c> on SQLite,
 /// because the in-memory context has no logger factory and the warning is emitted by the SQL planner).
@@ -160,19 +160,19 @@ public class RawSourceBindingFilterTests
     {
     }
 
-    private static void ConfigureTenant(InMemoryDataContext ctx)
+    private static void ConfigureTenant(InMemoryDataSession ctx)
         => ctx.From<TenantBoundEntity>(b => b
             .HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey])
             .HasQueryFilter(e => e.Id > 5));
 
-    private static QueryCommand<T> Prepared<T>(IDataContext ctx, EntityBuilder<T> builder)
+    private static QueryCommand<T> Prepared<T>(IDataSession ctx, EntityBuilder<T> builder)
     {
         var cmd = builder.Select(x => x);
         cmd.PrepareCommand(false, TestContext.Current.CancellationToken);
         return cmd;
     }
 
-    private static QueryCommand<int> PreparedIds<T>(IDataContext ctx, EntityBuilder<T> builder)
+    private static QueryCommand<int> PreparedIds<T>(IDataSession ctx, EntityBuilder<T> builder)
     {
         var cmd = builder.Select(_ => 1);
         cmd.PrepareCommand(false, TestContext.Current.CancellationToken);
@@ -186,43 +186,43 @@ public class RawSourceBindingFilterTests
         return cmd;
     }
 
-    private static void ConfigureConstant(InMemoryDataContext ctx)
+    private static void ConfigureConstant(InMemoryDataSession ctx)
         => ctx.From<ConstantBoundEntity>(b => b.HasQueryFilter(e => true));
 
-    private static void ConfigureOpaque(InMemoryDataContext ctx)
+    private static void ConfigureOpaque(InMemoryDataSession ctx)
         => ctx.From<OpaqueBoundEntity>(b => b.HasQueryFilter(e => e.ToString() == "opaque"));
 
-    private static void ConfigureField(InMemoryDataContext ctx)
+    private static void ConfigureField(InMemoryDataSession ctx)
         => ctx.From<FieldBoundEntity>(b => b.HasQueryFilter(e => !e.Flag));
 
-    private static void ConfigureFunc(InMemoryDataContext ctx, Func<EntityBuilder<FuncBoundEntity>, IDataContext, EntityBuilder<FuncBoundEntity>> filter)
+    private static void ConfigureFunc(InMemoryDataSession ctx, Func<EntityBuilder<FuncBoundEntity>, IDataSession, EntityBuilder<FuncBoundEntity>> filter)
         => ctx.From<FuncBoundEntity>(b => b.HasQueryFilter(filter));
 
-    private static void ConfigureFuncSkipped(InMemoryDataContext ctx, Func<EntityBuilder<FuncSkippedBoundEntity>, IDataContext, EntityBuilder<FuncSkippedBoundEntity>> filter)
+    private static void ConfigureFuncSkipped(InMemoryDataSession ctx, Func<EntityBuilder<FuncSkippedBoundEntity>, IDataSession, EntityBuilder<FuncSkippedBoundEntity>> filter)
         => ctx.From<FuncSkippedBoundEntity>(b => b.HasQueryFilter(filter));
 
-    private static void ConfigureFuncViolating(InMemoryDataContext ctx)
+    private static void ConfigureFuncViolating(InMemoryDataSession ctx)
         => ctx.From<FuncViolatingBoundEntity>(b => b.HasQueryFilter(
             (eb, _) => eb.OrderBy(e => e.Id)));
 
-    private static void ConfigureConstantFalse(InMemoryDataContext ctx)
+    private static void ConfigureConstantFalse(InMemoryDataSession ctx)
         => ctx.From<ConstantFalseBoundEntity>(b => b.HasQueryFilter(e => false));
 
-    private static void ConfigureColumnDependent(InMemoryDataContext ctx)
+    private static void ConfigureColumnDependent(InMemoryDataSession ctx)
         => ctx.From<ColumnDependentBoundEntity>(b => b.HasQueryFilter(e => e.Id > 0));
 
-    private static void ConfigureMixedDependency(InMemoryDataContext ctx)
+    private static void ConfigureMixedDependency(InMemoryDataSession ctx)
         => ctx.From<MixedDependencyBoundEntity>(b => b
             .HasQueryFilter(e => true)
             .HasQueryFilter(e => e.ToString() == "opaque"));
 
-    private static void ConfigureNested(InMemoryDataContext ctx)
+    private static void ConfigureNested(InMemoryDataSession ctx)
         => ctx.From<NestedRootEntity>(b => b.HasQueryFilter(e => e.Nested.TenantId == 1));
 
-    private static void ConfigureForeignParam(InMemoryDataContext ctx)
+    private static void ConfigureForeignParam(InMemoryDataSession ctx)
         => ctx.From<ForeignParamEntity>(b => b.HasQueryFilter(e => e.Children.Any(c => c.TenantId == 1)));
 
-    private static void ConfigureDerivedRoot(InMemoryDataContext ctx)
+    private static void ConfigureDerivedRoot(InMemoryDataSession ctx)
         => ctx.From<DerivedRootEntity>(b => b.HasQueryFilter(e => ((BaseNestedEntity)e).BaseId == 1));
 
     // --- Decision matrix -------------------------------------------------------------------------
@@ -230,7 +230,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void Compatible_AllRequiredColumnsDeclared_AppliedWithoutWarning()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var bound = ctx.FromSql("select id, tenant_id from rsb_table").BindEntity<TenantBoundEntity>(["id", "tenant_id"]);
@@ -245,7 +245,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void PartiallyIncompatible_SkipsMissingFilter_AppliesCompatible()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var bound = ctx.FromSql("select id, tenant_id from rsb_table").BindEntity<TenantBoundEntity>(["id"]);
@@ -264,7 +264,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void FindMissing_IsCaseInsensitive()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var bound = ctx.FromSql("select id, tenant_id from rsb_table").BindEntity<TenantBoundEntity>(["ID", "TENANT_ID"]);
@@ -278,7 +278,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void EmptyColumns_SkipsEveryFilterAsUndetermined()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var bound = ctx.FromSql("select id, tenant_id from rsb_table").BindEntity<TenantBoundEntity>(Array.Empty<string>());
@@ -294,7 +294,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void EmptyColumns_ConstantTrueApplied()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureConstant(ctx);
         var bound = ctx.FromSql("select id from rsb_table").BindEntity<ConstantBoundEntity>(Array.Empty<string>());
 
@@ -307,7 +307,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void EmptyColumns_ConstantFalseApplied()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureConstantFalse(ctx);
         var bound = ctx.FromSql("select id from rsb_table").BindEntity<ConstantFalseBoundEntity>(Array.Empty<string>());
 
@@ -321,7 +321,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void EmptyColumns_ColumnDependentSkipped()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureColumnDependent(ctx);
         var bound = ctx.FromSql("select id from rsb_table").BindEntity<ColumnDependentBoundEntity>(Array.Empty<string>());
 
@@ -336,7 +336,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void EmptyColumns_UndeterminedPredicateSkipped_ProvenEmptyStillApplied()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureMixedDependency(ctx);
         var bound = ctx.FromSql("select id from rsb_table").BindEntity<MixedDependencyBoundEntity>(Array.Empty<string>());
 
@@ -351,7 +351,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void ConstantPredicate_WithDeclaredColumns_AppliesWithoutColumnDependency()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureConstant(ctx);
         var bound = ctx.FromSql("select id from rsb_table").BindEntity<ConstantBoundEntity>(["id"]);
 
@@ -364,7 +364,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void OpaqueWholeEntityUsage_IsUndeterminedAndSkipped()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureOpaque(ctx);
         var bound = ctx.FromSql("select id from rsb_table").BindEntity<OpaqueBoundEntity>(["id"]);
 
@@ -378,7 +378,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void FieldRead_IsUndeterminedAndSkipped()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureField(ctx);
         var bound = ctx.FromSql("select id from rsb_table").BindEntity<FieldBoundEntity>(["id"]);
 
@@ -393,7 +393,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void FuncFilter_IsInvokedOnce_EvenWhenSkipped()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var calls = 0;
         ConfigureFuncSkipped(ctx, (eb, _) =>
         {
@@ -411,7 +411,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void FuncFilter_Compatible_IsInvokedOnceAndApplied()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var calls = 0;
         ConfigureFunc(ctx, (eb, _) =>
         {
@@ -430,7 +430,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void FuncFilter_ChangingMoreThanWhere_IsRejected()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureFuncViolating(ctx);
         var bound = ctx.FromSql("select id from rsb_table").BindEntity<FuncViolatingBoundEntity>(["id"]);
         var cmd = bound.Select(_ => 1);
@@ -445,7 +445,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void IgnoreFilters_All_AppliesNothingAndWarnsNothing()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var bound = ctx.FromSql("select id from rsb_table").BindEntity<TenantBoundEntity>(Array.Empty<string>())
@@ -460,7 +460,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void IgnoreFilters_ByKey_LeavesOtherFiltersActiveWithoutWarning()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var bound = ctx.FromSql("select id from rsb_table").BindEntity<TenantBoundEntity>(["id"])
@@ -476,7 +476,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void IgnoreFilters_ByType_AppliesNothingAndWarnsNothing()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var bound = ctx.FromSql("select id from rsb_table").BindEntity<TenantBoundEntity>(Array.Empty<string>())
@@ -491,7 +491,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void IgnoreFilters_ByKeyAndType_IgnoresKeyedFilterAndLeavesAnonymousMissingColumns()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         // The key+type scope is an intersection: it disables only the filter whose key is "tenant" and
@@ -514,7 +514,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void JoinedSource_CompatibleFiltersAppliedToJoinAlias()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var joinedSource = ctx.FromSql("select id, tenant_id from rsb_table").BindEntity<TenantBoundEntity>(["id", "tenant_id"]);
@@ -529,7 +529,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void JoinedSource_MixedCompatibleIncompatible_SkipsOnlyMissingFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var joinedSource = ctx.FromSql("select id from rsb_table").BindEntity<TenantBoundEntity>(["id"]);
@@ -549,7 +549,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void JoinedSource_RepeatedAliases_UseEachJoinsOwnBinding()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var incompatible = ctx.FromSql("select id from rsb_first").BindEntity<TenantBoundEntity>(["id"]);
@@ -569,7 +569,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void JoinedSource_SourceOrdinal_CountsUnboundJoins()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var incompatible = ctx.FromSql("select id from rsb_table").BindEntity<TenantBoundEntity>(["id"]);
@@ -585,7 +585,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void JoinedSource_OuterJoin_PredicateStaysInOn()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var joinedSource = ctx.FromSql("select id, tenant_id from rsb_table").BindEntity<TenantBoundEntity>(["id", "tenant_id"]);
@@ -600,7 +600,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void MainSource_BoundRaw_Join_CompatibleFilterAppliedToMainAlias()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
 
@@ -619,7 +619,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void MainSource_BoundRaw_Join_MixedFilters_SkipOnlyTheIncompatibleOne()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
 
@@ -642,7 +642,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void MainSource_BoundRaw_Join_NeverBorrowsJoinBindingOrAlias()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
 
@@ -663,7 +663,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void BoundRawCrossJoin_AppliesFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var joinedSource = ctx.FromSql("select id, tenant_id from rsb_cross_table")
@@ -681,7 +681,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void BoundRawCrossJoin_IncompatibleColumns_EmitsSkipWarning()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var joinedSource = ctx.FromSql("select id from rsb_cross_table")
@@ -701,7 +701,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void BoundRawApplyJoin_AppliesFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var joinedSource = ctx.FromSql("select id, tenant_id from rsb_apply_table")
@@ -719,7 +719,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void BoundRawApplyJoin_IncompatibleColumns_EmitsSkipWarning()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var joinedSource = ctx.FromSql("select id from rsb_apply_table")
@@ -740,7 +740,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void NestedMember_OnlyRootColumnDeclared_IsSkippedForTheDeeperColumn()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         _ = ctx.From<NestedLeafEntity>(); // publish the nested type's metadata (renderer parity)
         ConfigureNested(ctx);
         var bound = ctx.FromSql("select nested_root from rsb_nested_source")
@@ -758,7 +758,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void NestedMember_LeafColumnDeclared_IsTrackedAndApplied()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         _ = ctx.From<NestedLeafEntity>();
         ConfigureNested(ctx);
         var bound = ctx.FromSql("select leaf_tenant from rsb_nested_source")
@@ -773,7 +773,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void SingleMember_DeclaredColumn_StillApplied()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureColumnDependent(ctx);
         var bound = ctx.FromSql("select id from rsb_single_source").BindEntity<ColumnDependentBoundEntity>(["id"]);
 
@@ -788,7 +788,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void ForeignNestedParameter_IsUndeterminedAndSkipped()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureForeignParam(ctx);
         var bound = ctx.FromSql("select children from rsb_foreign_source")
             .BindEntity<ForeignParamEntity>(["children"]);
@@ -804,7 +804,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void TransparentRootConversion_IsNormalizedAndApplied()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureDerivedRoot(ctx);
         var bound = ctx.FromSql("select base_id from rsb_derived_source")
             .BindEntity<DerivedRootEntity>(["base_id"]);
@@ -820,7 +820,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void CallerCollectionMutation_AfterBinding_DoesNotChangeTheBoundColumns()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureTenant(ctx);
         var columns = new List<string> { "Id", "TenantId" };
         var bound = ctx.FromSql("select id, tenant_id from rsb_table").BindEntity<TenantBoundEntity>(columns);
@@ -834,7 +834,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void CallerCollectionMutation_AfterBinding_DoesNotChangeThePreparedPlan()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var columns = new List<string> { "id", "tenant_id" };
@@ -852,7 +852,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void SameSourceAndBinding_ProduceEqualPlanKeys()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var bound = ctx.FromSql("select id, tenant_id from rsb_table").BindEntity<TenantBoundEntity>(["id", "tenant_id"]);
@@ -868,7 +868,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void DifferentDeclaredColumns_ProduceDistinctPlanKeys()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var source = ctx.FromSql("select id, tenant_id from rsb_table");
@@ -881,7 +881,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void DifferentBoundEntity_ProduceDistinctPlanKeys()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         ConfigureOpaque(ctx);
@@ -895,7 +895,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void DifferentRawSqlText_ProduceDistinctPlanKeys()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureTenant(ctx);
         var first = PreparedIds(ctx, ctx.FromSql("select id from rsb_table").BindEntity<TenantBoundEntity>(["id"]));
         var second = PreparedIds(ctx, ctx.FromSql("select id from rsb_other").BindEntity<TenantBoundEntity>(["id"]));
@@ -912,7 +912,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void SameSqlAndColumns_DifferentEntityType_NotEqual()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureTenant(ctx);
         ConfigureOpaque(ctx);
         // Both bindings are copied from the same raw source instance, so the raw-SQL reference is shared
@@ -930,7 +930,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void SameTypeSameColumnCount_DifferentColumnNames_NotEqual()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureTenant(ctx);
         var source = ctx.FromSql("select id, tenant_id from rsb_table");
         var declared = source.BindEntity<TenantBoundEntity>(["id", "tenant_id"]);
@@ -948,18 +948,18 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void SameTypeSameColumns_DifferentEffectiveMetadataInstance_NotEqualByHash()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureTenant(ctx);
         var entityType = typeof(TenantBoundEntity);
-        var firstMetadata = DataContextCache.Metadata[entityType];
+        var firstMetadata = DataSessionCache.Metadata[entityType];
 
         try
         {
             // Build a second mapping instance for the same entity type (same filters, new instance):
             // the comparer keys on the effective metadata instance, not just the CLR type.
-            DataContextCache.Metadata.Remove(entityType);
+            DataSessionCache.Metadata.Remove(entityType);
             ConfigureTenant(ctx);
-            var secondMetadata = DataContextCache.Metadata[entityType];
+            var secondMetadata = DataSessionCache.Metadata[entityType];
             secondMetadata.Should().NotBeSameAs(firstMetadata);
 
             var source = ctx.FromSql("select id, tenant_id from rsb_table");
@@ -967,28 +967,28 @@ public class RawSourceBindingFilterTests
             var withSecond = source.BindEntity<TenantBoundEntity>(["id", "tenant_id"]);
             var comparer = NewFromComparer();
 
-            DataContextCache.Metadata[entityType] = firstMetadata;
+            DataSessionCache.Metadata[entityType] = firstMetadata;
             var firstHash = comparer.GetHashCode(withFirst.SourceFrom);
-            DataContextCache.Metadata[entityType] = secondMetadata;
+            DataSessionCache.Metadata[entityType] = secondMetadata;
             var secondHash = comparer.GetHashCode(withSecond.SourceFrom);
 
             secondHash.Should().NotBe(firstHash,
                 "the effective metadata instance governs the injected filters and must key the plan");
 
-            DataContextCache.Metadata[entityType] = firstMetadata;
+            DataSessionCache.Metadata[entityType] = firstMetadata;
             comparer.GetHashCode(withSecond.SourceFrom).Should().Be(firstHash,
                 "with the same effective metadata instance the two bindings hash equally");
         }
         finally
         {
-            DataContextCache.Metadata[entityType] = firstMetadata;
+            DataSessionCache.Metadata[entityType] = firstMetadata;
         }
     }
 
     [Fact]
     public void SameNamedTableAndBinding_ProduceEqualPlanKeys()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var first = PreparedIds(ctx, ctx.From("rsb_table").BindEntity<TenantBoundEntity>(["id", "tenant_id"]));
@@ -1004,7 +1004,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void SameNamedTable_DifferentBinding_ProduceDistinctPlanKeys()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 7;
         ConfigureTenant(ctx);
         var full = PreparedIds(ctx, ctx.From("rsb_table").BindEntity<TenantBoundEntity>(["id", "tenant_id"]));
@@ -1019,7 +1019,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void InMemory_BoundFromSql_ShouldThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureTenant(ctx);
         var query = ctx.FromSql("select id from rsb_table")
             .BindEntity<TenantBoundEntity>(["id"])
@@ -1033,7 +1033,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void InMemory_UnboundFromSql_ShouldThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var query = ctx.FromSql("select id from rsb_table").Select(t => t["id"].AsInt);
 
         var act = () => query.ToList();
@@ -1059,7 +1059,7 @@ public class RawSourceBindingFilterTests
         public DateTime Created { get; set; }
     }
 
-    private static void ConfigureWrappers(InMemoryDataContext ctx)
+    private static void ConfigureWrappers(InMemoryDataSession ctx)
         => ctx.From<WrapperBoundEntity>(b => b
             .HasQueryFilter(e => e.MaybeId != null && e.MaybeId.Value > 0)
             .HasQueryFilter(e => e.Name.Length > 3)
@@ -1071,7 +1071,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void TransparentWrappers_AllDeclared_AreResolvedToTheirUnderlyingColumns()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureWrappers(ctx);
         var bound = ctx.FromSql("select id, maybe_id, name, created from rsb_wrapper_source")
             .BindEntity<WrapperBoundEntity>(["maybe_id", "name", "created"]);
@@ -1086,7 +1086,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void TransparentWrappers_Undeclared_ReportTheUnderlyingPhysicalColumns()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureWrappers(ctx);
         var bound = ctx.FromSql("select id from rsb_wrapper_source")
             .BindEntity<WrapperBoundEntity>(["id"]);
@@ -1128,7 +1128,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void NestedFieldLeaf_IsUndeterminedAndSkipped()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<NestedFieldRoot>(b => b.HasQueryFilter(e => e.Nested.FieldValue == 1));
         var bound = ctx.FromSql("select nested_root from rsb_nested_field_source")
             .BindEntity<NestedFieldRoot>(["nested_root"]);
@@ -1163,7 +1163,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void InterfaceTypedMember_IsUndeterminedAndSkipped()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ContractBoundEntity>(b => b.HasQueryFilter(e => ((IContractBound)e).ContractTenant == 1));
         var bound = ctx.FromSql("select tenant_id from rsb_contract_source")
             .BindEntity<ContractBoundEntity>(["tenant_id"]);
@@ -1190,7 +1190,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void NamingConvention_DeclaredTranslatedName_IsApplied()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConventionBoundEntity>(b => b.HasQueryFilter(e => e.TenantId == 1));
         var bound = ctx.FromSql("select tenant_id from rsb_conv_source")
             .BindEntity<ConventionBoundEntity>(["tenant_id"])
@@ -1206,7 +1206,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void NamingConvention_UndeclaredTranslatedName_IsMissing()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConventionBoundEntity>(b => b.HasQueryFilter(e => e.TenantId == 1));
         var bound = ctx.FromSql("select TenantId from rsb_conv_source")
             .BindEntity<ConventionBoundEntity>(["TenantId"])
@@ -1253,21 +1253,21 @@ public class RawSourceBindingFilterTests
         public IReadOnlyList<IRelationshipMetadata> Relationships => inner.Relationships;
     }
 
-    private static IEntityMetadata InjectNullFormFilter<T>(IDataContext ctx)
+    private static IEntityMetadata InjectNullFormFilter<T>(IDataSession ctx)
     {
         _ = ctx.From<T>();
-        var original = DataContextCache.Metadata[typeof(T)];
-        DataContextCache.Metadata[typeof(T)] = new FilteredMetadata(original, [new NullFormFilter()]);
+        var original = DataSessionCache.Metadata[typeof(T)];
+        DataSessionCache.Metadata[typeof(T)] = new FilteredMetadata(original, [new NullFormFilter()]);
         return original;
     }
 
     private static void RestoreMetadata<T>(IEntityMetadata original)
-        => DataContextCache.Metadata[typeof(T)] = original;
+        => DataSessionCache.Metadata[typeof(T)] = original;
 
     [Fact]
     public void UnboundNamedSource_NullFormFilter_IsIgnored()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var original = InjectNullFormFilter<NullFormBoundEntity>(ctx);
         try
         {
@@ -1284,7 +1284,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void BoundMainSource_NullFormFilter_IsIgnored()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var original = InjectNullFormFilter<NullFormBoundEntity>(ctx);
         try
         {
@@ -1305,7 +1305,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void BoundCrossJoin_NullFormFilter_IsIgnored()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var original = InjectNullFormFilter<NullFormBoundEntity>(ctx);
         try
         {
@@ -1326,7 +1326,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void BoundJoin_NullFormFilter_IsIgnored()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var original = InjectNullFormFilter<NullFormBoundEntity>(ctx);
         try
         {
@@ -1350,7 +1350,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void BoundCrossJoin_ZeroFiltersOnJoinedEntity_NoWarning()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var joined = ctx.FromSql("select id from rsb_cross_zero").BindEntity<JoinMainEntity>(["id"]);
 
         var cmd = PreparedJoin(ctx.From<JoinMainEntity>().CrossJoin(joined));
@@ -1362,7 +1362,7 @@ public class RawSourceBindingFilterTests
     [Fact]
     public void BoundJoin_ZeroFiltersOnJoinedEntity_LeavesOnUntouched()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var joined = ctx.FromSql("select id from rsb_join_zero").BindEntity<JoinMainEntity>(["id"]);
 
         var cmd = PreparedJoin(ctx.From<JoinMainEntity>().Join(joined, (a, b) => a.Id == b.Id));

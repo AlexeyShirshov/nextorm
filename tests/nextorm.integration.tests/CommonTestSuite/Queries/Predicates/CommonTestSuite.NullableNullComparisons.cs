@@ -31,7 +31,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task NullableLiteralComparisonsReturnExpectedRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         ExecuteNullableFixture(ctx, "drop table if exists t296_nullable_compare");
         ExecuteNullableFixture(
@@ -144,15 +144,15 @@ public abstract partial class CommonTestSuite
             $"scenario={scenario} sql={sql.Replace('\n', ' ')} rows={rows}");
 
     /// <summary>Renders the SQL a fresh command is prepared with, without executing it.</summary>
-    private static string NullableComparisonSql<TResult>(IDataContext ctx, QueryCommand<TResult> command)
-        => ((DbPreparedQueryCommand<TResult>)((DataContext)ctx)
+    private static string NullableComparisonSql<TResult>(IDataSession ctx, QueryCommand<TResult> command)
+        => ((DbPreparedQueryCommand<TResult>)((DataSession)ctx)
                 .GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
-    private static void ExecuteNullableFixture(IDataContext ctx, string sql)
+    private static void ExecuteNullableFixture(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 
@@ -172,7 +172,7 @@ public abstract partial class CommonTestSuite
     // =============================================================================================
 
     /// <summary>Creates and seeds the deterministic T296b fixture (shared portable DDL).</summary>
-    internal static void SeedT296bFixture(IDataContext ctx)
+    internal static void SeedT296bFixture(IDataSession ctx)
     {
         DropT296bFixture(ctx);
         ExecuteNullableFixture(ctx, "create table t296b_rows (id bigint not null primary key, n int null, s varchar(64) null)");
@@ -194,7 +194,7 @@ public abstract partial class CommonTestSuite
     }
 
     /// <summary>Drops the T296b fixture tables (children first).</summary>
-    internal static void DropT296bFixture(IDataContext ctx)
+    internal static void DropT296bFixture(IDataSession ctx)
     {
         ExecuteNullableFixture(ctx, "drop table if exists t296b_child");
         ExecuteNullableFixture(ctx, "drop table if exists t296b_parent");
@@ -245,9 +245,9 @@ public abstract partial class CommonTestSuite
                 File.AppendAllText(dump, message.Replace("\r", string.Empty).Replace('\n', ' ') + "\n");
         };
 
-    private void RunT296b(Action<IDataContext, string, Action<string>> body)
+    private void RunT296b(Action<IDataSession, string, Action<string>> body)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         SeedT296bFixture(ctx);
         try
         {
@@ -263,7 +263,7 @@ public abstract partial class CommonTestSuite
     }
 
     /// <summary>Runs the captured-comparison truth table on an already seeded context.</summary>
-    internal static void AssertT296bCapturedComparisonTruthTable(IDataContext ctx, string provider, Action<string> log)
+    internal static void AssertT296bCapturedComparisonTruthTable(IDataSession ctx, string provider, Action<string> log)
     {
         var rows = ctx.From<IT296bRow>();
 
@@ -316,7 +316,7 @@ public abstract partial class CommonTestSuite
     }
 
     /// <summary>Runs the mapped-presence truth table on an already seeded context.</summary>
-    internal static void AssertT296bMappedHasValueTruthTable(IDataContext ctx, string provider, Action<string> log)
+    internal static void AssertT296bMappedHasValueTruthTable(IDataSession ctx, string provider, Action<string> log)
     {
         var rows = ctx.From<IT296bRow>();
 
@@ -345,7 +345,7 @@ public abstract partial class CommonTestSuite
     }
 
     /// <summary>Runs the correlated-Exists outer-association and freshness checks on a seeded context.</summary>
-    internal static void AssertT296bCorrelatedExistsAssociation(IDataContext ctx, string provider, Action<string> log)
+    internal static void AssertT296bCorrelatedExistsAssociation(IDataSession ctx, string provider, Action<string> log)
     {
         var parents = ctx.From<IT296bParent>();
         var children = ctx.From<IT296bChild>();
@@ -431,7 +431,7 @@ public abstract partial class CommonTestSuite
     }
 
     /// <summary>Runs the boolean-SELECT materialisation checks (standalone, composed, correlated).</summary>
-    internal static void AssertT296bBooleanSelectMaterialisation(IDataContext ctx, string provider, Action<string> log)
+    internal static void AssertT296bBooleanSelectMaterialisation(IDataSession ctx, string provider, Action<string> log)
     {
         var rows = ctx.From<IT296bRow>();
         int? capturedInt = 10;
@@ -522,7 +522,7 @@ public abstract partial class CommonTestSuite
         "ClickHouse JOIN ON bare-IS-NULL predicates are not supported: ClickHouse 25.8 (verified on 25.8.33.6) can push an IS NULL residual to the left join input instead of preserving ON semantics. Affected forms include column == null and !nullable.HasValue in INNER/LEFT JOIN ON predicates. Use a captured-value equality comparison that preserves ON semantics. Do not move a LEFT JOIN predicate to WHERE as an equivalent workaround.";
 
     /// <summary>Runs the JOIN ON multiplicity / outer-preservation checks on a seeded context.</summary>
-    internal static void AssertT296bJoinOnTruthTable(IDataContext ctx, string provider, Action<string> log)
+    internal static void AssertT296bJoinOnTruthTable(IDataSession ctx, string provider, Action<string> log)
     {
         var parents = ctx.From<IT296bParent>();
         var children = ctx.From<IT296bChild>();
@@ -752,9 +752,9 @@ public abstract partial class CommonTestSuite
         => string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>Executes the prepared projection and returns the reader's CLR field types, in select order.</summary>
-    private static Type[] ReaderFieldTypes<TResult>(IDataContext ctx, QueryCommand<TResult> command)
+    private static Type[] ReaderFieldTypes<TResult>(IDataSession ctx, QueryCommand<TResult> command)
     {
-        var context = (DataContext)ctx;
+        var context = (DataSession)ctx;
         context.EnsureConnectionOpen();
         var prepared = (DbPreparedQueryCommand<TResult>)context
             .GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: false, CancellationToken.None);

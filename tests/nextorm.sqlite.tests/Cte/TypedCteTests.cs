@@ -71,7 +71,7 @@ public sealed class TypedCteInit
 /// </summary>
 public class TypedCteTests
 {
-    private static (IDataContext Ctx, string Path) CreateDb()
+    private static (IDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-typed-cte-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -85,14 +85,14 @@ public class TypedCteTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     // ---------------------------------------------------------------------------------------------
@@ -1001,7 +1001,7 @@ public class TypedCteTests
     // materialized shape. The descriptor carries its own dependency/filter state across the boundary.
     // ---------------------------------------------------------------------------------------------
 
-    private static (string Sql, object?[] Parameters) Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static (string Sql, object?[] Parameters) Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
         var parameters = prepared.DbCommand.Parameters.Cast<DbParameter>().Select(p => p.Value).ToArray();

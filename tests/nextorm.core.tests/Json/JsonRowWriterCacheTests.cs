@@ -300,8 +300,8 @@ public class JsonRowWriterCacheTests
     [Fact]
     public void IndependentContexts_ShouldNotShareEntries_AndClearInvalidatesThem()
     {
-        using var first = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
-        using var second = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var first = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
+        using var second = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var plan = SingleMemberPlan("Id");
 
         var firstWriter = first.JsonRowWriterCacheForTesting.GetOrBuild(plan);
@@ -311,7 +311,7 @@ public class JsonRowWriterCacheTests
         first.JsonRowWriterCacheForTesting.CompilationCount.Should().Be(1);
         second.JsonRowWriterCacheForTesting.CompilationCount.Should().Be(1);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         first.JsonRowWriterCacheForTesting.GetOrBuild(plan);
         first.JsonRowWriterCacheForTesting.CompilationCount
             .Should().Be(2, "the process-wide Clear invalidates a context's resident writers lazily");
@@ -351,7 +351,7 @@ public class JsonRowWriterCacheTests
 /// reuses the resident writer, emits identical bytes, and leaves the caller's command and the context
 /// plan cache untouched.
 /// </summary>
-public class JsonRowWriterCacheDataContextTests
+public class JsonRowWriterCacheDataSessionTests
 {
     [SqlTable("json_cache_entity")]
     public interface IJsonCacheEntity
@@ -370,7 +370,7 @@ public class JsonRowWriterCacheDataContextTests
         public string? Name { get; set; }
     }
 
-    private static (SqliteConnection Connection, SqliteDataContext Context) CreateSeededContext()
+    private static (SqliteConnection Connection, SqliteDataSession Context) CreateSeededContext()
     {
         var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
@@ -382,7 +382,7 @@ public class JsonRowWriterCacheDataContextTests
             setup.ExecuteNonQuery();
         }
 
-        return (connection, new SqliteDataContext(connection, new DataContextBuilder()));
+        return (connection, new SqliteDataSession(connection, new DataSessionBuilder()));
     }
 
     [Fact]

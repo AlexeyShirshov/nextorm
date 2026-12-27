@@ -12,7 +12,7 @@ public class SourceOverrideTests
     [Fact]
     public void WithTableName_ShouldThrowOnInMemory()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
 
         var act = () => e.WithTableName("other");
@@ -23,7 +23,7 @@ public class SourceOverrideTests
     [Fact]
     public void WithSchema_ShouldThrowOnInMemory()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
 
         var act = () => e.WithSchema("main");
@@ -34,7 +34,7 @@ public class SourceOverrideTests
     [Fact]
     public void WithDatabase_ShouldThrowOnInMemory()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
 
         var act = () => e.WithDatabase("shop");
@@ -45,7 +45,7 @@ public class SourceOverrideTests
     [Fact]
     public void WithServer_ShouldThrowOnInMemory()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
 
         var act = () => e.WithServer("srv");
@@ -56,7 +56,7 @@ public class SourceOverrideTests
     [Fact]
     public void WithTableExpression_ShouldThrowOnInMemory()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
 
         var act = () => e.WithTableExpression("select 1");

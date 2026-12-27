@@ -1,7 +1,7 @@
 #nullable enable
 NextORM.Core.FileContext
 NextORM.Core.FileContext.From<T>() -> NextORM.Core.FileQuery<T!>!
-NextORM.Core.FileDataContextBuilderExtensions
+NextORM.Core.FileDataSessionBuilderExtensions
 NextORM.Core.FileQuery<T>
 NextORM.Core.FileQuery<T>.Average(System.Linq.Expressions.Expression<System.Func<T!, decimal>!>! selector) -> decimal
 NextORM.Core.FileQuery<T>.Average(System.Linq.Expressions.Expression<System.Func<T!, decimal>!>! selector, System.Threading.CancellationToken cancellationToken) -> decimal
@@ -16,5 +16,5 @@ NextORM.Core.FileQuery<T>.Update(T! row) -> void
 NextORM.Core.FileQuery<T>.Where(System.Linq.Expressions.Expression<System.Func<T!, bool>!>! predicate) -> NextORM.Core.FileQuery<T!>!
 static NextORM.Core.FileContext.Csv(string! path) -> NextORM.Core.FileContext!
 static NextORM.Core.FileContext.Xlsx(string! path) -> NextORM.Core.FileContext!
-static NextORM.Core.FileDataContextBuilderExtensions.UseCsv(this NextORM.Core.DataContextBuilder! builder, string! path) -> NextORM.Core.DataContextBuilder!
-static NextORM.Core.FileDataContextBuilderExtensions.UseXlsx(this NextORM.Core.DataContextBuilder! builder, string! path) -> NextORM.Core.DataContextBuilder!
+static NextORM.Core.FileDataSessionBuilderExtensions.UseCsv(this NextORM.Core.DataSessionBuilder! builder, string! path) -> NextORM.Core.DataSessionBuilder!
+static NextORM.Core.FileDataSessionBuilderExtensions.UseXlsx(this NextORM.Core.DataSessionBuilder! builder, string! path) -> NextORM.Core.DataSessionBuilder!

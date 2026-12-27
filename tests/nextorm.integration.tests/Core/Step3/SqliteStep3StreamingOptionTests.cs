@@ -30,14 +30,14 @@ public sealed class SqliteStep3StreamingOptionTests : ProviderTestSuite
 
     public SqliteStep3StreamingOptionTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     // ---------------------------------------------------------------------------------------------
     // Accepted CSV dialect

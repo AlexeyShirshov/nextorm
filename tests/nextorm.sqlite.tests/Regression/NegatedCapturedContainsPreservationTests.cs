@@ -27,7 +27,7 @@ public sealed class NegatedCapturedContainsPreservationTests : IDisposable
     }
 
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private readonly SqliteDataContext _context;
+    private readonly SqliteDataSession _context;
 
     public NegatedCapturedContainsPreservationTests()
     {
@@ -39,7 +39,7 @@ public sealed class NegatedCapturedContainsPreservationTests : IDisposable
               (101, null), (102, 10), (103, 20), (104, null), (105, 30);
             """;
         setup.ExecuteNonQuery();
-        _context = new SqliteDataContext(_connection, new DataContextBuilder());
+        _context = new SqliteDataSession(_connection, new DataSessionBuilder());
     }
 
     [Fact]

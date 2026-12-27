@@ -31,11 +31,11 @@ context](05-existing-database.md) instead of writing the initial mapping by hand
 
 NextORM resolves the mapping when it first needs metadata for a type, for example when you call
 `From<T>()`. It stores the result for the default mapping variant in process memory in
-[`DataContextCache.Metadata`](xref:NextORM.Core.DataContextCache.Metadata), keyed by CLR type.
+[`DataSessionCache.Metadata`](xref:NextORM.Core.DataSessionCache.Metadata), keyed by CLR type.
 SQL and in-memory contexts share that cache. While the cache holds a mapping for `T`, later calls
 to `From<T>()` or `From<T>(cfg => …)` reuse it, so a new configuration delegate doesn't run.
 
-[`DataContextCache.Clear()`](xref:NextORM.Core.DataContextCache.Clear) removes the built mappings.
+[`DataSessionCache.Clear()`](xref:NextORM.Core.DataSessionCache.Clear) removes the built mappings.
 See [Cache controls](../engine/03-plan-cache-and-reuse.md#cache-controls) for details.
 
 ### Initialize metadata without a query or a database
@@ -57,7 +57,7 @@ Assembly discovery includes closed interfaces and closed non-abstract classes an
 abstract and unannotated types. Explicit types are included regardless of attributes or the scanned
 assembly, and discovery never reads the metadata cache, so a type previously resolved with `From<T>()`
 does not become a discovered model. `Initialize` accepts model types directly, a `MappingVariant`, or
-your `DataContextBuilder` (with an optional explicit variant) to resolve with the application's
+your `DataSessionBuilder` (with an optional explicit variant) to resolve with the application's
 provider and variant configuration. Existing published mappings (including fluent mappings),
 generated metadata and startup registrations apply exactly as in ordinary resolution; initialization
 does not extend cache lifetime. Discovery and reflective metadata building require preserved
@@ -127,12 +127,12 @@ public class SimpleEntity : ISimpleEntity
 
 `EntityMetadataBuilder` reads the mapping from the interface: it resolves the table name from the implemented
 interfaces and, for each writable property, looks up the matching interface property to find `[Column]`.
-Both `dataContext.From<ISimpleEntity>()` and `dataContext.From<SimpleEntity>()` then produce the same
+Both `dataSession.From<ISimpleEntity>()` and `dataSession.From<SimpleEntity>()` then produce the same
 SQL. A class with attributes directly on it works the same way, with no interface required.
 
 ## Types without attributes
 
-A type does not need any attribute to be queryable: [`From<T>()`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)) builds a mapping from
+A type does not need any attribute to be queryable: [`From<T>()`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)) builds a mapping from
 the type's shape (and caches it) the first time the type is used.
 
 * **Table name** - the CLR type name, verbatim. `Product` maps to `Product`; an interface keeps its
@@ -153,7 +153,7 @@ public class Product
     public int Stock { get; private set; }   // non-public setter -> mapped
 }
 
-var rows = await dataContext.From<Product>()
+var rows = await dataSession.From<Product>()
     .Select(p => new { p.Id, p.Name })
     .ToListAsync();
 ```
@@ -183,10 +183,10 @@ public interface ISimpleRow
 }
 ```
 
-With your configured `dataContext`, read the rows as `ISimpleRow` objects:
+With your configured `dataSession`, read the rows as `ISimpleRow` objects:
 
 ```csharp
-var rows = dataContext.From<ISimpleRow>()
+var rows = dataSession.From<ISimpleRow>()
     .OrderBy(row => row.Id)
     .ToList();
 ```
@@ -216,7 +216,7 @@ default. A naming convention translates them to the database's spelling - for ex
 `first_name`. Configure it on the context:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseNamingConvention(SnakeCaseNamingConvention.Instance)
     .UseSqlite(connection);
 ```
@@ -231,7 +231,7 @@ public class Product
     public string? Name { get; set; }
 }
 
-var rows = await dataContext.From<Product>()
+var rows = await dataSession.From<Product>()
     .Where(p => p.Id > 1)
     .Select(p => new { p.Id, p.Name })
     .ToListAsync();
@@ -266,12 +266,12 @@ unchanged to opt out.
 
 ## Fluent registration
 
-Instead of attributes, pass a configuration delegate to [`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)). [`EntityMetadataBuilder<T>`](xref:NextORM.Core.EntityMetadataBuilder`1) exposes
+Instead of attributes, pass a configuration delegate to [`From`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)). [`EntityMetadataBuilder<T>`](xref:NextORM.Core.EntityMetadataBuilder`1) exposes
 `Table(string)` and `Property(Expression<Func<T, object>>)`; the returned [`EntityPropertyBuilder<T>`](xref:NextORM.Core.EntityPropertyBuilder`1)
 exposes `HasColumnName(string)`.
 
 ```csharp
-dataContext.From<SimpleEntity>(cfg => cfg
+dataSession.From<SimpleEntity>(cfg => cfg
     .Table("simple_entity")
     .Property(x => x.Id)
     .HasColumnName("id"));
@@ -286,7 +286,7 @@ public class Product
     public string? Name { get; set; }
 }
 
-dataContext.From<Product>(cfg =>
+dataSession.From<Product>(cfg =>
 {
     cfg.Table("products");
     cfg.Property(x => x.Id).HasColumnName("id");
@@ -307,7 +307,7 @@ No entity and no metadata are required to query. Start from a table name with `F
 columns through the [`TableAlias`](xref:NextORM.Core.TableAlias) passed to [`Select`](xref:NextORM.Core.EntityBuilder`1.Select``1(System.Linq.Expressions.Expression{System.Func{`0,``0}}))/[`Where`](xref:NextORM.Core.EntityBuilder`1.Where(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})):
 
 ```csharp
-await foreach (var row in dataContext.From("simple_entity")
+await foreach (var row in dataSession.From("simple_entity")
                                      .Select(tbl => new { Id = tbl.GetInt64("id") })
                                      .ToAsyncEnumerable())
 {
@@ -343,15 +343,15 @@ select id
 same column alias is referenced from a joined/CTE query:
 
 ```csharp
-var query = dataContext.From("complex_entity")
+var query = dataSession.From("complex_entity")
     .Where(c => c["id"].AsInt > 1)
     .Select(c => new { Id = c["id"].AsInt });
 ```
 
-[`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)) is available both on the concrete [`DataContext`](xref:NextORM.Core.DataContext) (`dataContext.From("simple_entity")`) and as an
-extension on [`IDataContext`](xref:NextORM.Core.IDataContext), so it works whether the context is used through its concrete type or the
-interface. Independently of entities, [`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)) can also wrap a subquery
-(`dataContext.From(innerQuery)`) or another entity builder (`dataContext.From(entity)`).
+[`From`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)) is available both on the concrete [`DataSession`](xref:NextORM.Core.DataSession) (`dataSession.From("simple_entity")`) and as an
+extension on [`IDataSession`](xref:NextORM.Core.IDataSession), so it works whether the context is used through its concrete type or the
+interface. Independently of entities, [`From`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)) can also wrap a subquery
+(`dataSession.From(innerQuery)`) or another entity builder (`dataSession.From(entity)`).
 
 ## Quoted identifiers
 
@@ -360,7 +360,7 @@ so a physical name that is a reserved word has to be pre-quoted in its `[SqlTabl
 Identifier quoting lets the provider quote them instead. Enable it on the context:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseQuotedIdentifiers()
     .UseSqlite(connection);
 ```
@@ -370,7 +370,7 @@ or per command with `WithQuotedIdentifiers()` (available on [`EntityBuilder<T>`]
 command even when the context default is on:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
+var rows = await dataSession.From<ISimpleEntity>()
     .WithQuotedIdentifiers()
     .Where(e => e.Id > 1)
     .Select(e => new { e.Id })
@@ -409,12 +409,13 @@ provider-side quoting instead.
 | Provider | Behaviour |
 |---|---|
 | SQLite | Names used as given. |
+| libSQL | Names used as given. |
 | SQL Server | Names used as given. |
 | PostgreSQL | Names used as given; an unquoted mixed-case or reserved-word identifier is still folded by the server, so declare the catalog spelling. |
 | MySQL | Names used as given; identifiers and aliases are backtick-quoted when the SQL is rendered. |
 | MariaDB | Names used as given; identifiers and aliases are backtick-quoted (the MySQL driver and dialect). |
 | ClickHouse | Names used as given; identifiers and aliases are backtick-quoted when the SQL is rendered. |
-| In-memory | Identical metadata, shared with the SQL contexts through [`DataContextCache`](xref:NextORM.Core.DataContextCache). |
+| In-memory | Identical metadata, shared with the SQL contexts through [`DataSessionCache`](xref:NextORM.Core.DataSessionCache). |
 
 ## Runtime mapping variant (one entity, several tables)
 
@@ -423,11 +424,11 @@ mechanism behind multi-tenancy. Choose the variant with `IEntityVariantResolver`
 `IEntityMetadataProvider`, and pass the variant to `From<T>` to override the choice for a single query:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseVariantResolver(new TenantScopeResolver())
     .UseEntityMetadataProvider(new TenantMetadataProvider());
 
-var rows = new SqliteDataContext(connectionString, builder)
+var rows = new SqliteDataSession(connectionString, builder)
     .From<Order>(new MappingVariant("acme"))
     .ToList();
 ```
@@ -457,7 +458,7 @@ Follow a code for the feature description and provider support.
 Source: `tests/nextorm.integration.tests/Support/Entities/Entities.cs:7`;
 `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.SqlCommand.cs:37`;
 `tests/nextorm.sqlite.tests/Metadata/MetadataRegistrationTests.cs:18`;
-`src/nextorm.core/DataContext/Meta/Entities/EntityMetadataBuilder.cs:111`;
-`src/nextorm.core/DataContext/Meta/Entities/EntityPropertyBuilder.cs:16`;
-`src/nextorm.core/DataContext/Caches/DataContextCache.cs:20`;
+`src/nextorm.core/DataSession/Meta/Entities/EntityMetadataBuilder.cs:111`;
+`src/nextorm.core/DataSession/Meta/Entities/EntityPropertyBuilder.cs:16`;
+`src/nextorm.core/DataSession/Caches/DataSessionCache.cs:20`;
 `tests/nextorm.sqlite.tests/SqlGeneration/SqlGenerationTests.cs:116`.

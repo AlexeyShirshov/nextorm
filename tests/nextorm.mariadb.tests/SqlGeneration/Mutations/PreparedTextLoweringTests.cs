@@ -17,15 +17,15 @@ namespace NextORM.MariaDb.Tests.SqlGeneration;
 /// <para>
 /// MariaDB mirror of <c>tests/nextorm.mysql.tests/SqlGeneration/Mutations/PreparedTextLoweringTests.cs</c>:
 /// <see cref="MariaDbDialect"/> resolves to the same MySQL literal policy, so the whole contract has to
-/// hold for <see cref="MariaDbDataContext"/> as well.
+/// hold for <see cref="MariaDbDataSession"/> as well.
 /// </para>
 /// </summary>
-[Collection("DataContextCache clear")] // purges the process-wide plan store; see the definition in RawSourceBindingSqlGenerationTests
+[Collection("DataSessionCache clear")] // purges the process-wide plan store; see the definition in RawSourceBindingSqlGenerationTests
 public class PreparedTextLoweringTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static (DbPreparedQueryCommand<T> Plan, object?[]? Values) Prepare<T>(IDataContext ctx, QueryCommand<T> command, bool cache)
+    private static (DbPreparedQueryCommand<T> Plan, object?[]? Values) Prepare<T>(IDataSession ctx, QueryCommand<T> command, bool cache)
     {
         var prepared = ctx.GetPreparedQueryCommand(command, false, cache, CancellationToken.None);
         return (BoundQueryInvocation<T>.GetPlan(prepared)!, (prepared as BoundQueryInvocation<T>)?.Values);
@@ -85,7 +85,7 @@ public class PreparedTextLoweringTests
     public void CapturedString_ShouldBecomeAHexLiteral_AndLoseItsDriverParameter()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MariaDbDataContext(connection, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
 
         var captured = "it's";
@@ -105,7 +105,7 @@ public class PreparedTextLoweringTests
     public void SecondExecution_ShouldReRenderTheChangedValue_WithoutAStaleLiteral()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MariaDbDataContext(connection, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
         var e = ctx.From<IComplexEntity>();
 
@@ -127,7 +127,7 @@ public class PreparedTextLoweringTests
     public void TextThenNullThenText_ShouldKeepThePlaceholderAndParameterForNull_AndLowerAgainAfterwards()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MariaDbDataContext(connection, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
         var e = ctx.From<IComplexEntity>();
 
@@ -159,7 +159,7 @@ public class PreparedTextLoweringTests
     public void RepeatedCapture_ShouldLowerEveryOccurrence_AndRemoveTheBindingOnce()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MariaDbDataContext(connection, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
 
         var value = "abc";
@@ -179,7 +179,7 @@ public class PreparedTextLoweringTests
     public void MixedStatement_ShouldLowerOnlyTheText_AndKeepTheRemainingParametersInOrder()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MariaDbDataContext(connection, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
 
         var text = "abc";
@@ -213,7 +213,7 @@ public class PreparedTextLoweringTests
     public void NonMySqlProvider_ShouldKeepTheCommandTextAndParametersByteIdentical()
     {
         var connection = new RecordingConnection();
-        using var ctx = new SqlServerDataContext(connection, new DataContextBuilder());
+        using var ctx = new SqlServerDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
 
         var captured = "it's";
@@ -238,7 +238,7 @@ public class PreparedTextLoweringTests
     public void CallerOwnedText_ShouldKeepItsCommandTextAndBindingsUnchanged()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MariaDbDataContext(connection, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
 
         var prepared = (DbPreparedQueryCommand<long>)ctx.From<IComplexEntity>()
@@ -261,7 +261,7 @@ public class PreparedTextLoweringTests
     public void FastRefresh_ShouldBindTheCurrentValuesBeforeSpecialization()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MariaDbDataContext(connection, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
         var e = ctx.From<IComplexEntity>();
 
@@ -281,7 +281,7 @@ public class PreparedTextLoweringTests
     public void FallbackRefresh_ShouldBindTheCurrentValuesBeforeSpecialization()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MariaDbDataContext(connection, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
         var e = ctx.From<IComplexEntity>();
 

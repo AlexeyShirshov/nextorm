@@ -28,7 +28,7 @@ public sealed class MySqlNullOrdinalOrderingTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => MySqlTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     public MySqlNullOrdinalOrderingTests()
     {
@@ -115,7 +115,7 @@ public sealed class MySqlNullOrdinalOrderingTests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

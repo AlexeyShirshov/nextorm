@@ -485,7 +485,7 @@ public sealed class T243WarmScalarArtifactTests
 
     // ------------------------------------------------------------------ helpers
 
-    private static void CallAllShapes(SqliteDataContext db)
+    private static void CallAllShapes(SqliteDataSession db)
     {
         db.From<ScalarRowA>().Count().Should().Be(3);
         db.From<ScalarRowA>().LongCount().Should().Be(3L);
@@ -509,16 +509,16 @@ public sealed class T243WarmScalarArtifactTests
         db.From<ScalarRowD>().LongCount().Should().Be(2L);
     }
 
-    private static (SqliteDataContext Db, string Path) CreateDb()
+    private static (SqliteDataSession Db, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-d243-scalar-{Guid.NewGuid():N}.db");
-        var db = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var db = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         db.EnsureConnectionOpen();
         Execute(db, Schema);
         return (db, path);
     }
 
-    private static void Execute(SqliteDataContext db, string sql)
+    private static void Execute(SqliteDataSession db, string sql)
     {
         using var command = db.GetConnection().CreateCommand();
         command.CommandText = sql;

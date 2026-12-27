@@ -1,7 +1,7 @@
 namespace NextORM.Core;
 
 /// <summary>
-/// Execution role of a database-backed context for DML commands. Kept out of <see cref="IDataContext"/>
+/// Execution role of a database-backed context for DML commands. Kept out of <see cref="IDataSession"/>
 /// on purpose (the same treatment as <see cref="IConnectionManager"/>): the in-memory provider must not
 /// be forced to implement a mutation no-op, and the public entry points reject a context that does not
 /// implement this role with a clear <see cref="NotSupportedException"/>.

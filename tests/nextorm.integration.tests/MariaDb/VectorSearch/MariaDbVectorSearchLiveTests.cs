@@ -10,7 +10,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Issue #632 (QCC-018-MARIADB) live counterpart: round-trip and top-K vector search against a real
-/// MariaDB 11.7+ server through <see cref="MariaDbDataContext"/> configured with the server's own
+/// MariaDB 11.7+ server through <see cref="MariaDbDataSession"/> configured with the server's own
 /// version, so the 11.7 vector gate passes from the observed version rather than live discovery in
 /// the dialect. The suite fixture default image is MariaDB 11.4 (below the gate); these tests skip
 /// explicitly there and run against an external 11.7+ endpoint named by
@@ -30,7 +30,7 @@ public sealed class MariaDbVectorSearchLiveTests : IDisposable
 
     private static readonly Vector Query100 = new(new[] { 1f, 0f, 0f });
 
-    private readonly MariaDbDataContext _ctx;
+    private readonly MariaDbDataSession _ctx;
     private readonly ITestOutputHelper _output;
     private readonly string _serverVersionText;
 
@@ -67,7 +67,7 @@ public sealed class MariaDbVectorSearchLiveTests : IDisposable
             serverVersion is not null && serverVersion >= VectorMinVersion,
             $"MariaDB vector search requires server 11.7 or later; the endpoint reports '{_serverVersionText}'.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder(), serverVersion);
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder(), serverVersion);
         _output.WriteLine($"actual server version: {_serverVersionText}; configured version: {serverVersion}");
         Seed();
     }

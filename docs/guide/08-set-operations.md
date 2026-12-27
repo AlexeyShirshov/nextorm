@@ -47,11 +47,11 @@ Support depends on the operation and server version. See [Provider differences](
 ## Union and UnionAll
 
 ```csharp
-var distinct = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .Union(dataContext.From<ISimpleEntity>().Select(it => it.Id));
+var distinct = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .Union(dataSession.From<ISimpleEntity>().Select(it => it.Id));
 
-var all = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .UnionAll(dataContext.From<ISimpleEntity>().Select(it => it.Id));
+var all = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .UnionAll(dataSession.From<ISimpleEntity>().Select(it => it.Id));
 ```
 
 ```sql
@@ -75,12 +75,12 @@ integration suite `SimpleEntity` (ids `1..10`) is unioned with `ComplexEntity` (
 `int`, so the deduplicated union has 10 rows and the [`UnionAll`](xref:NextORM.Core.QueryCommand`1.UnionAll``1(NextORM.Core.QueryCommand{``0})) of the same pair has 13:
 
 ```csharp
-var distinctCount = dataContext.From(
-    dataContext.From<ISimpleEntity>().Select(it => it.Id)
+var distinctCount = dataSession.From(
+    dataSession.From<ISimpleEntity>().Select(it => it.Id)
         .Union<IComplexEntity>(it => (int)it.Id)).Count(); // 10
 
-var allCount = dataContext.From(
-    dataContext.From<ISimpleEntity>().Select(it => it.Id)
+var allCount = dataSession.From(
+    dataSession.From<ISimpleEntity>().Select(it => it.Id)
         .UnionAll<IComplexEntity>(it => (int)it.Id)).Count(); // 13
 ```
 
@@ -90,11 +90,11 @@ Use `Intersect` to return values present on both sides. Use `Except` to return v
 the left.
 
 ```csharp
-var common = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .Intersect(dataContext.From<ISimpleEntity>().Select(it => it.Id));
+var common = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .Intersect(dataSession.From<ISimpleEntity>().Select(it => it.Id));
 
-var onlyLeft = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .Except(dataContext.From<ISimpleEntity>().Select(it => it.Id));
+var onlyLeft = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .Except(dataSession.From<ISimpleEntity>().Select(it => it.Id));
 ```
 
 ```sql
@@ -120,11 +120,11 @@ Cross-entity: because `simple_entity` holds ids `1..10` and `complex_entity` hol
 
 ```csharp
 // (simple EXCEPT complex) INTERSECT simple = {4..10} INTERSECT {1..10} = {4..10}.
-var cmd = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .Except(dataContext.From<IComplexEntity>().Select(it => (int)it.Id))
-    .Intersect(dataContext.From<ISimpleEntity>().Select(it => it.Id));
+var cmd = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .Except(dataSession.From<IComplexEntity>().Select(it => (int)it.Id))
+    .Intersect(dataSession.From<ISimpleEntity>().Select(it => it.Id));
 
-var count = dataContext.From(cmd).Count(); // 7
+var count = dataSession.From(cmd).Count(); // 7
 ```
 
 ## IntersectAll and ExceptAll
@@ -134,10 +134,10 @@ execute `INTERSECT ALL` and `EXCEPT ALL` in SQL. The in-memory provider evaluate
 both operations over buffered sources.
 
 ```csharp
-var cmd = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .IntersectAll(dataContext.From<IComplexEntity>().Select(it => (int)it.Id));
+var cmd = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .IntersectAll(dataSession.From<IComplexEntity>().Select(it => (int)it.Id));
 
-dataContext.From(cmd).Count();
+dataSession.From(cmd).Count();
 ```
 
 ```sql
@@ -150,10 +150,10 @@ select id
 ```
 
 ```csharp
-var cmd = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .ExceptAll(dataContext.From<IComplexEntity>().Select(it => (int)it.Id));
+var cmd = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .ExceptAll(dataSession.From<IComplexEntity>().Select(it => (int)it.Id));
 
-dataContext.From(cmd).Count();
+dataSession.From(cmd).Count();
 ```
 
 When the dialect does not support the operation, preparing the command throws
@@ -167,8 +167,8 @@ operations on `QueryCommand` and on `EntityBuilder<T>`, and `Queryable.UnionBy` 
 `ExceptBy` map onto them:
 
 ```csharp
-var cmd = dataContext.From<IComplexEntity>()
-    .UnionBy(dataContext.From<IComplexEntity>().Where(it => it.Id >= 2), it => it.Int);
+var cmd = dataSession.From<IComplexEntity>()
+    .UnionBy(dataSession.From<IComplexEntity>().Where(it => it.Id >= 2), it => it.Int);
 ```
 
 * `UnionBy(other, keySelector)` keeps one row per key; the first occurrence wins, with the left
@@ -190,22 +190,22 @@ back to whole-row semantics. The LINQ comparer overloads
 
 ## Querying a set-operation result
 
-A set operation returns a command, so you query it through [`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)):
+A set operation returns a command, so you query it through [`From`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)):
 
 ```csharp
-var cmd = dataContext.From<IComplexEntity>().Select(it => it.Int)
+var cmd = dataSession.From<IComplexEntity>().Select(it => it.Int)
     .Distinct()
-    .Union(dataContext.From<IComplexEntity>().Select(it => it.Int));
+    .Union(dataSession.From<IComplexEntity>().Select(it => it.Int));
 
-var count = dataContext.From(cmd).Count(); // 2
+var count = dataSession.From(cmd).Count(); // 2
 ```
 
 An entity-typed result can be projected the same way:
 
 ```csharp
-var count = dataContext.From(
-    dataContext.From<ISimpleEntity>().Select(it => new { it.Id })
-        .Union(dataContext.From<IComplexEntity>().Select(it => new { it.Id })))
+var count = dataSession.From(
+    dataSession.From<ISimpleEntity>().Select(it => new { it.Id })
+        .Union(dataSession.From<IComplexEntity>().Select(it => new { it.Id })))
     .Count();
 ```
 
@@ -215,10 +215,10 @@ When both sides project a single scalar column, `From(cmd)` materialises the row
 returning objects, and `UnionAll` keeps duplicates:
 
 ```csharp
-var left = dataContext.From<ISimpleEntity>().Where(it => it.Id <= 2).Select(it => it.Id);
-var right = dataContext.From<ISimpleEntity>().Where(it => it.Id >= 2 && it.Id <= 3).Select(it => it.Id);
+var left = dataSession.From<ISimpleEntity>().Where(it => it.Id <= 2).Select(it => it.Id);
+var right = dataSession.From<ISimpleEntity>().Where(it => it.Id >= 2 && it.Id <= 3).Select(it => it.Id);
 
-var rows = dataContext.From(left.UnionAll(right)).ToList(); // 1, 2, 2, 3
+var rows = dataSession.From(left.UnionAll(right)).ToList(); // 1, 2, 2, 3
 ```
 
 This result is the same whether the type's process-wide select-list cache is cold or has already been

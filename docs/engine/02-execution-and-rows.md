@@ -4,7 +4,7 @@
 
 ## Executing the command
 
-`DataContext.CreateCommand` creates the provider's `DbCommand` and binds the prepared SQL text and parameters in order. `QueryExecutor` runs it through ADO.NET `ExecuteReader`, which returns a `DbDataReader` over the rows. A `CommandReaderOwner` owns the command and reader together, so they are disposed as one unit.
+`DataSession.CreateCommand` creates the provider's `DbCommand` and binds the prepared SQL text and parameters in order. `QueryExecutor` runs it through ADO.NET `ExecuteReader`, which returns a `DbDataReader` over the rows. A `CommandReaderOwner` owns the command and reader together, so they are disposed as one unit.
 
 ## Materialization
 

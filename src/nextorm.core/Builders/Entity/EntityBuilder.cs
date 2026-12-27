@@ -12,11 +12,11 @@ namespace NextORM.Core;
 //     protected BaseEntity()
 //     {
 //     }
-//     protected static readonly IDictionary<IDataContext, Lazy<QueryCommand<bool>>> _anyCommandCache = new ConcurrentDictionary<IDataContext, Lazy<QueryCommand<bool>>>();
+//     protected static readonly IDictionary<IDataSession, Lazy<QueryCommand<bool>>> _anyCommandCache = new ConcurrentDictionary<IDataSession, Lazy<QueryCommand<bool>>>();
 // }
 /// <summary>
 /// Fluent, immutable query builder over a mapped entity type; created by
-/// <c>IDataContext.From&lt;TEntity&gt;()</c>.
+/// <c>IDataSession.From&lt;TEntity&gt;()</c>.
 /// </summary>
 /// <typeparam name="TEntity">The mapped entity type the query projects.</typeparam>
 public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, IQueryCommandSource, IAggregateProjectionHost //IAsyncEnumerable<TEntity>
@@ -28,7 +28,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// when the builder composes an unbound, context-independent source (a runtime TVF descriptor).
     /// Context-dependent operations must go through <see cref="RequireContext"/>, never this field.
     /// </summary>
-    protected readonly IDataContext? _dataProvider;
+    protected readonly IDataSession? _dataSession;
     private EntityBuilderExtras<TEntity>? _extras;
     private QueryCommand? _query;
     private Expression<Func<TEntity, bool>>? _condition;
@@ -335,28 +335,28 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <summary>
     /// Initializes a builder over the mapped entity type; the source is resolved from entity metadata.
     /// </summary>
-    /// <param name="dataProvider">The data context that creates the query command.</param>
-    public EntityBuilder(IDataContext dataProvider)
+    /// <param name="dataSession">The data context that creates the query command.</param>
+    public EntityBuilder(IDataSession dataSession)
     {
-        _dataProvider = dataProvider;
+        _dataSession = dataSession;
     }
     /// <summary>Initializes a builder whose source is the derived <paramref name="query"/>.</summary>
-    /// <param name="dataProvider">The data context that creates the query command.</param>
+    /// <param name="dataSession">The data context that creates the query command.</param>
     /// <param name="query">The derived query to select from.</param>
-    public EntityBuilder(IDataContext dataProvider, QueryCommand<TEntity> query)
+    public EntityBuilder(IDataSession dataSession, QueryCommand<TEntity> query)
     {
-        _dataProvider = dataProvider;
+        _dataSession = dataSession;
         _query = query;
     }
     /// <summary>Initializes a builder over the raw table named <paramref name="table"/>.</summary>
-    /// <param name="dataProvider">The data context that creates the query command.</param>
+    /// <param name="dataSession">The data context that creates the query command.</param>
     /// <param name="table">The physical table name to select from.</param>
     /// <exception cref="ArgumentNullException"><paramref name="table"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="table"/> is empty or consists only of white-space characters.</exception>
-    public EntityBuilder(IDataContext dataProvider, string table)
+    public EntityBuilder(IDataSession dataSession, string table)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
-        _dataProvider = dataProvider;
+        _dataSession = dataSession;
         _table = table;
     }
     /// <summary>
@@ -364,7 +364,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// descriptor. The chain carries no data context on purpose — no placeholder context is ever
     /// constructed — so every context-dependent operation fails explicitly through
     /// <see cref="RequireContext"/> until the source is consumed by
-    /// <c>IDataContext.From(Expression&lt;Func&lt;EntityBuilder&lt;T&gt;&gt;&gt;)</c>.
+    /// <c>IDataSession.From(Expression&lt;Func&lt;EntityBuilder&lt;T&gt;&gt;&gt;)</c>.
     /// </summary>
     protected EntityBuilder()
     {
@@ -375,7 +375,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// dereferencing a missing context.
     /// </summary>
     /// <exception cref="InvalidOperationException">The builder composes an unbound source.</exception>
-    protected IDataContext RequireContext => _dataProvider
+    protected IDataSession RequireContext => _dataSession
         ?? throw new InvalidOperationException(
             "The builder composes an unbound table-valued-function source and carries no data context; consume it with ctx.From(...) before any context-dependent operation.");
     #region Properties
@@ -386,7 +386,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// none. Set by the <c>From(...)</c> overloads that copy <see cref="FromOptions.SubQueryHint"/>.
     /// </summary>
     internal string? SubQueryHint { get => _subQueryHint; set => _subQueryHint = value; }
-    internal IDataContext DataProvider => RequireContext;
+    internal IDataSession DataSession => RequireContext;
     /// <summary>
     /// The eager-load specifications applied by <see cref="LoadWith{TChild,TKey}"/>, or <c>null</c> when
     /// the builder carries none. Only the list terminals consult them; <see cref="ToCommand"/> ignores
@@ -493,7 +493,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// </exception>
     public EntityBuilder<TEntity> WithShardKey(params object?[] shardKeyValues)
     {
-        if (_dataProvider is not DataContext dataContext || dataContext.EntityVariantResolver is not IShardRouter router)
+        if (_dataSession is not DataSession dataSession || dataSession.EntityVariantResolver is not IShardRouter router)
             throw new InvalidOperationException("WithShardKey requires a context configured with a shard router.");
 
         if (!router.IsSharded(typeof(TEntity)))
@@ -554,7 +554,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// Returns the configured shard router or throws when the context is not sharding-enabled.
     /// </summary>
     private IShardRouter RequireShardRouter()
-        => _dataProvider is DataContext dataContext && dataContext.EntityVariantResolver is IShardRouter router
+        => _dataSession is DataSession dataSession && dataSession.EntityVariantResolver is IShardRouter router
             ? router
             : throw new InvalidOperationException("AcrossBuckets requires a context configured with a shard router.");
 
@@ -826,7 +826,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (_mappingVariant != MappingVariant.Default)
             return _mappingVariant;
 
-        if (_dataProvider is not DataContext dataContext || dataContext.EntityVariantResolver is not IShardRouter router)
+        if (_dataSession is not DataSession dataSession || dataSession.EntityVariantResolver is not IShardRouter router)
             return MappingVariant.Default;
 
         var entityType = _sourceEntityType ?? typeof(TEntity);
@@ -921,7 +921,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// chain: <c>...Join(...).As(p =&gt; new { ... }).Join(...)</c> works on every arity.
     /// </summary>
     /// <remarks>
-    /// Implemented as <c>DataProvider.From(Select(selector))</c>: only the projected members stay
+    /// Implemented as <c>DataSession.From(Select(selector))</c>: only the projected members stay
     /// visible to later joins, and the projection becomes a materialization boundary, so outer-join
     /// semantics across the boundary follow derived-table rules. A subsequent <c>Join</c> on the
     /// in-memory provider throws <see cref="NotSupportedException"/> (derived sources cannot be joined
@@ -1167,7 +1167,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// </exception>
     public EntityBuilder<TEntity> LoadWith<TChild, TKey>(
         Expression<Func<TEntity, ICollection<TChild>>> collection,
-        Func<IDataContext, EntityBuilder<TChild>> childQuery,
+        Func<IDataSession, EntityBuilder<TChild>> childQuery,
         Expression<Func<TEntity, TKey>> parentKey,
         Expression<Func<TChild, TKey>> childKey,
         EagerLoadMode mode = EagerLoadMode.Default)
@@ -1258,7 +1258,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         EnsureValidEagerLoadMode(mode);
         EnsureSupportsEagerLoading();
 
-        if (RequireContext is SourceDataContext source)
+        if (RequireContext is SourceDataSession source)
             return AddSourceExpansion<TChild>(source, collection, collection: true, mode, null);
 
         const string form = "LoadWith(collection)";
@@ -1308,7 +1308,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// </exception>
     public EntityBuilder<TEntity> LoadWith<TChild>(
         Expression<Func<TEntity, ICollection<TChild>>> collection,
-        Func<IDataContext, EntityBuilder<TChild>> childQuery,
+        Func<IDataSession, EntityBuilder<TChild>> childQuery,
         EagerLoadMode mode = EagerLoadMode.Default)
     {
         ArgumentNullException.ThrowIfNull(collection);
@@ -1316,7 +1316,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         EnsureValidEagerLoadMode(mode);
         EnsureSupportsEagerLoading();
 
-        if (RequireContext is SourceDataContext source)
+        if (RequireContext is SourceDataSession source)
             return AddSourceExpansion(source, collection, collection: true, mode, childQuery);
 
         const string form = "LoadWith(collection, childQuery)";
@@ -1381,7 +1381,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         EnsureValidEagerLoadMode(mode);
         EnsureSupportsEagerLoading();
 
-        if (RequireContext is SourceDataContext source)
+        if (RequireContext is SourceDataSession source)
             return AddSourceExpansion<TChild>(source, reference, collection: false, mode, null);
 
         const string form = "LoadWith(reference)";
@@ -1438,7 +1438,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     [OverloadResolutionPriority(-1)]
     public EntityBuilder<TEntity> LoadWith<TChild>(
         Expression<Func<TEntity, TChild?>> reference,
-        Func<IDataContext, EntityBuilder<TChild>> childQuery,
+        Func<IDataSession, EntityBuilder<TChild>> childQuery,
         EagerLoadMode mode = EagerLoadMode.Default)
         where TChild : class
     {
@@ -1447,7 +1447,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         EnsureValidEagerLoadMode(mode);
         EnsureSupportsEagerLoading();
 
-        if (RequireContext is SourceDataContext source)
+        if (RequireContext is SourceDataSession source)
             return AddSourceExpansion(source, reference, collection: false, mode, childQuery);
 
         const string form = "LoadWith(reference, childQuery)";
@@ -1488,7 +1488,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     }
     private void EnsureSupportsEagerLoading()
     {
-        if (_dataProvider is IEagerLoadingCapability { SupportsEagerLoading: false })
+        if (_dataSession is IEagerLoadingCapability { SupportsEagerLoading: false })
         {
             throw new NotSupportedException(
                 "This provider does not support LoadWith eager loading (split-query, single-query or correlated).");
@@ -2152,7 +2152,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (options.Relationship is { } local)
             return ValidateLocalCollectionRelationship<TChild>(local, property);
 
-        var metadata = DataContextExtensions.ResolveMetadata<TEntity>(RequireContext, null);
+        var metadata = DataSessionExtensions.ResolveMetadata<TEntity>(RequireContext, null);
         foreach (var relationship in metadata.Relationships)
         {
             if (relationship.Navigation is null || !relationship.Navigation.Equals(property))
@@ -2265,7 +2265,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             return local;
         }
 
-        var metadata = DataContextExtensions.ResolveMetadata<TEntity>(RequireContext, null);
+        var metadata = DataSessionExtensions.ResolveMetadata<TEntity>(RequireContext, null);
         foreach (var relationship in metadata.Relationships)
         {
             if (relationship.Navigation is null || !relationship.Navigation.Equals(property))
@@ -2859,7 +2859,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
                 : specs[i].ItemTypes;
 
             // Re-publish the synthetic link mapping (and the junction it is derived from) before
-            // preparation so a DataContextCache.Clear() between declaration and execution cannot leave
+            // preparation so a DataSessionCache.Clear() between declaration and execution cannot leave
             // the derived junction link unregistered. SQL-only: the in-memory path reads the junction
             // entity and never touches the link type.
             if (isSql && specs[i] is IJoinIntoManyToManySpec manyToManySpec)
@@ -3093,7 +3093,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <param name="source">The stored SQL joins, in declaration order, or <c>null</c> when there are none.</param>
     /// <returns>The joins the in-memory engine executes, or <c>null</c> when there are none.</returns>
     // In-memory-only join-into builder: relational providers always take the SQL path, and the
-    // integration suite may not construct an InMemoryDataContext (unit-only by policy).
+    // integration suite may not construct an InMemoryDataSession (unit-only by policy).
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private JoinExpression[]? BuildInMemoryJoinIntos(IReadOnlyList<IJoinIntoSpec<TEntity>> specs, List<JoinExpression>? source)
     {
@@ -3961,7 +3961,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// Flattens the sequence produced by <paramref name="collectionSelector"/> for every row of this
     /// query (<c>source.SelectMany(...)</c>), yielding the selected elements.
     /// <para>
-    /// Supported by the <c>InMemoryDataContext</c> only; SQL providers throw <see cref="NotSupportedException"/>.
+    /// Supported by the <c>InMemoryDataSession</c> only; SQL providers throw <see cref="NotSupportedException"/>.
     /// </para>
     /// </summary>
     public EntityBuilder<TCollection> SelectMany<TCollection>(Expression<Func<TEntity, IEnumerable<TCollection>>> collectionSelector)
@@ -3984,7 +3984,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// Flattens the sequence produced by <paramref name="collectionSelector"/> for every row of this
     /// query and projects each pair with <paramref name="resultSelector"/>.
     /// <para>
-    /// Supported by the <c>InMemoryDataContext</c> only; SQL providers throw <see cref="NotSupportedException"/>.
+    /// Supported by the <c>InMemoryDataSession</c> only; SQL providers throw <see cref="NotSupportedException"/>.
     /// </para>
     /// </summary>
     public EntityBuilder<TResult> SelectMany<TCollection, TResult>(
@@ -4012,7 +4012,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// with the grouped inner rows (<c>source.GroupJoin(...)</c>). Rows without a match receive an
     /// empty group.
     /// <para>
-    /// Supported by the <c>InMemoryDataContext</c> only; SQL providers throw <see cref="NotSupportedException"/>.
+    /// Supported by the <c>InMemoryDataSession</c> only; SQL providers throw <see cref="NotSupportedException"/>.
     /// </para>
     /// </summary>
     public EntityBuilder<TResult> GroupJoin<TInner, TKey, TResult>(
@@ -4045,7 +4045,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
 
     private void EnsureInMemory(string method)
     {
-        if (RequireContext is not InMemoryDataContext)
+        if (RequireContext is not InMemoryDataSession)
             throw new NotSupportedException(
                 $"{method} is not supported by this provider; it is only available on the in-memory provider. " +
                 "SQL providers do not translate SelectMany/GroupJoin yet.");
@@ -4254,7 +4254,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         => OuterApply(RequireContext.From<TJoinEntity>(), options);
     // -----------------------------------------------------------------------------------------------
     // #159 direct Cte<T> overloads. The descriptor is converted with THIS builder's context
-    // (DataProvider.From(cte)) and routed through the existing EntityBuilder-source overload, so CTE
+    // (DataSession.From(cte)) and routed through the existing EntityBuilder-source overload, so CTE
     // declaration propagation, source resolution, filters, state and caching match ctx.From(cte).
     // -----------------------------------------------------------------------------------------------
 
@@ -4455,7 +4455,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <returns>A new <typeparamref name="TNext"/> carrying this builder's joins plus the new one.</returns>
     /// <exception cref="NotSupportedException">The in-memory provider cannot project named aliases.</exception>
     public TNext JoinAlias<TNext, TNextEntity, TJoinEntity>(
-        Func<IDataContext, TNext> create,
+        Func<IDataSession, TNext> create,
         EntityBuilder<TJoinEntity> _,
         Expression<Func<TEntity, TJoinEntity, bool>> joinCondition,
         JoinType joinType = JoinType.Inner,
@@ -4487,7 +4487,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <exception cref="ArgumentNullException"><paramref name="create"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The in-memory provider cannot project named aliases.</exception>
     public TNext JoinAlias<TNext, TNextEntity, TJoinEntity>(
-        Func<IDataContext, TNext> create,
+        Func<IDataSession, TNext> create,
         Expression<Func<TEntity, TJoinEntity, bool>> joinCondition,
         JoinType joinType = JoinType.Inner,
         Action<JoinOptions>? options = null)
@@ -4515,7 +4515,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <returns>A new <typeparamref name="TNext"/> carrying this builder's joins plus the new one.</returns>
     /// <exception cref="NotSupportedException">The in-memory provider cannot project named aliases.</exception>
     public TNext JoinAlias<TNext, TNextEntity, TJoinEntity>(
-        Func<IDataContext, TNext> create,
+        Func<IDataSession, TNext> create,
         EntityBuilder<TJoinEntity> _,
         JoinType joinType,
         Action<JoinOptions>? options = null)
@@ -4530,7 +4530,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <summary>
     /// Alias-join seam over a typed CTE for the conditional operators. The descriptor is converted with
     /// this builder's context and forwarded to
-    /// <see cref="JoinAlias{TNext, TNextEntity, TJoinEntity}(Func{IDataContext, TNext}, EntityBuilder{TJoinEntity}, Expression{Func{TEntity, TJoinEntity, bool}}, JoinType, Action{JoinOptions}?)"/>,
+    /// <see cref="JoinAlias{TNext, TNextEntity, TJoinEntity}(Func{IDataSession, TNext}, EntityBuilder{TJoinEntity}, Expression{Func{TEntity, TJoinEntity, bool}}, JoinType, Action{JoinOptions}?)"/>,
     /// so the CTE declaration set and the join source match the converted form.
     /// </summary>
     /// <typeparam name="TNext">The generated builder type that receives the join chain.</typeparam>
@@ -4545,7 +4545,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <exception cref="ArgumentNullException"><paramref name="create"/>, <paramref name="cte"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The in-memory provider cannot project named aliases.</exception>
     public TNext JoinAlias<TNext, TNextEntity, TJoinEntity>(
-        Func<IDataContext, TNext> create,
+        Func<IDataSession, TNext> create,
         Cte<TJoinEntity> cte,
         Expression<Func<TEntity, TJoinEntity, bool>> joinCondition,
         JoinType joinType = JoinType.Inner,
@@ -4571,7 +4571,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <exception cref="ArgumentNullException"><paramref name="create"/> or <paramref name="cte"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The in-memory provider cannot project named aliases.</exception>
     public TNext JoinAlias<TNext, TNextEntity, TJoinEntity>(
-        Func<IDataContext, TNext> create,
+        Func<IDataSession, TNext> create,
         Cte<TJoinEntity> cte,
         JoinType joinType,
         Action<JoinOptions>? options = null)
@@ -4598,7 +4598,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <param name="options">Optional per-join configuration.</param>
     /// <returns>A new <typeparamref name="TNext"/> carrying this builder's joins plus the applied source.</returns>
     public TNext JoinAlias<TNext, TNextEntity, TJoinEntity>(
-        Func<IDataContext, TNext> create,
+        Func<IDataSession, TNext> create,
         Expression<Func<TEntity, EntityBuilder<TJoinEntity>>> source,
         JoinType joinType,
         Action<JoinOptions>? options = null)
@@ -4619,7 +4619,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <param name="options">Optional per-join configuration.</param>
     /// <returns>A new <typeparamref name="TNext"/> carrying this builder's joins plus the applied query.</returns>
     public TNext JoinAlias<TNext, TNextEntity, TJoinEntity>(
-        Func<IDataContext, TNext> create,
+        Func<IDataSession, TNext> create,
         Expression<Func<TEntity, QueryCommand<TJoinEntity>>> source,
         JoinType joinType,
         Action<JoinOptions>? options = null)
@@ -4633,7 +4633,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// pre-join <c>Where</c> being moved onto the alias projection.
     /// </summary>
     private TNext JoinAliasEntity<TNext, TNextEntity, TJoinEntity>(
-        Func<IDataContext, TNext> create,
+        Func<IDataSession, TNext> create,
         EntityBuilder<TJoinEntity> _,
         LambdaExpression? joinCondition,
         JoinType joinType,
@@ -4643,7 +4643,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (_windows is not null)
             throw new InvalidOperationException("Named windows must be declared after joins; Window cannot be combined with a later Join.");
 
-        if (RequireContext is InMemoryDataContext)
+        if (RequireContext is InMemoryDataSession)
             throw new NotSupportedException(
                 "Named alias join projections are not supported by the in-memory provider; run the query against a SQL provider.");
 
@@ -4671,7 +4671,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// for the same lowering path as the positional form.
     /// </summary>
     private TNext JoinAliasApply<TNext, TNextEntity, TJoinEntity>(
-        Func<IDataContext, TNext> create,
+        Func<IDataSession, TNext> create,
         LambdaExpression source,
         JoinType joinType,
         Action<JoinOptions>? options)
@@ -4689,7 +4689,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (leftSlots >= MaxJoinedSources)
             throw new NotSupportedException(JoinedSourceCapMessage);
 
-        if (RequireContext is InMemoryDataContext)
+        if (RequireContext is InMemoryDataSession)
             throw new NotSupportedException(joinType == JoinType.Cross
                 ? "A correlated CROSS JOIN over a table-valued function is supported only by SQLite."
                 : "A correlated CROSS/OUTER APPLY source is not supported by the in-memory provider; run the query against a SQL provider.");
@@ -4741,7 +4741,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <see cref="CreateJoined{TJoinEntity}"/>.
     /// </summary>
     private TNext CreateAliasJoined<TNext, TNextEntity>(
-        Func<IDataContext, TNext> create,
+        Func<IDataSession, TNext> create,
         JoinExpression join,
         IReadOnlyList<CteDefinition>? rightCtes,
         QueryCommand? query)
@@ -4866,12 +4866,12 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <returns>A new <typeparamref name="TNext"/> carrying this builder's source state and no joins.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="create"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The in-memory provider cannot project named aliases, or the receiver is not the root source.</exception>
-    public TNext AliasRoot<TNext, TNextEntity>(Func<IDataContext, TNext> create)
+    public TNext AliasRoot<TNext, TNextEntity>(Func<IDataSession, TNext> create)
         where TNext : EntityBuilder<TNextEntity>
     {
         ArgumentNullException.ThrowIfNull(create);
 
-        if (RequireContext is InMemoryDataContext)
+        if (RequireContext is InMemoryDataSession)
             throw new NotSupportedException(
                 "Named alias projections are not supported by the in-memory provider; run the query against a SQL provider.");
 
@@ -5212,7 +5212,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
                 ? JoinedSourceCapMessage
                 : JoinProjectionApplyMessage);
 
-        if (RequireContext is InMemoryDataContext)
+        if (RequireContext is InMemoryDataSession)
             throw new NotSupportedException(joinType == JoinType.Cross
                 ? "A correlated CROSS JOIN over a table-valued function is supported only by SQLite."
                 : "A correlated CROSS/OUTER APPLY source is not supported by the in-memory provider; run the query against a SQL provider.");
@@ -5283,7 +5283,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         LambdaExpression source,
         JoinType joinType,
         Action<JoinOptions>? options,
-        Func<IDataContext, JoinExpression, TNext> create)
+        Func<IDataSession, JoinExpression, TNext> create)
         where TNext : EntityBuilder<TNextEntity>
     {
         ArgumentNullException.ThrowIfNull(create);
@@ -5294,7 +5294,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (typeof(TEntity).TryGetProjectionDimension(out var leftDimension) && leftDimension >= MaxJoinedSources)
             throw new NotSupportedException(JoinedSourceCapMessage);
 
-        if (RequireContext is InMemoryDataContext)
+        if (RequireContext is InMemoryDataSession)
             throw new NotSupportedException(joinType == JoinType.Cross
                 ? "A correlated CROSS JOIN over a table-valued function is supported only by SQLite."
                 : "A correlated CROSS/OUTER APPLY source is not supported by the in-memory provider; run the query against a SQL provider.");
@@ -5451,7 +5451,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (_query is null)
             return _condition is not null ? ToCommand() : null;
 
-        if (RequireContext is InMemoryDataContext)
+        if (RequireContext is InMemoryDataSession)
             throw new NotSupportedException(
                 "A derived query as the primary FROM source cannot be joined by the in-memory provider.");
 
@@ -5608,7 +5608,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// provider's delimiter (<c>"id"</c> on PostgreSQL/SQLite, <c>[id]</c> on SQL Server,
     /// `` `id` `` on MySQL/MariaDB/ClickHouse); when <c>false</c>, names are emitted verbatim.
     /// Without a call the command inherits the context default set with
-    /// <c>DataContextBuilder.UseQuotedIdentifiers</c>.
+    /// <c>DataSessionBuilder.UseQuotedIdentifiers</c>.
     /// </summary>
     public EntityBuilder<TEntity> WithQuotedIdentifiers(bool value = true)
     {
@@ -5620,7 +5620,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     }
     /// <summary>
     /// Overrides the naming convention applied to auto-derived table/column names for the commands
-    /// this builder creates (see <c>DataContextBuilder.UseNamingConvention</c> for the context default).
+    /// this builder creates (see <c>DataSessionBuilder.UseNamingConvention</c> for the context default).
     /// </summary>
     public EntityBuilder<TEntity> WithNamingConvention(INamingConvention? convention)
     {
@@ -5632,7 +5632,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     }
     /// <summary>
     /// Overrides the letter case in which the SQL keywords of the commands this builder creates are
-    /// emitted (see <c>DataContextBuilder.UseKeywordCase</c> for the context default).
+    /// emitted (see <c>DataSessionBuilder.UseKeywordCase</c> for the context default).
     /// <see cref="KeywordCase.Upper"/> renders <c>SELECT ... FROM ...</c>; identifiers, string literals,
     /// function names, type names and raw SQL are never affected.
     /// </summary>
@@ -5673,7 +5673,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     }
     /// <summary>
     /// Overrides the command timeout in seconds for the commands this builder creates: it takes
-    /// precedence over the context default set with <c>DataContextBuilder.UseCommandTimeout</c>. A value
+    /// precedence over the context default set with <c>DataSessionBuilder.UseCommandTimeout</c>. A value
     /// of zero or less means the provider default. The override is part of the plan-cache key, so two
     /// otherwise identical queries with different timeouts do not share a cached command.
     /// </summary>
@@ -5786,7 +5786,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// </summary>
     private void EnsureSqlSourceOverride()
     {
-        if (RequireContext is InMemoryDataContext)
+        if (RequireContext is InMemoryDataSession)
             throw new NotSupportedException("Per-query source overrides are not supported by the in-memory provider; run the query against a SQL provider.");
     }
 
@@ -5797,7 +5797,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// </summary>
     internal FromExpression? ResolveSource()
     {
-        if (_dataProvider is null)
+        if (_dataSession is null)
             _ = RequireContext; // an unbound source chain has no entity metadata to fall back to
 
         if (!HasSourceOverride)
@@ -5838,11 +5838,11 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             return new FromExpression(_table) { IsExplicitTableSource = true };
 
         var t = _sourceEntityType ?? typeof(TEntity);
-        if (DataContextCache.Metadata.TryGetValue(t, out var entity) && !string.IsNullOrEmpty(entity.TableName))
+        if (DataSessionCache.Metadata.TryGetValue(t, out var entity) && !string.IsNullOrEmpty(entity.TableName))
             return new FromExpression(entity.TableName, schema: null, entity.IsTableNameAuto, t.IsInterface);
 
         throw new BuildSqlCommandException(
-            $"Table name is not registered for type {t}. Materialize the entity first (for example with {nameof(DataContextExtensions.From)}<{t.Name}>()) so its metadata is registered.");
+            $"Table name is not registered for type {t}. Materialize the entity first (for example with {nameof(DataSessionExtensions.From)}<{t.Name}>()) so its metadata is registered.");
     }
     /// <summary>
     /// Adds <paramref name="condition"/> to the HAVING clause, which filters grouped rows. A repeated
@@ -6512,15 +6512,15 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
 
 /// <summary>
 /// Fluent query builder over a table addressed by name (<c>TableAlias</c> mode); created by
-/// <c>IDataContext.From("table")</c>.
+/// <c>IDataSession.From("table")</c>.
 /// </summary>
 public class EntityBuilder : ICloneable
 {
-    private readonly IDataContext _dataProvider;
+    private readonly IDataSession _dataSession;
     private readonly string? _table;
     internal ILogger? Logger { get; set; }
     /// <summary>The data context this named-table builder resolves sources and creates commands from.</summary>
-    internal IDataContext DataProvider => _dataProvider;
+    internal IDataSession DataSession => _dataSession;
     private Expression<Func<TableAlias, bool>>? _condition;
     private List<Sorting>? _sorting;
     /// <summary>The join clauses collected so far, or <c>null</c> when the query has no joins.</summary>
@@ -6561,14 +6561,14 @@ public class EntityBuilder : ICloneable
     /// </summary>
     internal INamingConvention? NamingConvention { get; set; }
     /// <summary>Initializes a builder in the named-table (<c>TableAlias</c>) mode.</summary>
-    /// <param name="dataProvider">The data context that creates the query command.</param>
-    public EntityBuilder(IDataContext dataProvider) : this(dataProvider, null) { }
+    /// <param name="dataSession">The data context that creates the query command.</param>
+    public EntityBuilder(IDataSession dataSession) : this(dataSession, null) { }
     /// <summary>Initializes a builder over the table named <paramref name="table"/>.</summary>
-    /// <param name="dataProvider">The data context that creates the query command.</param>
+    /// <param name="dataSession">The data context that creates the query command.</param>
     /// <param name="table">The physical table name to select from, or <c>null</c> when it is supplied later.</param>
-    public EntityBuilder(IDataContext dataProvider, string? table)
+    public EntityBuilder(IDataSession dataSession, string? table)
     {
-        _dataProvider = dataProvider;
+        _dataSession = dataSession;
         _table = table;
     }
     /// <summary>
@@ -6582,7 +6582,7 @@ public class EntityBuilder : ICloneable
     {
         //if (string.IsNullOrEmpty(_table)) throw new InvalidOperationException("Table must be specified");
         // Stack-only transfer record, exactly like SelectCore: no QueryDefinition is materialised (#319).
-        var cmd = new QueryCommand<TResult>(_dataProvider, new QueryShape
+        var cmd = new QueryCommand<TResult>(_dataSession, new QueryShape
         {
             Exp = exp,
             Condition = _condition,
@@ -6641,7 +6641,7 @@ public class EntityBuilder : ICloneable
     /// <returns>A new builder with the same state.</returns>
     protected virtual object CloneImp()
     {
-        var r = new EntityBuilder(_dataProvider, _table) { Logger = Logger };
+        var r = new EntityBuilder(_dataSession, _table) { Logger = Logger };
 
         CopyTo(r);
 
@@ -6713,7 +6713,7 @@ public class EntityBuilder : ICloneable
     /// <summary>
     /// Overrides the command timeout in seconds for the commands this builder creates
     /// (see <see cref="EntityBuilder{TEntity}.WithCommandTimeout"/>): it takes precedence over the
-    /// context default set with <c>DataContextBuilder.UseCommandTimeout</c>, and a value of zero or less
+    /// context default set with <c>DataSessionBuilder.UseCommandTimeout</c>, and a value of zero or less
     /// means the provider default. The override is part of the plan-cache key.
     /// </summary>
     /// <param name="seconds">The command timeout in seconds; zero or less uses the provider default.</param>
@@ -6818,46 +6818,46 @@ public class EntityBuilder : ICloneable
     /// <remarks>A <see langword="null"/>, empty, or whitespace-only <paramref name="table"/> is rejected at the call site with <see cref="ArgumentNullException"/> / <see cref="ArgumentException"/> (<c>ParamName == "table"</c>), matching the explicit <c>ctx.From(table)</c> form.</remarks>
     public JoinedEntityBuilder<TableAlias, TableAlias> Join(string table, Expression<Func<TableAlias, TableAlias, bool>> joinCondition, Action<JoinOptions>? options = null)
     {
-        return Join(_dataProvider.From(table), joinCondition, options);
+        return Join(_dataSession.From(table), joinCondition, options);
     }
     /// <summary>Adds a <c>LEFT JOIN</c> over the table named <paramref name="table"/> on this named-table source.</summary>
     /// <remarks>A <see langword="null"/> <paramref name="joinCondition"/> is accepted and renders no <c>ON</c> clause, matching the explicit form over <c>ctx.From(table)</c>.</remarks>
     /// <remarks>A <see langword="null"/>, empty, or whitespace-only <paramref name="table"/> is rejected at the call site with <see cref="ArgumentNullException"/> / <see cref="ArgumentException"/> (<c>ParamName == "table"</c>), matching the explicit <c>ctx.From(table)</c> form.</remarks>
     public JoinedEntityBuilder<TableAlias, TableAlias> LeftJoin(string table, Expression<Func<TableAlias, TableAlias, bool>> joinCondition, Action<JoinOptions>? options = null)
     {
-        return LeftJoin(_dataProvider.From(table), joinCondition, options);
+        return LeftJoin(_dataSession.From(table), joinCondition, options);
     }
     /// <summary>Adds a <c>RIGHT JOIN</c> over the table named <paramref name="table"/> on this named-table source.</summary>
     /// <remarks>A <see langword="null"/> <paramref name="joinCondition"/> is accepted and renders no <c>ON</c> clause, matching the explicit form over <c>ctx.From(table)</c>.</remarks>
     /// <remarks>A <see langword="null"/>, empty, or whitespace-only <paramref name="table"/> is rejected at the call site with <see cref="ArgumentNullException"/> / <see cref="ArgumentException"/> (<c>ParamName == "table"</c>), matching the explicit <c>ctx.From(table)</c> form.</remarks>
     public JoinedEntityBuilder<TableAlias, TableAlias> RightJoin(string table, Expression<Func<TableAlias, TableAlias, bool>> joinCondition, Action<JoinOptions>? options = null)
     {
-        return RightJoin(_dataProvider.From(table), joinCondition, options);
+        return RightJoin(_dataSession.From(table), joinCondition, options);
     }
     /// <summary>Adds a <c>FULL JOIN</c> over the table named <paramref name="table"/> on this named-table source.</summary>
     /// <remarks>A <see langword="null"/> <paramref name="joinCondition"/> is accepted and renders no <c>ON</c> clause, matching the explicit form over <c>ctx.From(table)</c>.</remarks>
     /// <remarks>A <see langword="null"/>, empty, or whitespace-only <paramref name="table"/> is rejected at the call site with <see cref="ArgumentNullException"/> / <see cref="ArgumentException"/> (<c>ParamName == "table"</c>), matching the explicit <c>ctx.From(table)</c> form.</remarks>
     public JoinedEntityBuilder<TableAlias, TableAlias> FullJoin(string table, Expression<Func<TableAlias, TableAlias, bool>> joinCondition, Action<JoinOptions>? options = null)
     {
-        return FullJoin(_dataProvider.From(table), joinCondition, options);
+        return FullJoin(_dataSession.From(table), joinCondition, options);
     }
     /// <summary>Adds a <c>CROSS JOIN</c> over the table named <paramref name="table"/> on this named-table source.</summary>
     /// <remarks>A <see langword="null"/>, empty, or whitespace-only <paramref name="table"/> is rejected at the call site with <see cref="ArgumentNullException"/> / <see cref="ArgumentException"/> (<c>ParamName == "table"</c>), matching the explicit <c>ctx.From(table)</c> form.</remarks>
     public JoinedEntityBuilder<TableAlias, TableAlias> CrossJoin(string table, Action<JoinOptions>? options = null)
-        => JoinCore(_dataProvider.From(table), JoinType.Cross, null, options);
+        => JoinCore(_dataSession.From(table), JoinType.Cross, null, options);
     /// <summary>Adds a <c>CROSS APPLY</c> over the table named <paramref name="table"/> on this named-table source.</summary>
     /// <remarks>A <see langword="null"/>, empty, or whitespace-only <paramref name="table"/> is rejected at the call site with <see cref="ArgumentNullException"/> / <see cref="ArgumentException"/> (<c>ParamName == "table"</c>), matching the explicit <c>ctx.From(table)</c> form.</remarks>
     public JoinedEntityBuilder<TableAlias, TableAlias> CrossApply(string table, Action<JoinOptions>? options = null)
-        => JoinCore(_dataProvider.From(table), JoinType.CrossApply, null, options);
+        => JoinCore(_dataSession.From(table), JoinType.CrossApply, null, options);
     /// <summary>Adds an <c>OUTER APPLY</c> over the table named <paramref name="table"/> on this named-table source.</summary>
     /// <remarks>A <see langword="null"/>, empty, or whitespace-only <paramref name="table"/> is rejected at the call site with <see cref="ArgumentNullException"/> / <see cref="ArgumentException"/> (<c>ParamName == "table"</c>), matching the explicit <c>ctx.From(table)</c> form.</remarks>
     public JoinedEntityBuilder<TableAlias, TableAlias> OuterApply(string table, Action<JoinOptions>? options = null)
-        => JoinCore(_dataProvider.From(table), JoinType.OuterApply, null, options);
+        => JoinCore(_dataSession.From(table), JoinType.OuterApply, null, options);
     internal JoinedEntityBuilder<TableAlias, TableAlias> JoinCore(EntityBuilder from, JoinType joinType, LambdaExpression? joinCondition, Action<JoinOptions>? options = null)
     {
         var opts = new JoinOptions();
         options?.Invoke(opts);
-        var cb = new JoinedEntityBuilder<TableAlias, TableAlias>(_dataProvider, new JoinExpression(joinCondition, joinType)
+        var cb = new JoinedEntityBuilder<TableAlias, TableAlias>(_dataSession, new JoinExpression(joinCondition, joinType)
         {
             From = JoinSourceLock.Apply(new FromExpression(from._table!) { IsExplicitTableSource = true }, opts),
             EntityType = joinCondition is null ? typeof(TableAlias) : null,
@@ -6956,7 +6956,7 @@ public class EntityBuilder : ICloneable
     {
         ArgumentNullException.ThrowIfNull(cte);
         ArgumentNullException.ThrowIfNull(joinCondition);
-        return Join(_dataProvider.From(cte), joinCondition, options);
+        return Join(_dataSession.From(cte), joinCondition, options);
     }
 
     /// <summary>Adds a left outer join over the typed CTE <paramref name="cte"/>.</summary>
@@ -6978,7 +6978,7 @@ public class EntityBuilder : ICloneable
     {
         ArgumentNullException.ThrowIfNull(cte);
         ArgumentNullException.ThrowIfNull(joinCondition);
-        return LeftJoin(_dataProvider.From(cte), joinCondition, options);
+        return LeftJoin(_dataSession.From(cte), joinCondition, options);
     }
 
     /// <summary>Adds a right outer join over the typed CTE <paramref name="cte"/>.</summary>
@@ -7000,7 +7000,7 @@ public class EntityBuilder : ICloneable
     {
         ArgumentNullException.ThrowIfNull(cte);
         ArgumentNullException.ThrowIfNull(joinCondition);
-        return RightJoin(_dataProvider.From(cte), joinCondition, options);
+        return RightJoin(_dataSession.From(cte), joinCondition, options);
     }
 
     /// <summary>Adds a full outer join over the typed CTE <paramref name="cte"/>.</summary>
@@ -7022,7 +7022,7 @@ public class EntityBuilder : ICloneable
     {
         ArgumentNullException.ThrowIfNull(cte);
         ArgumentNullException.ThrowIfNull(joinCondition);
-        return FullJoin(_dataProvider.From(cte), joinCondition, options);
+        return FullJoin(_dataSession.From(cte), joinCondition, options);
     }
 
     /// <summary>Adds a cross join over the typed CTE <paramref name="cte"/>.</summary>
@@ -7041,7 +7041,7 @@ public class EntityBuilder : ICloneable
     public JoinedEntityBuilder<TableAlias, TJoinEntity> CrossJoin<TJoinEntity>(Cte<TJoinEntity> cte, Action<JoinOptions>? options)
     {
         ArgumentNullException.ThrowIfNull(cte);
-        return JoinCore(_dataProvider.From(cte), JoinType.Cross, null, options);
+        return JoinCore(_dataSession.From(cte), JoinType.Cross, null, options);
     }
 
     /// <summary>Applies the typed CTE <paramref name="cte"/> with <c>CROSS APPLY</c>.</summary>
@@ -7060,7 +7060,7 @@ public class EntityBuilder : ICloneable
     public JoinedEntityBuilder<TableAlias, TJoinEntity> CrossApply<TJoinEntity>(Cte<TJoinEntity> cte, Action<JoinOptions>? options)
     {
         ArgumentNullException.ThrowIfNull(cte);
-        return JoinCore(_dataProvider.From(cte), JoinType.CrossApply, null, options);
+        return JoinCore(_dataSession.From(cte), JoinType.CrossApply, null, options);
     }
 
     /// <summary>Applies the typed CTE <paramref name="cte"/> with <c>OUTER APPLY</c>.</summary>
@@ -7079,34 +7079,34 @@ public class EntityBuilder : ICloneable
     public JoinedEntityBuilder<TableAlias, TJoinEntity> OuterApply<TJoinEntity>(Cte<TJoinEntity> cte, Action<JoinOptions>? options)
     {
         ArgumentNullException.ThrowIfNull(cte);
-        return JoinCore(_dataProvider.From(cte), JoinType.OuterApply, null, options);
+        return JoinCore(_dataSession.From(cte), JoinType.OuterApply, null, options);
     }
     /// <summary>Adds a <c>CROSS JOIN</c> over <typeparamref name="TJoinEntity"/> without an explicit source; <typeparamref name="TJoinEntity"/> is resolved through this builder's context (<c>From&lt;TJoinEntity&gt;()</c>) and forwarded to the source-explicit overload.</summary>
     /// <typeparam name="TJoinEntity">The entity type of the joined table.</typeparam>
     /// <param name="options">Optional per-join configuration; forwarded unchanged to the source-explicit overload.</param>
     /// <returns>A builder over the projection extended with <typeparamref name="TJoinEntity"/>.</returns>
     public JoinedEntityBuilder<TableAlias, TJoinEntity> CrossJoin<TJoinEntity>(Action<JoinOptions>? options = null)
-        => JoinCore(_dataProvider.From<TJoinEntity>(), JoinType.Cross, null, options);
+        => JoinCore(_dataSession.From<TJoinEntity>(), JoinType.Cross, null, options);
     /// <summary>Adds a <c>CROSS APPLY</c> over <typeparamref name="TJoinEntity"/> without an explicit source; <typeparamref name="TJoinEntity"/> is resolved through this builder's context (<c>From&lt;TJoinEntity&gt;()</c>) and forwarded to the source-explicit overload.</summary>
     /// <typeparam name="TJoinEntity">The entity type of the joined table.</typeparam>
     /// <param name="options">Optional per-join configuration; forwarded unchanged to the source-explicit overload.</param>
     /// <returns>A builder over the projection extended with <typeparamref name="TJoinEntity"/>.</returns>
     public JoinedEntityBuilder<TableAlias, TJoinEntity> CrossApply<TJoinEntity>(Action<JoinOptions>? options = null)
-        => JoinCore(_dataProvider.From<TJoinEntity>(), JoinType.CrossApply, null, options);
+        => JoinCore(_dataSession.From<TJoinEntity>(), JoinType.CrossApply, null, options);
     /// <summary>Adds an <c>OUTER APPLY</c> over <typeparamref name="TJoinEntity"/> without an explicit source; <typeparamref name="TJoinEntity"/> is resolved through this builder's context (<c>From&lt;TJoinEntity&gt;()</c>) and forwarded to the source-explicit overload.</summary>
     /// <typeparam name="TJoinEntity">The entity type of the joined table.</typeparam>
     /// <param name="options">Optional per-join configuration; forwarded unchanged to the source-explicit overload.</param>
     /// <returns>A builder over the projection extended with <typeparamref name="TJoinEntity"/>.</returns>
     public JoinedEntityBuilder<TableAlias, TJoinEntity> OuterApply<TJoinEntity>(Action<JoinOptions>? options = null)
-        => JoinCore(_dataProvider.From<TJoinEntity>(), JoinType.OuterApply, null, options);
+        => JoinCore(_dataSession.From<TJoinEntity>(), JoinType.OuterApply, null, options);
 
     internal JoinedEntityBuilder<TableAlias, TJoinEntity> JoinCore<TJoinEntity>(EntityBuilder<TJoinEntity> _, JoinType joinType, LambdaExpression? joinCondition, Action<JoinOptions>? options = null)
     {
         var opts = new JoinOptions();
         options?.Invoke(opts);
-        var cb = new JoinedEntityBuilder<TableAlias, TJoinEntity>(_dataProvider, new JoinExpression(joinCondition, joinType)
+        var cb = new JoinedEntityBuilder<TableAlias, TJoinEntity>(_dataSession, new JoinExpression(joinCondition, joinType)
         {
-            From = JoinSourceLock.Apply(JoinSourceResolver.Resolve(_dataProvider, _), opts),
+            From = JoinSourceLock.Apply(JoinSourceResolver.Resolve(_dataSession, _), opts),
             EntityType = joinCondition is null ? typeof(TJoinEntity) : null,
             Strictness = opts.Strictness ?? JoinStrictness.Default,
             IsGlobal = opts.IsGlobal,

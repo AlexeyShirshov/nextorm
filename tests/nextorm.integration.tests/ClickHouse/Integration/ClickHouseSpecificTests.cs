@@ -27,7 +27,7 @@ public sealed class ClickHouseSpecificTests : ProviderTestSuite
     [Trait("PDCA", "T219")]
     public void SessionIdentity_ClickHouseFunctions_ShouldExecuteAndMaterialize()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var projected = _sut.SimpleEntity.Where(x => x.Id == 1)
             .Select(_ => new

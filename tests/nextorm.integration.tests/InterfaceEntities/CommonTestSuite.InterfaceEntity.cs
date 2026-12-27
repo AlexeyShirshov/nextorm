@@ -10,7 +10,7 @@ public abstract partial class CommonTestSuite
     {
         var expected = _sut.SimpleEntityAsClass.OrderBy(row => row.Id).ToList().Select(row => row.Id).ToArray();
         expected.Should().NotBeEmpty();
-        var context = _sut.DataProvider;
+        var context = _sut.DataSession;
 
         var direct = context.From<ID34Simple>().OrderBy(row => row.Id).ToList();
         var identity = context.From<ID34Simple>().OrderBy(row => row.Id).Select(row => row).ToList();

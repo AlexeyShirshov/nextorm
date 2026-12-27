@@ -15,17 +15,17 @@ public class T300ScalarDerivedSourceTests
 {
     private static readonly bool SupportsIntersectExceptAll = true;
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
-    private static QueryCommand<int> Left(IDataContext ctx)
+    private static QueryCommand<int> Left(IDataSession ctx)
         => ctx.From<ISimpleEntity>().Where(x => x.Id <= 2).Select(x => x.Id);
 
-    private static QueryCommand<int> Right(IDataContext ctx)
+    private static QueryCommand<int> Right(IDataSession ctx)
         => ctx.From<ISimpleEntity>().Where(x => x.Id >= 2 && x.Id <= 3).Select(x => x.Id);
 
-    private static void ClearScalarCache() => DataContextCache.SelectListCache.Remove(typeof(int));
+    private static void ClearScalarCache() => DataSessionCache.SelectListCache.Remove(typeof(int));
 
     /// <summary>
     /// AC1/AC2 unit arm: a cold scalar derived preparation first (it populated the type cache on the
@@ -45,7 +45,7 @@ public class T300ScalarDerivedSourceTests
         var unionSql = SqlOf(ctx, ctx.From(Left(ctx).UnionAll(Right(ctx))).ToCommand());
         unionSql.Should().Contain("union all", "the bare set-operation read prepares its own SQL");
 
-        DataContextCache.SelectListCache.ContainsKey(typeof(int))
+        DataSessionCache.SelectListCache.ContainsKey(typeof(int))
             .Should().BeFalse("the single-column derived branch must not write the type-keyed cache");
     }
 
@@ -57,7 +57,7 @@ public class T300ScalarDerivedSourceTests
     public void PreSeededObjectListIsIgnoredAndPreserved()
     {
         var poison = new[] { new SelectExpression(typeof(int)) { Index = 0, PropertyName = "Id" } };
-        DataContextCache.SelectListCache[typeof(int)] = poison;
+        DataSessionCache.SelectListCache[typeof(int)] = poison;
 
         try
         {
@@ -65,7 +65,7 @@ public class T300ScalarDerivedSourceTests
             var sql = SqlOf(ctx, ctx.From(Left(ctx).UnionAll(Right(ctx))).ToCommand());
 
             sql.Should().Contain("union all");
-            DataContextCache.SelectListCache[typeof(int)].Should().BeSameAs(poison);
+            DataSessionCache.SelectListCache[typeof(int)].Should().BeSameAs(poison);
         }
         finally
         {
@@ -129,7 +129,7 @@ public class T300ScalarDerivedSourceTests
         var nullableRight = ctx.From<IComplexEntity>().Where(c => c.Id >= 2 && c.Id <= 3).Select(c => (int?)c.Id);
         SqlOf(ctx, ctx.From(nullableLeft.UnionAll(nullableRight)).ToCommand())
             .Should().Contain("union all", "a nullable scalar derived source prepares as a scalar");
-        DataContextCache.SelectListCache.ContainsKey(typeof(int?))
+        DataSessionCache.SelectListCache.ContainsKey(typeof(int?))
             .Should().BeFalse("the nullable scalar branch must not write the type-keyed cache");
 
         ClearScalarCache();
@@ -137,7 +137,7 @@ public class T300ScalarDerivedSourceTests
         var stringRight = ctx.From<IComplexEntity>().Where(c => c.Id >= 2 && c.Id <= 3).Select(c => c.String);
         SqlOf(ctx, ctx.From(stringLeft.UnionAll(stringRight)).ToCommand())
             .Should().Contain("union all", "a reference scalar derived source prepares as a scalar");
-        DataContextCache.SelectListCache.ContainsKey(typeof(string))
+        DataSessionCache.SelectListCache.ContainsKey(typeof(string))
             .Should().BeFalse("the reference scalar branch must not write the type-keyed cache");
     }
 

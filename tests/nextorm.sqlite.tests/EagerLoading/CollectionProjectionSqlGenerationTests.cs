@@ -93,13 +93,13 @@ public class CollectionProjectionSqlGenerationTests
         public int TagId { get; set; }
     }
 
-    private static IDataContext Context(EagerLoadMode mode)
-        => new SqliteDataContext(
+    private static IDataSession Context(EagerLoadMode mode)
+        => new SqliteDataSession(
             PlaceholderConnectionString,
-            new DataContextBuilder().UseEagerLoadMode(mode));
+            new DataSessionBuilder().UseEagerLoadMode(mode));
 
     /// <summary>Registers the one-to-many and both many-to-many relationships the slot graph declares.</summary>
-    private static void Register(IDataContext context)
+    private static void Register(IDataSession context)
     {
         _ = context.From<Parent>(cfg => cfg
             .HasMany(p => p.Children, c => c.ParentId)
@@ -133,7 +133,7 @@ public class CollectionProjectionSqlGenerationTests
         return Regex.Replace(s, @"\s+", " ").Trim().ToLowerInvariant();
     }
 
-    private static string PreparedSql(IDataContext context, QueryCommand command)
+    private static string PreparedSql(IDataSession context, QueryCommand command)
         => Canon(((dynamic)context).GetPreparedQueryCommand((dynamic)command, false, false, CancellationToken.None).DbCommand.CommandText);
 
     /// <summary>
@@ -144,13 +144,13 @@ public class CollectionProjectionSqlGenerationTests
     private static int PlannedStatements(dynamic builder)
         => builder.SingleQuery ? 1 : 1 + builder.LoadSpecs.Count;
 
-    private static (string Sql, int Statements) SplitSql(IDataContext context, object builder)
+    private static (string Sql, int Statements) SplitSql(IDataSession context, object builder)
     {
         dynamic entityBuilder = builder;
         return (PreparedSql(context, entityBuilder.ToParentCommand(true)), PlannedStatements(entityBuilder));
     }
 
-    private static (string Sql, int Statements) SingleSql(IDataContext context, object builder)
+    private static (string Sql, int Statements) SingleSql(IDataSession context, object builder)
     {
         dynamic entityBuilder = builder;
         var pair = entityBuilder.BuildSingleQueryJoins();

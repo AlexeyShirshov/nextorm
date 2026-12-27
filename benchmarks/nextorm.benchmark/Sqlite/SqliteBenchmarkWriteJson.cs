@@ -12,7 +12,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using NextORM.Core;
 using NextORM.Sqlite;
-using IDataContext = NextORM.Core.IDataContext;
+using IDataSession = NextORM.Core.IDataSession;
 using L2dbColumn = LinqToDB.Mapping.ColumnAttribute;
 using L2dbPrimaryKey = LinqToDB.Mapping.PrimaryKeyAttribute;
 using L2dbTable = LinqToDB.Mapping.TableAttribute;
@@ -50,7 +50,7 @@ public class SqliteBenchmarkWriteJson
     private readonly MemoryStream _sink = new();
     private readonly BenchmarkSerializationSink _competitorSink = new();
 
-    private IDataContext _db = null!;
+    private IDataSession _db = null!;
     private EntityBuilder<JsonBenchEntity> _entities = null!;
     private string _path = null!;
     private SqliteConnection _dapperConn = null!;
@@ -76,9 +76,9 @@ public class SqliteBenchmarkWriteJson
             create.ExecuteNonQuery();
         }
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(_path);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         Seed(RowCount);

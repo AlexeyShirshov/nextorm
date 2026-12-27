@@ -11,7 +11,7 @@ namespace NextORM.AotScenarios;
 /// </summary>
 /// <param name="Id">Stable scenario identifier; it is the key both arms are joined on.</param>
 /// <param name="Run">Executes the shape against a context bound to the seeded database.</param>
-public sealed record AotScenario(string Id, Func<IDataContext, object?> Run);
+public sealed record AotScenario(string Id, Func<IDataSession, object?> Run);
 
 [SqlTable("simple_entity")]
 public sealed class AotSimpleEntity

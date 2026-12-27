@@ -17,15 +17,15 @@ public sealed class ClickHouseQueryFilterTests : ProviderTestSuite
 
     private static int NextQueryFilterBase() => Interlocked.Add(ref _queryFilterIdSeed, -10);
 
-    private IDataContext QueryFilterContext(int tenant)
+    private IDataSession QueryFilterContext(int tenant)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ctx.Properties[QueryFilterFixtures.TenantKey] = tenant;
         return ctx;
     }
 
     private void SeedQueryFilterRows(params QueryFilterEntity[] rows)
-        => _sut.DataProvider.CreateInsertBuilder<QueryFilterEntity>().IgnoreFilters().Values(rows).Insert();
+        => _sut.DataSession.CreateInsertBuilder<QueryFilterEntity>().IgnoreFilters().Values(rows).Insert();
 
     private static QueryFilterEntity Active(int id, string name)
         => new() { Id = id, TenantId = 1, IsDeleted = false, Name = name };
@@ -86,7 +86,7 @@ public sealed class ClickHouseQueryFilterTests : ProviderTestSuite
     {
         var ctx = QueryFilterContext(1);
         var b = NextQueryFilterBase();
-        _sut.DataProvider.CreateInsertBuilder<QueryFilterFuncEntity>().IgnoreFilters().Values(
+        _sut.DataSession.CreateInsertBuilder<QueryFilterFuncEntity>().IgnoreFilters().Values(
         [
             new QueryFilterFuncEntity { Id = b, TenantId = 1, IsDeleted = false, Name = "func-active" },
             new QueryFilterFuncEntity { Id = b - 1, TenantId = 1, IsDeleted = true, Name = "func-deleted" },

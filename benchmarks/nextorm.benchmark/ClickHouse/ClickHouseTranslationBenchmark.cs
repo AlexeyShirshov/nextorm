@@ -59,14 +59,14 @@ public class ClickHouseTranslationBenchmark
     private const string PlaceholderConnectionString =
         "Host=localhost;Port=8123;Username=default;Password=nextorm;Database=nextorm";
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
     private readonly Func<string> _cachedArm;
 
     private int _sink;
 
     public ClickHouseTranslationBenchmark()
     {
-        _ctx = new ClickHouseDataSession(PlaceholderConnectionString, new DataContextBuilder());
+        _ctx = new ClickHouseDataSession(PlaceholderConnectionString, new DataSessionBuilder());
 
         // The same query shape is prepared twice: the first preparation stores the plan, so the arm
         // measures the cache-hit path (parameter-only pass) rather than a fresh translation.

@@ -30,9 +30,9 @@ internal static class Issue319PreparationProbe
     {
         Directory.CreateDirectory(outDir);
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        var context = (IDataContext)builder.CreateDataSession();
+        var context = (IDataSession)builder.CreateDataSession();
         var ctx = new TestDataRepository(context);
         ((IConnectionManager)context).EnsureConnectionOpen();
 
@@ -81,7 +81,7 @@ internal static class Issue319PreparationProbe
         });
         yield return Measure(arm, "S5_full_hit", build, static cmd =>
         {
-            _ = cmd.DataContext!.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
+            _ = cmd.DataSession!.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
         });
     }
 
@@ -105,13 +105,13 @@ internal static class Issue319PreparationProbe
     private static void FingerprintAndLookup<T>(QueryCommand<T> command)
     {
         if (QueryCommand.CaptureRawShape(command) is { } shape)
-            _sink += QueryPlanStore.TryGetRaw(command.DataContext!.GetType(), shape, command, out _) ? 1 : 0;
+            _sink += QueryPlanStore.TryGetRaw(command.DataSession!.GetType(), shape, command, out _) ? 1 : 0;
     }
 
     private static bool TryApply<T>(QueryCommand<T> command)
     {
         if (QueryCommand.CaptureRawShape(command) is not { } shape) return false;
-        if (!QueryPlanStore.TryGetRaw(command.DataContext!.GetType(), shape, command, out var plan) || plan is null) return false;
+        if (!QueryPlanStore.TryGetRaw(command.DataSession!.GetType(), shape, command, out var plan) || plan is null) return false;
 
         _ = command.CaptureRawGraph();
         plan.ApplyTo(command);
@@ -121,13 +121,13 @@ internal static class Issue319PreparationProbe
     private static QueryCommand<CteJoinRow> BuildCte(TestDataRepository ctx)
     {
         var recent = ctx.ComplexEntity.Where(c => c.Id > 1).Select(c => new { c.Id, c.RequiredString });
-        return ctx.DataContext.With("recent", recent)
+        return ctx.DataSession.With("recent", recent)
             .From("recent")
             .Join(ctx.SimpleEntity, (r, s) => r["id"].AsInt == s.Id)
             .Select(p => new CteJoinRow { Id = p.Item1["id"].AsInt, SimpleId = p.Item2.Id });
     }
 
-    private static QueryCommand<int> BuildRecursiveCte(TestDataRepository ctx, IDataContext context)
+    private static QueryCommand<int> BuildRecursiveCte(TestDataRepository ctx, IDataSession context)
     {
         var anchor = ctx.SimpleEntity.Where(s => s.Id == 1).Select(s => new CteNumberRow { n = s.Id });
         var step = context.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });

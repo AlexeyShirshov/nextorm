@@ -17,7 +17,7 @@ public class T251CompositeDeclarationTests
 {
     public T251CompositeDeclarationTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     public sealed class Widget
@@ -386,8 +386,8 @@ public class T251CompositeDeclarationTests
         blogBuilder.Property(b => b.TenantId).Key();
         blogBuilder.Property(b => b.Id).Key();
         var blog = blogBuilder.Build();
-        DataContextCache.Metadata[typeof(AttrBlog)] = blog;
-        DataContextCache.Metadata[typeof(AttrPost)] = new EntityMetadataBuilder<AttrPost>().Build();
+        DataSessionCache.Metadata[typeof(AttrBlog)] = blog;
+        DataSessionCache.Metadata[typeof(AttrPost)] = new EntityMetadataBuilder<AttrPost>().Build();
 
         var relationship = blog.Relationships.Should().ContainSingle().Subject;
 
@@ -399,8 +399,8 @@ public class T251CompositeDeclarationTests
     public void Attribute_ShouldDeclareExplicitPrincipalKeys_OnAReferenceNavigation()
     {
         var post = new EntityMetadataBuilder<AttrPost>().Build();
-        DataContextCache.Metadata[typeof(AttrPost)] = post;
-        DataContextCache.Metadata[typeof(AttrBlog)] = new EntityMetadataBuilder<AttrBlog>().Build();
+        DataSessionCache.Metadata[typeof(AttrPost)] = post;
+        DataSessionCache.Metadata[typeof(AttrBlog)] = new EntityMetadataBuilder<AttrBlog>().Build();
 
         var relationship = post.Relationships.Should().ContainSingle().Subject;
 
@@ -413,7 +413,7 @@ public class T251CompositeDeclarationTests
     public void Attribute_ShouldAcceptAnExplicitNonKeyPrincipalComponent()
     {
         var blog = new EntityMetadataBuilder<ExplicitPrincipalBlog>().Build();
-        DataContextCache.Metadata[typeof(ExplicitPrincipalBlog)] = blog;
+        DataSessionCache.Metadata[typeof(ExplicitPrincipalBlog)] = blog;
 
         var relationship = blog.Relationships.Should().ContainSingle().Subject;
 
@@ -489,7 +489,7 @@ public class T251CompositeDeclarationTests
         var metadata = new EntityMetadataBuilder<FluentWinsBlog>()
             .HasMany(p => p.Posts, c => c.ParentId)
             .Build();
-        DataContextCache.Metadata[typeof(FluentWinsBlog)] = metadata;
+        DataSessionCache.Metadata[typeof(FluentWinsBlog)] = metadata;
 
         var relationship = metadata.Relationships.Should().ContainSingle().Subject;
         KeyNames(relationship.ForeignKey).Should().ContainSingle().Which.Should().Be(nameof(ConflictingPost.ParentId));

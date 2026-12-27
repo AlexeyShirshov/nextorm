@@ -92,9 +92,9 @@ public class InMemorySelectManyTests
     [Fact]
     public void NativeQueryableGroupJoinPreservesEmptyGroupsAndInnerFilters()
     {
-        var outer = _sut.DataProvider.From<JoinOuter>();
+        var outer = _sut.DataSession.From<JoinOuter>();
         outer.WithData(new[] { new JoinOuter { Id = 1 }, new JoinOuter { Id = 2 } });
-        var inner = _sut.DataProvider.From<JoinInner>();
+        var inner = _sut.DataSession.From<JoinInner>();
         inner.WithData(new[]
         {
             new JoinInner { OuterId = 1, Name = "keep" },
@@ -126,7 +126,7 @@ public class InMemorySelectManyTests
     public async Task NativeQueryableSelectManyComposesAfterProjectedAndPagedCommands()
     {
         var command = _sut.SimpleEntity.OrderBy(row => -row.Id).Select(row => row.Id).Page(1, 1);
-        var expected = _sut.DataProvider.From(command)
+        var expected = _sut.DataSession.From(command)
             .SelectMany(id => Enumerable.Range(0, id + 1), (id, item) => id * 10 + item)
             .Select(value => value).ToArray();
         var query = command.AsQueryable()
@@ -147,8 +147,8 @@ public class InMemorySelectManyTests
         var ids = _sut.SimpleEntity.Select(row => row.Id);
         var left = ids.AsQueryable();
         var right = _sut.SimpleEntity.AsQueryable().Select(row => row.Id + 1);
-        var expected = _sut.DataProvider.From(ids)
-            .GroupJoin(_sut.DataProvider.From(_sut.SimpleEntity.Select(row => row.Id + 1)),
+        var expected = _sut.DataSession.From(ids)
+            .GroupJoin(_sut.DataSession.From(_sut.SimpleEntity.Select(row => row.Id + 1)),
                 id => id, id => id, (id, matches) => new { Id = id, Count = matches.Count() })
             .Select(row => row).ToArray();
 
@@ -165,9 +165,9 @@ public class InMemorySelectManyTests
         _sut.SimpleEntity.WithData(Enumerable.Range(1, 5).Select(id => new SimpleEntity { Id = id }).ToArray());
         var input = _sut.SimpleEntity.Select(row => new { row.Id, Value = -row.Id });
         var window = input.OrderByDescending(row => row.Id).Page(3, 1);
-        var filtered = _sut.DataProvider.From(window).Where(row => row.Id != 3)
+        var filtered = _sut.DataSession.From(window).Where(row => row.Id != 3)
             .Select(row => new { row.Id, row.Value });
-        var expected = _sut.DataProvider.From(filtered).Select(row => row.Value).ToArray();
+        var expected = _sut.DataSession.From(filtered).Select(row => row.Value).ToArray();
         expected.Should().Equal(-4, -2);
 
         var query = input.AsQueryable().OrderByDescending(row => row.Id).Skip(1).Take(3)
@@ -199,7 +199,7 @@ public class InMemorySelectManyTests
     public void NativeQueryableGroupByAggregatesProjectedInput()
     {
         var command = _sut.SimpleEntity.Select(row => row.Id * 10);
-        var native = _sut.DataProvider.From(command).GroupBy(id => id % 10)
+        var native = _sut.DataSession.From(command).GroupBy(id => id % 10)
             .Select(id => new { Key = id % 10, Count = SqlFunctions.Sql.count() });
         var grouped = command.AsQueryable().GroupBy(id => id % 10);
         var expected = native.ToArray();
@@ -214,10 +214,10 @@ public class InMemorySelectManyTests
     [Fact]
     public void GroupJoin_ShouldGroupInnerRows()
     {
-        var outer = _sut.DataProvider.From<JoinOuter>();
+        var outer = _sut.DataSession.From<JoinOuter>();
         outer.WithData(new[] { new JoinOuter { Id = 1 }, new JoinOuter { Id = 2 }, new JoinOuter { Id = 3 } });
 
-        var inner = _sut.DataProvider.From<JoinInner>();
+        var inner = _sut.DataSession.From<JoinInner>();
         inner.WithData(new[]
         {
             new JoinInner { OuterId = 1, Name = "a" },

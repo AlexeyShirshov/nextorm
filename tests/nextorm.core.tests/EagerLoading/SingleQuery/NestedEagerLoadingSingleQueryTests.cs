@@ -61,9 +61,9 @@ public sealed class NestedEagerLoadingSingleQueryTests
         public string Key { get; set; } = null!;
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<Root>().WithData(new[] { new Root { Id = 1 }, new Root { Id = 2 } });
         context.From<Mid>().WithData(new[]
         {
@@ -89,7 +89,7 @@ public sealed class NestedEagerLoadingSingleQueryTests
         return context;
     }
 
-    private static EntityBuilder<Root> Depth2Builder(InMemoryDataContext context)
+    private static EntityBuilder<Root> Depth2Builder(InMemoryDataSession context)
         => context.From<Root>()
             .LoadWith(
                 r => r.Mids,
@@ -98,7 +98,7 @@ public sealed class NestedEagerLoadingSingleQueryTests
                 m => m.RootId,
                 EagerLoadMode.SingleQuery);
 
-    private static EntityBuilder<Root> Depth3Builder(InMemoryDataContext context)
+    private static EntityBuilder<Root> Depth3Builder(InMemoryDataSession context)
         => context.From<Root>()
             .LoadWith(
                 r => r.Mids,
@@ -141,7 +141,7 @@ public sealed class NestedEagerLoadingSingleQueryTests
     [Fact]
     public void SingleQuery_RepeatedChildKeyUnderDifferentAncestors_AssemblesPerAncestor()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<Root>().WithData(new[] { new Root { Id = 1 }, new Root { Id = 2 } });
         // The same middle id (10) lives under two different ancestors (roots 1 and 2), each with its own leaf.
         context.From<Mid>().WithData(new[]
@@ -166,7 +166,7 @@ public sealed class NestedEagerLoadingSingleQueryTests
     [Fact]
     public void SingleQuery_EmptyIntermediateResult_LoadsNoGrandchildrenAndDoesNotCrash()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<Root>().WithData(new[] { new Root { Id = 1 }, new Root { Id = 2 } });
         context.From<Mid>().WithData(new[] { new Mid { Id = 10, RootId = 1 } });
         context.From<Leaf>().WithData(new[] { new Leaf { Id = 100, MidId = 99 } });
@@ -180,7 +180,7 @@ public sealed class NestedEagerLoadingSingleQueryTests
     [Fact]
     public void SingleQuery_NullKeyChild_AtNestedLevel_IsIgnoredAndDoesNotCrash()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<NullKeyRoot>().WithData(new[] { new NullKeyRoot { Id = 1 } });
         context.From<NullKeyMid>().WithData(new[] { new NullKeyMid { Id = 10, RootId = 1, Key = "a" } });
         context.From<NullKeyLeaf>().WithData(new[]
@@ -312,7 +312,7 @@ public sealed class NestedEagerLoadingSingleQueryTests
     [Fact]
     public void SingleQuery_GraphDeeperThanProjectionArity_IsRejectedFailClosed()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
 
         // Root8 -> C1 -> ... -> C8 is eight child collections, one more than the Projection<..8> arity
         // supports (parent + seven). It must fail closed before any SQL instead of overflowing the join.

@@ -6,8 +6,8 @@ using Xunit;
 
 namespace NextORM.Valkey.Tests;
 
-// DCX-003-VALKEY: the Valkey context is registered on DataContextBuilder (UseValkey, assigning
-// Factory) and created through CreateDataContext; the builder-created context runs a
+// DCX-003-VALKEY: the Valkey context is registered on DataSessionBuilder (UseValkey, assigning
+// Factory) and created through CreateDataSession; the builder-created context runs a
 // representative query through the registered scripted transport, validation and
 // disposal/ownership semantics match direct construction, and every builder option category is
 // applied or explicitly refused. GlideClient cannot be constructed without a server, so the
@@ -28,7 +28,7 @@ public sealed class ValkeyBuilderRegistrationTests
 
     private sealed class NoopEntityAccessPolicy : IEntityAccessPolicy
     {
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext) => false;
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession) => false;
     }
 
     private sealed class RecordingLoggerFactory : ILoggerFactory
@@ -99,7 +99,7 @@ public sealed class ValkeyBuilderRegistrationTests
             => ValueTask.FromResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>([]);
     }
 
-    private static EntityBuilder<Document> FromText(ValkeyDataContext context) =>
+    private static EntityBuilder<Document> FromText(ValkeyDataSession context) =>
         context.From<Document>(config =>
         {
             config.HasValkeyIndex("documents", ValkeyStorageKind.Hash);
@@ -110,11 +110,11 @@ public sealed class ValkeyBuilderRegistrationTests
     public void BuilderCreatesValkeyContextThroughFactory_AndRunsRepresentativeQueryThroughRegisteredTransport()
     {
         var transport = new ScriptedTransport();
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseValkey(transport).Should().BeSameAs(builder);
-        builder.Factory.Should().NotBeNull("UseValkey assigns the builder Factory (DCX-003-VALKEY)");
+        builder.SessionFactory.Should().NotBeNull("UseValkey assigns the builder Factory (DCX-003-VALKEY)");
 
-        using var context = (ValkeyDataContext)builder.CreateDataContext();
+        using var context = (ValkeyDataSession)builder.CreateDataSession();
         FromText(context).Select(row => row.Text).ToList().Should().Equal("hello");
 
         transport.SearchCalls.Should().Be(1);
@@ -124,21 +124,21 @@ public sealed class ValkeyBuilderRegistrationTests
     [Fact]
     public void PublicUseValkey_NullClientValidationMatchesDirectConstruction()
     {
-        var direct = () => new ValkeyDataContext((GlideClient)null!, ownsClient: true);
+        var direct = () => new ValkeyDataSession((GlideClient)null!, ownsClient: true);
         direct.Should().Throw<ArgumentNullException>().Which.ParamName.Should().Be("client");
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         var registered = () => builder.UseValkey((GlideClient)null!, ownsClient: true);
         registered.Should().Throw<ArgumentNullException>().Which.ParamName.Should().Be("client");
 
-        var nullBuilder = () => ValkeyDataContextOptionsBuilderExtensions.UseValkey(null!, (GlideClient)null!, ownsClient: false);
+        var nullBuilder = () => ValkeyDataSessionOptionsBuilderExtensions.UseValkey(null!, (GlideClient)null!, ownsClient: false);
         nullBuilder.Should().Throw<ArgumentNullException>().Which.ParamName.Should().Be("builder");
     }
 
     [Fact]
     public void DirectConstruction_IsPreservedWithDefaults()
     {
-        using var context = new ValkeyDataContext(new ScriptedTransport());
+        using var context = new ValkeyDataSession(new ScriptedTransport());
         context.QueryCacheEnabled.Should().BeTrue();
         context.LogSensitiveData.Should().BeFalse();
         context.Logger.Should().BeNull();
@@ -151,16 +151,16 @@ public sealed class ValkeyBuilderRegistrationTests
     public void BuilderOptions_LoggerFactorySensitiveDataAndQueryCache_AreApplied()
     {
         var loggerFactory = new RecordingLoggerFactory();
-        var builder = new DataContextBuilder().UseValkey(new ScriptedTransport());
+        var builder = new DataSessionBuilder().UseValkey(new ScriptedTransport());
         builder.UseLoggerFactory(loggerFactory).LogSensitiveData(true).UseQueryCache(enabled: false);
 
-        using var context = (ValkeyDataContext)builder.CreateDataContext();
+        using var context = (ValkeyDataSession)builder.CreateDataSession();
 
         context.QueryCacheEnabled.Should().BeFalse();
         context.LogSensitiveData.Should().BeTrue();
         context.Logger.Should().NotBeNull();
         context.CommandLogger.Should().NotBeNull();
-        loggerFactory.Categories.Should().Contain(c => c.Contains(nameof(ValkeyDataContext)));
+        loggerFactory.Categories.Should().Contain(c => c.Contains(nameof(ValkeyDataSession)));
     }
 
     [Theory]
@@ -174,7 +174,7 @@ public sealed class ValkeyBuilderRegistrationTests
     [InlineData("multiline batch SQL")]
     public void BuilderOptions_UnsupportedConfiguredOptions_AreRefusedAtCreation(string refusedOption)
     {
-        var builder = new DataContextBuilder().UseValkey(new ScriptedTransport());
+        var builder = new DataSessionBuilder().UseValkey(new ScriptedTransport());
         switch (refusedOption)
         {
             case "query interceptors":
@@ -203,7 +203,7 @@ public sealed class ValkeyBuilderRegistrationTests
                 break;
         }
 
-        var act = () => builder.CreateDataContext();
+        var act = () => builder.CreateDataSession();
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage($"*Valkey*{refusedOption}*no configured option is silently ignored*");
@@ -216,7 +216,7 @@ public sealed class ValkeyBuilderRegistrationTests
 
         // Direct construction (sync dispose).
         var directTransport = new ScriptedTransport();
-        var direct = new ValkeyDataContext(directTransport);
+        var direct = new ValkeyDataSession(directTransport);
         FromText(direct).Count().Should().Be(1);
         direct.Dispose();
         FluentActions.Invoking(() => FromText(direct).Count()).Should().Throw<ObjectDisposedException>();
@@ -227,9 +227,9 @@ public sealed class ValkeyBuilderRegistrationTests
 
         // Builder-created through the registration factory (async dispose first).
         var builderTransport = new ScriptedTransport();
-        var builderCreated = (ValkeyDataContext)new DataContextBuilder()
+        var builderCreated = (ValkeyDataSession)new DataSessionBuilder()
             .UseValkey(builderTransport)
-            .CreateDataContext();
+            .CreateDataSession();
         FromText(builderCreated).Count().Should().Be(1);
         await builderCreated.DisposeAsync();
         FluentActions.Invoking(() => FromText(builderCreated).Count()).Should().Throw<ObjectDisposedException>();

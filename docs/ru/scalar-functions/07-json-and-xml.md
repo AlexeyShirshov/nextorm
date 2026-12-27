@@ -18,7 +18,7 @@ using System.Text.Json;
 
 var document = JsonDocument.Parse("""{"name":"Alice","tags":["a","b"]}""");
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.json_get_text(SqlFunctions.Parameter<JsonDocument>(0), "name") == "Alice")
     .Select(e => new { e.Id })
     .ToList(document);
@@ -32,11 +32,11 @@ select id
 Агрегаты сворачивают набор строк в один JSON-документ:
 
 ```csharp
-var json = dataContext.From<IComplexEntity>()
+var json = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.Postgres.jsonb_agg(e.String))
     .First();
 
-var person = dataContext.From<IComplexEntity>()
+var person = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.Postgres.jsonb_build_object("id", e.Id, "name", e.String))
     .First();
 ```
@@ -243,7 +243,7 @@ SQL Server хранит JSON в обычной колонке `nvarchar` — а 
 скаляр, а `json_query` — фрагмент-объект/массив:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Id = SqlFunctions.SqlServer.json_value(e.String, "$.id"),
@@ -283,7 +283,7 @@ select json_value(somestring, '$.id') as [Id], json_query(somestring, '$.name') 
 обязаны быть строковыми литералами (оба эмитятся дословно, одиночные кавычки экранируются):
 
 ```csharp
-var rows = dataContext.From<IXmlEntity>()
+var rows = dataSession.From<IXmlEntity>()
     .Select(x => new
     {
         Value = SqlFunctions.SqlServer.xml_value<string>(x.Payload, "(/root/item)[1]", "nvarchar(100)"),
@@ -319,7 +319,7 @@ select payload.value('(/root/item)[1]', 'nvarchar(100)') as [Value], payload.que
 `<xml>.nodes('xpath') as [alias]([value])`:
 
 ```csharp
-var rows = dataContext.From<IXmlEntity>()
+var rows = dataSession.From<IXmlEntity>()
     .CrossApply(x => SqlFunctions.SqlServer.xml_nodes(x.Payload, "/root/item"))
     .Select(p => new
     {

@@ -8,7 +8,7 @@ namespace NextORM.Integration.Tests;
 /// T287 (issue #287): the live NULL-placement matrix against a real MariaDB server. MariaDB has no
 /// <see cref="CommonTestSuite"/>-derived integration class and inherits the MySQL dialect, so the shared
 /// oracle is re-pinned here through the established harness route
-/// (<see cref="MariaDbContainer.ConnectionString"/> + <see cref="MariaDbDataContext"/>); MariaDB is never
+/// (<see cref="MariaDbContainer.ConnectionString"/> + <see cref="MariaDbDataSession"/>); MariaDB is never
 /// run through the MySQL container.
 /// <para>
 /// An unavailable container fails the facts instead of skipping them: a skip is not a pass, and the
@@ -19,7 +19,7 @@ public sealed class T287NullOrderingMariaDbTests : IDisposable
 {
     private const string ProviderName = "mariadb";
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public T287NullOrderingMariaDbTests(ITestOutputHelper output)
     {
@@ -27,7 +27,7 @@ public sealed class T287NullOrderingMariaDbTests : IDisposable
             $"the MariaDB container must be reachable for the T287 live matrix: " +
             $"{MariaDbContainer.Failure ?? "unavailable without a reported reason"}");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
 
         using var version = _ctx.ExecuteRaw("select version() as version");
         var banner = version.Read<string>().Single();

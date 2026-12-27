@@ -8,7 +8,7 @@ namespace NextORM.SqlServer.Tests;
 
 /// <summary>
 /// Unit coverage for the SQL Server CSV typed-column hook
-/// (<see cref="SqlServerDataContext.MapTypedColumnExpression"/>): a numeric column is read with the
+/// (<see cref="SqlServerDataSession.MapTypedColumnExpression"/>): a numeric column is read with the
 /// typed getter of its actual storage type and converted with the matching static
 /// <c>Convert.To&lt;Target&gt;(storage)</c> overload, so the per-row path never calls
 /// <c>GetValue</c>/<c>ChangeType</c>. These tests never open a connection.

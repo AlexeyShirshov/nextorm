@@ -12,11 +12,11 @@ public sealed class StructProjectionLiveTests : IDisposable
     private const string Table = "t26_struct_projection";
     private const string NumericTable = "t26_numeric_projection";
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"nextorm.t26.{Guid.NewGuid():N}.db");
-    private readonly SqliteDataContext _ctx;
+    private readonly SqliteDataSession _ctx;
 
     public StructProjectionLiveTests()
     {
-        _ctx = new SqliteDataContext($"Data Source='{_path}';Pooling=False", new DataContextBuilder());
+        _ctx = new SqliteDataSession($"Data Source='{_path}';Pooling=False", new DataSessionBuilder());
         _ctx.EnsureConnectionOpen();
         using var command = _ctx.CreateCommand($"create table {Table} (id integer primary key, value text not null); insert into {Table} values (1, 'one'), (2, 'two');");
         command.ExecuteNonQuery();

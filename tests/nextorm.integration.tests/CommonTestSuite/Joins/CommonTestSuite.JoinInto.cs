@@ -17,7 +17,7 @@ public abstract partial class CommonTestSuite
     private static int NextJoinIntoId() => Interlocked.Add(ref _joinIntoIdSeed, -1_000);
 
     private EntityBuilder<JoinIntoParent> JoinIntoParents()
-        => _sut.DataProvider.From<JoinIntoParent>(b => b
+        => _sut.DataSession.From<JoinIntoParent>(b => b
             .HasMany(p => p.Children, c => c.ParentId)
             .HasMany(p => p.Notes, n => n.ParentId)
             .HasManyThrough<JoinIntoTag, JoinIntoTagLink, int, int>(
@@ -25,13 +25,13 @@ public abstract partial class CommonTestSuite
             .HasOneToOne(p => p.PrimaryChild, p => p.Id, c => c.ParentId));
 
     private EntityBuilder<JoinIntoChild> JoinIntoChildren()
-        => _sut.DataProvider.From<JoinIntoChild>(b => b.HasOne(c => c.Parent, c => c.ParentId));
+        => _sut.DataSession.From<JoinIntoChild>(b => b.HasOne(c => c.Parent, c => c.ParentId));
 
     private EntityBuilder<JoinIntoNote> JoinIntoNotes()
-        => _sut.DataProvider.From<JoinIntoNote>();
+        => _sut.DataSession.From<JoinIntoNote>();
 
     private EntityBuilder<JoinIntoTag> JoinIntoTags()
-        => _sut.DataProvider.From<JoinIntoTag>();
+        => _sut.DataSession.From<JoinIntoTag>();
 
     /// <summary>
     /// Seeds a fresh parent/child/note triple with unique ids: <c>many</c> has two children and two
@@ -39,7 +39,7 @@ public abstract partial class CommonTestSuite
     /// </summary>
     private (int Many, int One, int None) SeedJoinInto()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // Register the relationship metadata before the first Insert/mapping of these types: the
         // navigation members must be recognized as such (not mapped as columns), and the first
@@ -96,7 +96,7 @@ public abstract partial class CommonTestSuite
     /// </summary>
     private (int First, int Second) SeedJoinIntoTwoParentsOneChild()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         JoinIntoChildren();
         JoinIntoNotes();
@@ -126,7 +126,7 @@ public abstract partial class CommonTestSuite
     /// </summary>
     private int SeedJoinIntoRepeatedIdentity()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         JoinIntoChildren();
         JoinIntoNotes();
@@ -166,23 +166,23 @@ public abstract partial class CommonTestSuite
     private static readonly object JoinIntoChildWhereSeedGate = new();
 
     private EntityBuilder<JcwChildWhereParent> JoinIntoChildWhereParents()
-        => _sut.DataProvider.From<JcwChildWhereParent>(b => b
+        => _sut.DataSession.From<JcwChildWhereParent>(b => b
             .HasMany(p => p.Children, c => c.ParentId)
             .HasOneToOne(p => p.PrimaryProfile, p => p.Id, c => c.ParentId));
 
     private EntityBuilder<JcwChildWhereTagParent> JoinIntoChildWhereTagParents()
-        => _sut.DataProvider.From<JcwChildWhereTagParent>(b => b
+        => _sut.DataSession.From<JcwChildWhereTagParent>(b => b
             .HasManyThrough<JcwChildWhereTag, JcwChildWhereTagLink, int, int>(
                 p => p.Tags, p => p.Id, l => l.ParentId, t => t.Id, l => l.ChildId));
 
     private EntityBuilder<JcwChildWhereChild> JoinIntoChildWhereChildren()
-        => _sut.DataProvider.From<JcwChildWhereChild>();
+        => _sut.DataSession.From<JcwChildWhereChild>();
 
     private EntityBuilder<JcwChildWhereProfile> JoinIntoChildWhereProfiles()
-        => _sut.DataProvider.From<JcwChildWhereProfile>();
+        => _sut.DataSession.From<JcwChildWhereProfile>();
 
     private EntityBuilder<JcwChildWhereTag> JoinIntoChildWhereTags()
-        => _sut.DataProvider.From<JcwChildWhereTag>();
+        => _sut.DataSession.From<JcwChildWhereTag>();
 
     /// <summary>
     /// Seeds the fixed child-<c>Where</c> rows once per provider database: the relationship metadata is
@@ -194,7 +194,7 @@ public abstract partial class CommonTestSuite
     {
         lock (JoinIntoChildWhereSeedGate)
         {
-            var ctx = _sut.DataProvider;
+            var ctx = _sut.DataSession;
 
             JoinIntoChildWhereChildren();
             JoinIntoChildWhereProfiles();
@@ -531,7 +531,7 @@ public abstract partial class CommonTestSuite
         var (many, one, none) = SeedJoinInto();
 
         var interceptor = new CountingQueryInterceptor();
-        ((DataContext)_sut.DataProvider).AddInterceptor(interceptor);
+        ((DataSession)_sut.DataSession).AddInterceptor(interceptor);
 
         var parents = JoinIntoParents()
             .Where(p => p.Id == many || p.Id == one || p.Id == none)
@@ -821,12 +821,12 @@ public abstract partial class CommonTestSuite
         // real provider. The principal key (tenant, link_id) is not the table key, and the three parents
         // share one component each, so matching on a single component would assign a neighbouring
         // parent's children.
-        var (a, b, c) = JoinIntoCompositeKeyFixtures.SeedOneToMany(_sut.DataProvider);
+        var (a, b, c) = JoinIntoCompositeKeyFixtures.SeedOneToMany(_sut.DataSession);
 
-        var parents = _sut.DataProvider.From<JiCompositeOneToManyParent>()
+        var parents = _sut.DataSession.From<JiCompositeOneToManyParent>()
             .Where(p => p.RowId == a || p.RowId == b || p.RowId == c)
             .JoinInto(
-                _sut.DataProvider.From<JiCompositeKeyChild>(),
+                _sut.DataSession.From<JiCompositeKeyChild>(),
                 (p, ch) => p.Tenant == ch.Tenant && p.LinkId == ch.ParentId,
                 p => p.Children)
             .OrderBy(p => p.RowId)
@@ -846,12 +846,12 @@ public abstract partial class CommonTestSuite
         // D07 (r=5): the composite one-to-one. All parents share the tenant and differ only in link_id,
         // so a tenant-only match would pair each parent with both children and trip the one-to-one
         // backstop; one parent has no child and must stay null rather than receive a default instance.
-        var (withChild, otherChild, childless) = JoinIntoCompositeKeyFixtures.SeedOneToOne(_sut.DataProvider);
+        var (withChild, otherChild, childless) = JoinIntoCompositeKeyFixtures.SeedOneToOne(_sut.DataSession);
 
-        var parents = _sut.DataProvider.From<JiCompositeOneToOneParent>()
+        var parents = _sut.DataSession.From<JiCompositeOneToOneParent>()
             .Where(p => p.RowId == withChild || p.RowId == otherChild || p.RowId == childless)
             .JoinInto(
-                _sut.DataProvider.From<JiCompositeKeyChild>(),
+                _sut.DataSession.From<JiCompositeKeyChild>(),
                 (p, ch) => p.Tenant == ch.Tenant && p.LinkId == ch.ParentId,
                 p => p.Primary)
             .OrderBy(p => p.RowId)
@@ -873,14 +873,14 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void JoinInto_CompositeJunction_Standalone_ShouldStitchGraphPreservingOccurrences()
     {
-        var (first, second) = JoinIntoCompositeJunctionFixtures.Seed(_sut.DataProvider);
+        var (first, second) = JoinIntoCompositeJunctionFixtures.Seed(_sut.DataSession);
 
         var interceptor = new JoinIntoQueryCountingInterceptor();
-        ((DataContext)_sut.DataProvider).AddInterceptor(interceptor);
+        ((DataSession)_sut.DataSession).AddInterceptor(interceptor);
 
-        var parents = _sut.DataProvider.From<JiCompositeJunctionParent>()
+        var parents = _sut.DataSession.From<JiCompositeJunctionParent>()
             .Where(p => p.RowId == first || p.RowId == second)
-            .JoinInto(_sut.DataProvider.From<JiCompositeJunctionChild>(), (p, c) => true, p => p.Children)
+            .JoinInto(_sut.DataSession.From<JiCompositeJunctionChild>(), (p, c) => true, p => p.Children)
             .OrderBy(p => p.RowId)
             .ToList();
 
@@ -898,14 +898,14 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void JoinInto_CompositeJunction_SingleQuery_ShouldStitchGraphAndRunOneQuery()
     {
-        var (first, _) = JoinIntoCompositeJunctionFixtures.Seed(_sut.DataProvider);
+        var (first, _) = JoinIntoCompositeJunctionFixtures.Seed(_sut.DataSession);
 
         var interceptor = new JoinIntoQueryCountingInterceptor();
-        ((DataContext)_sut.DataProvider).AddInterceptor(interceptor);
+        ((DataSession)_sut.DataSession).AddInterceptor(interceptor);
 
-        var parents = _sut.DataProvider.From<JiCompositeJunctionParent>()
+        var parents = _sut.DataSession.From<JiCompositeJunctionParent>()
             .Where(p => p.RowId == first)
-            .JoinInto(_sut.DataProvider.From<JiCompositeJunctionChild>(), (p, c) => true, p => p.Children)
+            .JoinInto(_sut.DataSession.From<JiCompositeJunctionChild>(), (p, c) => true, p => p.Children)
             .LoadWith(p => p.Notes, n => n.From<JoinIntoNote>(), p => p.RowId, n => n.ParentId, EagerLoadMode.SingleQuery)
             .ToList();
 

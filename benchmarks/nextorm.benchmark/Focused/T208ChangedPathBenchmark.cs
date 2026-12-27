@@ -18,14 +18,14 @@ public class T208ChangedPathBenchmark
 {
     private const int Iterations = 100;
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _repo;
 
     public T208ChangedPathBenchmark()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _repo = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 

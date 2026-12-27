@@ -13,7 +13,7 @@ public class CreateTableAsTests
     [Fact]
     public void InMemory_ToTempTable_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>().Where(x => x.Id > 0).ToTempTable("t");
 
@@ -23,7 +23,7 @@ public class CreateTableAsTests
     [Fact]
     public void InMemory_ToTable_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>().Where(x => x.Id > 0).ToTable("t");
 
@@ -33,7 +33,7 @@ public class CreateTableAsTests
     [Fact]
     public void InMemory_ToTempTableSql_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>().Where(x => x.Id > 0).ToTempTableSql("t");
 
@@ -43,7 +43,7 @@ public class CreateTableAsTests
     [Fact]
     public void InMemory_AsTempTable_From_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var source = ctx.From<ConventionalEntity>().Where(x => x.Id > 0).Select(x => new { x.Id }).AsTempTable();
 
@@ -55,7 +55,7 @@ public class CreateTableAsTests
     [Fact]
     public void EmptyName_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>().ToTempTable(string.Empty);
 
@@ -105,7 +105,7 @@ public class CreateTableAsTests
     [Fact]
     public void InMemory_ToTableWithBuilder_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>().ToTable("t", o => o.DropExisting());
 
@@ -115,7 +115,7 @@ public class CreateTableAsTests
     [Fact]
     public void NullConfigure_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>().ToTable("t", (Func<CreateTableOptionsBuilder, CreateTableOptionsBuilder>)null!);
 

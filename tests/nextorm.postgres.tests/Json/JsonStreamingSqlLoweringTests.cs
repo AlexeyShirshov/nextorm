@@ -12,7 +12,7 @@ namespace NextORM.Postgres.Tests;
 /// </summary>
 public class JsonStreamingSqlLoweringTests
 {
-    internal static DbPreparedQueryCommand<T> PrepareJson<T>(IDataContext ctx, QueryCommand<T> command)
+    internal static DbPreparedQueryCommand<T> PrepareJson<T>(IDataSession ctx, QueryCommand<T> command)
     {
         var clone = (QueryCommand<T>)command.Clone();
         clone.DocumentMode = true;
@@ -22,7 +22,7 @@ public class JsonStreamingSqlLoweringTests
         return (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(clone, createEnumerator: false, storeInCache: false, CancellationToken.None);
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> command)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> command)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: false, CancellationToken.None);
 
     [Fact]

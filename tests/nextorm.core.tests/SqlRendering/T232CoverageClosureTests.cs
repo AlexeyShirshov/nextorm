@@ -37,15 +37,15 @@ public class T232CoverageClosureTests
     private const string PlaceholderConnectionString =
         "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True";
 
-    private static IDataContext CreateContext()
-        => new SqlServerDataContext(PlaceholderConnectionString, new DataContextBuilder());
+    private static IDataSession CreateContext()
+        => new SqlServerDataSession(PlaceholderConnectionString, new DataSessionBuilder());
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static string SqlOfCached<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOfCached<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None)).DbCommand.CommandText);
 
     // ------------------------------------------------------------------ NormSqlTranslator: markers

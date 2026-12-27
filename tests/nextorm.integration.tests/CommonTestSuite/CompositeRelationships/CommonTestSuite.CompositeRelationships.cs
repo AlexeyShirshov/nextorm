@@ -13,7 +13,7 @@ namespace NextORM.Integration.Tests;
 /// </summary>
 public abstract partial class CommonTestSuite
 {
-    private static string T251Sql<TResult>(IDataContext ctx, QueryCommand<TResult> command)
+    private static string T251Sql<TResult>(IDataSession ctx, QueryCommand<TResult> command)
         => ((DbPreparedQueryCommand<TResult>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText;
 
@@ -31,7 +31,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void T251_DeclaredCompositeOneToMany_ShouldMatchEveryComponentOnTheLiveDatabase()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, b, c) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
 
         var terminals = ctx.From<T251DeclaredManyParent>()
@@ -72,7 +72,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void T251_DeclaredCompositeManyToOne_ShouldResolveTheReferenceOnEveryComponent()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, _, c) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
 
         var rows = ctx.From<T251DeclaredChild>()
@@ -102,7 +102,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void T251_DeclaredCompositeOneToOne_ShouldAssignByEveryComponent()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (withChild, otherChild, childless) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToOne(ctx);
 
         var parents = ctx.From<T251DeclaredManyParent>()
@@ -127,7 +127,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void T251_DeclaredCompositeJunction_ShouldRouteBothLegsAndPreserveOccurrences()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (first, second) = JoinIntoCompositeJunctionFixtures.SeedDeclared(ctx);
 
         var counted = ctx.From<T251DeclaredJunctionParent>()
@@ -160,7 +160,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void T251_DeclaredSurface_ShouldMatchTheManualMetadataCompositeResults()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, b, c) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
 
         JoinIntoCompositeKeyFixtures.RegisterOneToMany();
@@ -197,7 +197,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void T251_NullForeignKeyComponents_ShouldYieldNoRelationship()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (parent, _, _, validChild) = JoinIntoCompositeKeyFixtures.SeedDeclaredNullable(ctx);
 
         var row = ctx.From<T251DeclaredManyParent>()
@@ -233,7 +233,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void T251_SingleColumnNullableReference_ShouldResolveOrYieldNullOnTheLiveDatabase()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (parent, tenant, link, _) = JoinIntoCompositeKeyFixtures.SeedDeclaredNullable(ctx);
         var a = parent;
 
@@ -261,7 +261,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void T251_CompositeReferenceWithOneNullableComponent_ShouldYieldNoEntityOnTheLiveDatabase()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (parent, tenant, link, _) = JoinIntoCompositeKeyFixtures.SeedDeclaredNullable(ctx);
         var a = parent;
 
@@ -288,7 +288,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void T251_TenantCollision_ShouldNotMixEntitiesOrOccurrenceScopes()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, b, c) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
         var (first, _) = JoinIntoCompositeJunctionFixtures.SeedDeclared(ctx);
 
@@ -324,9 +324,9 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void T251_ColdWarmPrepared_ShouldAgreeAndRejectAnIncompatiblePlan()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, b, c) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
-        ((DataContext)ctx).PurgeQueryCache();
+        ((DataSession)ctx).PurgeQueryCache();
 
         var cold = ctx.From<T251DeclaredManyParent>()
             .Where(p => p.RowId == a || p.RowId == b || p.RowId == c)
@@ -339,7 +339,7 @@ public abstract partial class CommonTestSuite
         var preparedCommand = ctx.From<T251DeclaredManyParent>()
             .Where(p => p.RowId == a || p.RowId == b || p.RowId == c)
             .Select(p => new { p.RowId, Count = p.Children.Count() });
-        var prepared = ctx.ToList(((DataContext)ctx).GetPreparedQueryCommand(
+        var prepared = ctx.ToList(((DataSession)ctx).GetPreparedQueryCommand(
             preparedCommand, createEnumerator: false, storeInCache: true, CancellationToken.None));
         cold.Select(r => $"{r.RowId}:{r.Count}").Should().Equal(warm.Select(r => $"{r.RowId}:{r.Count}"));
         prepared.Select(r => $"{r.RowId}:{r.Count}").Should().Equal(cold.Select(r => $"{r.RowId}:{r.Count}"),
@@ -380,7 +380,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void T251_SharedContextAnyAndCount_ShouldKeepCachingAfterACompositeQuery()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, _, _) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
 
         var rows = ctx.From<T251DeclaredChild>()
@@ -401,8 +401,8 @@ public abstract partial class CommonTestSuite
             .Any();
         hasChildren.Should().BeTrue();
 
-        ((DataContext)ctx).AnyCommand.Should().NotBeNull();
-        ((DataContext)ctx).AnyCommand!.Value.Cache.Should().BeTrue(
+        ((DataSession)ctx).AnyCommand.Should().NotBeNull();
+        ((DataSession)ctx).AnyCommand!.Value.Cache.Should().BeTrue(
             "a composite navigation must not disable the context-shared command's plan cache");
 
         var count = ctx.From<T251DeclaredManyParent>()
@@ -415,7 +415,7 @@ public abstract partial class CommonTestSuite
             .Select(ch => ch.Id)
             .ToList();
         neighbour.Should().Equal(a + 101);
-        ((DataContext)ctx).AnyCommand!.Value.Cache.Should().BeTrue(
+        ((DataSession)ctx).AnyCommand!.Value.Cache.Should().BeTrue(
             "the neighbouring query leaves the shared command cache enabled");
     }
 }

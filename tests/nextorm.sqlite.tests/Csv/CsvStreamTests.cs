@@ -87,7 +87,7 @@ public class CsvStreamTests
         Active,
     }
 
-    private static SqliteDataContext CreateDb(out string path)
+    private static SqliteDataSession CreateDb(out string path)
     {
         path = Path.Combine(Path.GetTempPath(), $"nextorm-csv-{Guid.NewGuid():N}.db");
         using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -117,7 +117,7 @@ public class CsvStreamTests
             insert.ExecuteNonQuery();
         }
 
-        return new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        return new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
     }
 
     private static string Utf8(MemoryStream stream) => Encoding.UTF8.GetString(stream.ToArray());
@@ -618,7 +618,7 @@ public class CsvStreamTests
         return payload;
     }
 
-    private static SqliteDataContext CreateBlobDb(out string path, byte[] payload)
+    private static SqliteDataSession CreateBlobDb(out string path, byte[] payload)
     {
         path = Path.Combine(Path.GetTempPath(), $"nextorm-csvblob-{Guid.NewGuid():N}.db");
         using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -637,7 +637,7 @@ public class CsvStreamTests
             insert.ExecuteNonQuery();
         }
 
-        return new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        return new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
     }
 
     /// <summary>
@@ -861,7 +861,7 @@ public class CsvStreamTests
     private static string NormalizeCommand<TResult>(DbPreparedQueryCommand<TResult> command)
         => command.CommandText.Replace("\r\n", "\n");
 
-    private static QueryPlanner CreatePlanner(IDataContext ctx, ISqlDialect dialect)
+    private static QueryPlanner CreatePlanner(IDataSession ctx, ISqlDialect dialect)
         => new(
             ctx,
             () => dialect,

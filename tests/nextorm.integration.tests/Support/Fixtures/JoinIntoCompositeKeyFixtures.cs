@@ -11,7 +11,7 @@ namespace NextORM.Integration.Tests;
 /// provider DDL is needed. The parent principal key <c>(tenant, link_id)</c> is deliberately not the table
 /// key (<c>row_id</c>): the seeded parents share one key component each, so a join or child match that used
 /// only one component would blend parents. The declared relationship is injected through
-/// <see cref="DataContextCache"/> because the fluent declaration surface is single-column only.
+/// <see cref="DataSessionCache"/> because the fluent declaration surface is single-column only.
 /// </summary>
 internal static class JoinIntoCompositeKeyFixtures
 {
@@ -49,7 +49,7 @@ internal static class JoinIntoCompositeKeyFixtures
         static IPropertyMetadata Find(IReadOnlyList<IPropertyMetadata> all, string name)
             => all.Single(p => p.PropertyInfo.Name == name);
 
-        DataContextCache.Metadata[typeof(T)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(T)] = new EntityMetadata(
             built.TableName,
             properties,
             built.IsTableNameAuto,
@@ -79,7 +79,7 @@ internal static class JoinIntoCompositeKeyFixtures
     /// <c>(t1, l1)</c>, <c>(t1, l2)</c>, <c>(t2, l1)</c>. The first has two children, the others one
     /// each, plus an orphan child keyed to <c>(t2, l2)</c> that no parent matches.
     /// </summary>
-    internal static (int A, int B, int C) SeedOneToMany(IDataContext ctx)
+    internal static (int A, int B, int C) SeedOneToMany(IDataSession ctx)
     {
         RegisterOneToMany();
 
@@ -111,7 +111,7 @@ internal static class JoinIntoCompositeKeyFixtures
     /// one distinct child each and one has none. Sharing the tenant means a tenant-only match would pair
     /// each parent with both children, which the one-to-one backstop must reject.
     /// </summary>
-    internal static (int WithChild, int OtherChild, int Childless) SeedOneToOne(IDataContext ctx)
+    internal static (int WithChild, int OtherChild, int Childless) SeedOneToOne(IDataSession ctx)
     {
         RegisterOneToOne();
 
@@ -145,7 +145,7 @@ internal static class JoinIntoCompositeKeyFixtures
     /// Registers the declared fixture graph: the child must be registered first so its own reference
     /// navigation is excluded from the mapping before the parent-side collection provision resolves it.
     /// </summary>
-    internal static void RegisterDeclared(IDataContext ctx)
+    internal static void RegisterDeclared(IDataSession ctx)
     {
         ctx.From<T251DeclaredChild>((EntityMetadataBuilder<T251DeclaredChild> b) => b.HasOne(
             c => c.Parent,
@@ -176,7 +176,7 @@ internal static class JoinIntoCompositeKeyFixtures
     /// one component each, two children for the first, one each for the others, plus an orphan child
     /// keyed to <c>(t2, l2)</c> that no parent matches.
     /// </summary>
-    internal static (int A, int B, int C) SeedDeclaredOneToMany(IDataContext ctx)
+    internal static (int A, int B, int C) SeedDeclaredOneToMany(IDataSession ctx)
     {
         RegisterDeclared(ctx);
 
@@ -209,7 +209,7 @@ internal static class JoinIntoCompositeKeyFixtures
     /// Seeds the declared one-to-one rows: all parents share the tenant and differ only in the trailing
     /// link component, so a tenant-only match would pair each parent with both children.
     /// </summary>
-    internal static (int WithChild, int OtherChild, int Childless) SeedDeclaredOneToOne(IDataContext ctx)
+    internal static (int WithChild, int OtherChild, int Childless) SeedDeclaredOneToOne(IDataSession ctx)
     {
         RegisterDeclared(ctx);
 
@@ -237,7 +237,7 @@ internal static class JoinIntoCompositeKeyFixtures
     /// (first only, last only, both) and one dangling non-null row. A null-safe comparison would link
     /// the all-null row; a first-component-only match would link the last-null and first-null rows.
     /// </summary>
-    internal static (int Parent, int Tenant, int Link, int ValidChild) SeedDeclaredNullable(IDataContext ctx)
+    internal static (int Parent, int Tenant, int Link, int ValidChild) SeedDeclaredNullable(IDataSession ctx)
     {
         RegisterDeclared(ctx);
 

@@ -100,7 +100,7 @@ public class ReadmeE2EBenchmark
     private const int WhereIterations = 100;
     private const int AnyIterations = 100;
 
-    private IDataContext _db = null!;
+    private IDataSession _db = null!;
     private IPreparedQueryCommand<SimpleEntity> _cmdDataFetch = null!;
     private IPreparedQueryCommand<LargeEntity> _cmdWide = null!;
     private IPreparedQueryCommand<SimpleEntity> _cmdWhere = null!;
@@ -113,9 +113,9 @@ public class ReadmeE2EBenchmark
     [GlobalSetup]
     public void Setup()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(ReadmeDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         _cmdDataFetch = _db.From<SimpleEntity>().Prepare();
@@ -265,15 +265,15 @@ public sealed class LargeEntity
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByJob)]
 public class ReadmeEntityFirstBenchmark
 {
-    private IDataContext _db = null!;
+    private IDataSession _db = null!;
     private IPreparedQueryCommand<LargeEntity?> _cmd = null!;
 
     [GlobalSetup]
     public void Setup()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(ReadmeDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
         _cmd = _db.From<LargeEntity>()
             .Where(it => it.Id == SqlFunctions.Parameter<int>(0))
@@ -308,7 +308,7 @@ public class ReadmeCategoryABenchmark
     private const int Iterations = 10;
     private static readonly long[] InValues = { 1, 3, 10 };
 
-    private IDataContext _db = null!;
+    private IDataSession _db = null!;
     private IPreparedQueryCommand<int> _case = null!;
     private IPreparedQueryCommand<CteJoinRow> _cte = null!;
     private IPreparedQueryCommand<int?> _distinct = null!;
@@ -328,9 +328,9 @@ public class ReadmeCategoryABenchmark
     [GlobalSetup]
     public void Setup()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(ReadmeDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
         var simple = _db.From<SimpleEntity>();
         var complex = _db.From<ComplexEntity>();

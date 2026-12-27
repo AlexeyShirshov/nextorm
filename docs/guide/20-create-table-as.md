@@ -41,7 +41,7 @@ var orders = ctx.From("recent_orders")
 
 ## Creating an empty temporary table with a primary key
 
-Use `CreateEmptyTempTable` on a SQLite or PostgreSQL `DataContext` when you need a table with an explicit schema instead of rows copied from a query:
+Use `CreateEmptyTempTable` on a SQLite or PostgreSQL `DataSession` when you need a table with an explicit schema instead of rows copied from a query:
 
 ```csharp
 await db.CreateEmptyTempTable("keys_pick", [("id", typeof(string))], "id",
@@ -213,6 +213,7 @@ one batch (drop, create, read) and obeys the same rule — see
 |---|---|
 | PostgreSQL | yes — `CREATE [TEMPORARY] TABLE ... AS SELECT` (`TEMPORARY`/`TEMP`, column list, `ON COMMIT`, `WITH [NO] DATA`) |
 | SQLite | yes — `CREATE [TEMPORARY] TABLE ... AS SELECT` (`TEMP`/`TEMPORARY`; no column list, no `ON COMMIT`, no `WITH NO DATA`) |
+| libSQL | no |
 | MySQL / MariaDB | yes — `CREATE [TEMPORARY] TABLE ... AS SELECT` (`TEMPORARY`, column list) |
 | SQL Server | `ToTable` yes — `SELECT ... INTO <table>`; `ToTempTable` no (a session-scoped table is `ToTable("#name")`; no `IF NOT EXISTS`, no column list) |
 | ClickHouse | `ToTable` yes — `CREATE TABLE ... ENGINE = MergeTree ORDER BY tuple() AS SELECT`; `ToTempTable` no (a temporary table takes explicit columns and no `AS SELECT`) |

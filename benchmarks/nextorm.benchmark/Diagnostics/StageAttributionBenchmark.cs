@@ -19,15 +19,15 @@ public class StageAttributionBenchmark
     [Params(1, 16, 256, 4096)]
     public int N;
 
-    private IDataContext _db = null!;
+    private IDataSession _db = null!;
     private TestDataRepository _repo = null!;
 
     [GlobalSetup]
     public void Setup()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _repo = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 

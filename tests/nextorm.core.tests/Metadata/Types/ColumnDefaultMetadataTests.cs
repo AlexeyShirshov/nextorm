@@ -222,7 +222,7 @@ public class ColumnDefaultMetadataTests
             command.ExecuteNonQuery();
         }
 
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
 
         // Only the key is written; the declared defaults are mapping data and do not change the
         // insert: the omitted columns take the database defaults.

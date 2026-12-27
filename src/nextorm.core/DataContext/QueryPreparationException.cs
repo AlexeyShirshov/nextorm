@@ -6,10 +6,10 @@ namespace NextORM.Core;
 /// Thrown when a query cannot be prepared (compiled) for execution.
 /// </summary>
 /// <remarks>
-/// Derives from <see cref="DataContextException"/> so callers can catch a single library-wide base.
+/// Derives from <see cref="DataSessionException"/> so callers can catch a single library-wide base.
 /// </remarks>
 [Serializable]
-public class QueryPreparationException : DataContextException
+public class QueryPreparationException : DataSessionException
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="QueryPreparationException"/> class.

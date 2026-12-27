@@ -20,7 +20,7 @@ public class CommandParameterCreationTests
     [Fact]
     public void CommandAwareFactory_MintsThroughTheExecutingCommand()
     {
-        using var ctx = new ProbeContext(ConnectionString, new DataContextBuilder());
+        using var ctx = new ProbeContext(ConnectionString, new DataSessionBuilder());
         using var command = new CountingDbCommand();
 
         var parameter = ctx.Mint(command, "p0", 42);
@@ -34,7 +34,7 @@ public class CommandParameterCreationTests
     [Fact]
     public void CommandAwareFactory_MapsNullToDbNull()
     {
-        using var ctx = new ProbeContext(ConnectionString, new DataContextBuilder());
+        using var ctx = new ProbeContext(ConnectionString, new DataSessionBuilder());
         using var command = new CountingDbCommand();
 
         var parameter = ctx.Mint(command, "p0", null);
@@ -46,7 +46,7 @@ public class CommandParameterCreationTests
     [Fact]
     public void PublicTwoArgFactory_StillReturnsMySqlConnectorParameter()
     {
-        using var ctx = new ProbeContext(ConnectionString, new DataContextBuilder());
+        using var ctx = new ProbeContext(ConnectionString, new DataSessionBuilder());
 
         var parameter = ctx.CreateParam("p0", null);
 
@@ -63,7 +63,7 @@ public class CommandParameterCreationTests
     [Fact]
     public void CommandUnawareProcedureFactory_AppliesDescriptorMetadata()
     {
-        using var ctx = new ProbeContext(ConnectionString, new DataContextBuilder());
+        using var ctx = new ProbeContext(ConnectionString, new DataSessionBuilder());
 
         var parameter = ctx.MintProcedure(new ProcedureParameter(
             "p0", 42, ParameterDirection.InputOutput, DbType.Int64, 17));
@@ -79,7 +79,7 @@ public class CommandParameterCreationTests
     [Fact]
     public void CommandAwareProcedureFactory_MintsThroughTheExecutingCommand()
     {
-        using var ctx = new ProbeContext(ConnectionString, new DataContextBuilder());
+        using var ctx = new ProbeContext(ConnectionString, new DataSessionBuilder());
         using var command = new SentinelDbCommand();
 
         // The sentinel command returns its own DbParameter type: if the procedure path had used the
@@ -107,7 +107,7 @@ public class CommandParameterCreationTests
     [InlineData("   ")]
     public void CommandUnawareProcedureFactory_RejectsInvalidName(string? name)
     {
-        using var ctx = new ProbeContext(ConnectionString, new DataContextBuilder());
+        using var ctx = new ProbeContext(ConnectionString, new DataSessionBuilder());
 
         // The positional record constructor does not validate `Name`; `ProcedureParameter.Table` does.
         var act = () => ctx.MintProcedure(new ProcedureParameter(name!, 42));
@@ -125,7 +125,7 @@ public class CommandParameterCreationTests
     [InlineData("   ")]
     public void CommandAwareProcedureFactory_RejectsInvalidNameBeforeMinting(string? name)
     {
-        using var ctx = new ProbeContext(ConnectionString, new DataContextBuilder());
+        using var ctx = new ProbeContext(ConnectionString, new DataSessionBuilder());
         using var command = new SentinelDbCommand();
 
         var act = () => ctx.MintProcedure(command, new ProcedureParameter(name!, 42));
@@ -137,8 +137,8 @@ public class CommandParameterCreationTests
     // A derived context is required because the command-aware CreateParam overloads are protected
     // internal and the test assembly is neither the core provider assembly nor an InternalsVisibleTo
     // friend.
-    private sealed class ProbeContext(string connectionString, DataContextBuilder builder)
-        : MySqlDataContext(connectionString, builder)
+    private sealed class ProbeContext(string connectionString, DataSessionBuilder builder)
+        : MySqlDataSession(connectionString, builder)
     {
         public DbParameter Mint(DbCommand command, string name, object? value)
             => CreateParam(command, name, value);

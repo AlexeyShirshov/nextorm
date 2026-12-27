@@ -12,9 +12,9 @@ namespace NextORM.Valkey.Tests;
 // stages; the same pairs run live against a real Valkey Search server in
 // tests/nextorm.valkey.integration.tests (SelectGroup*, Dcx002_*). DCX-002-VALKEY has no
 // scripted test here: GlideClient cannot be constructed without a server, and generic
-// AddNextOrmContext<ValkeyDataContext>() cannot construct its (GlideClient, bool) ctor; the
-// live test registers that public ctor as a scoped IDataContext factory over a live
-// GlideClient instead. The DataContextBuilder registration (DCX-003-VALKEY, UseValkey) is
+// AddNextOrmContext<ValkeyDataSession>() cannot construct its (GlideClient, bool) ctor; the
+// live test registers that public ctor as a scoped IDataSession factory over a live
+// GlideClient instead. The DataSessionBuilder registration (DCX-003-VALKEY, UseValkey) is
 // covered scripted in ValkeyBuilderRegistrationTests through the internal transport seam.
 // The scripted transport mirrors ValkeyQueryTests: one stored row (body = "hello").
 public sealed class ValkeyFeaturePairTests
@@ -75,7 +75,7 @@ public sealed class ValkeyFeaturePairTests
     public void Qln002_RepositoryRootLinq()
     {
         var transport = new ScriptedTransport();
-        using var context = new ValkeyDataContext(transport);
+        using var context = new ValkeyDataSession(transport);
         var repositories = new DocumentRepositories(context);
         IQueryable<Document> root = repositories.Documents;
 
@@ -109,28 +109,28 @@ public sealed class ValkeyFeaturePairTests
         asyncTransport.SearchCalls.Should().Be(0);
     }
 
-    // SPE-001-VALKEY: the IDataContext planning role prepares typed commands (both the
+    // SPE-001-VALKEY: the IDataSession planning role prepares typed commands (both the
     // policy-less IQueryMaterializer overload and PreparedCommandCache.None), the execution
     // role runs them, and an undefined cache policy is refused instead of substituted.
     [Fact]
-    public void Spe001_DataContextRolesPrepareAndExecute()
+    public void Spe001_DataSessionRolesPrepareAndExecute()
     {
         var transport = new ScriptedTransport();
         using var context = CreateContext(transport);
-        IDataContext dataContext = context;
+        IDataSession dataSession = context;
 
         var command = context.From<Document>().Where(row => row.Sequence >= 3).Select(row => row.Text);
-        var prepared = dataContext.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: false, TestContext.Current.CancellationToken);
+        var prepared = dataSession.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: false, TestContext.Current.CancellationToken);
         prepared.Should().NotBeNull();
-        prepared.ToList(dataContext).Should().Equal("hello");
+        prepared.ToList(dataSession).Should().Equal("hello");
         transport.LastRequest!.Query.Should().Contain("[3 ");
 
         var noneCommand = context.From<Document>().Where(row => row.Sequence >= 3).Select(row => row.Text);
-        var nonePrepared = dataContext.GetPreparedQueryCommand(noneCommand, createEnumerator: false, storeInCache: false, PreparedCommandCache.None, TestContext.Current.CancellationToken);
-        nonePrepared.ToList(dataContext).Should().Equal("hello");
+        var nonePrepared = dataSession.GetPreparedQueryCommand(noneCommand, createEnumerator: false, storeInCache: false, PreparedCommandCache.None, TestContext.Current.CancellationToken);
+        nonePrepared.ToList(dataSession).Should().Equal("hello");
 
         var rejected = context.From<Document>().Select(row => row.Text);
-        FluentActions.Invoking(() => dataContext.GetPreparedQueryCommand(rejected, createEnumerator: false, storeInCache: false, (PreparedCommandCache)42, TestContext.Current.CancellationToken))
+        FluentActions.Invoking(() => dataSession.GetPreparedQueryCommand(rejected, createEnumerator: false, storeInCache: false, (PreparedCommandCache)42, TestContext.Current.CancellationToken))
             .Should().Throw<ArgumentOutOfRangeException>();
     }
 
@@ -165,9 +165,9 @@ public sealed class ValkeyFeaturePairTests
         transport.LastRequest.Should().BeNull();
     }
 
-    private static ValkeyDataContext CreateContext(ScriptedTransport transport)
+    private static ValkeyDataSession CreateContext(ScriptedTransport transport)
     {
-        var context = new ValkeyDataContext(transport);
+        var context = new ValkeyDataSession(transport);
         context.From<Document>(config =>
         {
             config.HasValkeyIndex("documents", ValkeyStorageKind.Hash);
@@ -177,7 +177,7 @@ public sealed class ValkeyFeaturePairTests
         return context;
     }
 
-    private sealed class DocumentRepositories(IDataContext dataContext) : RepositoryContext(dataContext)
+    private sealed class DocumentRepositories(IDataSession dataSession) : RepositoryContext(dataSession)
     {
         public IRepository<Document> Documents => Repository<Document>(config =>
         {

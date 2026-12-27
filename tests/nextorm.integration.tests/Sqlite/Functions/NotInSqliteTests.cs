@@ -16,13 +16,13 @@ public sealed class NotInSqliteTests : IDisposable
         public int? Value { get; set; }
     }
 
-    private sealed class RowRepositories(IDataContext context) : RepositoryContext(context)
+    private sealed class RowRepositories(IDataSession context) : RepositoryContext(context)
     {
         internal IRepository<Row> Rows => Repository<Row>();
     }
 
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private readonly SqliteDataContext _context;
+    private readonly SqliteDataSession _context;
 
     public NotInSqliteTests()
     {
@@ -33,7 +33,7 @@ public sealed class NotInSqliteTests : IDisposable
             insert into not_in_row (id, value) values (1, null), (2, 10), (3, 20), (4, 30);
             """;
         setup.ExecuteNonQuery();
-        _context = new SqliteDataContext(_connection, new DataContextBuilder());
+        _context = new SqliteDataSession(_connection, new DataSessionBuilder());
     }
 
     [Fact]

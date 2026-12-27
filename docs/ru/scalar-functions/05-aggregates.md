@@ -13,7 +13,7 @@
 PostgreSQL. Результат `array_agg` — колонка-массив:
 
 ```csharp
-var names = dataContext.From<IComplexEntity>()
+var names = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.Sql.string_agg(e.String, ","))
     .First();
 ```
@@ -52,7 +52,7 @@ select group_concat(somestring, ',')
 существующая группа содержит только NULL, — результатом будет SQL `NULL`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Select(e => new { e.Int, Product = SqlFunctions.SqlServer.product(e.Id) })
     .ToList();
@@ -107,7 +107,7 @@ contract is established.` Отказ поднимается до генерац�
 | `approx_percentile_disc(fraction, value)` | `approx_percentile_disc(f) within group (order by value)` | `T?` — тип входного выражения сортировки (`int?` для столбца `int`) | `NULL` / `NULL` | мажорная версия 16 (SQL Server 2022) |
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int, e.Boolean })
     .Select(e => new
     {
@@ -233,7 +233,7 @@ CLR-тип, попадание значения в границы входа и 
 правилами пропуска `null` и пустого входа, что и у нефильтрованной формы:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Select(e => new
     {
@@ -284,12 +284,12 @@ MariaDB явно отклоняет `GROUPING` в этом каталоге; с�
 runtime-фабрики [`TvfEntityBuilder<T>`](../guide/13-table-valued-functions.md), поэтому собственная фабрика не нужна:
 
 ```csharp
-var numbers = dataContext
+var numbers = dataSession
     .From(() => SqlFunctions.Postgres.generate_series(1L, 3L))
     .Select(r => r.Value)
     .ToList();
 
-var elements = dataContext
+var elements = dataSession
     .From(() => SqlFunctions.Postgres.unnest(SqlFunctions.Parameter<long[]>(0)))
     .Select(r => r.Value)
     .ToList(new long[] { 1, 2, 3 });

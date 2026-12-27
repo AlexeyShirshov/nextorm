@@ -191,6 +191,7 @@ ctx.CreateDeleteBuilder<Document>()
 | PostgreSQL | да | `RETURNING` | да | `USING` |
 | SQL Server | да | `OUTPUT deleted.<col>` | да | `DELETE <alias> FROM ... JOIN` |
 | SQLite | да | `RETURNING` | `NotSupportedException` | `NotSupportedException` |
+| libSQL | да | `RETURNING` | `NotSupportedException` | `NotSupportedException` |
 | MySQL / MariaDB | да | `NotSupportedException` | да | `DELETE <alias> FROM ... JOIN` |
 | ClickHouse | `ALTER TABLE ... DELETE` | `NotSupportedException` | да | `NotSupportedException` |
 | In-memory | `NotSupportedException` (только запросы) | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` |
@@ -221,7 +222,7 @@ delete from simple_entity where id = 1 returning id, name, age
 
 | Провайдер | Форма |
 |---|---|
-| SQLite, PostgreSQL | `DELETE ... RETURNING <cols>` |
+| SQLite, libSQL, PostgreSQL | `DELETE ... RETURNING <cols>` |
 | SQL Server | `DELETE ... OUTPUT deleted.<col> ...` |
 | MySQL, MariaDB, ClickHouse, in-memory | `NotSupportedException` |
 
@@ -295,7 +296,7 @@ delete from simple_entity as "t1" using complex_entity as "t2" where cast(t1.id 
 | PostgreSQL | `DELETE FROM <t> AS a USING <u> AS b WHERE ...` |
 | SQL Server | `DELETE a FROM <t> AS a JOIN <u> AS b ON ... WHERE ...` |
 | MySQL, MariaDB | ``DELETE `a` FROM <t> AS `a` JOIN <u> AS `b` ON ... WHERE ...`` |
-| SQLite, ClickHouse, in-memory | `NotSupportedException` |
+| SQLite, libSQL, ClickHouse, in-memory | `NotSupportedException` |
 
 * Цель — первая таблица (`Item1`); принимается только `Join` (INNER). `LeftJoin`/`RightJoin`/`FullJoin`/`CrossJoin` и `APPLY`-соединения бросают `NotSupportedException`, потому что меняют набор удаляемых строк.
 * Терминалы — методы расширения соединённого билдера для арностей 2–8; `Delete()`/`DeleteAsync()` возвращают число затронутых строк. `ToSql()` формирует SQL без открытия соединения и бросает исключение в контексте in-memory.
@@ -332,13 +333,13 @@ var all = await ctx.From<IOrder>()
 его в `With(имя, delete)` и читайте удалённые строки типизированно через `From(имя)`:
 
 ```csharp
-var doomed = dataContext
+var doomed = dataSession
     .From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .CreateDeleteJoinBuilder()
     .Returning(p => new { OrderId = p.Item1.Id, CustomerName = p.Item2.Name });
 
-var removed = dataContext
+var removed = dataSession
     .With("del", doomed)
     .From("del")
     .Select(r => new { r.OrderId, r.CustomerName })

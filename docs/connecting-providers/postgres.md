@@ -12,17 +12,17 @@ Use a connection string when the context should create and own its connection:
 using NextORM.Core;
 using NextORM.Postgres;
 
-var builder = new DataContextBuilder().UsePostgres(
+var builder = new DataSessionBuilder().UsePostgres(
     "Host=localhost;Database=app;Username=app;Password=secret");
-using var ctx = builder.CreateDataContext();
+using var ctx = builder.CreateDataSession();
 ```
 
 To reuse a caller-owned connection, pass it to `UsePostgres`:
 
 ```csharp
 using var connection = new Npgsql.NpgsqlConnection("Host=localhost;Database=app;...");
-var builder = new DataContextBuilder().UsePostgres(connection);
-using var ctx = builder.CreateDataContext();
+var builder = new DataSessionBuilder().UsePostgres(connection);
+using var ctx = builder.CreateDataSession();
 ```
 
 You can also construct the context directly:
@@ -31,13 +31,13 @@ You can also construct the context directly:
 using NextORM.Core;
 using NextORM.Postgres;
 
-using IDataContext ctx = new PostgresDataContext(
-    "Host=localhost;Database=app;...", new DataContextBuilder());
+using IDataSession ctx = new PostgresDataSession(
+    "Host=localhost;Database=app;...", new DataSessionBuilder());
 ```
 
 ## Overview
 
-[`PostgresDataContext`](xref:NextORM.Postgres.PostgresDataContext) (`src/nextorm.postgres/PostgresDataContext.cs`) wraps `Npgsql`. It creates an
+[`PostgresDataSession`](xref:NextORM.Postgres.PostgresDataSession) (`src/nextorm.postgres/PostgresDataSession.cs`) wraps `Npgsql`. It creates an
 `NpgsqlConnection` and passes null parameter values as `DBNull` (Npgsql rejects a null parameter value).
 
 [`PostgresDialect`](xref:NextORM.Postgres.PostgresDialect) (`src/nextorm.postgres/PostgresDialect.cs`) is the dialect:
@@ -141,16 +141,16 @@ unset-version gate changes, and no fallback (`NULL`, an unchanged array, a v4 UU
 
 ```csharp
 // Unset: filtered aggregates are enabled (assumed 9.4+), while array_reverse, array_sort and uuidv7 are refused.
-using var current = new PostgresDataContext("Host=localhost;Database=app;...", new DataContextBuilder());
+using var current = new PostgresDataSession("Host=localhost;Database=app;...", new DataSessionBuilder());
 
 // Pin 9.3: the aggregate `FILTER (WHERE ...)` clause is rejected.
-using var legacy = new PostgresDataContext("Host=localhost;Database=app;...", new DataContextBuilder(), new Version(9, 3));
+using var legacy = new PostgresDataSession("Host=localhost;Database=app;...", new DataSessionBuilder(), new Version(9, 3));
 
 // Pin 17: array_sort() and uuidv7() are refused at preparation too; array_reverse is always refused.
-using var pg17 = new PostgresDataContext("Host=localhost;Database=app;...", new DataContextBuilder(), new Version(17, 0));
+using var pg17 = new PostgresDataSession("Host=localhost;Database=app;...", new DataSessionBuilder(), new Version(17, 0));
 
 // Pin 18: array_sort() and uuidv7() render natively; array_reverse is still refused.
-using var pg18 = new PostgresDataContext("Host=localhost;Database=app;...", new DataContextBuilder(), new Version(18, 0));
+using var pg18 = new PostgresDataSession("Host=localhost;Database=app;...", new DataSessionBuilder(), new Version(18, 0));
 ```
 
 The version is immutable and fixed per **concrete context type** for the process lifetime. Two contexts
@@ -158,9 +158,9 @@ of the same concrete type that request different versions throw `InvalidOperatio
 against several versions in one process, declare a distinct context subclass per version:
 
 ```csharp
-public sealed class Postgres93DataContext : PostgresDataContext
+public sealed class Postgres93DataSession : PostgresDataSession
 {
-    public Postgres93DataContext(string connectionString, DataContextBuilder builder)
+    public Postgres93DataSession(string connectionString, DataSessionBuilder builder)
         : base(connectionString, builder, new Version(9, 3)) { }
 }
 ```
@@ -314,7 +314,7 @@ using System.Text.Json;
 
 var document = JsonDocument.Parse("""{"name":"Alice","tags":["a","b"]}""");
 
-using var ctx = new PostgresDataContext(connectionString, new DataContextBuilder());
+using var ctx = new PostgresDataSession(connectionString, new DataSessionBuilder());
 ctx.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.json_get_text(SqlFunctions.Parameter<JsonDocument>(0), "name") == "Alice")
     .Select(e => e.Id)
@@ -578,9 +578,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="dcx-001-pg"></a>[`DCX-001-PG`](#dcx-001-pg) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002-pg"></a>[`DCX-002-PG`](#dcx-002-pg) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003-pg"></a>[`DCX-003-PG`](#dcx-003-pg) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-001-pg"></a>[`DCX-001-PG`](#dcx-001-pg) | [`IDataSession` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-pg"></a>[`DCX-002-PG`](#dcx-002-pg) | [`IDataSession` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-pg"></a>[`DCX-003-PG`](#dcx-003-pg) | [Data source configuration with `DataSessionBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 | <a id="dcx-004-pg"></a>[`DCX-004-PG`](#dcx-004-pg) | [Application-supplied `DbConnection`](../features/index.md#dcx-004) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 
 ### Data mapping
@@ -658,7 +658,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="spe-001-pg"></a>[`SPE-001-PG`](#spe-001-pg) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001-pg"></a>[`SPE-001-PG`](#spe-001-pg) | [`IDataSession` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 | <a id="spe-002-pg"></a>[`SPE-002-PG`](#spe-002-pg) | [SQL provider dialect (`ISqlDialect`)](../features/index.md#spe-002) | [Map of public hooks](../advanced/extensibility.md#map-of-public-hooks) |
 | <a id="spe-003-pg"></a>[`SPE-003-PG`](#spe-003-pg) | [Structural SQL query construction (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Who implements what, and who calls it](../advanced/extensibility.md#who-implements-what-and-who-calls-it) |
 
@@ -693,14 +693,14 @@ For version and mode restrictions, see the [support requirements](../features/fe
 Source: `tests/nextorm.postgres.tests/Dialect/PostgresDialectTests.cs:21,27,41,49`,
 `tests/nextorm.postgres.tests/SqlGeneration/SqlGenerationTests.cs:117,130,139,151,160,172,199,211,223,248,788,976`,
 `tests/nextorm.integration.tests/Postgres/PostgresSpecificTests.cs:15,24`,
-`src/nextorm.postgres/PostgresDialect.cs`, `src/nextorm.postgres/PostgresDataContext.cs`,
-`src/nextorm.postgres/DI/PostgresDataContextOptionsBuilderExtensions.cs`.
+`src/nextorm.postgres/PostgresDialect.cs`, `src/nextorm.postgres/PostgresDataSession.cs`,
+`src/nextorm.postgres/DI/PostgresDataSessionOptionsBuilderExtensions.cs`.
 
 ## Native JSON COPY export (PostgreSQL 19+)
 
 To export a query with `Where` and `Select`, use the [`CopyJson` query extension](../guide/30-streaming-data.md#postgres-copy-json).
 
-Call `PostgresDataContext.CopyJson` to stream a table directly through PostgreSQL `COPY TO STDOUT (FORMAT JSON)`. Pass schema and table as separate, unquoted names. A partitioned table exports its partitions directly; no client query or union is needed. With `forceArray: false`, PostgreSQL emits one JSON object per line. With `forceArray: true`, it emits a single JSON array.
+Call `PostgresDataSession.CopyJson` to stream a table directly through PostgreSQL `COPY TO STDOUT (FORMAT JSON)`. Pass schema and table as separate, unquoted names. A partitioned table exports its partitions directly; no client query or union is needed. With `forceArray: false`, PostgreSQL emits one JSON object per line. With `forceArray: true`, it emits a single JSON array.
 
 ```csharp
 await context.CopyJson("public", "events", writer, forceArray: true, cancellationToken);
@@ -710,7 +710,7 @@ The caller owns the `TextWriter` and must flush or dispose it as needed. Do not 
 
 ## Native text and CSV COPY import (PostgreSQL 19+)
 
-Pass a `TextReader` containing PostgreSQL COPY input to `PostgresDataContext.CopyText`. Pass the schema and table separately, without SQL quoting. Use `csv: false` for PostgreSQL text format (tabs and COPY escaping), or `csv: true` for CSV. PostgreSQL discards the specified number of leading headers; use `headerLines: 0` for input without headers.
+Pass a `TextReader` containing PostgreSQL COPY input to `PostgresDataSession.CopyText`. Pass the schema and table separately, without SQL quoting. Use `csv: false` for PostgreSQL text format (tabs and COPY escaping), or `csv: true` for CSV. PostgreSQL discards the specified number of leading headers; use `headerLines: 0` for input without headers.
 
 ```csharp
 await context.CopyText("public", "events", reader, csv: true, headerLines: 2,
@@ -778,10 +778,10 @@ In a query on a context configured for PostgreSQL 19+, use `SqlFunctions.Postgre
 
 ## Forming PostgreSQL SQL without a driver (`nextorm.postgres.sql`)
 
-The PostgreSQL dialect (`PostgresDialect`, the pgvector value types `PgVector`/`PgHalfVector`/`PgSparseVector`/`PgBit`, and the range type names) also ships in `nextorm.postgres.sql`, an Npgsql-free package over `nextorm.core` only. `nextorm.postgres` depends on it, so existing consumers keep the same types and behavior unchanged; the package split only removes the driver from the dependency graph of whoever needs just the SQL. Its `PostgresSqlDataContext` is planning-only: it renders parameterized PostgreSQL statements and never connects.
+The PostgreSQL dialect (`PostgresDialect`, the pgvector value types `PgVector`/`PgHalfVector`/`PgSparseVector`/`PgBit`, and the range type names) also ships in `nextorm.postgres.sql`, an Npgsql-free package over `nextorm.core` only. `nextorm.postgres` depends on it, so existing consumers keep the same types and behavior unchanged; the package split only removes the driver from the dependency graph of whoever needs just the SQL. Its `PostgresSqlDataSession` is planning-only: it renders parameterized PostgreSQL statements and never connects.
 
 ```csharp
-using var ctx = new PostgresSqlDataContext(new DataContextBuilder().UsePostgresSql());
+using var ctx = new PostgresSqlDataSession(new DataSessionBuilder().UsePostgresSql());
 
 var prepared = ctx.PrepareSqlQuery(
     ctx.From<Item>().Where(x => x.Id == 42 && x.Name == "alpha"),
@@ -791,7 +791,7 @@ var prepared = ctx.PrepareSqlQuery(
 // prepared.Parameters -> parameter descriptors (name + CLR value) in placeholder order
 ```
 
-`PrepareSqlQuery` (on every database context, core API) renders through the context dialect without creating any ADO.NET command or parameter object and without storing anything in the shared plan cache; shapes the neutral planner cannot represent — caller-owned raw SQL, temporary sources, data-modifying or deferred-bulk CTEs, JSON document mode — are refused with `NotSupportedException` instead of being approximated. The planning-only context likewise refuses to connect or create an ADO.NET parameter, loudly and before any I/O: execution against a server stays with `PostgresDataContext` from `nextorm.postgres`. Pass a server version (`UsePostgresSql(builder, version)` or the context constructor) so version-gated SQL forms render only for engines that support them. The dialect's driver-flavored capability flags (Npgsql batching, streaming LOB accessors, stored-procedure mapping) describe the connected provider and are not execution-mode promises of this SQL-only package.
+`PrepareSqlQuery` (on every database context, core API) renders through the context dialect without creating any ADO.NET command or parameter object and without storing anything in the shared plan cache; shapes the neutral planner cannot represent — caller-owned raw SQL, temporary sources, data-modifying or deferred-bulk CTEs, JSON document mode — are refused with `NotSupportedException` instead of being approximated. The planning-only context likewise refuses to connect or create an ADO.NET parameter, loudly and before any I/O: execution against a server stays with `PostgresDataSession` from `nextorm.postgres`. Pass a server version (`UsePostgresSql(builder, version)` or the context constructor) so version-gated SQL forms render only for engines that support them. The dialect's driver-flavored capability flags (Npgsql batching, streaming LOB accessors, stored-procedure mapping) describe the connected provider and are not execution-mode promises of this SQL-only package.
 
 ## Embedded PostgreSQL with PgInline
 

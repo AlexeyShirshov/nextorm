@@ -11,7 +11,7 @@ public sealed class PostgresMigrationHistoryTests
     public void Offline_text_to_not_null_requires_manual_migration_and_leaves_history_unchanged()
     {
         using var root = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var initial = PostgresMigrationHistory.Generate(options, root.Sql, root.Snapshots, false, typeof(NullableTextStock))!.Value;
         var files = new Dictionary<string, byte[]>
         {
@@ -35,7 +35,7 @@ public sealed class PostgresMigrationHistoryTests
     public void Offline_text_to_integer_requires_manual_conversion_and_leaves_history_unchanged(bool nullable)
     {
         using var root = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var initial = PostgresMigrationHistory.Generate(options, root.Sql, root.Snapshots, false, nullable ? typeof(NullableTextStock) : typeof(TextStock))!.Value;
         var files = new Dictionary<string, string>
         {
@@ -84,7 +84,7 @@ public sealed class PostgresMigrationHistoryTests
         Generate(north, westHistory, typeof(BucketEntry), true)!.Value.Sql.Should().Contain(
             "ALTER TABLE \"bucket_52\".\"ledger_entries\" DROP COLUMN \"note\";");
 
-        (long Version, string Sql, string Snapshot)? Generate(DataContextBuilder options, TemporaryMigrationHistory history,
+        (long Version, string Sql, string Snapshot)? Generate(DataSessionBuilder options, TemporaryMigrationHistory history,
             Type model, bool remove = false) => PostgresMigrationHistory.GenerateForVariant(options, variant, history.Sql, history.Snapshots, remove, model);
 
         static void Save(TemporaryMigrationHistory history, (long Version, string Sql, string Snapshot) value)
@@ -93,12 +93,12 @@ public sealed class PostgresMigrationHistoryTests
             File.WriteAllText(Path.Combine(history.Snapshots, $"{value.Version}_migration.snapshot.json"), value.Snapshot);
         }
 
-        static DataContextBuilder BucketOptions(params string[] shards)
+        static DataSessionBuilder BucketOptions(params string[] shards)
         {
             var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
             foreach (var shard in shards)
                 topology.AddShard(shard, $"Host={shard}.invalid;Database=unused");
-            return new DataContextBuilder().UsePostgres().UseSharding(topology);
+            return new DataSessionBuilder().UsePostgres().UseSharding(topology);
         }
     }
 
@@ -106,7 +106,7 @@ public sealed class PostgresMigrationHistoryTests
     public void Ordinary_history_retains_initial_and_no_change_replay()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(OrdinaryEntry))!.Value;
         initial.Version.Should().Be(1);
         initial.Sql.Should().Be("-- +goose Up\nCREATE TABLE \"public\".\"ledger_entries\" (\n    \"entry_id\" integer NOT NULL,\n    \"description\" text NOT NULL,\n    PRIMARY KEY (\"entry_id\")\n);\n");
@@ -138,14 +138,14 @@ public sealed class PostgresMigrationHistoryTests
             first, 52, history.Sql, history.Snapshots, typeof(ExpandedBucketEntry)))
             .Should().Throw<NotSupportedException>().WithMessage("*only an unchanged Initial snapshot*");
 
-        (long Version, string Sql, string Snapshot)? Generate(DataContextBuilder options, int id)
+        (long Version, string Sql, string Snapshot)? Generate(DataSessionBuilder options, int id)
             => PostgresMigrationHistory.GenerateBucketInitial(options, id, history.Sql, history.Snapshots, typeof(BucketEntry));
 
-        static DataContextBuilder CreateOptions(string owner)
+        static DataSessionBuilder CreateOptions(string owner)
         {
             var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
             topology.AddShard(owner, $"Host={owner}.invalid;Database=unused");
-            return new DataContextBuilder().UsePostgres().UseSharding(topology);
+            return new DataSessionBuilder().UsePostgres().UseSharding(topology);
         }
     }
 
@@ -219,7 +219,7 @@ public sealed class PostgresMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             Type[] models = [typeof(Base), typeof(Principal)];
             var key = new PostgresMigrationForeignKey("stock_parent", "public", "stock", "stored_number",
                 "public", "parents", "id");
@@ -279,7 +279,7 @@ public sealed class PostgresMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             void Save((long Version, string Sql, string Snapshot) value)
             {
                 File.WriteAllText(Path.Combine(sql, $"{value.Version}_generated.sql"), value.Sql);
@@ -314,7 +314,7 @@ public sealed class PostgresMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             var initial = PostgresMigrationHistory.Generate(options, sql, snapshots, false, typeof(Expanded))!.Value;
             File.WriteAllText(Path.Combine(sql, "1_initial.sql"), initial.Sql);
             File.WriteAllText(Path.Combine(snapshots, "1_initial.snapshot.json"), initial.Snapshot);
@@ -349,7 +349,7 @@ public sealed class PostgresMigrationHistoryTests
     public void Offline_explicit_column_rename_generates_native_rename()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
             typeof(ColumnRenameBefore))!.Value;
         File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
@@ -368,7 +368,7 @@ public sealed class PostgresMigrationHistoryTests
     public void Offline_column_rename_requires_explicit_hint()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
             typeof(ColumnRenameBefore))!.Value;
         File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
@@ -385,7 +385,7 @@ public sealed class PostgresMigrationHistoryTests
         // TableAttribute.Schema is not projected by the default metadata provider (see
         // Ordinary_history_retains_initial_and_no_change_replay), so the other-schema previous
         // snapshot is supplied directly: the public rename hint must not consume it.
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         const string previousSnapshot = """{"Provider":"postgresql","Tables":[{"Schema":"other","Table":"rename_records","Columns":[{"Name":"id","Type":"integer","Nullable":false,"Key":true},{"Name":"remark","Type":"text","Nullable":true,"Key":false}]}]}""" + "\n";
 
         FluentActions.Invoking(() => PostgresMigrationDiff.Generate(options, previousSnapshot,
@@ -397,7 +397,7 @@ public sealed class PostgresMigrationHistoryTests
     public void Offline_column_rename_hint_rejects_missing_or_incompatible_sources()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
             typeof(ColumnRenameBefore))!.Value;
         File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
@@ -419,7 +419,7 @@ public sealed class PostgresMigrationHistoryTests
     {
         using (var history = new TemporaryMigrationHistory())
         {
-            var options = new DataContextBuilder().UsePostgres();
+            var options = new DataSessionBuilder().UsePostgres();
             var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
                 typeof(ColumnRenameConflictBefore))!.Value;
             File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
@@ -432,7 +432,7 @@ public sealed class PostgresMigrationHistoryTests
 
         using (var history = new TemporaryMigrationHistory())
         {
-            var options = new DataContextBuilder().UsePostgres();
+            var options = new DataSessionBuilder().UsePostgres();
             var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
                 typeof(ColumnRenameBefore))!.Value;
             File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
@@ -448,7 +448,7 @@ public sealed class PostgresMigrationHistoryTests
     public void Offline_column_rename_hint_rejects_an_unrelated_schema_change()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
             typeof(ColumnRenameBefore))!.Value;
         File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
@@ -465,7 +465,7 @@ public sealed class PostgresMigrationHistoryTests
     public void Offline_column_rename_preserves_managed_foreign_key_snapshot()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var key = new PostgresMigrationForeignKey("rename_parent", "public", "rename_children", "parent_remark",
             "public", "rename_parents", "remark");
         var initial = PostgresMigrationHistory.GenerateWithForeignKey(options, history.Sql, history.Snapshots,
@@ -486,7 +486,7 @@ public sealed class PostgresMigrationHistoryTests
     public void Offline_rename_hint_is_recorded_and_consumed_without_repeating_after_snapshot()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
             typeof(ColumnRenameAfter))!.Value;
         initial.Sql.Should().Contain("CREATE TABLE").And.Contain("\"memo\" text");
@@ -511,7 +511,7 @@ public sealed class PostgresMigrationHistoryTests
     [InlineData("incompatible", "incompatible with changes to column mappings")]
     public void Offline_table_rename_refuses_unsafe_transitions(string scenario, string diagnostic)
     {
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var before = PostgresMigrationSchema.Project(typeof(PreviousTable), options);
         var after = PostgresMigrationSchema.Project(typeof(CurrentTable), options);
         MigrationTable[] previous = scenario switch
@@ -539,7 +539,7 @@ public sealed class PostgresMigrationHistoryTests
     public void Offline_table_hint_is_consumed_by_initial_or_rename_then_allows_next_change(bool rename)
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
             rename ? typeof(PreviousTable) : typeof(CurrentTable))!.Value;
         initial.Version.Should().Be(1);

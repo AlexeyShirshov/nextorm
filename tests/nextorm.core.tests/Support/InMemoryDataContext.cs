@@ -2,15 +2,15 @@ namespace NextORM.Core.Tests;
 
 public class InMemoryRepository
 {
-    private readonly IDataContext _dataProvider;
+    private readonly IDataSession _dataSession;
 
-    public InMemoryRepository(IDataContext dataProvider)
+    public InMemoryRepository(IDataSession dataSession)
     {
-        SimpleEntity = dataProvider.From<SimpleEntity>();
-        AvgFixture = dataProvider.From<AvgFixture>();
-        _dataProvider = dataProvider;
+        SimpleEntity = dataSession.From<SimpleEntity>();
+        AvgFixture = dataSession.From<AvgFixture>();
+        _dataSession = dataSession;
     }
-    public IDataContext DataProvider => _dataProvider;
+    public IDataSession DataSession => _dataSession;
     public EntityBuilder<SimpleEntity> SimpleEntity { get; set; }
     public EntityBuilder<AvgFixture> AvgFixture { get; set; }
 

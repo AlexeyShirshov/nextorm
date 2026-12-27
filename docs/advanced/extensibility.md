@@ -26,11 +26,11 @@ Extension points fall into three families:
 | Hook | Configure | Who calls it | When | Section |
 |---|---|---|---|---|
 | `[SqlFunction]` | attribute on method/type | expression translator | while translating a LINQ expression | [SQL functions](#sql-functions-sqlfunction) |
-| `INamingConvention` | `DataContextBuilder.UseNamingConvention` / `EntityBuilder.WithNamingConvention` | metadata + SQL builder | table/column name resolution | [Naming conventions](#naming-conventions-inamingconvention) |
+| `INamingConvention` | `DataSessionBuilder.UseNamingConvention` / `EntityBuilder.WithNamingConvention` | metadata + SQL builder | table/column name resolution | [Naming conventions](#naming-conventions-inamingconvention) |
 | `IPropertyValueConverter` / `ValueConverter<TModel,TProvider>` | attribute or fluent `HasConversion` | read path and write/parameter path | read and write of a property | [Value converters](#value-converters-ipropertyvalueconverter--valueconvertertmodeltprovider) |
 | `HasQueryFilter` | `EntityMetadataBuilder<T>` | query planner | every query over the entity (subject to bypass flags) | [Global query filters](#global-query-filters-hasqueryfilter) |
-| `IQueryPreparationInterceptor` | `DataContextBuilder.AddPreparationInterceptor` / `DataContextBuilder.AddInterceptor<T>()` (DI) | query preparation diagnostics | at the end of SQL query preparation, for each selected event | [Query preparation diagnostics](../infrastructure/02-interceptors.md#query-preparation-diagnostics) |
-| `IQueryInterceptor` / `IConnectionInterceptor` | `DataContextBuilder.AddInterceptor` / `DataContext.AddInterceptor` | command executor and connection manager | command and connection lifecycle | [Interceptors](#interceptors-iqueryinterceptor--iconnectioninterceptor) |
+| `IQueryPreparationInterceptor` | `DataSessionBuilder.AddPreparationInterceptor` / `DataSessionBuilder.AddInterceptor<T>()` (DI) | query preparation diagnostics | at the end of SQL query preparation, for each selected event | [Query preparation diagnostics](../infrastructure/02-interceptors.md#query-preparation-diagnostics) |
+| `IQueryInterceptor` / `IConnectionInterceptor` | `DataSessionBuilder.AddInterceptor` / `DataSession.AddInterceptor` | command executor and connection manager | command and connection lifecycle | [Interceptors](#interceptors-iqueryinterceptor--iconnectioninterceptor) |
 | `IQueryComponent` (+ descriptor, optional shape) | `EntityBuilder.WithComponent` | planner + `SqlBuilder` | prepare (possibly more than once) and render (miss only) | [Extending query construction with query components](#extending-query-construction-with-query-components) |
 | `ISqlDialect` / `SqlDialectBase` | subclass provider context | SQL builder throughout | every SQL fragment | [Advanced: custom SQL dialects and renderers](#advanced-custom-sql-dialects-and-renderers) |
 
@@ -115,7 +115,7 @@ public sealed class PrefixedNamingConvention : INamingConvention
 ```
 
 ```csharp example
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseNamingConvention(new PrefixedNamingConvention())
     .UseSqlite(connectionString);
 ```
@@ -147,7 +147,7 @@ ctx.From<Order>(b => b.Property(x => x.Status).HasConversion(new StatusConverter
 
 ### Global query filters (`HasQueryFilter`)
 
-Attach a predicate to an entity type; it is applied to every query over that entity. Overloads accept `Expression<Func<T,bool>>`, `Expression<Func<T,IDataContext,bool>>`, named variants and builder-transformer delegates.
+Attach a predicate to an entity type; it is applied to every query over that entity. Overloads accept `Expression<Func<T,bool>>`, `Expression<Func<T,IDataSession,bool>>`, named variants and builder-transformer delegates.
 
 ```csharp example
 ctx.From<Player>(m => m.HasQueryFilter(p => p.IsActive));
@@ -157,7 +157,7 @@ Filters are applied during normal query preparation. Bypass flags and the full o
 
 ### Interceptors (`IQueryInterceptor` / `IConnectionInterceptor`)
 
-Observe command execution and connection opening without deriving from `DataContext`. Register on the builder or on a context instance.
+Observe command execution and connection opening without deriving from `DataSession`. Register on the builder or on a context instance.
 
 ```csharp declarations
 using System.Data.Common;
@@ -178,7 +178,7 @@ public sealed class AuditConnectionInterceptor : IConnectionInterceptor
 ```
 
 ```csharp example
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSqlite(connectionString)
     .AddInterceptor(new TimingInterceptor())
     .AddInterceptor(new AuditConnectionInterceptor());
@@ -221,8 +221,8 @@ See [SQL lifecycle](#sql-lifecycle-preparation-rendering-and-cache). In short: a
 - **Grouping is declared, not rewritten.** A grouping component returns an `IQueryPreparationDescriptor` carrying a `QueryPreparationContribution`: the ordered grouping-key lambdas, a `QueryPreparationHavingMode` (`Unchanged`, `Clear` or `Replace`) with an optional HAVING lambda, an optional source predicate and `RequireDistinct`. The engine applies it to a separate effective preparation state before column and grouping preparation and never mutates the raw [`QueryCommand`](xref:NextORM.Core.QueryCommand) fields; an active contribution with an empty key vector is an explicit global aggregation. A `Replace` contribution carries only the *added* condition — the engine ANDs the raw source `Having` with it exactly once.
 - **Additive predicates are combined by you.** The engine does **not** AND them automatically. Take the existing `LambdaExpression`, reuse its parameter (or create `Expression.Parameter(typeof(Player), "p")`), AND the bodies, then wrap the result in a new lambda: `SetComponentPreparedCondition(Expression.Lambda(Expression.AndAlso(existingBody, predicateBody), param))`. Never `Expression.AndAlso(existingLambda, predicateLambda)`.
 - **Slot identity.** `Slot` is the stable identity of a logical operator. Attaching a component whose slot is present replaces it in place; the builder/command never nest two components of one slot. `Min` and `Max` of one family share a slot. At most one `ExclusiveRowSource` slot and one `ExclusiveGrouping` owner may be present; a second distinct exclusive slot or grouping owner is rejected during preparation with `BuildSqlCommandException`, and a grouping owner cannot be combined with a row-source reshape.
-- **Hidden-column alias safety.** An auxiliary column must not leak or collide. The component author must choose a unique alias (for example derived from target metadata via `DataContextCache.Metadata`), keep it out of the outer select list, and read it back via `SqlFunctions.Column<T>`. The engine does not automatically guarantee that an arbitrary user column cannot collide; exclude the alias from any outer projection and check metadata.
-- **No in-memory support unless you add it.** A SQL-only component rejects `InMemoryDataContext` in `Prepare` with `NotSupportedException`; it must not silently degrade.
+- **Hidden-column alias safety.** An auxiliary column must not leak or collide. The component author must choose a unique alias (for example derived from target metadata via `DataSessionCache.Metadata`), keep it out of the outer select list, and read it back via `SqlFunctions.Column<T>`. The engine does not automatically guarantee that an arbitrary user column cannot collide; exclude the alias from any outer projection and check metadata.
+- **No in-memory support unless you add it.** A SQL-only component rejects `InMemoryDataSession` in `Prepare` with `NotSupportedException`; it must not silently degrade.
 - **Shape (optional).** Implement `IQueryComponentShape` to let the raw recipe cache serve your component: report immutable scalar state in `ShapeState` (with stable `Equals`/`GetHashCode`) and selectors via `ShapeSelectorCount`/`GetShapeSelector`. Two components with equal shape state and structurally equal selectors must render the same statement. Without it, the ordinary preparation route.
 
 ### Additive component example
@@ -246,7 +246,7 @@ internal sealed class ActiveOnlyComponent : IQueryComponent, IQueryComponentShap
 
     public IQueryComponentDescriptor Prepare(IQueryComponentPrepareContext context)
     {
-        if (context.Command.DataContext is InMemoryDataContext)
+        if (context.Command.DataSession is InMemoryDataSession)
             throw new NotSupportedException("ActiveOnly is SQL-only.");
         return new ActiveOnlyDescriptor();
     }
@@ -352,17 +352,17 @@ for you. The returned node no longer requires a generic type to be constructed a
 
 ### Installing a custom dialect
 
-There is no `DataContextBuilder.UseDialect`. `DataContext.Dialect` is abstract; each provider context overrides it. Subclass the provider context and override `Dialect`:
+There is no `DataSessionBuilder.UseDialect`. `DataSession.Dialect` is abstract; each provider context overrides it. Subclass the provider context and override `Dialect`:
 
 ```csharp declarations
 using NextORM.Core;
 using NextORM.Postgres;
 
-public sealed class MyPostgresDataContext : PostgresDataContext
+public sealed class MyPostgresDataSession : PostgresDataSession
 {
     private readonly ISqlDialect _dialect;
 
-    public MyPostgresDataContext(string connectionString, DataContextBuilder builder, ISqlDialect dialect)
+    public MyPostgresDataSession(string connectionString, DataSessionBuilder builder, ISqlDialect dialect)
         : base(connectionString, builder) => _dialect = dialect;
 
     public override ISqlDialect Dialect => _dialect;
@@ -371,10 +371,10 @@ public sealed class MyPostgresDataContext : PostgresDataContext
 ```
 
 ```csharp example
-using var ctx = new MyPostgresDataContext(connectionString, new DataContextBuilder(), customDialect);
+using var ctx = new MyPostgresDataSession(connectionString, new DataSessionBuilder(), customDialect);
 ```
 
-The plan cache is keyed by context type, so derive a distinct `DataContext` subclass per dialect. The same shape works for `MyClickHouseDataContext : ClickHouseDataContext`.
+The plan cache is keyed by context type, so derive a distinct `DataSession` subclass per dialect. The same shape works for `MyClickHouseDataSession : ClickHouseDataSession`.
 
 ### Other dialect capabilities
 

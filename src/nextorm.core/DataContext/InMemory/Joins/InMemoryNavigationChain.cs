@@ -45,7 +45,7 @@ internal sealed class InMemoryNavigationChainHop
 internal static class InMemoryNavigationChainEvaluator
 {
     /// <summary>Builds the chain plan for <paramref name="command"/>.</summary>
-    internal static InMemoryCorrelatedPlan Build(InMemoryDataContext context, QueryCommand command, InMemoryNavigationChain chain)
+    internal static InMemoryCorrelatedPlan Build(InMemoryDataSession context, QueryCommand command, InMemoryNavigationChain chain)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(command);
@@ -60,7 +60,7 @@ internal static class InMemoryNavigationChainEvaluator
         };
     }
 
-    private static IEnumerator Evaluate(InMemoryDataContext context, InMemoryNavigationChain chain, object?[] values)
+    private static IEnumerator Evaluate(InMemoryDataSession context, InMemoryNavigationChain chain, object?[] values)
     {
         if (values.Length <= chain.OuterReferenceIndex)
             return Array.Empty<object?>().GetEnumerator();
@@ -91,7 +91,7 @@ internal static class InMemoryNavigationChainEvaluator
     /// collection instead of a phantom match.
     /// </summary>
     internal static object? ResolveReferencePrefixKey(
-        InMemoryDataContext context,
+        InMemoryDataSession context,
         InMemoryNavigationChainHop[] hops,
         PropertyInfo firstOuterKey,
         PropertyInfo finalKey,
@@ -117,7 +117,7 @@ internal static class InMemoryNavigationChainEvaluator
         return null;
     }
 
-    private static object? FindMatch(InMemoryDataContext context, Type entityType, PropertyInfo key, object? value)
+    private static object? FindMatch(InMemoryDataSession context, Type entityType, PropertyInfo key, object? value)
     {
         if (value is null)
             return null;

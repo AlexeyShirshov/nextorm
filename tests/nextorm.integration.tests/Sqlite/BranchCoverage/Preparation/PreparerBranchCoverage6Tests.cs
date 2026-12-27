@@ -14,7 +14,7 @@ namespace NextORM.Integration.Tests;
 /// QueryPreparer branch coverage (cycle 6, cluster D2) executed against a live SQLite file database.
 /// Every fact runs real queries over the class-owned <c>pr6_marker</c> / <c>pr6_line</c> tables
 /// (dropped, created and seeded by this class only) and asserts the returned rows; no
-/// <see cref="InMemoryDataContext"/>, no reflection and no global seed data.
+/// <see cref="InMemoryDataSession"/>, no reflection and no global seed data.
 ///
 /// <para>
 /// Targeted components of <c>src/nextorm.core/Query/Commands/QueryCommand.QueryPreparer.cs</c>:
@@ -127,13 +127,13 @@ public sealed class PreparerBranchCoverage6Tests : ProviderTestSuite
         }
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
@@ -148,7 +148,7 @@ public sealed class PreparerBranchCoverage6Tests : ProviderTestSuite
     /// <c>QueryCommand.Cache</c> flag.
     /// </summary>
     private IPreparedQueryCommand<TResult> Prepare<TResult>(QueryCommand<TResult> command, bool storeInCache)
-        => ((DataContext)Context).GetPreparedQueryCommand(
+        => ((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: storeInCache,
@@ -1140,9 +1140,9 @@ public sealed class PreparerBranchCoverage6Tests : ProviderTestSuite
         Rows(Prepare(zeroOverride)).Should()
             .Equal(new long[] { 1, 2 }, "a zero override is absent and the (null) context default resolves to none");
 
-        using var timed = new SqliteDataContext(
+        using var timed = new SqliteDataSession(
             $"Data Source='{SqliteTestProvider.DatabasePath}'",
-            new DataContextBuilder().UseCommandTimeout(9));
+            new DataSessionBuilder().UseCommandTimeout(9));
         timed.CommandTimeout.Should().Be(9, "the builder installs the context-wide default");
 
         timed.From<Pr6Marker>()
@@ -1565,7 +1565,7 @@ public sealed class PreparerBranchCoverage6Tests : ProviderTestSuite
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
 
-        FluentActions.Invoking(() => ((DataContext)Context).GetPreparedQueryCommand(
+        FluentActions.Invoking(() => ((DataSession)Context).GetPreparedQueryCommand(
                 command, createEnumerator: false, storeInCache: false, cancelled.Token))
             .Should().Throw<OperationCanceledException>();
     }
@@ -1698,7 +1698,7 @@ public sealed class PreparerBranchCoverage6Tests : ProviderTestSuite
     public void BoundRawSource_MatchingTenantFilter_ShouldRestrictRowsOnBothPrepares()
     {
         ResetPlanCache();
-        ((DataContext)Context).Properties["pr6_tenant"] = 1;
+        ((DataSession)Context).Properties["pr6_tenant"] = 1;
 
         QueryCommand<long> Build() => Context.FromSql("select id, tenant_id, grp from pr6_bind")
             .BindEntity<Pr6BoundRow>(["id", "tenant_id", "grp"])
@@ -1717,7 +1717,7 @@ public sealed class PreparerBranchCoverage6Tests : ProviderTestSuite
     public void BoundRawJoin_WithTenantFilter_ShouldRestrictRowsOnBothPrepares()
     {
         ResetPlanCache();
-        ((DataContext)Context).Properties["pr6_tenant"] = 1;
+        ((DataSession)Context).Properties["pr6_tenant"] = 1;
 
         QueryCommand<long> Build()
         {

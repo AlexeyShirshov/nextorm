@@ -156,7 +156,7 @@ public partial class QueryCommand
 
         internal static void Prepare(QueryCommand cmd, bool dontCalculateHash, CancellationToken cancellationToken)
         {
-            if (cmd._dataContext is null) throw new InvalidOperationException("Cannot prepare command in cache");
+            if (cmd._dataSession is null) throw new InvalidOperationException("Cannot prepare command in cache");
 
             // #249 / T353: a collection-valued projection only supports the buffered list/array terminals. Every
             // other terminal funnels through preparation, so the refusal is raised here — before any SQL is built
@@ -164,12 +164,12 @@ public partial class QueryCommand
             if (cmd.CollectionSlotCarrier is CollectionSlotCarrier slotCarrier)
                 throw new NotSupportedException(slotCarrier.UnsupportedTerminal());
             cmd.InvalidatePlanKey();
-            cmd.ResolvedQuoteIdentifiers = cmd.QuoteIdentifiers ?? cmd._dataContext.QuoteIdentifiers;
-            cmd.ResolvedNamingConvention = cmd.NamingConvention ?? cmd._dataContext.NamingConvention;
-            cmd.ResolvedKeywordCase = cmd.KeywordCase ?? cmd._dataContext.KeywordCase;
+            cmd.ResolvedQuoteIdentifiers = cmd.QuoteIdentifiers ?? cmd._dataSession.QuoteIdentifiers;
+            cmd.ResolvedNamingConvention = cmd.NamingConvention ?? cmd._dataSession.NamingConvention;
+            cmd.ResolvedKeywordCase = cmd.KeywordCase ?? cmd._dataSession.KeywordCase;
             cmd.ResolvedCommandTimeout = cmd.CommandTimeout is int commandTimeout && commandTimeout > 0
                 ? commandTimeout
-                : cmd._dataContext.CommandTimeout is int contextTimeout && contextTimeout > 0 ? contextTimeout : null;
+                : cmd._dataSession.CommandTimeout is int contextTimeout && contextTimeout > 0 ? contextTimeout : null;
 
             // Eager-load strategy: resolve the query override against the context default exactly once,
             // here, before any SQL is built or a plan is inserted. A command with no eager loads carries
@@ -177,13 +177,13 @@ public partial class QueryCommand
             // dispatched conservatively; Correlated fails closed before SQL/cache insertion.
             if (cmd.EagerLoadMode is not null || !cmd.EagerLoadShape.IsEmpty)
             {
-                cmd.ResolvedEagerLoadMode = EagerLoadResolver.Resolve(cmd.EagerLoadMode, cmd._dataContext.EagerLoadMode);
+                cmd.ResolvedEagerLoadMode = EagerLoadResolver.Resolve(cmd.EagerLoadMode, cmd._dataSession.EagerLoadMode);
 
                 // A per-parent top-N (a child Limit/Offset/Page) is applied by the split child loader on a
                 // SQL provider: the child command is lowered to a ranked derived table partitioned by the
                 // child key (see SqlBuilder.MakePerParentPagingSelect). The in-memory provider has no SQL
                 // window, so it retains the fail-closed rejection here, before any command executes.
-                if (cmd.HasPerParentEagerTopN && !cmd._dataContext!.NeedMapping)
+                if (cmd.HasPerParentEagerTopN && !cmd._dataSession!.NeedMapping)
                     throw EntityBuilderEagerLoading.PerParentTopNNotSupported();
             }
 
@@ -344,7 +344,7 @@ public partial class QueryCommand
                 cmd.EffectiveRequireDistinct = false;
             }
 
-            FromExpression? from = cmd._from ?? cmd._dataContext.GetFrom(srcType, cmd);
+            FromExpression? from = cmd._from ?? cmd._dataSession.GetFrom(srcType, cmd);
             PrepareFrom(from, dontCalculateHash, cancellationToken, cmd);
             from = AttachPrimarySourceLock(cmd, from);
             var joinPlanHash = PrepareJoin(cmd, dontCalculateHash, cancellationToken);
@@ -603,7 +603,7 @@ public partial class QueryCommand
             }
 
             // The dialect capability is enforced when SQL is assembled (SqlBuilder) and by the in-memory
-            // guard; it is not reachable from the engine-agnostic IDataContext here.
+            // guard; it is not reachable from the engine-agnostic IDataSession here.
             return from;
         }
 
@@ -647,7 +647,7 @@ public partial class QueryCommand
                 // mutated.
                 cmd._ctes = CteHoister.Hoist(cmd._ctes);
 
-                var dialect = (cmd._dataContext as DataContext)?.Dialect;
+                var dialect = (cmd._dataSession as DataSession)?.Dialect;
 
                 for (var (i, cnt) = (0, cmd._ctes!.Count); i < cnt; i++)
                 {
@@ -795,7 +795,7 @@ public partial class QueryCommand
                     return (tableColumns, columnsPlanHash);
                 }
 
-                var contextMetadata = cmd._dataContext as IContextEntityMetadata;
+                var contextMetadata = cmd._dataSession as IContextEntityMetadata;
                 if (cmd._exp is not null)
                 {
                     // Resolve the projection source metadata once: it is consulted for every projected
@@ -857,7 +857,7 @@ public partial class QueryCommand
                     // is what a bare enum / untranslated DateTimeOffset scalar body cannot survive, while
                     // the in-memory provider materializes its projections itself and evaluating such a
                     // member client-side is a supported behaviour there (plan revision r2).
-                    if (cmd._dataContext!.NeedMapping)
+                    if (cmd._dataSession!.NeedMapping)
                     {
                         MemberTranslator.ThrowIfUnsupportedDateTimeOffsetAccess(cmd._exp.Body);
 
@@ -921,7 +921,7 @@ public partial class QueryCommand
                     // guard the scalar arm below owns that shape, warm and cold alike.
                     else if (TypeFacts.UnwrapConvert(cmd._exp.Body) is ParameterExpression
                         && cmd._from?.ColumnShape is null
-                        && cmd._dataContext!.NeedMapping
+                        && cmd._dataSession!.NeedMapping
                         && cmd._exp.Body.Type == (cmd.ProjectionType ?? srcType)
                         && FindRegisteredMetadata(contextMetadata, cmd._exp.Body.Type) is { } identityMeta
                         && identityMeta.DynamicColumnsStore is null
@@ -933,7 +933,7 @@ public partial class QueryCommand
                         // cannot create one, because the arm requires mapped properties and the helper
                         // emits exactly one column per property.
                         if (contextMetadata is not null
-                            || !DataContextCache.SelectListCache.TryGetValue(identityType, out var identityColumns)
+                            || !DataSessionCache.SelectListCache.TryGetValue(identityType, out var identityColumns)
                             || identityColumns.Length == 0)
                         {
                             // Same helper the ordinary projection-less path uses; the per-column plan
@@ -946,7 +946,7 @@ public partial class QueryCommand
                                 for (var i = 0; i < identityColumns.Length; i++)
                                     identityColumns[i].PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(identityColumns[i]);
                                 if (contextMetadata is null)
-                                    DataContextCache.SelectListCache[identityType] = identityColumns;
+                                    DataSessionCache.SelectListCache[identityType] = identityColumns;
                             }
                         }
 
@@ -957,7 +957,7 @@ public partial class QueryCommand
                                 columnsPlanHash = columnsPlanHash * 13 + selectList[i].PlanHashCode;
                         }
                     }
-                    else if (cmd._dataContext!.NeedMapping && PrepareNullableNamedRow(cmd, cancellationToken) is { } nullableRow)
+                    else if (cmd._dataSession!.NeedMapping && PrepareNullableNamedRow(cmd, cancellationToken) is { } nullableRow)
                     {
                         selectList = nullableRow;
                         if (!cmd._dontCache && !noHash)
@@ -978,7 +978,7 @@ public partial class QueryCommand
                         // tN.*), tagged so the materializer rebuilds the entity and yields null on the
                         // missing outer-join side. Recognized before the scalar-member branches and only
                         // for a confirmed Projection<T...>.ItemN.
-                        if (cmd._dataContext!.NeedMapping)
+                        if (cmd._dataSession!.NeedMapping)
                         {
                             var directColumns = new List<SelectExpression>();
                             if (!TryExpandEntityItem(directItemType, directItemExpression, directSlot, null, null, directColumns, cancellationToken))
@@ -1008,7 +1008,7 @@ public partial class QueryCommand
                             // flattened columns; a scalar-default presence heuristic would turn a present
                             // all-default entity into a missing one.
                             cmd.OneColumn = true;
-                            var directVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger) { ProjectionMode = true };
+                            var directVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataSession!, cmd, cancellationToken, cmd._dataSession!.Logger) { ProjectionMode = true };
                             var directSelect = directVisitor.Visit(cmd._exp);
                             var directColumn = new SelectExpression(directItemType)
                             {
@@ -1033,7 +1033,7 @@ public partial class QueryCommand
                     // nested factory inside an anonymous/DTO member keeps its existing diagnostic) and
                     // mapping-only (the in-memory provider evaluates projections client-side and keeps
                     // its measured baseline).
-                    else if (cmd._dataContext!.NeedMapping
+                    else if (cmd._dataSession!.NeedMapping
                         && cmd._exp.Body is MethodCallExpression valueTupleFactory
                         && valueTupleFactory.Method is { IsStatic: true } valueTupleFactoryMethod
                         && valueTupleFactoryMethod.Name == nameof(ValueTuple.Create)
@@ -1063,9 +1063,9 @@ public partial class QueryCommand
 
                         var expanded = new List<SelectExpression>(argsCount);
 
-                        var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger) { ProjectionMode = true };
+                        var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataSession!, cmd, cancellationToken, cmd._dataSession!.Logger) { ProjectionMode = true };
                         using var outerScope = innerQueryVisitor.PushOuter(cmd._exp.Parameters[0]);
-                        var isGroupRow = cmd._dataContext!.NeedMapping
+                        var isGroupRow = cmd._dataSession!.NeedMapping
                             && ctor.Type.IsGenericType && ctor.Type.GetGenericTypeDefinition() == typeof(QueryableGroupRow<,>);
                         for (var idx = 0; idx < argsCount; idx++)
                         {
@@ -1095,7 +1095,7 @@ public partial class QueryCommand
                             // into its mapped scalar columns so the SQL row mapper can read them; the
                             // materializer rebuilds the entity from the group (and produces null when
                             // every column is SQL NULL, i.e. the missing side of an outer join).
-                            if (cmd._dataContext!.NeedMapping
+                            if (cmd._dataSession!.NeedMapping
                                 && (TryExpandNullableNamedRow(arg, idx, ctor.Members?[idx] as PropertyInfo, innerQueryVisitor, expanded)
                                     || TryExpandEntityItem(ctorParam.ParameterType, arg, idx, null, innerQueryVisitor, expanded, cancellationToken, isSourceRow: IsSourceRowExpression(cmd, arg))))
                                 continue;
@@ -1152,7 +1152,7 @@ public partial class QueryCommand
                     {
 
                         cmd.OneColumn = true;
-                        var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger) { ProjectionMode = true };
+                        var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataSession!, cmd, cancellationToken, cmd._dataSession!.Logger) { ProjectionMode = true };
                         var selectExp = innerQueryVisitor.Visit(cmd._exp);
                         var (scalarDurationUnit, scalarDurationPrecision) = ResolveDuration(srcMetadata, cmd._exp.Body);
 
@@ -1185,7 +1185,7 @@ public partial class QueryCommand
                         // silently return the first row for Single/SingleOrDefault, so wrap the
                         // projection in a guard that raises a database error on a second row.
                         if (cmd.SingleScalar
-                            && (cmd._dataContext as DataContext)?.Dialect is { EnforcesScalarSubqueryCardinality: false })
+                            && (cmd._dataSession as DataSession)?.Dialect is { EnforcesScalarSubqueryCardinality: false })
                             selExp.Expression = WrapSingleScalarCardinalityGuard(selExp.Expression);
                         selExp.DefaultOnNull = !selExp.Nullable && CorrelatedQueryExpressionVisitor.IsOrDefaultScalar(cmd._exp.Body);
                         TagWideCountNarrowing(selExp, cmd);
@@ -1206,7 +1206,7 @@ public partial class QueryCommand
 
                         selectList = new SelectExpression[bindingsCount];
 
-                        var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger) { ProjectionMode = true };
+                        var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataSession!, cmd, cancellationToken, cmd._dataSession!.Logger) { ProjectionMode = true };
                         using var outerScope = innerQueryVisitor.PushOuter(cmd._exp.Parameters[0]);
                         for (var idx = 0; idx < bindingsCount; idx++)
                         {
@@ -1311,7 +1311,7 @@ public partial class QueryCommand
                             columnsPlanHash = columnsPlanHash * 13 + scalarIdentityShape[0].PlanHashCode;
                         }
                     }
-                    else if (cmd._dataContext!.NeedMapping
+                    else if (cmd._dataSession!.NeedMapping
                         && (cmd.ProjectionType ?? srcType).IsAssignableTo(typeof(IProjection))
                         && TryBuildProjectionSelectList(cmd, noHash, cmd.ProjectionType ?? srcType, cancellationToken, out var projectionColumns))
                     {
@@ -1322,7 +1322,7 @@ public partial class QueryCommand
                                 columnsPlanHash = columnsPlanHash * 13 + projectionColumns[i].PlanHashCode;
                             }
                     }
-                    else if (cmd._dataContext!.NeedMapping)
+                    else if (cmd._dataSession!.NeedMapping)
                     {
                         // T300 (#300): a single-column scalar derived source (a member projection,
                         // a computed scalar exposed by the derived boundary, or a set-operation
@@ -1380,7 +1380,7 @@ public partial class QueryCommand
                                 && cmd.Joins is { Length: > 0 })
                                 throw new NotSupportedException("A dynamic-columns store is only supported for a query over a single physical source; the query has joins.");
 
-                            if (contextMetadata is not null || !DataContextCache.SelectListCache.TryGetValue(srcType, out selectList))
+                            if (contextMetadata is not null || !DataSessionCache.SelectListCache.TryGetValue(srcType, out selectList))
                             {
                                 if (entityMeta is not null)
                                 {
@@ -1414,7 +1414,7 @@ public partial class QueryCommand
                                             }
 
                                     if (contextMetadata is null && selectList.Length > 0)
-                                        DataContextCache.SelectListCache[srcType] = selectList;
+                                        DataSessionCache.SelectListCache[srcType] = selectList;
                                 }
 
                                 // Additive fallback: a metadata-less derived source read without a projection
@@ -1509,8 +1509,8 @@ public partial class QueryCommand
                 if (expression is LambdaExpression lambda)
                 {
                     // A scoped output can contain correlated expressions, just like an ordinary projection.
-                    var visitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken,
-                        cmd._dataContext!.Logger) { ProjectionMode = true };
+                    var visitor = new CorrelatedQueryExpressionVisitor(cmd._dataSession!, cmd, cancellationToken,
+                        cmd._dataSession!.Logger) { ProjectionMode = true };
                     using var outerScope = visitor.PushOuter(lambda.Parameters[0]);
                     expression = visitor.Visit(lambda.Body);
                 }
@@ -1531,7 +1531,7 @@ public partial class QueryCommand
 
         private static IEntityMetadata? FindRegisteredMetadata(IContextEntityMetadata? context, Type entityType) =>
             context?.FindMetadata(entityType)
-            ?? (DataContextCache.Metadata.TryGetValue(entityType, out var metadata) ? metadata : null);
+            ?? (DataSessionCache.Metadata.TryGetValue(entityType, out var metadata) ? metadata : null);
 
         /// <summary>
         /// Captures a JSON-specific recursive shape from an explicit construction projection and lowers
@@ -1568,7 +1568,7 @@ public partial class QueryCommand
                 return false;
 
             var lowered = new List<SelectExpression>();
-            var visitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger) { ProjectionMode = true };
+            var visitor = new CorrelatedQueryExpressionVisitor(cmd._dataSession!, cmd, cancellationToken, cmd._dataSession!.Logger) { ProjectionMode = true };
             using var outerScope = visitor.PushOuter(expression.Parameters[0]);
 
             var captured = BuildJsonShapeNode(cmd, visitor, srcMetadata, body, body.Type, name: null, slot: null, member: null, lowered, cancellationToken);
@@ -1654,8 +1654,8 @@ public partial class QueryCommand
         }
 
         private static bool IsJsonMappedEntity(QueryCommand cmd, Type type)
-            => cmd._dataContext!.NeedMapping
-                && DataContextCache.Metadata.TryGetValue(type, out var metadata)
+            => cmd._dataSession!.NeedMapping
+                && DataSessionCache.Metadata.TryGetValue(type, out var metadata)
                 && metadata.Properties.Count > 0;
 
         private static JsonShapeNode BuildJsonShapeNode(
@@ -2459,8 +2459,8 @@ public partial class QueryCommand
         /// entity metadata, so it cannot be expanded into columns.
         /// </summary>
         private static bool RequiresMappingButUnmapped(QueryCommand cmd, Type itemType)
-            => cmd._dataContext!.NeedMapping
-                && (!DataContextCache.Metadata.TryGetValue(itemType, out var itemMetadata) || itemMetadata.Properties.Count == 0);
+            => cmd._dataSession!.NeedMapping
+                && (!DataSessionCache.Metadata.TryGetValue(itemType, out var itemMetadata) || itemMetadata.Properties.Count == 0);
 
         /// <summary>
         /// True when the projection is a cast of a bare joined projection item (<c>Select(p =&gt;
@@ -2501,8 +2501,8 @@ public partial class QueryCommand
             if (!TryGetNamedRowPresence(command._exp!.Body, out _, out _))
                 return null;
 
-            var visitor = new CorrelatedQueryExpressionVisitor(command._dataContext!, command, cancellationToken,
-                command._dataContext!.Logger) { ProjectionMode = true };
+            var visitor = new CorrelatedQueryExpressionVisitor(command._dataSession!, command, cancellationToken,
+                command._dataSession!.Logger) { ProjectionMode = true };
             using var outer = visitor.PushOuter(command._exp.Parameters[0]);
             var columns = new List<SelectExpression>();
             return TryExpandNullableNamedRow(command._exp.Body, 0, null, visitor, columns) ? [.. columns] : null;
@@ -2591,7 +2591,7 @@ public partial class QueryCommand
             IReadOnlyList<JoinIntoLinkKeyColumn>? linkKeyColumns = null,
             bool? isSourceRow = null)
         {
-            if (!DataContextCache.Metadata.TryGetValue(itemType, out var metadata) || metadata.Properties.Count == 0)
+            if (!DataSessionCache.Metadata.TryGetValue(itemType, out var metadata) || metadata.Properties.Count == 0)
                 return false;
 
             var (columns, _) = EntitySelectListBuilder.Build(itemType, metadata, cancellationToken);
@@ -2875,7 +2875,7 @@ public partial class QueryCommand
 
                         try
                         {
-                            var applyVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
+                            var applyVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataSession!, cmd, cancellationToken, cmd._dataSession!.Logger);
                             using var outerScope = applyVisitor.PushOuter(applySource.Parameters[0]);
 
                             if (XmlNodesExpression.TryCreate(applySource, applyVisitor, out var xmlNodes))
@@ -2884,7 +2884,7 @@ public partial class QueryCommand
                                 // outer row's XML column. Register the row-shape metadata (as the
                                 // runtime table-function lowering does) and install the special
                                 // FROM source; the apply clause renders it as <col>.nodes(...) as [alias]([col]).
-                                cmd._dataContext!.From<SqlFunctions.IXmlNodesRow>();
+                                cmd._dataSession!.From<SqlFunctions.IXmlNodesRow>();
                                 join.SetFrom(new FromExpression(xmlNodes!));
                             }
                             else
@@ -2954,7 +2954,7 @@ public partial class QueryCommand
             // explicitly bound raw source keeps the bound path above.
             var filters = cmd._from?.ColumnShape is not null
                 ? Array.Empty<IQueryFilterMetadata>()
-                : QueryFilterResolver.GetFilters(filterEntityType, cmd._filterScope, cmd._dataContext);
+                : QueryFilterResolver.GetFilters(filterEntityType, cmd._filterScope, cmd._dataSession);
             var hasCrossJoinFilters = cmd.PendingCrossJoinFilters is { Count: > 0 };
             if (filters.Count == 0 && !hasCrossJoinFilters)
                 return cmd._condition;
@@ -2970,7 +2970,7 @@ public partial class QueryCommand
 
             for (var (i, cnt) = (0, filters.Count); i < cnt; i++)
             {
-                if (!TryBuildFilterBody(filters[i], cmd._dataContext!, filterTarget, out var filterBody))
+                if (!TryBuildFilterBody(filters[i], cmd._dataSession!, filterTarget, out var filterBody))
                     continue;
 
                 body = body is null ? filterBody : Expression.AndAlso(body, filterBody);
@@ -2989,7 +2989,7 @@ public partial class QueryCommand
         // disabled filters are already absent from the resolved list and do not warn.
         private static LambdaExpression? InjectBoundSourceFilters(QueryCommand cmd, Type srcType, FromExpression.EntityBinding binding, bool isProjectionSource)
         {
-            var filters = QueryFilterResolver.GetFilters(binding.EntityType, cmd._filterScope, cmd._dataContext);
+            var filters = QueryFilterResolver.GetFilters(binding.EntityType, cmd._filterScope, cmd._dataSession);
             if (filters.Count == 0)
                 return cmd._condition;
 
@@ -3012,7 +3012,7 @@ public partial class QueryCommand
 
                 // Resolve the filter to one lambda (invoking a builder-function filter exactly once) and
                 // inspect that predicate; the same lambda is then merged, so the delegate never runs twice.
-                if (!TryResolveFilterLambda(filter, cmd._dataContext!, out var filterLambda))
+                if (!TryResolveFilterLambda(filter, cmd._dataSession!, out var filterLambda))
                     continue;
 
                 if (!TryGetBoundFilterBody(cmd, binding, sourceOrdinal: 0, filter, filterLambda, filterTarget, out var filterBody))
@@ -3048,7 +3048,7 @@ public partial class QueryCommand
             if (filterLambda.Parameters.Count == 0)
             {
                 // A filter with no entity parameter is malformed; let the existing validation throw.
-                _ = BuildFilterBody(filterLambda, cmd._dataContext!, entityParameter);
+                _ = BuildFilterBody(filterLambda, cmd._dataSession!, entityParameter);
                 return false;
             }
 
@@ -3078,7 +3078,7 @@ public partial class QueryCommand
                 }
             }
 
-            body = BuildFilterBody(filterLambda, cmd._dataContext!, entityParameter);
+            body = BuildFilterBody(filterLambda, cmd._dataSession!, entityParameter);
             return true;
         }
 
@@ -3103,14 +3103,14 @@ public partial class QueryCommand
                 ? childScope.Union(cmd._filterScope)
                 : cmd._filterScope;
 
-            var filters = QueryFilterResolver.GetFilters(binding.EntityType, scope, cmd._dataContext);
+            var filters = QueryFilterResolver.GetFilters(binding.EntityType, scope, cmd._dataSession);
             if (filters.Count == 0)
                 return;
 
             for (var (i, cnt) = (0, filters.Count); i < cnt; i++)
             {
                 var filter = filters[i];
-                if (!TryResolveFilterLambda(filter, cmd._dataContext!, out var filterLambda))
+                if (!TryResolveFilterLambda(filter, cmd._dataSession!, out var filterLambda))
                     continue;
 
                 (cmd.PendingCrossJoinFilters ??= []).Add(
@@ -3190,14 +3190,14 @@ public partial class QueryCommand
                 // against that joined source's alias. Incompatible filters are skipped individually with
                 // their own warning; the compatible ones keep their place in the ON condition, so an outer
                 // join's predicates stay in ON and never move into WHERE.
-                var boundFilters = QueryFilterResolver.GetFilters(binding.EntityType, scope, cmd._dataContext);
+                var boundFilters = QueryFilterResolver.GetFilters(binding.EntityType, scope, cmd._dataSession);
                 if (boundFilters.Count == 0)
                     return;
 
                 for (var (i, cnt) = (0, boundFilters.Count); i < cnt; i++)
                 {
                     var filter = boundFilters[i];
-                    if (!TryResolveFilterLambda(filter, cmd._dataContext!, out var filterLambda))
+                    if (!TryResolveFilterLambda(filter, cmd._dataSession!, out var filterLambda))
                         continue;
 
                     if (!TryGetBoundFilterBody(cmd, binding, sourceOrdinal, filter, filterLambda, rightParameter, out var filterBody))
@@ -3211,13 +3211,13 @@ public partial class QueryCommand
             }
 
             var rightType = join.EntityType ?? join.From.SourceType ?? joinCondition.Parameters[1].Type;
-            var filters = QueryFilterResolver.GetFilters(rightType, scope, cmd._dataContext);
+            var filters = QueryFilterResolver.GetFilters(rightType, scope, cmd._dataSession);
             if (filters.Count == 0)
                 return;
 
             for (var (i, cnt) = (0, filters.Count); i < cnt; i++)
             {
-                if (!TryBuildFilterBody(filters[i], cmd._dataContext!, rightParameter, out var filterBody))
+                if (!TryBuildFilterBody(filters[i], cmd._dataSession!, rightParameter, out var filterBody))
                     continue;
 
                 body = Expression.AndAlso(body, filterBody);
@@ -3229,21 +3229,21 @@ public partial class QueryCommand
         // Reduces one resolved filter to the body to AND into the source condition. A predicate filter is
         // used as declared; a builder-function filter is invoked once here (at plan build) and only the
         // predicate it added is kept. A filter that declares neither form contributes nothing.
-        internal static bool TryBuildFilterBody(IQueryFilterMetadata filter, IDataContext dataContext, Expression entityParameter, out Expression body)
+        internal static bool TryBuildFilterBody(IQueryFilterMetadata filter, IDataSession dataSession, Expression entityParameter, out Expression body)
         {
-            if (!TryResolveFilterLambda(filter, dataContext, out var filterLambda))
+            if (!TryResolveFilterLambda(filter, dataSession, out var filterLambda))
             {
                 body = null!;
                 return false;
             }
 
-            body = BuildFilterBody(filterLambda, dataContext, entityParameter);
+            body = BuildFilterBody(filterLambda, dataSession, entityParameter);
             return true;
         }
 
         // Resolves a filter to its predicate lambda, invoking a builder-function filter exactly once. A
         // filter that declares neither form contributes nothing (returns false).
-        internal static bool TryResolveFilterLambda(IQueryFilterMetadata filter, IDataContext dataContext, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out LambdaExpression? filterLambda)
+        internal static bool TryResolveFilterLambda(IQueryFilterMetadata filter, IDataSession dataSession, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out LambdaExpression? filterLambda)
         {
             if (filter.Lambda is { } lambda)
             {
@@ -3253,7 +3253,7 @@ public partial class QueryCommand
 
             if (filter.Func is not null)
             {
-                filterLambda = QueryFilterFunc.Apply(filter, dataContext);
+                filterLambda = QueryFilterFunc.Apply(filter, dataSession);
                 return true;
             }
 
@@ -3261,7 +3261,7 @@ public partial class QueryCommand
             return false;
         }
 
-        private static Expression BuildFilterBody(LambdaExpression filter, IDataContext dataContext, Expression entityParameter)
+        private static Expression BuildFilterBody(LambdaExpression filter, IDataSession dataSession, Expression entityParameter)
         {
             if (filter.Parameters.Count == 0)
                 throw new NotSupportedException($"The query filter registered for the {entityParameter.Type.Name} source declares no entity parameter.");
@@ -3274,7 +3274,7 @@ public partial class QueryCommand
 
             if (filter.Parameters.Count > 1)
             {
-                var host = new QueryFilterContext(dataContext);
+                var host = new QueryFilterContext(dataSession);
                 var context = Expression.Property(Expression.Constant(host), nameof(QueryFilterContext.Context));
                 body = new ReplaceParameterInstanceVisitor(filter.Parameters[1], context).Visit(body);
             }
@@ -3309,9 +3309,9 @@ public partial class QueryCommand
                 _entityParameter = entityParameter;
 
                 // Resolve through the normal path (configured mapping wins over the auto mapping), not
-                // just DataContextCache.Metadata: a bound raw source's entity may only have been resolved
+                // just DataSessionCache.Metadata: a bound raw source's entity may only have been resolved
                 // into the auto cache by BindEntity/GetFilters.
-                var metadata = DataContextExtensions.ResolveMetadata(null, entityType);
+                var metadata = DataSessionExtensions.ResolveMetadata(null, entityType);
                 _metadata = metadata;
                 _byMember = new Dictionary<FilterMemberKey, IPropertyMetadata>(metadata.Properties.Count);
                 for (var i = 0; i < metadata.Properties.Count; i++)
@@ -3327,7 +3327,7 @@ public partial class QueryCommand
 
             public FilterColumnRequirements Analyze(LambdaExpression filter)
             {
-                // The filter's own non-entity parameters (its IDataContext parameter, if declared) are
+                // The filter's own non-entity parameters (its IDataSession parameter, if declared) are
                 // not column dependencies; every *other* parameter reached from the body (a nested
                 // lambda's element) leaves the root unresolved and makes the filter undetermined.
                 if (filter.Parameters.Count > 1)
@@ -3402,7 +3402,7 @@ public partial class QueryCommand
             {
                 // The entity parameter reached other than as the instance of a member chain is opaque
                 // whole-entity use (a comparison, an argument, an indexer). A parameter declared by the
-                // filter itself (its IDataContext parameter) is not a column dependency; any other
+                // filter itself (its IDataSession parameter) is not a column dependency; any other
                 // parameter — for example a nested lambda's element — leaves the root unresolved.
                 if (ReferenceEquals(node, _entityParameter))
                     Undetermined = true;
@@ -3547,7 +3547,7 @@ public partial class QueryCommand
             if (cmd._sorting is not null)
             {
                 var sortingSpan = cmd._sorting.AsSpan();
-                var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
+                var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataSession!, cmd, cancellationToken, cmd._dataSession!.Logger);
 
                 for (var (i, cnt) = (0, cmd._sorting.Length); i < cnt; i++)
                 {
@@ -3766,7 +3766,7 @@ public partial class QueryCommand
         /// Metadata-only provider preflight for a tuple value list. When <paramref name="condition"/>
         /// contains a tuple <c>IN</c>/<c>Contains</c> and the bound dialect has no row-value constructor
         /// (SQL Server), throws the pinned <see cref="NotSupportedException"/> before the collection is
-        /// evaluated. The dialect is resolved through the concrete <see cref="DataContext"/>; when it is
+        /// evaluated. The dialect is resolved through the concrete <see cref="DataSession"/>; when it is
         /// unavailable the render-time translator guard remains the backstop.
         /// </summary>
         private static void EnsureProviderSupportsTupleInValues(QueryCommand cmd, Expression? condition)
@@ -3774,7 +3774,7 @@ public partial class QueryCommand
             if (condition is null || !InValues.ContainsTupleInValues(condition))
                 return;
 
-            if ((cmd._dataContext as DataContext)?.Dialect is { } dialect && dialect.Tuple is null)
+            if ((cmd._dataSession as DataSession)?.Dialect is { } dialect && dialect.Tuple is null)
                 throw new NotSupportedException(InValues.SqlServerTupleInNotSupportedMessage);
         }
 
@@ -4262,7 +4262,7 @@ public partial class QueryCommand
             int wherePlanHash = 7;
             if (condition is not null)
             {
-                var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
+                var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataSession!, cmd, cancellationToken, cmd._dataSession!.Logger);
                 cmd.PreparedCondition = innerQueryVisitor.Visit(condition);
 
                 // Reject a tuple value list on a provider without a row-value constructor before the
@@ -4297,7 +4297,7 @@ public partial class QueryCommand
             if (cmd._preWhere is null)
                 return;
 
-            var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
+            var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataSession!, cmd, cancellationToken, cmd._dataSession!.Logger);
             cmd.PreparedPreWhere = innerQueryVisitor.Visit(cmd._preWhere);
 
             // Same provider-first rejection as WHERE: a tuple value list must be refused before its
@@ -4325,7 +4325,7 @@ public partial class QueryCommand
             if (cmd._arrayJoins is not { Length: > 0 } arrayJoins)
                 return;
 
-            var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
+            var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataSession!, cmd, cancellationToken, cmd._dataSession!.Logger);
             var prepared = new Expression[arrayJoins.Length];
 
             for (var (i, cnt) = (0, arrayJoins.Length); i < cnt; i++)
@@ -4589,7 +4589,7 @@ public partial class QueryCommand
                 // predicate (correlated on the grouping key or not) then registers its outer references
                 // on this command and renders through the normal select path. The visited form is cached
                 // on the command and preferred by the renderer.
-                var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
+                var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataSession!, cmd, cancellationToken, cmd._dataSession!.Logger);
                 cmd.PreparedHaving = innerQueryVisitor.Visit(cmd._having);
 
                 if (!cmd._dontCache && !noHash) unchecked
@@ -5314,13 +5314,13 @@ public partial class QueryCommand
             EagerLoadMode = cmd.EagerLoadMode,
             EagerLoadShape = cmd.EagerLoadShape,
             CollectionSlotShape = cmd.CollectionSlotShape,
-            EffectiveQuoteIdentifiers = cmd.QuoteIdentifiers ?? cmd._dataContext?.QuoteIdentifiers ?? false,
-            EffectiveNamingConventionIdentity = PlanObjectIdentity.ForNamingConvention(cmd.NamingConvention ?? cmd._dataContext?.NamingConvention),
-            EffectiveKeywordCase = cmd.KeywordCase ?? cmd._dataContext?.KeywordCase ?? default,
+            EffectiveQuoteIdentifiers = cmd.QuoteIdentifiers ?? cmd._dataSession?.QuoteIdentifiers ?? false,
+            EffectiveNamingConventionIdentity = PlanObjectIdentity.ForNamingConvention(cmd.NamingConvention ?? cmd._dataSession?.NamingConvention),
+            EffectiveKeywordCase = cmd.KeywordCase ?? cmd._dataSession?.KeywordCase ?? default,
             EffectiveCommandTimeout = cmd.CommandTimeout is int effectiveTimeout && effectiveTimeout > 0
                 ? effectiveTimeout
-                : cmd._dataContext?.CommandTimeout is int contextTimeout && contextTimeout > 0 ? contextTimeout : null,
-            ContextEagerLoadMode = cmd._dataContext?.EagerLoadMode,
+                : cmd._dataSession?.CommandTimeout is int contextTimeout && contextTimeout > 0 ? contextTimeout : null,
+            ContextEagerLoadMode = cmd._dataSession?.EagerLoadMode,
             Exp = cmd._exp,
             Condition = cmd._condition,
             Group = cmd._groupExp,
@@ -5395,27 +5395,27 @@ public partial class QueryCommand
     /// Whether any source of a fresh command graph resolves at least one active global/builder query
     /// filter for the live context. The warm raw-candidate probe reads the live command (a descriptor is
     /// not materialized on that path), so this is the command-based twin of
-    /// <see cref="HasApplicableFiltersInRawGraph(RawShape, IDataContext?)"/> and must keep the same
+    /// <see cref="HasApplicableFiltersInRawGraph(RawShape, IDataSession?)"/> and must keep the same
     /// fail-closed traversal.
     /// </summary>
     /// <param name="cmd">The fresh command to probe.</param>
-    /// <param name="dataContext">The live context whose filters would be injected.</param>
+    /// <param name="dataSession">The live context whose filters would be injected.</param>
     /// <returns><see langword="true"/> when the graph must not reuse a prepared plan.</returns>
-    internal static bool HasApplicableFiltersInCommandGraph(QueryCommand cmd, IDataContext? dataContext)
+    internal static bool HasApplicableFiltersInCommandGraph(QueryCommand cmd, IDataSession? dataSession)
     {
         var commandScope = cmd._filterScope;
 
         // Main source: mirrors InjectMainSourceFilters.
         if (cmd._from?.SourceBinding is { } mainBinding)
         {
-            if (HasApplicableFilters(mainBinding.EntityType, commandScope, dataContext))
+            if (HasApplicableFilters(mainBinding.EntityType, commandScope, dataSession))
                 return true;
         }
         else if (cmd._from?.ColumnShape is null)
         {
             var mainType = cmd._srcType
                 ?? (cmd._exp?.Parameters is { Count: > 0 } parameters ? parameters[0].Type : null);
-            if (HasApplicableFilters(MainFilterEntityType(mainType), commandScope, dataContext))
+            if (HasApplicableFilters(MainFilterEntityType(mainType), commandScope, dataSession))
                 return true;
         }
 
@@ -5435,7 +5435,7 @@ public partial class QueryCommand
 
                 if (joinFrom.SourceBinding is { } binding)
                 {
-                    if (HasApplicableFilters(binding.EntityType, joinScope, dataContext)) return true;
+                    if (HasApplicableFilters(binding.EntityType, joinScope, dataSession)) return true;
                     continue;
                 }
 
@@ -5443,17 +5443,17 @@ public partial class QueryCommand
                     continue;
 
                 var rightType = join.EntityType ?? joinFrom.SourceType ?? joinCondition.Parameters[1].Type;
-                if (HasApplicableFilters(rightType, joinScope, dataContext)) return true;
+                if (HasApplicableFilters(rightType, joinScope, dataSession)) return true;
             }
         }
 
         // Nested commands: a whole-graph reuse also adopts the nested union/CTE prepared state.
-        if (cmd._union is { } union && HasApplicableFiltersInCommandGraph(union, dataContext)) return true;
+        if (cmd._union is { } union && HasApplicableFiltersInCommandGraph(union, dataSession)) return true;
         if (cmd._ctes is { Count: > 0 } ctes)
         {
             for (var i = 0; i < ctes.Count; i++)
             {
-                if (HasApplicableFiltersInCommandGraph(ctes[i].Query, dataContext)) return true;
+                if (HasApplicableFiltersInCommandGraph(ctes[i].Query, dataSession)) return true;
             }
         }
 
@@ -5476,7 +5476,7 @@ public partial class QueryCommand
     /// child scope (<c>InjectJoinFilters</c>) and the nested union/CTE commands — and is fail-closed: a
     /// source whose effective entity type cannot be determined is reported as filter-bearing.
     /// </remarks>
-    internal static bool HasApplicableFiltersInRawGraph(RawShape shape, IDataContext? dataContext)
+    internal static bool HasApplicableFiltersInRawGraph(RawShape shape, IDataSession? dataSession)
     {
         var commandScope = shape.FilterScope ?? QueryFilterScope.None;
 
@@ -5485,7 +5485,7 @@ public partial class QueryCommand
         // resolves none, and a plain entity source resolves the (projection-adjusted) main entity type.
         if (shape.FromBinding is { } mainBinding)
         {
-            if (HasApplicableFilters(mainBinding.EntityType, commandScope, dataContext))
+            if (HasApplicableFilters(mainBinding.EntityType, commandScope, dataSession))
                 return true;
         }
         else if (shape.From?.ColumnShape is null)
@@ -5494,7 +5494,7 @@ public partial class QueryCommand
             // expression's first parameter (mirrors PrepareCommand's srcType resolution).
             var mainType = shape.EntityType
                 ?? (shape.Exp?.Parameters is { Count: > 0 } parameters ? parameters[0].Type : null);
-            if (HasApplicableFilters(MainFilterEntityType(mainType), commandScope, dataContext))
+            if (HasApplicableFilters(MainFilterEntityType(mainType), commandScope, dataSession))
                 return true;
         }
 
@@ -5518,7 +5518,7 @@ public partial class QueryCommand
 
                 if (joinFrom.SourceBinding is { } binding)
                 {
-                    if (HasApplicableFilters(binding.EntityType, joinScope, dataContext)) return true;
+                    if (HasApplicableFilters(binding.EntityType, joinScope, dataSession)) return true;
                     continue;
                 }
 
@@ -5527,18 +5527,18 @@ public partial class QueryCommand
                     continue;
 
                 var rightType = join.EntityType ?? joinFrom.SourceType ?? joinCondition.Parameters[1].Type;
-                if (HasApplicableFilters(rightType, joinScope, dataContext)) return true;
+                if (HasApplicableFilters(rightType, joinScope, dataSession)) return true;
             }
         }
 
         // Nested commands: a whole-graph reuse also adopts the nested union/CTE prepared state, so their
         // own filters must be considered with each nested command's own effective scope.
-        if (shape.Union is { } union && HasApplicableFiltersInRawGraph(union, dataContext)) return true;
+        if (shape.Union is { } union && HasApplicableFiltersInRawGraph(union, dataSession)) return true;
         if (shape.Ctes is { Length: > 0 } ctes)
         {
             for (var i = 0; i < ctes.Length; i++)
             {
-                if (HasApplicableFiltersInRawGraph(ctes[i].Body, dataContext)) return true;
+                if (HasApplicableFiltersInRawGraph(ctes[i].Body, dataSession)) return true;
             }
         }
 
@@ -5565,8 +5565,8 @@ public partial class QueryCommand
     /// source shape (a raw <c>TableAlias</c>, a joined projection) is <b>not</b> undeterminable — it
     /// resolves no metadata by design and therefore stays eligible.
     /// </summary>
-    private static bool HasApplicableFilters(Type? entityType, QueryFilterScope scope, IDataContext? dataContext)
-        => entityType is null || QueryFilterResolver.GetFilters(entityType, scope, dataContext).Count != 0;
+    private static bool HasApplicableFilters(Type? entityType, QueryFilterScope scope, IDataSession? dataSession)
+        => entityType is null || QueryFilterResolver.GetFilters(entityType, scope, dataSession).Count != 0;
 
     /// <summary>
     /// Collects the receiver identity at every captured access the raw shape reads (a member access whose
@@ -5922,14 +5922,14 @@ public partial class QueryCommand
             hash.Add((int)cmd.EagerLoadMode.GetValueOrDefault());
             // Effective (override ?? context) forms of the settings preparation resolves: an apply
             // overwrites the resolved values, so two contexts with different defaults must not share.
-            hash.Add(cmd.QuoteIdentifiers ?? cmd._dataContext?.QuoteIdentifiers ?? false);
-            hash.Add(PlanObjectIdentity.ForNamingConvention(cmd.NamingConvention ?? cmd._dataContext?.NamingConvention));
-            hash.Add((int)(cmd.KeywordCase ?? cmd._dataContext?.KeywordCase ?? default));
+            hash.Add(cmd.QuoteIdentifiers ?? cmd._dataSession?.QuoteIdentifiers ?? false);
+            hash.Add(PlanObjectIdentity.ForNamingConvention(cmd.NamingConvention ?? cmd._dataSession?.NamingConvention));
+            hash.Add((int)(cmd.KeywordCase ?? cmd._dataSession?.KeywordCase ?? default));
             hash.Add(cmd.CommandTimeout is int effectiveTimeout && effectiveTimeout > 0
                 ? effectiveTimeout
-                : cmd._dataContext?.CommandTimeout is int contextTimeout && contextTimeout > 0 ? contextTimeout : int.MinValue);
-            hash.Add(cmd._dataContext is null);
-            hash.Add((int)(cmd._dataContext?.EagerLoadMode ?? default));
+                : cmd._dataSession?.CommandTimeout is int contextTimeout && contextTimeout > 0 ? contextTimeout : int.MinValue);
+            hash.Add(cmd._dataSession is null);
+            hash.Add((int)(cmd._dataSession?.EagerLoadMode ?? default));
             hash.Add(PlanObjectIdentity.For(cmd.NamingConvention));
             cmd.EagerLoadShape.AddTo(ref hash);
             cmd.CollectionSlotShape.AddTo(ref hash);
@@ -6130,7 +6130,7 @@ public partial class QueryCommand
         if (shape?.UseCurrentNaming == true)
         {
             NamingConvention = currentNaming;
-            ResolvedNamingConvention = currentNaming ?? _dataContext?.NamingConvention;
+            ResolvedNamingConvention = currentNaming ?? _dataSession?.NamingConvention;
         }
         if (shape?.UseCurrentWindows == true)
             _windows = currentWindows;

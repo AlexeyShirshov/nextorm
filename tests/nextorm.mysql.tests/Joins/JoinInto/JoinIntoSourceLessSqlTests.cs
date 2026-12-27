@@ -25,10 +25,10 @@ public class JoinIntoSourceLessSqlTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static EntityBuilder<JoinIntoSlParent> Parents(IDataContext ctx) =>
+    private static EntityBuilder<JoinIntoSlParent> Parents(IDataSession ctx) =>
         ctx.From<JoinIntoSlParent>(b => b
             .HasMany(p => p.Children, c => c.ParentId)
             .HasOneToOne(p => p.Primary, p => p.Id, c => c.ParentId));

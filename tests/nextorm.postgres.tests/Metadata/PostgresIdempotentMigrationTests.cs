@@ -11,7 +11,7 @@ public sealed class PostgresIdempotentMigrationTests
     public void Idempotent_nullable_addition_emits_definition_checking_guard_and_keeps_default_sql_unchanged()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentBase))!.Value;
         Save(history, initial);
 
@@ -44,7 +44,7 @@ public sealed class PostgresIdempotentMigrationTests
     public void Idempotent_mode_refuses_initial_creation()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
 
         FluentActions.Invoking(() => PostgresMigrationHistory.GenerateIdempotent(options, history.Sql, history.Snapshots, typeof(IdempotentBase)))
             .Should().Throw<NotSupportedException>()
@@ -57,7 +57,7 @@ public sealed class PostgresIdempotentMigrationTests
     public void Idempotent_mode_refuses_new_tables_and_required_columns()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentBase))!.Value;
         Save(history, initial);
 
@@ -79,7 +79,7 @@ public sealed class PostgresIdempotentMigrationTests
     public void Idempotent_index_generation_emits_definition_checking_guard_and_preserves_snapshot_contracts()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentBase))!.Value;
         Save(history, initial);
         var columnAddition = PostgresMigrationHistory.GenerateIdempotent(options, history.Sql, history.Snapshots, typeof(IdempotentExpanded))!.Value;
@@ -124,7 +124,7 @@ public sealed class PostgresIdempotentMigrationTests
     public void Idempotent_index_generation_emits_guarded_down_for_target_index_only()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentBase))!.Value;
         Save(history, initial);
         var columnAddition = PostgresMigrationHistory.GenerateIdempotent(options, history.Sql, history.Snapshots, typeof(IdempotentExpanded))!.Value;
@@ -174,7 +174,7 @@ public sealed class PostgresIdempotentMigrationTests
     public void Idempotent_index_generation_preserves_combined_column_and_index_as_up_only()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentBase))!.Value;
         Save(history, initial);
 
@@ -194,7 +194,7 @@ public sealed class PostgresIdempotentMigrationTests
     public void Idempotent_index_generation_refuses_unknown_column_same_name_replacement_and_new_tables()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder().UsePostgres();
+        var options = new DataSessionBuilder().UsePostgres();
         var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentBase))!.Value;
         Save(history, initial);
         var columnAddition = PostgresMigrationHistory.GenerateIdempotent(options, history.Sql, history.Snapshots, typeof(IdempotentExpanded))!.Value;

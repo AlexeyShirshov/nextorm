@@ -19,11 +19,11 @@ public sealed class ClickHouseJoinIntoOneToOneTests : ProviderTestSuite
     [Fact]
     public void JoinInto_OneToOne_ShouldThrowWhenAParentMatchesMoreThanOneChild()
     {
-        var f = NavConScenarios.Seed(_sut.DataProvider);
+        var f = NavConScenarios.Seed(_sut.DataSession);
 
-        Action act = () => _sut.DataProvider.From<JoinIntoParent>()
+        Action act = () => _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
             .ToList();
 
         act.Should().Throw<InvalidOperationException>()
@@ -33,11 +33,11 @@ public sealed class ClickHouseJoinIntoOneToOneTests : ProviderTestSuite
     [Fact]
     public async Task JoinInto_OneToOne_ShouldThrowWhenAParentMatchesMoreThanOneChildAsync()
     {
-        var f = NavConScenarios.Seed(_sut.DataProvider);
+        var f = NavConScenarios.Seed(_sut.DataSession);
 
-        Func<Task> act = () => _sut.DataProvider.From<JoinIntoParent>()
+        Func<Task> act = () => _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
             .ToListAsync(TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
@@ -47,11 +47,11 @@ public sealed class ClickHouseJoinIntoOneToOneTests : ProviderTestSuite
     [Fact]
     public void JoinInto_OneToOne_ShouldAssignTheSingleChildWithItsIdentityAndPayload()
     {
-        var f = NavConScenarios.Seed(_sut.DataProvider);
+        var f = NavConScenarios.Seed(_sut.DataSession);
 
-        var parents = _sut.DataProvider.From<JoinIntoParent>()
+        var parents = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f + 1)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
             .ToList();
 
         parents.Should().ContainSingle();
@@ -65,11 +65,11 @@ public sealed class ClickHouseJoinIntoOneToOneTests : ProviderTestSuite
     [Fact]
     public async Task JoinInto_OneToOne_ShouldAssignTheSingleChildWithItsIdentityAndPayloadAsync()
     {
-        var f = NavConScenarios.Seed(_sut.DataProvider);
+        var f = NavConScenarios.Seed(_sut.DataSession);
 
-        var parents = await _sut.DataProvider.From<JoinIntoParent>()
+        var parents = await _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f + 1)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
             .ToListAsync(TestContext.Current.CancellationToken);
 
         parents.Should().ContainSingle();
@@ -83,25 +83,25 @@ public sealed class ClickHouseJoinIntoOneToOneTests : ProviderTestSuite
     [Fact]
     public void JoinInto_OneToOne_RepeatedSameIdentity_ShouldNotThrowAndKeepOneChild()
     {
-        var f = NavConScenarios.Seed(_sut.DataProvider);
+        var f = NavConScenarios.Seed(_sut.DataSession);
 
         // A second physical row carrying the same child identity for the same parent: the one-to-one
         // backstop compares child identities per parent, so a repeat must be tolerated and the child
         // assigned once instead of being reported as "more than one distinct".
-        _sut.DataProvider.CreateInsertBuilder<JoinIntoChild>().Values([
+        _sut.DataSession.CreateInsertBuilder<JoinIntoChild>().Values([
             new JoinIntoChild { Id = f + 102, ParentId = f + 1, Name = "nav-one-a" },
         ]).Insert();
 
         // Prove the oracle is fed two physical same-identity child rows, not a shrunken result: the raw
         // table count for this parent must be 2 before the one-to-one collapse is asserted.
-        _sut.DataProvider.From<JoinIntoChild>()
+        _sut.DataSession.From<JoinIntoChild>()
             .Where(c => c.ParentId == f + 1)
             .Count()
             .Should().Be(2, "two physical same-identity child rows must reach the oracle");
 
-        var parents = _sut.DataProvider.From<JoinIntoParent>()
+        var parents = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f + 1)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
             .ToList();
 
         parents.Should().ContainSingle();
@@ -113,21 +113,21 @@ public sealed class ClickHouseJoinIntoOneToOneTests : ProviderTestSuite
     [Fact]
     public async Task JoinInto_OneToOne_RepeatedSameIdentity_ShouldNotThrowAndKeepOneChildAsync()
     {
-        var f = NavConScenarios.Seed(_sut.DataProvider);
+        var f = NavConScenarios.Seed(_sut.DataSession);
 
-        _sut.DataProvider.CreateInsertBuilder<JoinIntoChild>().Values([
+        _sut.DataSession.CreateInsertBuilder<JoinIntoChild>().Values([
             new JoinIntoChild { Id = f + 102, ParentId = f + 1, Name = "nav-one-a" },
         ]).Insert();
 
         // Prove the oracle is fed two physical same-identity child rows (raw count), then assert the collapse.
-        _sut.DataProvider.From<JoinIntoChild>()
+        _sut.DataSession.From<JoinIntoChild>()
             .Where(c => c.ParentId == f + 1)
             .Count()
             .Should().Be(2, "two physical same-identity child rows must reach the oracle");
 
-        var parents = await _sut.DataProvider.From<JoinIntoParent>()
+        var parents = await _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f + 1)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
             .ToListAsync(TestContext.Current.CancellationToken);
 
         parents.Should().ContainSingle();

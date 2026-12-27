@@ -17,15 +17,15 @@ dotnet add package nextorm.pginline
 
 `UsePgInline(dataDirectory)` работает точно так же, как `UseSqlite(filepath)` для SQLite: передайте
 каталог данных встроенного движка (создаётся при отсутствии) в билдер — созданный
-[`PgInlineDataContext`](xref:NextORM.Postgres.PgInlineDataContext) выполняет обычный fluent API
+[`PgInlineDataSession`](xref:NextORM.Postgres.PgInlineDataSession) выполняет обычный fluent API
 на встроенном движке в вашем процессе. Отдельный объект-executor и planning-контекст
-`PostgresSqlDataContext` не нужны. Схема базы данных должна существовать до выполнения
+`PostgresSqlDataSession` не нужны. Схема базы данных должна существовать до выполнения
 сопоставленного запроса.
 
 ```csharp
-using var ctx = new DataContextBuilder()
+using var ctx = new DataSessionBuilder()
     .UsePgInline(dataDirectory)
-    .CreateDataContext();
+    .CreateDataSession();
 
 var rows = ctx.From<Item>().Where(x => x.Id == 42).ToList();
 ```
@@ -102,4 +102,4 @@ boolean, string, Guid, дата/время, `byte[]` и JSON-значения); 
 
 - [Провайдер PostgreSQL](postgres.md)
 - [Обзор провайдеров](overview.md)
-- [`PgInlineDataContext`](xref:NextORM.Postgres.PgInlineDataContext)
+- [`PgInlineDataSession`](xref:NextORM.Postgres.PgInlineDataSession)

@@ -23,11 +23,11 @@ public sealed class ClickHouseT331JoinIntoNavigationTests : ProviderTestSuite
     [Fact]
     public void T331_Collection_NavigationOnly_ShouldGroupDeclaredChildren()
     {
-        var many = NavConScenarios.Seed(_sut.DataProvider);
+        var many = NavConScenarios.Seed(_sut.DataSession);
         var one = many + 1;
         var none = many + 2;
 
-        var parents = _sut.DataProvider.From<JoinIntoParent>()
+        var parents = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == many || p.Id == one || p.Id == none)
             .JoinInto(p => p.Children)
             .OrderBy(p => p.Id)
@@ -45,13 +45,13 @@ public sealed class ClickHouseT331JoinIntoNavigationTests : ProviderTestSuite
     [Fact]
     public void T331_Collection_ChildFilter_ShouldKeepTheFilteredOutParentWithAnEmptyCollection()
     {
-        var many = NavConScenarios.Seed(_sut.DataProvider);
+        var many = NavConScenarios.Seed(_sut.DataSession);
         var one = many + 1;
         var none = many + 2;
 
         // ON-vs-WHERE: the filter removes both of `many`'s children; if it were pushed into a WHERE the
         // parent row would disappear, so asserting the row is present is the oracle.
-        var parents = _sut.DataProvider.From<JoinIntoParent>()
+        var parents = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == many || p.Id == one || p.Id == none)
             .JoinInto(p => p.Children, (p, c) => c.Id == many + 102)
             .OrderBy(p => p.Id)
@@ -66,11 +66,11 @@ public sealed class ClickHouseT331JoinIntoNavigationTests : ProviderTestSuite
     [Fact]
     public void T331_Reference_NavigationOnly_ShouldAssignTheSingleChildAndKeepNullForTheChildlessParent()
     {
-        var many = NavConScenarios.Seed(_sut.DataProvider);
+        var many = NavConScenarios.Seed(_sut.DataSession);
         var one = many + 1;
         var none = many + 2;
 
-        var parents = _sut.DataProvider.From<JoinIntoParent>()
+        var parents = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == one || p.Id == none)
             .JoinInto(p => p.PrimaryChild)
             .OrderBy(p => p.Id)
@@ -84,19 +84,19 @@ public sealed class ClickHouseT331JoinIntoNavigationTests : ProviderTestSuite
     [Fact]
     public void T331_Junction_ShouldInheritTheExistingSynthesisExactly()
     {
-        var many = NavConScenarios.Seed(_sut.DataProvider);
+        var many = NavConScenarios.Seed(_sut.DataSession);
 
         static string[] Shape(IEnumerable<JoinIntoParent> parents)
             => parents.OrderBy(p => p.Id)
                 .Select(p => $"{p.Id}:{string.Join(",", p.Tags.Select(t => t.Id).OrderBy(id => id))}")
                 .ToArray();
 
-        var navigationFirst = _sut.DataProvider.From<JoinIntoParent>()
+        var navigationFirst = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == many || p.Id == many + 1 || p.Id == many + 2)
             .JoinInto(p => p.Tags)
             .ToList();
 
-        var sourceLess = _sut.DataProvider.From<JoinIntoParent>()
+        var sourceLess = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == many || p.Id == many + 1 || p.Id == many + 2)
             .JoinInto<JoinIntoTag>((p, t) => t.Id >= many + 300, p => p.Tags)
             .ToList();

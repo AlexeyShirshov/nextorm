@@ -9,7 +9,7 @@ namespace NextORM.Postgres.Tests;
 /// <summary>
 /// SQL-generation coverage for <c>JoinInto</c> with a <b>composite relationship key</b> (no composite
 /// junction): a 1:N collection and a 1:1 reference whose parent principal key and child foreign key are
-/// both composite. The declared relationship is injected through <see cref="DataContextCache"/> because
+/// both composite. The declared relationship is injected through <see cref="DataSessionCache"/> because
 /// the fluent declaration surface is single-column only; the join must render every key component
 /// componentwise (not just the first) and must not disable the plan cache. The scalar many-to-many
 /// declaration composed with <see cref="EagerLoadMode.SingleQuery"/> is retained as the control. These
@@ -18,11 +18,11 @@ namespace NextORM.Postgres.Tests;
 [Collection("Query plan cache")]
 public class JoinIntoCompositeSqlGenerationTests
 {
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
-    private static string SqlOf(IDataContext ctx, QueryCommand cmd)
-        => ((DbPreparedQueryCommand<object?>)((DataContext)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
+    private static string SqlOf(IDataSession ctx, QueryCommand cmd)
+        => ((DbPreparedQueryCommand<object?>)((DataSession)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     private static string Canon(string sql)
     {
@@ -36,13 +36,13 @@ public class JoinIntoCompositeSqlGenerationTests
         return System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim().ToLowerInvariant();
     }
 
-    private static string SingleQuerySql<T>(IDataContext ctx, EntityBuilder<T> builder)
+    private static string SingleQuerySql<T>(IDataSession ctx, EntityBuilder<T> builder)
     {
         var (specs, joins) = builder.BuildSingleQueryJoins();
         return SqlOf(ctx, (dynamic)builder.CreatePairCommand(specs, joins));
     }
 
-    private static EntityBuilder<JnCompositeParent> Parents(IDataContext ctx)
+    private static EntityBuilder<JnCompositeParent> Parents(IDataSession ctx)
         => ctx.From<JnCompositeParent>(b => b
             .HasManyThrough<JnCompositeChild, JnCompositeLink, int, int>(
                 p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId)
@@ -82,7 +82,7 @@ public class JoinIntoCompositeSqlGenerationTests
             .Where(p => navigation is null || p.PropertyInfo != navigation)
             .ToList();
 
-        DataContextCache.Metadata[typeof(T)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(T)] = new EntityMetadata(
             built.TableName,
             properties,
             built.IsTableNameAuto,
@@ -221,7 +221,7 @@ public class JoinIntoCompositeSqlGenerationTests
         var navigation = typeof(CjParent).GetProperty(nameof(CjParent.Children))!;
         var built = new EntityMetadataBuilder<CjParent>().Build();
 
-        DataContextCache.Metadata[typeof(CjParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(CjParent)] = new EntityMetadata(
             built.TableName,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             built.IsTableNameAuto,

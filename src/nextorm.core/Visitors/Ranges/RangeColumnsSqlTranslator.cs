@@ -188,7 +188,7 @@ internal static class RangeColumnsSqlTranslator
         operand = default;
         if (expression is not MemberExpression member)
             return false;
-        if (visitor.EntityType is null || !DataContextCache.Metadata.TryGetValue(visitor.EntityType, out var metadata))
+        if (visitor.EntityType is null || !DataSessionCache.Metadata.TryGetValue(visitor.EntityType, out var metadata))
             return false;
 
         if (!TryMatchPairProperty(member, metadata, out var property) || property!.RangeColumns is not { } columns)
@@ -259,7 +259,7 @@ internal static class RangeColumnsSqlTranslator
             || !RangeReturning.Contains(call.Method.Name))
             return false;
 
-        if (entityType is null || !DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+        if (entityType is null || !DataSessionCache.Metadata.TryGetValue(entityType, out var metadata))
             return false;
 
         var arguments = call.Arguments;

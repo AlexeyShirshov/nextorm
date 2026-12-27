@@ -44,7 +44,7 @@ public sealed class Cycle7MySqlDialectTests : ProviderTestSuite
 
     protected override ITestProvider Provider => MySqlTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private static IEnumerable<string> Statements()
     {
@@ -68,7 +68,7 @@ public sealed class Cycle7MySqlDialectTests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -76,7 +76,7 @@ public sealed class Cycle7MySqlDialectTests : ProviderTestSuite
 
     private object? Scalar(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         return command.ExecuteScalar();
@@ -186,7 +186,7 @@ public sealed class Cycle7MySqlDialectTests : ProviderTestSuite
     [Fact]
     public void ServerQualifier_ShouldBeRejectedOnBothRoutes()
     {
-        var dialect = ((DataContext)Context).Dialect;
+        var dialect = ((DataSession)Context).Dialect;
 
         FluentActions.Invoking(() => dialect.MakeQualifiedTableName("linked", null, null, "my7_qualified"))
             .Should().Throw<NotSupportedException>()
@@ -420,7 +420,7 @@ public sealed class Cycle7MySqlDialectTests : ProviderTestSuite
     [Fact]
     public void DurationType_ShouldRenderTimeWithAndWithoutPrecision()
     {
-        var dialect = ((DataContext)Context).Dialect;
+        var dialect = ((DataSession)Context).Dialect;
 
         dialect.MakeDurationType(null).Should().Be("time");
         dialect.MakeDurationType(null, 3).Should().Be("time(3)");

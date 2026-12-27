@@ -13,7 +13,7 @@ public sealed class T405JoinBatchCaptureTests : ProviderTestSuite
     [InlineData(true)]
     public void CapturesOnlyTheRowSelectedByBothJoinAndPredicate(bool delete)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var key = Random.Shared.Next(100_000_000, 1_000_000_000);
         var selected = key + 1;
         var excludedByPredicate = key + 2;

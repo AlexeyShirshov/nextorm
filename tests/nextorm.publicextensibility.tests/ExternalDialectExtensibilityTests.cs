@@ -26,9 +26,9 @@ public class ExternalDialectExtensibilityTests
 
         var assemblies = new[]
         {
-            typeof(IDataContext).Assembly,
-            typeof(PostgresDataContext).Assembly,
-            typeof(ClickHouseDataContext).Assembly,
+            typeof(IDataSession).Assembly,
+            typeof(PostgresDataSession).Assembly,
+            typeof(ClickHouseDataSession).Assembly,
         };
 
         foreach (var assembly in assemblies)

@@ -14,7 +14,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void EagerLoading_LoadWith_FillsCollectionsForZeroOneAndManyChildren()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var zero = NextEagerId();
         var one = zero + 1;
         var many = zero + 2;
@@ -48,7 +48,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void EagerLoading_LoadWith_GroupsChildrenPerParentWithoutCrossAssignment()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var first = NextEagerId();
         var second = first + 1;
         var orphan = first + 2;
@@ -84,7 +84,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void EagerLoading_LoadWith_NoMatchingParents_ReturnsEmptyList()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var missing = NextEagerId();
 
         var parents = ctx.From<EagerParent>()
@@ -98,7 +98,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task EagerLoading_LoadWithAsync_FillsCollections()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var parent = NextEagerId();
         var childA = parent + 100;
         var childB = parent + 101;
@@ -134,7 +134,7 @@ public abstract partial class CommonTestSuite
     /// exceed the SQL Server 2100-parameter limit (and SQLite's variable limit) once the child rows carry
     /// three columns.
     /// </summary>
-    private static void InsertEagerRows<T>(IDataContext ctx, IReadOnlyList<T> rows)
+    private static void InsertEagerRows<T>(IDataSession ctx, IReadOnlyList<T> rows)
     {
         const int batchSize = 250;
         for (var offset = 0; offset < rows.Count; offset += batchSize)
@@ -154,7 +154,7 @@ public abstract partial class CommonTestSuite
     /// </summary>
     private (int First, int Last) SeedEagerParentsAndChildren(int count)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var parentBase = NextEagerBulkBase();
         var childBase = NextEagerBulkBase();
 
@@ -178,9 +178,9 @@ public abstract partial class CommonTestSuite
         var (first, last) = SeedEagerParentsAndChildren(1001);
 
         var interceptor = new CountingQueryInterceptor();
-        ((DataContext)_sut.DataProvider).AddInterceptor(interceptor);
+        ((DataSession)_sut.DataSession).AddInterceptor(interceptor);
 
-        var parents = _sut.DataProvider.From<EagerParent>()
+        var parents = _sut.DataSession.From<EagerParent>()
             .Where(p => p.Id >= first && p.Id <= last)
             .LoadWith(p => p.Children, c => c.From<EagerChild>(), p => p.Id, c => c.ParentId)
             .OrderBy(p => p.Id)
@@ -202,9 +202,9 @@ public abstract partial class CommonTestSuite
         var (first, last) = SeedEagerParentsAndChildren(1001);
 
         var interceptor = new CountingQueryInterceptor();
-        ((DataContext)_sut.DataProvider).AddInterceptor(interceptor);
+        ((DataSession)_sut.DataSession).AddInterceptor(interceptor);
 
-        var parents = _sut.DataProvider.From<EagerParent>()
+        var parents = _sut.DataSession.From<EagerParent>()
             .Where(p => p.Id >= first && p.Id <= last)
             .LoadWith(p => p.Children, c => c.From<EagerChild>(), p => p.Id, c => c.ParentId, EagerLoadMode.SingleQuery)
             .OrderBy(p => p.Id)
@@ -222,7 +222,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void EagerLoading_SingleQuery_ChildFilter_KeepsChildlessParents()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var keep = NextEagerId();
         var drop = keep + 1;
         var none = keep + 2;
@@ -241,7 +241,7 @@ public abstract partial class CommonTestSuite
         ]).Insert();
 
         var interceptor = new CountingQueryInterceptor();
-        ((DataContext)ctx).AddInterceptor(interceptor);
+        ((DataSession)ctx).AddInterceptor(interceptor);
 
         var parents = ctx.From<EagerParent>()
             .Where(p => p.Id == keep || p.Id == drop || p.Id == none)
@@ -265,12 +265,12 @@ public abstract partial class CommonTestSuite
         // note-only parent, so every combination is present to detect cross-assignment between collections.
         var (many, one, none) = SeedJoinInto();
 
-        _sut.DataProvider.CreateInsertBuilder<JoinIntoNote>().Values([
+        _sut.DataSession.CreateInsertBuilder<JoinIntoNote>().Values([
             new JoinIntoNote { Id = none + 200, ParentId = none, Text = "none-n1" },
         ]).Insert();
 
         var interceptor = new CountingQueryInterceptor();
-        ((DataContext)_sut.DataProvider).AddInterceptor(interceptor);
+        ((DataSession)_sut.DataSession).AddInterceptor(interceptor);
 
         var parents = JoinIntoParents()
             .Where(p => p.Id == many || p.Id == one || p.Id == none)
@@ -297,7 +297,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void EagerLoading_SingleQuery_DuplicateParentKeys_ShareChildren()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var first = NextEagerId();
         var second = first + 1;
         var sharedName = "dup-" + first;
@@ -330,7 +330,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task EagerLoading_Split_ToArrayAndToArrayAsync_Stitch()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var parent = NextEagerId();
 
         ctx.CreateInsertBuilder<EagerParent>().Values([new EagerParent { Id = parent, Name = "array" }]).Insert();
@@ -355,7 +355,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task EagerLoading_SingleQuery_ToArrayAndToArrayAsync_Stitch()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var parent = NextEagerId();
 
         ctx.CreateInsertBuilder<EagerParent>().Values([new EagerParent { Id = parent, Name = "array" }]).Insert();
@@ -381,7 +381,7 @@ public abstract partial class CommonTestSuite
     // --- eager_parent/eager_child tables carry a named filter, so no other fixture is affected (the
     // --- first registration per type wins process-wide).
 
-    private static void RegisterFilteredEagerFilters(IDataContext ctx)
+    private static void RegisterFilteredEagerFilters(IDataSession ctx)
     {
         ctx.From<FilteredEagerParent>(b => b.HasQueryFilter("soft", (p, _) => p.Name != "hidden"));
         ctx.From<FilteredEagerChild>(b => b.HasQueryFilter("soft", (c, _) => c.Name != "hidden-child"));
@@ -390,7 +390,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void EagerLoading_Split_vs_Single_FilterScope_Inheritance_ShouldMatch()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var visible = NextEagerId();
         var hidden = visible + 1;
 
@@ -447,7 +447,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void EagerLoading_SingleQuery_ChildFuncFilter_KeepsChildlessParents()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var keep = NextEagerId();
         var drop = keep + 1;
 
@@ -479,7 +479,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void EagerLoading_Auto_And_ExplicitSplit_ExecuteAndMaterializeIdentically()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var parent = NextEagerId();
 
         ctx.CreateInsertBuilder<EagerParent>().Values([
@@ -517,7 +517,7 @@ public abstract partial class CommonTestSuite
     /// </summary>
     private int SeedNestedEager(out int childA, out int childB)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var parent = NextEagerId();
         childA = parent + 100;
         childB = parent + 101;
@@ -542,7 +542,7 @@ public abstract partial class CommonTestSuite
 
     /// <summary>Split loader with ordering at both levels (single-query forbids child ordering).</summary>
     private EntityBuilder<EagerParent> NestedOrderedParents(int parent)
-        => _sut.DataProvider.From<EagerParent>()
+        => _sut.DataSession.From<EagerParent>()
             .Where(p => p.Id == parent)
             .LoadWith(
                 p => p.Children,
@@ -555,7 +555,7 @@ public abstract partial class CommonTestSuite
 
     /// <summary>Single-query loader: only the child's own <c>Where</c> is foldable, so no ordering.</summary>
     private EntityBuilder<EagerParent> NestedPlainParents(int parent)
-        => _sut.DataProvider.From<EagerParent>()
+        => _sut.DataSession.From<EagerParent>()
             .Where(p => p.Id == parent)
             .LoadWith(
                 p => p.Children,
@@ -585,7 +585,7 @@ public abstract partial class CommonTestSuite
         var parent = SeedNestedEager(out var childA, out var childB);
 
         var interceptor = new CountingQueryInterceptor();
-        ((DataContext)_sut.DataProvider).AddInterceptor(interceptor);
+        ((DataSession)_sut.DataSession).AddInterceptor(interceptor);
 
         var parents = NestedPlainParents(parent).ToList();
 
@@ -602,7 +602,7 @@ public abstract partial class CommonTestSuite
     {
         var parent = SeedNestedEager(out var childA, out _);
 
-        var parents = _sut.DataProvider.From<EagerParent>()
+        var parents = _sut.DataSession.From<EagerParent>()
             .Where(p => p.Id == parent)
             .LoadWith(
                 p => p.Children,
@@ -636,7 +636,7 @@ public abstract partial class CommonTestSuite
     {
         var parent = SeedNestedEager(out _, out _);
 
-        var act = () => _sut.DataProvider.From<EagerParent>()
+        var act = () => _sut.DataSession.From<EagerParent>()
             .Where(p => p.Id == parent)
             .LoadWith(
                 p => p.Children,
@@ -705,6 +705,6 @@ public sealed class FuncFilteredEagerChild
     [Column("name")]
     public string? Name { get; set; }
 
-    public static Func<EntityBuilder<FuncFilteredEagerChild>, IDataContext, EntityBuilder<FuncFilteredEagerChild>> Soft
+    public static Func<EntityBuilder<FuncFilteredEagerChild>, IDataSession, EntityBuilder<FuncFilteredEagerChild>> Soft
         => (b, _) => b.Where(c => c.Name != "hidden-child");
 }

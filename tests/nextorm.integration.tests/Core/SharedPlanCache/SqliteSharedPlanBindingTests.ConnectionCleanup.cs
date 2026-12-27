@@ -52,10 +52,10 @@ public sealed partial class SqliteSharedPlanBindingTests
             {
                 using var connection = OpenSeededConnection();
                 var tap = new BindingTap();
-                var options = new DataContextBuilder().AddInterceptor(tap);
+                var options = new DataSessionBuilder().AddInterceptor(tap);
                 if (logger is not null)
                     options.UseLoggerFactory(logger);
-                using var context = new SqliteDataContext(connection, options);
+                using var context = new SqliteDataSession(connection, options);
                 var query = Build();
                 var invocation = context.GetPreparedQueryCommand(query, false, true, token);
                 var holder = BoundQueryInvocation<int>.GetPlan(invocation)!;
@@ -104,7 +104,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var secondConnection = OpenSeededConnection();
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
         var firstFilter = FilterFor(new WhereOwner { Target = 1 });
         var secondFilter = FilterFor(new WhereOwner { Target = 2 });
         var secondQuery = Build(second, secondFilter);
@@ -116,7 +116,7 @@ public sealed partial class SqliteSharedPlanBindingTests
             published = BoundQueryInvocation<int>.GetPlan(nested);
         });
         using var loggerFactory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Debug).AddProvider(gate));
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder()
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder()
             .UseLoggerFactory(loggerFactory).AddInterceptor(firstTap));
         var outer = first.GetPreparedQueryCommand(Build(first, firstFilter), false, true, token);
         outer.ToList(first).Should().Equal(1);
@@ -129,7 +129,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         CheckRawAlias(second, secondFilter);
         published!.PeekCommand(firstConnection).Should().NotBeNull().And.NotBeSameAs(published.PeekCommand(secondConnection));
 
-        void CheckRawAlias(SqliteDataContext context, Expression<Func<BindingRow, bool>> filter)
+        void CheckRawAlias(SqliteDataSession context, Expression<Func<BindingRow, bool>> filter)
         {
             var command = Build(context, filter);
             var shape = QueryCommand.CaptureRawShape(command)!;
@@ -139,7 +139,7 @@ public sealed partial class SqliteSharedPlanBindingTests
 
         static Expression<Func<BindingRow, bool>> FilterFor(WhereOwner owner) => row => row.Id == owner.Target;
 
-        static QueryCommand<int> Build(SqliteDataContext context, Expression<Func<BindingRow, bool>> filter)
+        static QueryCommand<int> Build(SqliteDataSession context, Expression<Func<BindingRow, bool>> filter)
             => context.From<BindingRow>().WithTag("issue16 reentered cold publication")
                 .Where(filter).Select(row => row.Id);
     }
@@ -167,8 +167,8 @@ public sealed partial class SqliteSharedPlanBindingTests
     {
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder());
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder());
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder());
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder());
         var token = TestContext.Current.CancellationToken;
         var preparingThread = Environment.CurrentManagedThreadId;
 
@@ -206,8 +206,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var secondConnection = OpenSeededConnection();
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
         var token = TestContext.Current.CancellationToken;
         var preparingThread = Environment.CurrentManagedThreadId;
 
@@ -248,14 +248,14 @@ public sealed partial class SqliteSharedPlanBindingTests
         holder.PeekCommand(firstConnection).Should().BeNull();
         holder.PeekCommand(secondConnection).Should().BeSameAs(secondCommand);
 
-        Task<(int Thread, List<int> Rows)> RunOnDedicatedThread(SqliteDataContext context, int target)
+        Task<(int Thread, List<int> Rows)> RunOnDedicatedThread(SqliteDataSession context, int target)
         {
             using var flow = ExecutionContext.SuppressFlow();
             return Task.Factory.StartNew(() => (Environment.CurrentManagedThreadId, QueryForNativeList(context, target).ToList()),
                 token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
 
-        static QueryCommand<int> QueryForNativeList(SqliteDataContext context, int target)
+        static QueryCommand<int> QueryForNativeList(SqliteDataSession context, int target)
             => context.From<BindingRow>().Where(row => row.Id <= row.Id && row.Id == target).Select(row => row.Id);
     }
 }

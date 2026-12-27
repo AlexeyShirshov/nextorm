@@ -59,9 +59,9 @@ public sealed class CoreApiContractTests
     }
 
     [Fact]
-    public void DataContextBuilder_ShouldExposeConfiguration()
+    public void DataSessionBuilder_ShouldExposeConfiguration()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseLoggerFactory(NullLoggerFactory.Instance)
             .LogSensitiveData(true)
             .UseQuotedIdentifiers()
@@ -78,23 +78,23 @@ public sealed class CoreApiContractTests
         builder.UseQuotedIdentifiers(false).QuoteIdentifiers.Should().BeFalse();
         builder.UseNamingConvention(null).NamingConvention.Should().BeNull();
 
-        var act = () => builder.CreateDataContext();
+        var act = () => builder.CreateDataSession();
         act.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
     public void ProviderOptions_ShouldConfigureFactory()
     {
-        new DataContextBuilder().UsePostgres("Host=localhost").Factory.Should().NotBeNull();
-        new DataContextBuilder().UsePostgres(new Npgsql.NpgsqlConnection()).Factory.Should().NotBeNull();
-        new DataContextBuilder().UseSqlServer("Server=localhost").Factory.Should().NotBeNull();
-        new DataContextBuilder().UseSqlServer(new Microsoft.Data.SqlClient.SqlConnection()).Factory.Should().NotBeNull();
+        new DataSessionBuilder().UsePostgres("Host=localhost").SessionFactory.Should().NotBeNull();
+        new DataSessionBuilder().UsePostgres(new Npgsql.NpgsqlConnection()).SessionFactory.Should().NotBeNull();
+        new DataSessionBuilder().UseSqlServer("Server=localhost").SessionFactory.Should().NotBeNull();
+        new DataSessionBuilder().UseSqlServer(new Microsoft.Data.SqlClient.SqlConnection()).SessionFactory.Should().NotBeNull();
 
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-{Guid.NewGuid():N}.db");
         File.WriteAllBytes(path, []);
         try
         {
-            new DataContextBuilder().UseSqlite(path).Factory.Should().NotBeNull();
+            new DataSessionBuilder().UseSqlite(path).SessionFactory.Should().NotBeNull();
         }
         finally
         {
@@ -113,8 +113,8 @@ public sealed class CoreApiContractTests
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
-        context.Should().BeSameAs(scope.ServiceProvider.GetRequiredService<IDataContext>());
+        var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        context.Should().BeSameAs(scope.ServiceProvider.GetRequiredService<IDataSession>());
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class CoreApiContractTests
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        var context = scope.ServiceProvider.GetRequiredKeyedService<IDataContext>("primary");
+        var context = scope.ServiceProvider.GetRequiredKeyedService<IDataSession>("primary");
         context.Should().NotBeNull();
     }
 
@@ -140,7 +140,7 @@ public sealed class CoreApiContractTests
         var nullServices = () => ((IServiceCollection)null!).AddNextOrmContext(b => { });
         nullServices.Should().Throw<ArgumentNullException>();
 
-        var nullBuilder = () => services.AddNextOrmContext((Action<DataContextBuilder>)null!);
+        var nullBuilder = () => services.AddNextOrmContext((Action<DataSessionBuilder>)null!);
         nullBuilder.Should().Throw<ArgumentNullException>();
     }
 
@@ -149,15 +149,15 @@ public sealed class CoreApiContractTests
     {
         var inner = new InvalidOperationException("inner");
 
-        new DataContextException().Should().BeOfType<DataContextException>();
-        new DataContextException("message").Message.Should().Be("message");
-        new DataContextException("message", inner).InnerException.Should().BeSameAs(inner);
+        new DataSessionException().Should().BeOfType<DataSessionException>();
+        new DataSessionException("message").Message.Should().Be("message");
+        new DataSessionException("message", inner).InnerException.Should().BeSameAs(inner);
 
-        new BuildSqlCommandException().Should().BeAssignableTo<DataContextException>();
+        new BuildSqlCommandException().Should().BeAssignableTo<DataSessionException>();
         new BuildSqlCommandException("message").Message.Should().Be("message");
         new BuildSqlCommandException("message", inner).InnerException.Should().BeSameAs(inner);
 
-        new QueryPreparationException().Should().BeAssignableTo<DataContextException>();
+        new QueryPreparationException().Should().BeAssignableTo<DataSessionException>();
         new QueryPreparationException("message").Message.Should().Be("message");
         new QueryPreparationException("message", inner).InnerException.Should().BeSameAs(inner);
     }

@@ -37,7 +37,7 @@ public class EagerPerParentPagingBenchmark
 
     private readonly CountingInterceptor _counter = new();
     private string _path = null!;
-    private IDataContext _db = null!;
+    private IDataSession _db = null!;
 
     /// <summary>The three required parent counts: 1×8, 100×20 and 1000×20 parent/child sizes.</summary>
     [Params(1, 100, 1000)]
@@ -63,10 +63,10 @@ public class EagerPerParentPagingBenchmark
             create.ExecuteNonQuery();
         }
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(_path);
         builder.AddInterceptor(_counter);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         Seed();
@@ -169,10 +169,10 @@ public class EagerPerParentPagingBenchmark
         return checksum;
     }
 
-    private static EntityBuilder<PpChild> PagedChildQuery(IDataContext ctx)
+    private static EntityBuilder<PpChild> PagedChildQuery(IDataSession ctx)
         => ctx.From<PpChild>().OrderBy(x => x.SortKey).Offset(ChildPageOffset).Limit(ChildPageSize);
 
-    private static EntityBuilder<PpChild> UnpagedChildQuery(IDataContext ctx)
+    private static EntityBuilder<PpChild> UnpagedChildQuery(IDataSession ctx)
         => ctx.From<PpChild>().OrderBy(x => x.SortKey);
 
     /// <summary>The already-paged children the loader attached (the server-side page).</summary>

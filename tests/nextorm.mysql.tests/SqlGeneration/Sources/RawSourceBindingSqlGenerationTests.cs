@@ -62,26 +62,26 @@ public class RawSourceBindingSqlGenerationTests
         public int Id { get; set; }
     }
 
-    private static void ConfigureScope(IDataContext ctx)
+    private static void ConfigureScope(IDataSession ctx)
         => ctx.From<RawSqlEntity>(b => b
             .HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey])
             .HasQueryFilter(e => !e.IsDeleted)
             .HasQueryFilter(e => e.NullableFlag != true)
             .HasQueryFilter(e => e.Id > 0));
 
-    private static void ConfigureAlias(IDataContext ctx)
+    private static void ConfigureAlias(IDataSession ctx)
         => ctx.From<RawSqlAliasEntity>(b => b
             .HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey]));
 
-    private static void ConfigureConstant(IDataContext ctx)
+    private static void ConfigureConstant(IDataSession ctx)
         => ctx.From<RawSqlConstantEntity>(b => b.HasQueryFilter(e => true));
 
-    private static void ConfigureColumnDependent(IDataContext ctx)
+    private static void ConfigureColumnDependent(IDataSession ctx)
         => ctx.From<RawSqlColumnDependentEntity>(b => b.HasQueryFilter(e => e.Id > 0));
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
         return Normalize(prepared.DbCommand.CommandText);
@@ -272,13 +272,13 @@ public class RawSourceBindingSqlGenerationTests
 /// <summary>
 /// #185 D185: binding a raw source is self-sufficient — it registers the entity mapping through the
 /// same path as <c>From&lt;T&gt;()</c>, so a typed member projection works on a genuinely cold
-/// <see cref="DataContextCache.Metadata"/> (no prior <c>From&lt;T&gt;</c>). The negative half pins the
+/// <see cref="DataSessionCache.Metadata"/> (no prior <c>From&lt;T&gt;</c>). The negative half pins the
 /// configured-mapping precedence and that a repeated bind is a registration no-op.
 /// <para>
-/// Joins the serialized "DataContextCache clear" collection because it clears the process-wide cache.
+/// Joins the serialized "DataSessionCache clear" collection because it clears the process-wide cache.
 /// </para>
 /// </summary>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public class RawSourceBindingColdRegistrationTests
 {
     [SqlTable("rsb_cold_configured")]
@@ -288,7 +288,7 @@ public class RawSourceBindingColdRegistrationTests
         public string? Name { get; set; }
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
         return prepared.DbCommand.CommandText.Replace("\r\n", "\n");
@@ -298,17 +298,17 @@ public class RawSourceBindingColdRegistrationTests
     [Fact]
     public void ColdInterfaceTypedProjection_FromSql_ShouldRegisterAndRender()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         using var ctx = MySqlTestContext.Create();
 
-        DataContextCache.Metadata.ContainsKey(typeof(IComplexEntity)).Should().BeFalse("genuinely cold metadata");
+        DataSessionCache.Metadata.ContainsKey(typeof(IComplexEntity)).Should().BeFalse("genuinely cold metadata");
 
         var sql = SqlOf(ctx, ctx.FromSql("select id, somestring from complex_entity")
             .BindEntity<IComplexEntity>(["id", "somestring"])
             .Select(t => t.Id));
 
         sql.Should().Contain("select id\n from (select id, somestring from complex_entity)");
-        DataContextCache.Metadata.ContainsKey(typeof(IComplexEntity)).Should().BeTrue(
+        DataSessionCache.Metadata.ContainsKey(typeof(IComplexEntity)).Should().BeTrue(
             "binding registers the mapping without a prior From<T>()");
     }
 
@@ -316,10 +316,10 @@ public class RawSourceBindingColdRegistrationTests
     [Fact]
     public void ColdInterfaceTypedProjection_FromNamedSource_ShouldRegisterAndRender()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         using var ctx = MySqlTestContext.Create();
 
-        DataContextCache.Metadata.ContainsKey(typeof(IComplexEntity)).Should().BeFalse("genuinely cold metadata");
+        DataSessionCache.Metadata.ContainsKey(typeof(IComplexEntity)).Should().BeFalse("genuinely cold metadata");
 
         var sql = SqlOf(ctx, ctx.From("complex_entity")
             .BindEntity<IComplexEntity>(["id", "somestring"])
@@ -327,18 +327,18 @@ public class RawSourceBindingColdRegistrationTests
 
         sql.Should().Contain("from complex_entity");
         sql.Should().Contain("id");
-        DataContextCache.Metadata.ContainsKey(typeof(IComplexEntity)).Should().BeTrue();
+        DataSessionCache.Metadata.ContainsKey(typeof(IComplexEntity)).Should().BeTrue();
     }
 
     // R04: a configured From<T>(cfg) registered before binding keeps its configured column name.
     [Fact]
     public void ColdConfiguredMapping_ShouldWinOverAttributeMapping()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         using var ctx = MySqlTestContext.Create();
         ctx.From<ColdConfiguredEntity>(cfg => cfg.Property(x => x.Name!).HasColumnName("configured_name"));
 
-        DataContextCache.Metadata[typeof(ColdConfiguredEntity)].Properties
+        DataSessionCache.Metadata[typeof(ColdConfiguredEntity)].Properties
             .Should().ContainSingle(p => p.ColumnName == "configured_name");
 
         var sql = SqlOf(ctx, ctx.FromSql("select configured_name from rsb_cold_configured")
@@ -353,16 +353,16 @@ public class RawSourceBindingColdRegistrationTests
     [Fact]
     public void RepeatedBind_ShouldNotChangeSqlOrMapping()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         using var ctx = MySqlTestContext.Create();
         var source = ctx.FromSql("select id, somestring from complex_entity");
 
         var first = source.BindEntity<IComplexEntity>(["id", "somestring"]).Select(t => t.Id);
-        var firstMetadata = DataContextCache.Metadata[typeof(IComplexEntity)];
+        var firstMetadata = DataSessionCache.Metadata[typeof(IComplexEntity)];
         var second = source.BindEntity<IComplexEntity>(["id", "somestring"]).Select(t => t.Id);
 
         SqlOf(ctx, first).Should().Be(SqlOf(ctx, second));
-        DataContextCache.Metadata[typeof(IComplexEntity)].Should().BeSameAs(firstMetadata,
+        DataSessionCache.Metadata[typeof(IComplexEntity)].Should().BeSameAs(firstMetadata,
             "the second bind is a registration no-op");
     }
 
@@ -370,21 +370,21 @@ public class RawSourceBindingColdRegistrationTests
     [Fact]
     public void TableAlias_BindEntity_ShouldStillThrowNotSupported()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         using var ctx = MySqlTestContext.Create();
         var source = ctx.FromSql("select 1 as Id");
 
         var act = () => source.BindEntity<TableAlias>(["Id"]);
 
         act.Should().Throw<NotSupportedException>();
-        DataContextCache.Metadata.ContainsKey(typeof(TableAlias)).Should().BeFalse(
+        DataSessionCache.Metadata.ContainsKey(typeof(TableAlias)).Should().BeFalse(
             "TableAlias is rejected and has no mapping to register");
     }
 }
 
 /// <summary>
-/// Serializes the tests that clear the process-wide <see cref="DataContextCache"/> with the rest of
+/// Serializes the tests that clear the process-wide <see cref="DataSessionCache"/> with the rest of
 /// the suite.
 /// </summary>
-[CollectionDefinition("DataContextCache clear", DisableParallelization = true)]
+[CollectionDefinition("DataSessionCache clear", DisableParallelization = true)]
 public sealed class RawSourceBindingCacheClearCollection;

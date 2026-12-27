@@ -37,7 +37,7 @@ public sealed class DeleteReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     }
 
     /// <summary>The context the delete executes on.</summary>
-    internal IDataContext DataContext => _delete.DataContext;
+    internal IDataSession DataSession => _delete.DataSession;
 
     /// <summary>
     /// The selector that defines the returned columns, or <c>null</c> when none was captured. Used to
@@ -151,10 +151,10 @@ public sealed class DeleteReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     /// <exception cref="NotSupportedException">The context is not database-backed (for example the in-memory provider), or the provider cannot return removed rows.</exception>
     public string ToSql()
     {
-        if (_delete.DataContext is IMutationExecutor executor)
+        if (_delete.DataSession is IMutationExecutor executor)
             return executor.Render(BuildCommand());
 
-        throw new NotSupportedException($"{_delete.DataContext.GetType().Name} cannot render SQL or return removed rows: it is not a database-backed context.");
+        throw new NotSupportedException($"{_delete.DataSession.GetType().Name} cannot render SQL or return removed rows: it is not a database-backed context.");
     }
 
     private DeleteCommand BuildCommand()
@@ -166,7 +166,7 @@ public sealed class DeleteReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     MutationCommand IOutputIntoMutation.BuildOutputIntoCommand(OutputIntoClause outputInto)
         => _delete.BuildOutputIntoCommand(outputInto);
 
-    IDataContext IOutputIntoMutation.DataContext => _delete.DataContext;
+    IDataSession IOutputIntoMutation.DataSession => _delete.DataSession;
 
     private static TResult FirstOrThrow(IReadOnlyList<TResult> rows)
         => rows.Count switch
@@ -178,10 +178,10 @@ public sealed class DeleteReturningBuilder<TEntity, TResult> : IOutputIntoMutati
 
     private IMutationExecutor RequireExecutor()
     {
-        if (_delete.DataContext is IMutationExecutor executor)
+        if (_delete.DataSession is IMutationExecutor executor)
             return executor;
 
         throw new NotSupportedException(
-            $"{_delete.DataContext.GetType().Name} does not support returning removed rows. Use a database-backed context with RETURNING/OUTPUT (SQLite, PostgreSQL or SQL Server).");
+            $"{_delete.DataSession.GetType().Name} does not support returning removed rows. Use a database-backed context with RETURNING/OUTPUT (SQLite, PostgreSQL or SQL Server).");
     }
 }

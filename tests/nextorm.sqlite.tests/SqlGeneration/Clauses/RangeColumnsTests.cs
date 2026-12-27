@@ -85,8 +85,8 @@ public class RangeColumnsTests
         return conn;
     }
 
-    private static SqliteDataContext ContextFor(SqliteConnection connection)
-        => new(connection, new DataContextBuilder());
+    private static SqliteDataSession ContextFor(SqliteConnection connection)
+        => new(connection, new DataSessionBuilder());
 
     private static object? Raw(SqliteConnection connection, string column)
     {
@@ -213,7 +213,7 @@ public class RangeColumnsTests
         entity.During.Upper.Should().Be(10);
     }
 
-    private static void Seed(SqliteDataContext ctx)
+    private static void Seed(SqliteDataSession ctx)
     {
         ctx.CreateInsertBuilder<IReservationEntity>()
             .Values(new[]
@@ -319,7 +319,7 @@ public class RangeColumnsTests
     public void Overlaps_ChangingCapturedRange_ShouldUseItsCurrentBounds(bool useQueryCache)
     {
         using var conn = OpenConnection();
-        using var ctx = new SqliteDataContext(conn, new DataContextBuilder().UseQueryCache(useQueryCache));
+        using var ctx = new SqliteDataSession(conn, new DataSessionBuilder().UseQueryCache(useQueryCache));
         Seed(ctx);
 
         QueryCommand<int> Build(Range<int> range) => ctx.From<ReservationEntity>()

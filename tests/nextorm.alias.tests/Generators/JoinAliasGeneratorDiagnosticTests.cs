@@ -594,7 +594,7 @@ public class JoinAliasGeneratorDiagnosticTests
             "public sealed class MidRow { public int Id { get; set; } }\n" +
             "public static class Cases\n" +
             "{\n" +
-            "    public static void Run(IDataContext ctx, EntityBuilder<Person> people)\n" +
+            "    public static void Run(IDataSession ctx, EntityBuilder<Person> people)\n" +
             "    {\n" +
             "        var inner = ctx.From<Order>().WithAlias(Alias.Order)\n" +
             "            .Join<Person>(people, (o, p) => o.Order.Id == p.Id, Alias.Customer)\n" +
@@ -640,7 +640,7 @@ public class JoinAliasGeneratorDiagnosticTests
             "public sealed class Person { public int Id { get; set; } }\n" +
             "public static class Cases\n" +
             "{\n" +
-            "    public static void Run(IDataContext ctx, EntityBuilder<Person> people)\n" +
+            "    public static void Run(IDataSession ctx, EntityBuilder<Person> people)\n" +
             "    {\n" +
             "        var inner = ctx.From<Order>().Select(o => new { o.Id }).AsCte(\"inner\");\n" +
             "        _ = ctx.From(inner).WithAlias(Alias.Root);\n" +
@@ -671,7 +671,7 @@ public class JoinAliasGeneratorDiagnosticTests
             "public sealed class Person { public int Id { get; set; } }\n" +
             "public static class Cases\n" +
             "{\n" +
-            "    public static void Run(IDataContext ctx, EntityBuilder<Person> people)\n" +
+            "    public static void Run(IDataSession ctx, EntityBuilder<Person> people)\n" +
             "    {\n" +
             "        var inner = ctx.From<Order>().Select(o => new { o.Id }).AsCte(\"inner\");\n" +
             "        _ = ctx.From<Order>().Join(inner, (o, p) => true, Alias.A).Join<Person>(people, (p, q) => true, Alias.B);\n" +
@@ -706,7 +706,7 @@ public class JoinAliasGeneratorDiagnosticTests
             "public sealed class MidRow { public int Id { get; set; } }\n" +
             "public static class Cases\n" +
             "{\n" +
-            "    public static void Run(IDataContext ctx, EntityBuilder<Person> people)\n" +
+            "    public static void Run(IDataSession ctx, EntityBuilder<Person> people)\n" +
             "    {\n" +
             "        var inner = ctx.From<Order>().WithAlias(Alias.Order)\n" +
             "            .Join<Person>(people, (o, p) => o.Order.Id == p.Id, Alias.Customer)\n" +
@@ -752,7 +752,7 @@ public class JoinAliasGeneratorDiagnosticTests
             "public sealed class NamedRow { public int Id { get; set; } }\n" +
             "public static class Cases\n" +
             "{\n" +
-            "    public static void Run(IDataContext ctx, EntityBuilder<Person> people)\n" +
+            "    public static void Run(IDataSession ctx, EntityBuilder<Person> people)\n" +
             "    {\n" +
             "        var cte = ctx.From<Order>().Select(o => new NamedRow { Id = o.Id }).AsCte(\"named\");\n" +
             "        _ = ctx.From(cte).WithAlias(Alias.Root).Join<Person>(people, (r, p) => true, Alias.Seller);\n" +
@@ -917,7 +917,7 @@ public class JoinAliasGeneratorDiagnosticTests
         // so ResolveQueryElementType returns null, ResolveRootFromSyntax returns null and no alias
         // surface is fabricated (fail-closed, no NORMGEN009).
         var source = ErrorReceiverSource(
-            "IDataContext ctx, EntityBuilder<Person> people, MidRow target",
+            "IDataSession ctx, EntityBuilder<Person> people, MidRow target",
             "unknown.From(target)");
 
         var harness = RunSource(source);
@@ -932,13 +932,13 @@ public class JoinAliasGeneratorDiagnosticTests
     public void Generic_repository_helper_keeps_its_own_type_parameter_root()
     {
         // #521 made IRepository<TEntity> an IQueryable<TEntity> and added
-        // From<TEntity>(IDataContext, IRepository<TEntity>). In a legitimately generic helper the
+        // From<TEntity>(IDataSession, IRepository<TEntity>). In a legitimately generic helper the
         // builder root is the helper's own T; the generator must keep that surface instead of
         // mistaking it for the uninferred type parameter an error-typed argument can produce
         // (IsUnboundGenericRoot) and dropping to syntax recovery, which cannot recover T here.
         var source = RecoveryHeader() +
             "public static class Cases\n{\n" +
-            "    public static void Run<T>(IDataContext ctx, IRepository<T> repo, EntityBuilder<Person> people)\n    {\n" +
+            "    public static void Run<T>(IDataSession ctx, IRepository<T> repo, EntityBuilder<Person> people)\n    {\n" +
             "        _ = ctx.From(repo).WithAlias(Alias.Root)\n" +
             "            .Join<Person>(people, (r, p) => r.Root.Id == p.Id, Alias.Seller);\n" +
             "    }\n}\n";
@@ -968,7 +968,7 @@ public class JoinAliasGeneratorDiagnosticTests
 
     private static string BuildRootMemberSource(string member)
         => ErrorReceiverSource(
-            "IDataContext ctx, EntityBuilder<Person> people, Cte<MidRow> target",
+            "IDataSession ctx, EntityBuilder<Person> people, Cte<MidRow> target",
             "unknown." + member + "(target)");
 
     private static string BuildPreservingMemberSource(string member)
@@ -986,7 +986,7 @@ public class JoinAliasGeneratorDiagnosticTests
 
         return RecoveryHeader() +
            "public static class Cases\n{\n" +
-           "    public static void Run(IDataContext ctx, EntityBuilder<Person> people)\n    {\n" +
+           "    public static void Run(IDataSession ctx, EntityBuilder<Person> people)\n    {\n" +
            "        var inner = ctx.From<Order>().WithAlias(Alias.Order)\n" +
            "            .Join<Person>(people, (o, p) => o.Order.Id == p.Id, Alias.Customer)\n" +
            "            .Select(o => new { Id = o.Order.Id })\n" +
@@ -1017,7 +1017,7 @@ public class JoinAliasGeneratorDiagnosticTests
 
     private static string BuildWrapperMemberSource(string wrapper)
         => ErrorReceiverSource(
-            "IDataContext ctx, EntityBuilder<Person> people, " + wrapper + "<MidRow> target",
+            "IDataSession ctx, EntityBuilder<Person> people, " + wrapper + "<MidRow> target",
             "unknown.From(target)");
 
     [Fact]

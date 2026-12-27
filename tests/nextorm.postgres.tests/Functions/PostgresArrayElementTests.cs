@@ -42,7 +42,7 @@ public sealed class PostgresArrayElementTests
     [Fact]
     public void SqliteRefusesValueAndReferenceMarkersBeforeEmittingSubscripts()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var source = ctx.FromSql("select null as data");
         var value = source.Select(x => SqlFunctions.Postgres.array_element(SqlFunctions.Column<int[]>(x, "data"), 1));
         var reference = source.Select(x => SqlFunctions.Postgres.array_element(SqlFunctions.Column<string[]>(x, "data"), 1));

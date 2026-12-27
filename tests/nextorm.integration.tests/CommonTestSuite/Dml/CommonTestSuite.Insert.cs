@@ -10,7 +10,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Insert_Value_ShouldPersistRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         var affected = ctx.CreateInsertBuilder<IInsertEntity>()
@@ -32,7 +32,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Insert_Entity_ShouldExcludeGeneratedColumns()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         ctx.CreateInsertBuilder<IInsertEntity>()
@@ -51,7 +51,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Insert_Batch_ShouldPersistEveryRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         ctx.CreateInsertBuilder<IInsertEntity>()
@@ -72,7 +72,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Insert_FromQuery_ShouldPersistSelectedRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         ctx.CreateInsertBuilder<IInsertEntity>()
@@ -99,7 +99,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return inserted rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         ctx.CreateInsertBuilder<IInsertEntity>()
@@ -120,7 +120,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void ReturningIdentity_Function_ShouldReturnGeneratedKey()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         var id = ctx.CreateInsertBuilder<IInsertEntity>()
@@ -143,7 +143,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void ReturningKey_ShouldReturnGeneratedKey()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         var id = ctx.CreateInsertBuilder<IInsertEntity>()
@@ -168,7 +168,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return generated columns on the insert.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         var id = ctx.CreateInsertBuilder<InsertEntity>()
@@ -185,7 +185,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return generated columns on the insert.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         var ids = ctx.CreateInsertBuilder<InsertEntity>()
@@ -205,7 +205,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return inserted rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         var row = ctx.CreateInsertBuilder<InsertEntity>()
@@ -224,7 +224,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return inserted rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         var row = ctx.CreateInsertBuilder<IInsertEntity>()
@@ -242,7 +242,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return inserted rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         var rows = ctx.CreateInsertBuilder<InsertEntity>()
@@ -263,7 +263,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return inserted rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         var age = ctx.CreateInsertBuilder<InsertEntity>()
@@ -280,7 +280,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return inserted rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var id = ctx.CreateInsertBuilder<InsertEntity>()
             .Value(x => x.Name, InsertMarker())
@@ -296,7 +296,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(!Provider.SupportsInsertReturning, "This provider can return inserted rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var act = () => ctx.CreateInsertBuilder<InsertEntity>()
             .Value(x => x.Name, InsertMarker())
@@ -311,7 +311,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return inserted rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var marker = InsertMarker();
         var returned = ctx.CreateInsertBuilder<IInsertEntity>()
@@ -328,7 +328,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void ValuesMapping_ShouldPersistEveryRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var sources = new[] { new InsertSource(marker, 1), new InsertSource(marker, 2) };
 
@@ -348,7 +348,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void ValuesMapping_EntityInitializer_ShouldPersistEveryRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var sources = new[] { new InsertSource(marker, 4), new InsertSource(marker, 5) };
 
@@ -368,7 +368,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Values_ColumnSequence_ShouldPersistEveryRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
         var nameA = marker + "a";
         var nameB = marker + "b";
@@ -390,7 +390,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Insert_ToSql_ShouldRenderInsert()
     {
-        var sql = _sut.DataProvider.CreateInsertBuilder<IInsertEntity>()
+        var sql = _sut.DataSession.CreateInsertBuilder<IInsertEntity>()
             .Value(x => x.Name, "x")
             .Value(x => x.Age, 1)
             .ToSql();
@@ -401,7 +401,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task InsertAsync_Builder_ShouldPersistRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         await ctx.CreateInsertBuilder<IInsertEntity>()
@@ -415,7 +415,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Insert_ExpressionConstant_ShouldPersist()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = InsertMarker();
 
         ctx.CreateInsertBuilder<IInsertEntity>()

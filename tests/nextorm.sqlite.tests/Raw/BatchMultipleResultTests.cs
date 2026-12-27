@@ -25,7 +25,7 @@ public interface IBatchMixedEntity
 /// </summary>
 public class BatchMultipleResultTests
 {
-    private static (IDataContext Context, string Path) CreateDb()
+    private static (IDataSession Context, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-batch-{Guid.NewGuid():N}.db");
         using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -42,7 +42,7 @@ public class BatchMultipleResultTests
             command.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), path);
     }
 
     [Fact]

@@ -54,7 +54,8 @@ without requiring an entity class.
 * **Sharding** — [route reads and writes by shard key](https://alexeyshirshov.github.io/nextorm/guide/35-sharding-and-horizontal-partitioning.html)
   to tables or schemas across database servers.
 * **Vector search** — use the same [`VectorSearch` API](https://alexeyshirshov.github.io/nextorm/guide/36-ai-and-vector-search.html)
-  for nearest-neighbor queries on PostgreSQL with pgvector, SQL Server 2025+, and
+  for nearest-neighbor queries on PostgreSQL with pgvector, SQL Server 2025+, MariaDB 11.7+,
+  ClickHouse 25.8, and
   [Valkey Search](https://alexeyshirshov.github.io/nextorm/connecting-providers/valkey.html#find-the-nearest-vectors).
   Valkey reads from an existing vector index. Exact and approximate search depend on the provider
   and index setup.

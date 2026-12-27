@@ -16,13 +16,13 @@ namespace NextORM.Sqlite.Tests;
 /// </summary>
 public class ImplicitNavigationD5Tests
 {
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Prepare(ctx, cmd).DbCommand.CommandText;
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb()
+    private static (SqliteDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-d5-nav-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -33,7 +33,7 @@ public class ImplicitNavigationD5Tests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         ctx.From<D5Parent>();
         ctx.From<D5Child>(b => b.HasOne(c => c.Parent, c => c.ParentId));

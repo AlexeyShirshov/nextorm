@@ -26,7 +26,7 @@ public sealed class ShardQueryExecutionTests
     [Fact]
     public async Task RunEach_ShouldPreserveVectorOrder_AndKeepEachOwnerSequential()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var source = new EntityBuilder<ProbeRow>(context);
         int[] buckets = [7, 3, 9, 1];
         var owners = new Dictionary<int, string>
@@ -100,7 +100,7 @@ public sealed class ShardQueryExecutionTests
     [Fact]
     public async Task RunEach_ShouldBoundCrossOwnerParallelism()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var source = new EntityBuilder<ProbeRow>(context);
         int[] buckets = [0, 1, 2, 3, 4, 5];
         var owners = buckets.ToDictionary(static bucket => bucket, static bucket => $"owner-{bucket}");
@@ -149,7 +149,7 @@ public sealed class ShardQueryExecutionTests
     [Fact]
     public async Task RunEach_ShouldUseOrdinalOwnerIdentity()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var source = new EntityBuilder<ProbeRow>(context);
         int[] buckets = [0, 1];
         var owners = new Dictionary<int, string> { [0] = "shard-a", [1] = "SHARD-A" };
@@ -198,7 +198,7 @@ public sealed class ShardQueryExecutionTests
     [Fact]
     public async Task RunEachAsync_ShouldStoreResultsAtOriginalPositions()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var source = new EntityBuilder<ProbeRow>(context);
         int[] buckets = [5, 2, 8, 1];
         var owners = new Dictionary<int, string>
@@ -233,7 +233,7 @@ public sealed class ShardQueryExecutionTests
     [Fact]
     public async Task RunEachAndRunEachAsync_ShouldHandleEmptyInputWithoutInvokingCallbacks()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var source = new EntityBuilder<ProbeRow>(context);
         var callbackCount = 0;
         var owners = new Dictionary<int, string>();
@@ -266,7 +266,7 @@ public sealed class ShardQueryExecutionTests
     [Fact]
     public async Task RunEachAsync_ShouldSkipCallbacksForPrecanceledToken()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         var source = new EntityBuilder<ProbeRow>(context);
@@ -293,7 +293,7 @@ public sealed class ShardQueryExecutionTests
     [Fact]
     public async Task RunEachAsync_ShouldCancelQueuedWorkAndForwardOriginalToken()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         using var cancellation = new CancellationTokenSource();
         var source = new EntityBuilder<ProbeRow>(context);
         var callbackEntered = NewCompletionSource<bool>();
@@ -337,7 +337,7 @@ public sealed class ShardQueryExecutionTests
     [Fact]
     public void RunEach_ShouldPreserveAggregateExceptionSemantics()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var source = new EntityBuilder<ProbeRow>(context);
         var expected = new InvalidOperationException("sync failure");
         var owners = new Dictionary<int, string> { [0] = "owner-a", [1] = "owner-b" };
@@ -357,7 +357,7 @@ public sealed class ShardQueryExecutionTests
     [Fact]
     public async Task RunEachAsync_ShouldUnwrapFailure_ReleaseGate_AndAwaitOtherShardWork()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var source = new EntityBuilder<ProbeRow>(context);
         var expected = new InvalidOperationException("async failure");
         var firstCallbackEntered = NewCompletionSource<bool>();
@@ -416,7 +416,7 @@ public sealed class ShardQueryExecutionTests
     [Fact]
     public async Task Facades_ShouldExecuteProjectedAndUnprojectedInMemoryQueries()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         ProbeRow[] data = [new() { Id = 4 }, new() { Id = 9 }];
         context.Data[typeof(ProbeRow)] = data;
 

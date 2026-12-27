@@ -8,7 +8,7 @@ namespace NextORM.Integration.Tests;
 /// T288 (issue #288): the explicit null-safe comparison helpers against a real MariaDB server. MariaDB has
 /// no <see cref="CommonTestSuite"/>-derived integration class and inherits the MySQL dialect, so the shared
 /// scenario body is re-pinned here through the established harness route
-/// (<see cref="MariaDbContainer.ConnectionString"/> + <see cref="MariaDbDataContext"/>); MariaDB is never
+/// (<see cref="MariaDbContainer.ConnectionString"/> + <see cref="MariaDbDataSession"/>); MariaDB is never
 /// run through the MySQL container.
 /// <para>
 /// An unavailable container fails the facts instead of skipping them: a skip is not a pass, and the
@@ -17,7 +17,7 @@ namespace NextORM.Integration.Tests;
 /// </summary>
 public sealed class T288NullSafeComparisonMariaDbIntegrationTests : IDisposable
 {
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public T288NullSafeComparisonMariaDbIntegrationTests(ITestOutputHelper output)
     {
@@ -25,7 +25,7 @@ public sealed class T288NullSafeComparisonMariaDbIntegrationTests : IDisposable
             "the MariaDB container must be reachable for the T288 live matrix: " +
             $"{MariaDbContainer.Failure ?? "unavailable without a reported reason"}");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
 
         using var version = _ctx.ExecuteRaw("select version() as version");
         var banner = version.Read<string>().Single();

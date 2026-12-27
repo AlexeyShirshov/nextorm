@@ -34,7 +34,7 @@ public class T217DateTimeOffsetTranslationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     // A dialect that does not opt into DateTimeOffset translation (the safe default).
@@ -49,9 +49,9 @@ public class T217DateTimeOffsetTranslationTests
         }
     }
 
-    private sealed class NoDtoContext : DataContext
+    private sealed class NoDtoContext : DataSession
     {
-        public NoDtoContext() : base(new DataContextBuilder())
+        public NoDtoContext() : base(new DataSessionBuilder())
         {
         }
 
@@ -83,9 +83,9 @@ public class T217DateTimeOffsetTranslationTests
     public void BuiltInProviders_ShouldOptIn()
     {
         new NoDtoDialect().SupportsDateTimeOffsetTranslation.Should().BeFalse();
-        new PostgresDataContext("Host=localhost", new DataContextBuilder()).Dialect.SupportsDateTimeOffsetTranslation.Should().BeTrue();
-        new SqlServerDataContext("Server=localhost", new DataContextBuilder()).Dialect.SupportsDateTimeOffsetTranslation.Should().BeTrue();
-        new ClickHouseDataContext("Host=localhost", new DataContextBuilder()).Dialect.SupportsDateTimeOffsetTranslation.Should().BeTrue();
+        new PostgresDataSession("Host=localhost", new DataSessionBuilder()).Dialect.SupportsDateTimeOffsetTranslation.Should().BeTrue();
+        new SqlServerDataSession("Server=localhost", new DataSessionBuilder()).Dialect.SupportsDateTimeOffsetTranslation.Should().BeTrue();
+        new ClickHouseDataSession("Host=localhost", new DataSessionBuilder()).Dialect.SupportsDateTimeOffsetTranslation.Should().BeTrue();
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public class T217DateTimeOffsetTranslationTests
     [InlineData("DayOfWeek")]
     public void UnsupportedMembers_ShouldThrowBeforeSql(string member)
     {
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         Func<string> act = member switch
         {
             "Offset" => () => SqlOf(ctx, ctx.From<IT217DtoEntity>().Select(x => new { V = x.Value.Offset })),
@@ -147,7 +147,7 @@ public class T217DateTimeOffsetTranslationTests
     [Fact]
     public void NestedUnsupportedMember_ShouldThrowBeforeSql()
     {
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         var cmd = ctx.From<IT217DtoEntity>().Select(x => new { V = x.Value.Offset.TotalMinutes });
 
         var act = () => SqlOf(ctx, cmd);
@@ -158,7 +158,7 @@ public class T217DateTimeOffsetTranslationTests
     [Fact]
     public void NestedUnsupportedDateTimeMember_ShouldThrowBeforeSql()
     {
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         var cmd = ctx.From<IT217DtoEntity>().Select(x => new { V = x.Value.Date.AddDays(1) });
 
         var act = () => SqlOf(ctx, cmd);
@@ -172,7 +172,7 @@ public class T217DateTimeOffsetTranslationTests
     [InlineData("Add")]
     public void UnsupportedMethods_ShouldThrowBeforeSql(string method)
     {
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         var cmd = method switch
         {
             "ToOffset" => ctx.From<IT217DtoEntity>().Select(x => x.Value.ToOffset(TimeSpan.Zero)),
@@ -194,7 +194,7 @@ public class T217DateTimeOffsetTranslationTests
     {
         // C6: a zero-argument DateTimeOffset method must not bypass the single-argument guard and fall
         // through to a silent client fold (which would drop the call or capture the client clock).
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         Func<string> act = method switch
         {
             "ToUnixTimeSeconds" => () => SqlOf(ctx, ctx.From<IT217DtoEntity>().Select(x => new { V = x.Value.ToUnixTimeSeconds() })),
@@ -213,7 +213,7 @@ public class T217DateTimeOffsetTranslationTests
     {
         // C7: an unsupported DTO member nested as the receiver of a client-side method call must still
         // fail closed rather than being silently evaluated on the client.
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         Func<string> act = member switch
         {
             "Offset" => () => SqlOf(ctx, ctx.From<IT217DtoEntity>().Select(x => new { V = x.Value.Offset.ToString() })),
@@ -228,7 +228,7 @@ public class T217DateTimeOffsetTranslationTests
     {
         // A literal/constant DateTimeOffset receiver must not be constant-folded on the client.
         var value = new DateTimeOffset(2023, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         var cmd = ctx.From<IT217DtoEntity>().Select(_ => value.Offset);
 
         var act = () => SqlOf(ctx, cmd);
@@ -239,7 +239,7 @@ public class T217DateTimeOffsetTranslationTests
     [Fact]
     public void Postgres_DtoNow_ShouldBeServerNow()
     {
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         SqlOf(ctx, ctx.From<IT217DtoEntity>().Select(_ => DateTimeOffset.UtcNow))
             .Should().Contain("now()");
     }
@@ -247,7 +247,7 @@ public class T217DateTimeOffsetTranslationTests
     [Fact]
     public void Postgres_DtoParts_ShouldNormalizeToUtc()
     {
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         SqlOf(ctx, ctx.From<IT217DtoEntity>().Where(x => x.Value.Year == 2023).Select(x => new { x.Id }))
             .Should().Contain("extract(year from (value at time zone 'UTC'))");
     }
@@ -255,7 +255,7 @@ public class T217DateTimeOffsetTranslationTests
     [Fact]
     public void Postgres_DtoAdd_ShouldReturnTimestamptz()
     {
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         SqlOf(ctx, ctx.From<IT217DtoEntity>().Select(x => new { V = x.Value.AddDays(1) }))
             .Should().Contain("((value at time zone 'UTC') + (1 * interval '1 day')) at time zone 'UTC'");
     }
@@ -263,7 +263,7 @@ public class T217DateTimeOffsetTranslationTests
     [Fact]
     public void SqlServer_DtoNow_ShouldUseNativeDatetimeoffset()
     {
-        using var ctx = new SqlServerDataContext("Server=localhost", new DataContextBuilder());
+        using var ctx = new SqlServerDataSession("Server=localhost", new DataSessionBuilder());
         SqlOf(ctx, ctx.From<IT217DtoEntity>().Select(_ => DateTimeOffset.Now))
             .Should().Contain("sysdatetimeoffset()");
         SqlOf(ctx, ctx.From<IT217DtoEntity>().Select(_ => DateTimeOffset.UtcNow))
@@ -273,7 +273,7 @@ public class T217DateTimeOffsetTranslationTests
     [Fact]
     public void SqlServer_DtoAddFractionalDay_ShouldScaleToFinerUnit()
     {
-        using var ctx = new SqlServerDataContext("Server=localhost", new DataContextBuilder());
+        using var ctx = new SqlServerDataSession("Server=localhost", new DataSessionBuilder());
         SqlOf(ctx, ctx.From<IT217DtoEntity>().Select(x => new { V = x.Value.AddDays(0.5) }))
             .Should().Contain("dateadd(hour, (0.5) * 24, value)");
     }
@@ -281,7 +281,7 @@ public class T217DateTimeOffsetTranslationTests
     [Fact]
     public void ClickHouse_DtoNow_ShouldBeUtcNow64()
     {
-        using var ctx = new ClickHouseDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new ClickHouseDataSession("Host=localhost", new DataSessionBuilder());
         SqlOf(ctx, ctx.From<IT217DtoEntity>().Select(_ => DateTimeOffset.Now))
             .Should().Contain("now64(6, 'UTC')");
     }
@@ -289,7 +289,7 @@ public class T217DateTimeOffsetTranslationTests
     [Fact]
     public void ClickHouse_DtoParts_ShouldNormalizeToUtc()
     {
-        using var ctx = new ClickHouseDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new ClickHouseDataSession("Host=localhost", new DataSessionBuilder());
         SqlOf(ctx, ctx.From<IT217DtoEntity>().Select(x => new { x.Value.Year }))
             .Should().Contain("toInt32(toYear(toTimeZone(value, 'UTC')))");
     }
@@ -298,9 +298,9 @@ public class T217DateTimeOffsetTranslationTests
     public void DateTimeOperations_ShouldBeUnchanged()
     {
         // R217-05: the existing DateTime SQL is unchanged (old MakeNow is not replaced by the DTO emitter).
-        using var pg = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var pg = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         SqlOf(pg, pg.From<IT217DtoEntity>().Select(_ => DateTime.Now)).Should().Contain("now()");
-        using var ss = new SqlServerDataContext("Server=localhost", new DataContextBuilder());
+        using var ss = new SqlServerDataSession("Server=localhost", new DataSessionBuilder());
         SqlOf(ss, ss.From<IT217DtoEntity>().Select(_ => DateTime.Now)).Should().Contain("getdate()");
         SqlOf(ss, ss.From<IT217DtoEntity>().Select(_ => DateTime.UtcNow)).Should().Contain("getutcdate()");
     }

@@ -7,7 +7,7 @@ namespace NextORM.Integration.Tests;
 /// </summary>
 public abstract class SelectGroupLiveTestsBase : ProviderTestSuite
 {
-    private EntityBuilder<ExtremaEntity> Extrema => _sut.DataProvider.From<ExtremaEntity>();
+    private EntityBuilder<ExtremaEntity> Extrema => _sut.DataSession.From<ExtremaEntity>();
 
     [Fact]
     public void KeyedGrouping_ExactRows() => SelectGroupLiveOracles.KeyedGrouping(Extrema);

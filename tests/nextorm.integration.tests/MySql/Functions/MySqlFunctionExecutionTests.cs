@@ -446,35 +446,35 @@ public sealed class MySqlFunctionExecutionTests : ProviderTestSuite
         }
     }
 
-    private static MySqlDataContext CreateProbeContext()
+    private static MySqlDataSession CreateProbeContext()
     {
-        var context = new MySqlDataContext(MySqlContainer.ConnectionString, new DataContextBuilder());
+        var context = new MySqlDataSession(MySqlContainer.ConnectionString, new DataSessionBuilder());
         context.EnsureConnectionOpen();
         return context;
     }
 
-    private static void CreateProbeTable(MySqlDataContext context)
+    private static void CreateProbeTable(MySqlDataSession context)
     {
         Execute(context, "drop temporary table if exists t283_json_storage");
         Execute(context, "create temporary table t283_json_storage (id int not null primary key, payload json null)");
     }
 
-    private static void DropProbeTable(MySqlDataContext context) =>
+    private static void DropProbeTable(MySqlDataSession context) =>
         Execute(context, "drop temporary table if exists t283_json_storage");
 
-    private static void Execute(MySqlDataContext context, string sql)
+    private static void Execute(MySqlDataSession context, string sql)
     {
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
-    private static object? RawScalar(MySqlDataContext context, string sql)
+    private static object? RawScalar(MySqlDataSession context, string sql)
     {
         using var command = context.CreateCommand(sql);
         return command.ExecuteScalar();
     }
 
-    private static long? RawLong(MySqlDataContext context, string sql)
+    private static long? RawLong(MySqlDataSession context, string sql)
     {
         var value = RawScalar(context, sql);
         return value is null or DBNull ? null : Convert.ToInt64(value, CultureInfo.InvariantCulture);

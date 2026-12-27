@@ -23,7 +23,7 @@ public sealed class PostgresEntityAccessBulkTests
         await command.ExecuteNonQueryAsync(token);
 
         var interceptor = new InsertPolicy();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var bulk = context.CreateBulkInsertBuilder<AccessBulkRow>(new BulkInsertOptions { Mode = BulkInsertMode.Native })
             .Values([new AccessBulkRow { Id = 42 }, new AccessBulkRow { Id = 43 }]);
         async Task<int> Write() => asynchronous ? await bulk.BulkInsertAsync(token) : bulk.BulkInsert();
@@ -55,7 +55,7 @@ public sealed class PostgresEntityAccessBulkTests
         }
 
         var interceptor = new OrderedPolicy();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var source = new CountingRows(new AccessBulkRow { Id = 42 }, new AccessBulkRow { Id = 43 });
         var bulk = context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
             .Values(source).Returning(row => row.Id);
@@ -134,7 +134,7 @@ public sealed class PostgresEntityAccessBulkTests
         }
 
         var interceptor = new OrderedPolicy { DeniedOperation = EntityOperation.Insert };
-        using var context = new PostgresDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var source = new CountingCollectionRows(
             new AccessBulkRow { Id = 101 },
             new AccessBulkRow { Id = 102 },
@@ -175,7 +175,7 @@ public sealed class PostgresEntityAccessBulkTests
             await setup.ExecuteNonQueryAsync(token);
         }
 
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
         var currentRows = new[] { new AccessBulkRow { Id = 118 }, new AccessBulkRow { Id = 119 } };
         var bulk = context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
             .Values(new MutableRows(() => currentRows)).Returning(row => row.Id);
@@ -204,13 +204,13 @@ public sealed class PostgresEntityAccessBulkTests
             await setup.ExecuteNonQueryAsync(token);
         }
 
-        using var unguardedA = new PostgresDataContext(connection, new DataContextBuilder());
+        using var unguardedA = new PostgresDataSession(connection, new DataSessionBuilder());
         unguardedA.FillInsertValuesFromQueryFilters = true;
         unguardedA.Properties["n4_owner"] = "A";
         unguardedA.From<FilteredAccessBulkRow>(cfg => cfg.HasQueryFilter("owner", (row, ctx) => row.Owner == (string)ctx.Properties["n4_owner"]!));
 
         var policyB = new OrderedPolicy { DeniedOperation = EntityOperation.Select };
-        using var guardedB = new PostgresDataContext(connection, new DataContextBuilder().AddInterceptor(policyB));
+        using var guardedB = new PostgresDataSession(connection, new DataSessionBuilder().AddInterceptor(policyB));
         guardedB.FillInsertValuesFromQueryFilters = true;
         guardedB.Properties["n4_owner"] = "B";
         guardedB.From<FilteredAccessBulkRow>(cfg => cfg.HasQueryFilter("owner", (row, ctx) => row.Owner == (string)ctx.Properties["n4_owner"]!));
@@ -282,7 +282,7 @@ public sealed class PostgresEntityAccessBulkTests
         }
 
         var interceptor = new OrderedPolicy();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var source = new CountingRows(new AccessBulkRow { Id = 42 }, new AccessBulkRow { Id = 43 });
         var bulk = context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
             .Values(source).Returning(row => row.Id);
@@ -341,7 +341,7 @@ public sealed class PostgresEntityAccessBulkTests
         }
 
         var interceptor = new OrderedPolicy { DeniedOperation = EntityOperation.Insert };
-        using var context = new PostgresDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var source = new CountingRows(new AccessBulkRow { Id = 201 }, new AccessBulkRow { Id = 202 });
         var bulk = context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
             .Values(source).Returning(row => new { row.Id });
@@ -442,12 +442,12 @@ public sealed class PostgresEntityAccessBulkTests
     private sealed class OrderedPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public EntityOperation? DeniedOperation { get; set; }
-        public List<(Type Entity, EntityOperation Operation, IDataContext Context, bool Allowed)> Requests { get; } = [];
+        public List<(Type Entity, EntityOperation Operation, IDataSession Context, bool Allowed)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
             var allowed = DeniedOperation != operation;
-            Requests.Add((entityType, operation, dataContext, allowed));
+            Requests.Add((entityType, operation, dataSession, allowed));
             return !allowed;
         }
     }
@@ -478,11 +478,11 @@ public sealed class PostgresEntityAccessBulkTests
     private sealed class InsertPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public bool Allowed { get; set; }
-        public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];
+        public List<(Type, EntityOperation, IDataSession)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
-            Requests.Add((entityType, operation, dataContext));
+            Requests.Add((entityType, operation, dataSession));
             return !Allowed;
         }
     }

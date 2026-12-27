@@ -6,17 +6,17 @@
 
 ## Registering the provider
 
-Two overloads are available on [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder)
-(`src/nextorm.clickhouse/DI/ClickHouseDataContextOptionsBuilderExtensions.cs`):
+Two overloads are available on [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder)
+(`src/nextorm.clickhouse/DI/ClickHouseDataSessionOptionsBuilderExtensions.cs`):
 
 ```csharp
 using NextORM.Core;
 using NextORM.ClickHouse;
 
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseClickHouse("Host=localhost;Port=8123;Username=default;Password=secret;Database=app");
 
-using var ctx = builder.CreateDataContext();   // IDataContext
+using var ctx = builder.CreateDataSession();   // IDataSession
 ```
 
 You can also construct the context directly:
@@ -25,8 +25,8 @@ You can also construct the context directly:
 using NextORM.Core;
 using NextORM.ClickHouse;
 
-using IDataContext ctx = new ClickHouseDataContext(
-    "Host=localhost;Username=default;Database=app", new DataContextBuilder());
+using IDataSession ctx = new ClickHouseDataSession(
+    "Host=localhost;Username=default;Database=app", new DataSessionBuilder());
 ```
 
 > **Extension methods.** The ClickHouse-only fluent members — `Final`, `PreWhere`, `Settings`,
@@ -52,7 +52,7 @@ select concat('id:', id) as `Label`
 
 ## Overview
 
-[`ClickHouseDataContext`](xref:NextORM.ClickHouse.ClickHouseDataContext) (`src/nextorm.clickhouse/ClickHouseDataContext.cs`) wraps the official
+[`ClickHouseDataSession`](xref:NextORM.ClickHouse.ClickHouseDataSession) (`src/nextorm.clickhouse/ClickHouseDataSession.cs`) wraps the official
 `ClickHouse.Driver` ADO.NET provider. It creates a `ClickHouseConnection` from the connection string
 and returns [`Instance`](xref:NextORM.ClickHouse.ClickHouseDialect.Instance) from its `Dialect` property.
 
@@ -208,10 +208,10 @@ server, declare it through the versioned constructor (the connection-string and 
 overloads both accept it):
 
 ```csharp
-using var ctx = new ClickHouseDataContext(
+using var ctx = new ClickHouseDataSession(
     new Version(25, 9),
     "Host=localhost;Username=default;Database=app",
-    new DataContextBuilder());
+    new DataSessionBuilder());
 ```
 
 A declared version of 25.9 or later enables the native `arrayExcept` behind
@@ -226,16 +226,16 @@ context type. Declare each version through its own subclass:
 
 ```csharp
 // One context type = one immutable declaration.
-public sealed class Declared25Context : ClickHouseDataContext
+public sealed class Declared25Context : ClickHouseDataSession
 {
-    public Declared25Context(string connectionString, DataContextBuilder optionsBuilder)
+    public Declared25Context(string connectionString, DataSessionBuilder optionsBuilder)
         : base(new Version(25, 9), connectionString, optionsBuilder)
     {
     }
 }
 
-var builder = new DataContextBuilder();
-builder.Factory = b => new Declared25Context(connectionString, b);   // the DI path
+var builder = new DataSessionBuilder();
+builder.SessionFactory = b => new Declared25Context(connectionString, b);   // the DI path
 ```
 
 A second, different declaration for the same type throws `InvalidOperationException` before any query
@@ -281,8 +281,8 @@ for the mode requirements and limits.
 ClickHouse emulates a table-valued parameter with a native array bound through `ProcedureParameter.Table<T>` ([`SupportsTableValuedParameters`](xref:NextORM.Core.ISqlDialect.SupportsTableValuedParameters) is `true`): a scalar row type binds as `Array(T)` and an entity row type as `Array(Tuple(col1, col2, ...))`, and the server expands the array with `arrayJoin`. The provider sets the driver's explicit `ClickHouseType` (wrapping a nullable column in `Nullable(...)`) because the driver infers a non-nullable type from a CLR value and would otherwise fail to serialize a null element or an empty array. A `decimal` column binds as the declared `Decimal(p, s)` (from `[DecimalPrecision(p, s)]` or the fluent mapping) or `Decimal(38, 10)` when none is declared.
 
 ```csharp
-using var ctx = new ClickHouseDataContext(
-    "Host=localhost;Username=default;Database=app", new DataContextBuilder());
+using var ctx = new ClickHouseDataSession(
+    "Host=localhost;Username=default;Database=app", new DataSessionBuilder());
 
 // scalar set -> select arrayJoin(@ids)
 using var scalar = ctx.ExecuteRaw(
@@ -437,7 +437,7 @@ select `Id` as `Id`
   [`SqlFunctions.Column<T>`](xref:NextORM.Core.SqlFunctions.Column``1(System.Object,System.String)) (see
   [Querying and projections](../guide/02-projections.md#columns-by-name)); the name is a raw name,
   always safely quoted by the dialect (independently of the
-  [`UseQuotedIdentifiers`](xref:NextORM.Core.DataContextBuilder.UseQuotedIdentifiers(System.Boolean))
+  [`UseQuotedIdentifiers`](xref:NextORM.Core.DataSessionBuilder.UseQuotedIdentifiers(System.Boolean))
   option).
 - The LOB streaming terminals (`ToStream`/`ToTextReader`) are rejected with `NotSupportedException`:
   `ClickHouse.Driver` exposes no streaming getters (see
@@ -518,9 +518,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="dcx-001-ch"></a>[`DCX-001-CH`](#dcx-001-ch) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002-ch"></a>[`DCX-002-CH`](#dcx-002-ch) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003-ch"></a>[`DCX-003-CH`](#dcx-003-ch) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-001-ch"></a>[`DCX-001-CH`](#dcx-001-ch) | [`IDataSession` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-ch"></a>[`DCX-002-CH`](#dcx-002-ch) | [`IDataSession` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-ch"></a>[`DCX-003-CH`](#dcx-003-ch) | [Data source configuration with `DataSessionBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 | <a id="dcx-004-ch"></a>[`DCX-004-CH`](#dcx-004-ch) | [Application-supplied `DbConnection`](../features/index.md#dcx-004) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 
 ### Data mapping
@@ -578,7 +578,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="spe-001-ch"></a>[`SPE-001-CH`](#spe-001-ch) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001-ch"></a>[`SPE-001-CH`](#spe-001-ch) | [`IDataSession` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 | <a id="spe-002-ch"></a>[`SPE-002-CH`](#spe-002-ch) | [SQL provider dialect (`ISqlDialect`)](../features/index.md#spe-002) | [Map of public hooks](../advanced/extensibility.md#map-of-public-hooks) |
 | <a id="spe-003-ch"></a>[`SPE-003-CH`](#spe-003-ch) | [Structural SQL query construction (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Who implements what, and who calls it](../advanced/extensibility.md#who-implements-what-and-who-calls-it) |
 
@@ -609,6 +609,6 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 ---
 
-Source: `src/nextorm.clickhouse/ClickHouseDialect.cs`, `src/nextorm.clickhouse/ClickHouseDataContext.cs`,
-`src/nextorm.clickhouse/DI/ClickHouseDataContextOptionsBuilderExtensions.cs`,
+Source: `src/nextorm.clickhouse/ClickHouseDialect.cs`, `src/nextorm.clickhouse/ClickHouseDataSession.cs`,
+`src/nextorm.clickhouse/DI/ClickHouseDataSessionOptionsBuilderExtensions.cs`,
 `tests/nextorm.clickhouse.tests/Dialect/ClickHouseDialectTests.cs`, `tests/nextorm.clickhouse.tests/SqlGeneration/SqlGenerationTests.cs`.

@@ -12,7 +12,7 @@ can combine them with [`Where`](xref:NextORM.Core.EntityBuilder`1.Where(System.L
 [`OrderBy`](xref:NextORM.Core.EntityBuilder`1.OrderBy(System.Int32)), [`Limit`](xref:NextORM.Core.Paging.Limit)/[`Page`](xref:NextORM.Core.EntityBuilder`1.Page(System.Int32,System.Int32)), and a projection:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Select(e => new { e.Int, count = SqlFunctions.Sql.count() })
     .ToList();
@@ -66,7 +66,7 @@ not merged or re-aggregated across buckets. See
 ## GroupBy
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Select(e => new { e.Int, count = SqlFunctions.Sql.count() })
     .ToList();
@@ -82,7 +82,7 @@ For a single grouping column the anonymous wrapper is optional: pass the scalar 
 plan, so the two forms can be used interchangeably:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(e => e.Int)
     .Select(e => new { e.Int, count = SqlFunctions.Sql.count() })
     .ToList();
@@ -102,7 +102,7 @@ Output:
 [`Having`](xref:NextORM.Core.EntityBuilder`1.Having(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})) filters groups after aggregation, where a [`Where`](xref:NextORM.Core.EntityBuilder`1.Where(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})) filters rows before it:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Having(e => SqlFunctions.Sql.count() > 1)
     .Select(e => new { e.Int, count = SqlFunctions.Sql.count() })
@@ -123,7 +123,7 @@ Output:
 [`Where`](xref:NextORM.Core.EntityBuilder`1.Where(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})) and [`Having`](xref:NextORM.Core.EntityBuilder`1.Having(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})) can be combined on the same query; the [`Where`](xref:NextORM.Core.EntityBuilder`1.Where(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})) is applied before grouping:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => e.Int != null)
     .GroupBy(e => new { e.Int })
     .Having(e => SqlFunctions.Sql.count() > 1)
@@ -144,7 +144,7 @@ column keeps the query provider-portable:
 
 ```csharp
 // Order by the aggregate (never null), then take the first group.
-var first = dataContext.From<IComplexEntity>()
+var first = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Select(e => new { e.Int, count = SqlFunctions.Sql.count() })
     .OrderBy(2, OrderDirection.Asc)
@@ -163,7 +163,7 @@ Output:
 | null | 1 |
 
 ```csharp
-var top = dataContext.From<IComplexEntity>()
+var top = dataSession.From<IComplexEntity>()
     .Where(e => e.Int != null)
     .GroupBy(e => new { e.Int })
     .Select(e => new { e.Int, count = SqlFunctions.Sql.count() })
@@ -207,9 +207,9 @@ The result is nullable: `Avg` returns `double?` (or `float?`/`decimal?` for thos
 nullable result or unwrap it explicitly; an integral target does not compile:
 
 ```csharp
-int average = dataContext.From<ISimpleEntity>().Avg(e => e.Id);        // does not compile
-var average = dataContext.From<ISimpleEntity>().Avg(e => e.Id);        // double?
-var direct  = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.avg(e.Id)).First(); // double?
+int average = dataSession.From<ISimpleEntity>().Avg(e => e.Id);        // does not compile
+var average = dataSession.From<ISimpleEntity>().Avg(e => e.Id);        // double?
+var direct  = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.avg(e.Id)).First(); // double?
 ```
 
 Let overload resolution pick the declaration from the selector type rather than naming the generic
@@ -242,7 +242,7 @@ keys, while the two `sum` calls stay aggregates. Results and SQL are equivalent 
 `GroupBy(...).Select(...)` form with the same keys. A compact example and its SQL:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .SelectGroup(e => new { e.Int, Total = SqlFunctions.Sql.sum(e.Id) })
     .ToList();
 ```
@@ -323,7 +323,7 @@ For example, `r => r.Count > 1` becomes a `HAVING` over the underlying `count(*)
 still inferred from the projection only:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .SelectGroupHaving(
         e => new { e.Int, Count = SqlFunctions.Sql.count() },
         r => r.Count > 1)
@@ -346,7 +346,7 @@ aggregate, an invalid condition, or the constant (DISTINCT-like) projection is r
 request is sent. Grouping is evaluated by the service — detail rows are never grouped on the client.
 
 Both operators throw `NotSupportedException` (message contains `in-memory`) when executed against an
-`InMemoryDataContext`.
+`InMemoryDataSession`.
 
 The packaged operators are themselves ordinary query components built on the public
 [`IQueryComponent`](xref:NextORM.Core.IQueryComponent) contract: a third-party package can add its own
@@ -359,7 +359,7 @@ structural operator the same way, without friend access, a registry or raw SQL. 
 every prefix subtotal plus the grand total; `CUBE` adds every combination:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupByRollup(e => new { e.Int, e.Boolean })
     .Select(e => new { e.Int, e.Boolean, count = SqlFunctions.Sql.count() })
     .ToList();
@@ -392,7 +392,7 @@ column list and each additional argument is a set of 0-based column indices; an 
 total:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupByGroupingSets(e => new { e.Int, e.Boolean },
         new[] { 0, 1 },
         new[] { 0 },
@@ -417,7 +417,7 @@ into aggregates, it keys the rows the way `GROUP BY` does but keeps one represen
 chosen by `ORDER BY`. Use [`DistinctOn`](xref:NextORM.Postgres.PostgresEntityBuilderExtensions.DistinctOn``2(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{``0,``1}})) instead of [`GroupBy`](xref:NextORM.Core.EntityBuilder`1.GroupBy``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})) when you need the row itself rather than an aggregate over it:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .DistinctOn(e => e.String)
     .OrderBy(e => e.String)
     .Select(e => new { e.Id, e.String })
@@ -444,12 +444,12 @@ Omit the group key to select across the whole source. A `null` group key forms i
 using NextORM.Extensions;
 
 // Global: the single row with the greatest score.
-var top = dataContext.From<ExtremaEntity>()
+var top = dataSession.From<ExtremaEntity>()
     .SelectWhereMax(e => e.Score)
     .ToList();
 
 // Per group: one extreme row per category.
-var perGroup = dataContext.From<ExtremaEntity>()
+var perGroup = dataSession.From<ExtremaEntity>()
     .SelectWhereMax(e => e.Score, ExtremeRowTies.One, e => e.Category)
     .ToList();
 ```
@@ -475,7 +475,7 @@ provider maps `Queryable.MaxBy`/`MinBy` (and the `MaxByOrDefault` /
 throw `NotSupportedException`.
 
 ```csharp
-var top = dataContext.From<Order>()
+var top = dataSession.From<Order>()
     .Where(o => o.Total > 0)
     .MaxBy(o => o.Total)
     .First();
@@ -489,9 +489,9 @@ page the extremal result instead, or wrap the page as a derived source first.
 An aggregate over the whole table is a projection without [`GroupBy`](xref:NextORM.Core.EntityBuilder`1.GroupBy``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})):
 
 ```csharp
-var count = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.count()).First();
-var sum   = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.sum(e.Id)).First();
-var avg   = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.avg(e.Id)).First();
+var count = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.count()).First();
+var sum   = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.sum(e.Id)).First();
+var avg   = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.avg(e.Id)).First();
 ```
 
 ```sql
@@ -524,11 +524,11 @@ that execute the query and return the result. `Sum`, `Avg`, `Min`, and `Max` are
 `Select(e => SqlFunctions.Sql.count()).First()`:
 
 ```csharp
-var sum   = dataContext.From<ISimpleEntity>().Sum(e => e.Id);            // SqlFunctions.Sql.sum
-var avg   = dataContext.From<ISimpleEntity>().Avg(e => e.Id);            // SqlFunctions.Sql.avg
-var min   = dataContext.From<ISimpleEntity>().Min(e => e.Id);            // SqlFunctions.Sql.min
-var max   = await dataContext.From<ISimpleEntity>().MaxAsync(e => e.Id); // SqlFunctions.Sql.max
-var count = dataContext.From<ISimpleEntity>().Count();                   // SqlFunctions.Sql.count
+var sum   = dataSession.From<ISimpleEntity>().Sum(e => e.Id);            // SqlFunctions.Sql.sum
+var avg   = dataSession.From<ISimpleEntity>().Avg(e => e.Id);            // SqlFunctions.Sql.avg
+var min   = dataSession.From<ISimpleEntity>().Min(e => e.Id);            // SqlFunctions.Sql.min
+var max   = await dataSession.From<ISimpleEntity>().MaxAsync(e => e.Id); // SqlFunctions.Sql.max
+var count = dataSession.From<ISimpleEntity>().Count();                   // SqlFunctions.Sql.count
 ```
 
 Each method has a synchronous and an `...Async` overload, plus an overload that accepts positional
@@ -537,11 +537,11 @@ parameters. See [Counting](#counting) for more about `Count()`.
 ## Counting
 
 ```csharp
-var all       = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.count()).First();             // count(*)
-var nonNull   = dataContext.From<IComplexEntity>().Select(e => SqlFunctions.Sql.count(e.Int)).First();       // count(nullableint)
-var distinct  = dataContext.From<IComplexEntity>().Select(e => SqlFunctions.Sql.count_distinct(e.Int)).First();
-var big       = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.count_big()).First();         // long
-var bigDist   = dataContext.From<IComplexEntity>().Select(e => SqlFunctions.Sql.count_big_distinct(e.Int)).First();
+var all       = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.count()).First();             // count(*)
+var nonNull   = dataSession.From<IComplexEntity>().Select(e => SqlFunctions.Sql.count(e.Int)).First();       // count(nullableint)
+var distinct  = dataSession.From<IComplexEntity>().Select(e => SqlFunctions.Sql.count_distinct(e.Int)).First();
+var big       = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.count_big()).First();         // long
+var bigDist   = dataSession.From<IComplexEntity>().Select(e => SqlFunctions.Sql.count_big_distinct(e.Int)).First();
 ```
 
 ```sql
@@ -581,16 +581,16 @@ The builder-level shortcut `EntityBuilder<T>.Count()` is equivalent to
 `Select(e => SqlFunctions.Sql.count())` followed by [`First`](xref:NextORM.Core.EntityBuilderExtensions.First``1(NextORM.Core.EntityBuilder{``0})):
 
 ```csharp
-var count = dataContext.From<ISimpleEntity>().Count();
+var count = dataSession.From<ISimpleEntity>().Count();
 ```
 
 ## min / max / avg / sum
 
 ```csharp
-var min = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.min(e.Id)).First();
-var max = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.max(e.Id)).First();
-var avg = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.avg(e.Id)).First();
-var sum = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.sum(e.Id)).First();
+var min = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.min(e.Id)).First();
+var max = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.max(e.Id)).First();
+var avg = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.avg(e.Id)).First();
+var sum = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.sum(e.Id)).First();
 ```
 
 ```sql
@@ -631,8 +631,8 @@ Output:
 The `_distinct` forms add `distinct`:
 
 ```csharp
-var avgDistinct = dataContext.From<IComplexEntity>().Select(e => SqlFunctions.Sql.avg_distinct(e.Int)).First();
-var sumDistinct = dataContext.From<IComplexEntity>().Select(e => SqlFunctions.Sql.sum_distinct(e.Int)).First();
+var avgDistinct = dataSession.From<IComplexEntity>().Select(e => SqlFunctions.Sql.avg_distinct(e.Int)).First();
+var sumDistinct = dataSession.From<IComplexEntity>().Select(e => SqlFunctions.Sql.sum_distinct(e.Int)).First();
 ```
 
 ```sql
@@ -645,10 +645,10 @@ select sum(distinct nullableint)
 ## stdev / stdevp / var / varp
 
 ```csharp
-var stdev  = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.stdev(e.Id)).First();
-var stdevp = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.stdevp(e.Id)).First();
-var var    = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.var(e.Id)).First();
-var varp   = dataContext.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.varp(e.Id)).First();
+var stdev  = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.stdev(e.Id)).First();
+var stdevp = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.stdevp(e.Id)).First();
+var var    = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.var(e.Id)).First();
+var varp   = dataSession.From<ISimpleEntity>().Select(e => SqlFunctions.Sql.varp(e.Id)).First();
 ```
 
 ```sql
@@ -692,9 +692,9 @@ are the corresponding variances. Each function has a `_distinct` form (`stdev_di
 [`Stdev`](xref:NextORM.Core.EntityBuilderExtensions.Stdev``2(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{``0,``1}})), [`Stdevp`](xref:NextORM.Core.EntityBuilderExtensions.Stdevp``2(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{``0,``1}})), [`Var`](xref:NextORM.Core.EntityBuilderExtensions.Var``2(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{``0,``1}})), and [`Varp`](xref:NextORM.Core.EntityBuilderExtensions.Varp``2(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{``0,``1}})). Each method has synchronous, `...Async`, and parameterized overloads:
 
 ```csharp
-var sample = dataContext.From<ISimpleEntity>().Stdev(e => e.Id);
-var asyncSample = await dataContext.From<ISimpleEntity>().VarAsync(e => e.Id);
-var sumAfter5 = dataContext.From<ISimpleEntity>()
+var sample = dataSession.From<ISimpleEntity>().Stdev(e => e.Id);
+var asyncSample = await dataSession.From<ISimpleEntity>().VarAsync(e => e.Id);
+var sumAfter5 = dataSession.From<ISimpleEntity>()
     .Where(e => e.Id > SqlFunctions.Parameter<int>(0))
     .Sum(e => e.Id, 5);
 ```
@@ -702,7 +702,7 @@ var sumAfter5 = dataContext.From<ISimpleEntity>()
 Cast the input to `double` before aggregation to avoid losing fractional precision:
 
 ```csharp
-var variance = dataContext.From<ISimpleEntity>().Select(x => SqlFunctions.Sql.varp((double)x.Id)).First();
+var variance = dataSession.From<ISimpleEntity>().Select(x => SqlFunctions.Sql.varp((double)x.Id)).First();
 ```
 
 ### Nullable results and cardinality
@@ -753,7 +753,7 @@ its own dialect capability; PostgreSQL and ClickHouse opt into different subsets
 The MariaDB provider does **not** support `any_agg`: MariaDB 10.4–12.x has no `ANY_VALUE`, so [`SupportsAnyValueAggregate`](xref:NextORM.Core.ISqlDialect.SupportsAnyValueAggregate) is `false` and the call is rejected with `NotSupportedException`.
 
 ```csharp
-var stats = dataContext.From<IComplexEntity>()
+var stats = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         AllTrue = SqlFunctions.Postgres.bool_and(e.Boolean),
@@ -775,7 +775,7 @@ are not available (ClickHouse has neither `bool_and` nor `regr_*`, and the diale
 `NotSupportedException`):
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Bits = SqlFunctions.Postgres.bit_and(e.Id),
@@ -813,7 +813,7 @@ the native unsigned result with `toInt32(...)`). `retention` returns a `UInt8` m
 normalises to the declared `int[]` (project it directly or use it inside another array function):
 
 ```csharp
-var funnel = dataContext.From<IEventEntity>()
+var funnel = dataSession.From<IEventEntity>()
     .Select(e => new
     {
         Level = SqlFunctions.ClickHouse.window_funnel(600, e.Timestamp, e.Event == 1, e.Event == 2),
@@ -852,7 +852,7 @@ call with `NotSupportedException`, while an unset version assumes 9.4+ (see
 [PostgreSQL provider](../connecting-providers/postgres.md#server-version)).
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Select(e => new
     {
@@ -894,6 +894,7 @@ See [Scalar functions](../scalar-functions/05-aggregates.md#aggregate-filter) fo
 | Provider | `count_big` | Aggregate names | Integer `AVG` | `var` / `varp` |
 |---|---|---|---|---|
 | SQLite | emits `count(*)` (already 64-bit) | kept as written; `stdev`/`var` come from the custom aggregates registered by the provider | fractional (5.5 stays 5.5) | supported through those custom aggregates |
+| libSQL | emits `count(*)` (already 64-bit) | kept as written; `stdev`/`var` are not registered by the provider | fractional (5.5 stays 5.5) | not supported (no custom aggregates are registered) |
 | SQL Server | emits `count_big(...)` | kept as written; `stdev`/`var` are native | fractional; the argument is widened (`avg(cast(id as float))`) | native |
 | PostgreSQL | emits `count(*)` (already 64-bit) | `stdev` → `stddev`, `stdevp` → `stddev_pop`, `var` → `variance`, `varp` → `var_pop` | fractional | native |
 | MySQL | emits `count(*)` (already 64-bit) | `stdev` → `stddev_samp`, `stdevp` → `stddev_pop`, `var` → `var_samp`, `varp` → `var_pop` | fractional | native (`var_samp` / `var_pop`) |

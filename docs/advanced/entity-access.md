@@ -4,19 +4,19 @@ Use access policies together with the process-wide raw SQL policy to enforce ent
 
 ## Why you need entity access policies
 
-Without access policies, anyone with a `DataContext` can read and write every mapped entity: NextORM translates and executes the SQL you build — it does not decide whether the operation should run. Authorization then has to be repeated at every call site, and is easily missed on less obvious paths such as joins, bulk inserts, batches, and eager loading. An entity access policy gives you one place to declare the rules by `(entityType, operation)`; NextORM enforces them before execution for all SQL issued through it, uniformly across providers and entry points. It complements database permissions and row-level security rather than replacing them. Inside NextORM, row-level restrictions are implemented with [global query filters](query-filters.md) — per-entity predicates injected into every query — while access policies decide whether an operation may run at all; the two mechanisms answer different questions and are typically used together. Database permissions and server-side row-level security remain the last line of defense.
+Without access policies, anyone with a `DataSession` can read and write every mapped entity: NextORM translates and executes the SQL you build — it does not decide whether the operation should run. Authorization then has to be repeated at every call site, and is easily missed on less obvious paths such as joins, bulk inserts, batches, and eager loading. An entity access policy gives you one place to declare the rules by `(entityType, operation)`; NextORM enforces them before execution for all SQL issued through it, uniformly across providers and entry points. It complements database permissions and row-level security rather than replacing them. Inside NextORM, row-level restrictions are implemented with [global query filters](query-filters.md) — per-entity predicates injected into every query — while access policies decide whether an operation may run at all; the two mechanisms answer different questions and are typically used together. Database permissions and server-side row-level security remain the last line of defense.
 
 ## What an access policy is
 
 An access policy is a *decision point*, not an event observer. Interceptors receive lifecycle notifications and observe execution; a policy answers one question for NextORM: must this operation on this entity be denied in this context?
 
 ```csharp
-bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext);
+bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession);
 ```
 
 * `entityType` is the mapped CLR entity type, not the table name or result projection type.
 * `operation` is an [`EntityOperation`](xref:NextORM.Core.EntityOperation) value: `Select`, `Insert`, `Update`, or `Delete`.
-* `dataContext` is the context executing the operation. Use it to read the current caller's permissions; NextORM doesn't provide a built-in access-control list.
+* `dataSession` is the context executing the operation. Use it to read the current caller's permissions; NextORM doesn't provide a built-in access-control list.
 
 Return `true` to deny the operation — a veto: any denying policy blocks execution — or `false` to let it proceed. If any required pair is denied, NextORM throws `UnauthorizedAccessException` before opening a connection, executing any part of the statement, or yielding any results (including streamed results).
 
@@ -43,15 +43,15 @@ The two kinds compose: a statement must pass the static policy (once per plan) a
 Register static policies during application startup, before creating any SQL context. Several policies compose — any one of them can veto — and different layers of the application may contribute their own from static constructors:
 
 ```csharp
-NextORM.Core.DataContext.ConfigureEntityAccessPolicy(new NoDeletePolicy());
+NextORM.Core.DataSession.ConfigureEntityAccessPolicy(new NoDeletePolicy());
 ```
 
 The registration set stays editable until the first SQL context is created; that context freezes it for the whole process (with no registrations, it freezes empty). Registering the same policy type twice is a no-op — to replace a registration, remove it first, the same way `RemoveAll` edits a DI service collection:
 
 ```csharp
-DataContext.RemoveEntityAccessPolicies<NoDeletePolicy>();
-DataContext.ClearEntityAccessPolicies();
-DataContext.ConfigureEntityAccessPolicy(new ApplicationAccessPolicy());
+DataSession.RemoveEntityAccessPolicies<NoDeletePolicy>();
+DataSession.ClearEntityAccessPolicies();
+DataSession.ConfigureEntityAccessPolicy(new ApplicationAccessPolicy());
 ```
 
 After the freeze, registering, removing, or clearing throws `InvalidOperationException`.
@@ -65,23 +65,23 @@ using NextORM.Core;
 // Process-wide rule: Order rows are never deleted, whoever asks.
 public sealed class NoDeletePolicy : IEntityAccessPolicy
 {
-    public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+    public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         => entityType == typeof(Order) && operation == EntityOperation.Delete;
 }
 ```
 
 ### Dynamic policies (per context)
 
-Register dynamic policies on the builder; every context it creates carries the same read-only set for its whole lifetime. Policies cannot be added to an already-created context (`DataContext.AddInterceptor` registers event interceptors, not policies).
+Register dynamic policies on the builder; every context it creates carries the same read-only set for its whole lifetime. Policies cannot be added to an already-created context (`DataSession.AddInterceptor` registers event interceptors, not policies).
 
 To apply an instance:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSqlite("app.db")
     .AddEntityAccessPolicy(new ReadOnlyOrderPolicy(ctx => /* check caller */ false));
 
-using var ctx = builder.CreateDataContext();
+using var ctx = builder.CreateDataSession();
 ```
 
 To resolve policies from dependency injection (DI), register your implementation as a service and call `AddEntityAccessPolicy<T>()` or `AddEntityAccessPolicy(Type)`; the instance is resolved once per context creation:
@@ -100,10 +100,10 @@ This example denies all operations except `Select` on `Order` for non-admin cont
 using System;
 using NextORM.Core;
 
-public sealed class ReadOnlyOrderPolicy(Func<IDataContext, bool> isAdmin) : IEntityAccessPolicy
+public sealed class ReadOnlyOrderPolicy(Func<IDataSession, bool> isAdmin) : IEntityAccessPolicy
 {
-    public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
-        => !isAdmin(dataContext) && !(entityType == typeof(Order) && operation == EntityOperation.Select);
+    public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
+        => !isAdmin(dataSession) && !(entityType == typeof(Order) && operation == EntityOperation.Select);
 }
 ```
 
@@ -139,7 +139,7 @@ If you call `PrepareBuffered()` or `PrepareStreaming()` for a bulk-insert CTE on
 Entity-level authorization is only complete when raw SQL is prohibited process-wide. Call `ConfigureRawSqlPolicy` once at application startup, before creating any NextORM SQL context:
 
 ```csharp
-NextORM.Core.DataContext.ConfigureRawSqlPolicy(disallowRawSql: true);
+NextORM.Core.DataSession.ConfigureRawSqlPolicy(disallowRawSql: true);
 ```
 
 This setting applies to every NextORM SQL context in the process (direct or DI-resolved) and rejects user-supplied SQL, unmapped SQL sources, and raw SQL inside prepared queries or batches. If you omit this call, the first SQL context fixes the policy at `false`, and any later call throws `InvalidOperationException`. See [Disable raw SQL execution](../guide/14-raw-sql.md#disable-raw-sql-execution) for details.
@@ -155,7 +155,7 @@ Both layers remain independent for mapped operations: disabling the raw SQL proh
 ## Scope and limitations
 
 * Entity access authorization applies only to SQL execution through NextORM.
-* It doesn't affect `InMemoryDataContext`, `FileContext`, or `WebContext`.
+* It doesn't affect `InMemoryDataSession`, `FileContext`, or `WebContext`.
 * It doesn't govern direct ADO.NET access and doesn't replace row-level restrictions: use [global query filters](query-filters.md) for rows inside NextORM, and database permissions/RLS inside the server.
 * Static policies are process-wide and frozen by the first SQL context; different contexts cannot carry different static policies. Caller-dependent rules belong in dynamic policies.
 * Dynamic policies are fixed when the context is created; register them on the builder, not on the context instance.

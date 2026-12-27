@@ -131,7 +131,7 @@ public class CreateTableAsSqlGenerationTests
     public void Dialect_ShouldReportSelectInto()
     {
         using var ctx = SqlServerTestContext.Create();
-        var dialect = ((DataContext)ctx).Dialect;
+        var dialect = ((DataSession)ctx).Dialect;
 
         dialect.SupportsCreateTableAsSelect.Should().BeTrue();
         dialect.SupportsTemporaryCreateTableAsSelect.Should().BeFalse();

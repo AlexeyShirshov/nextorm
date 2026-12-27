@@ -16,7 +16,7 @@ namespace NextORM.Core;
 /// <para>
 /// A provider capable of a single-round-trip batch opts in through
 /// <see cref="ISqlDialect.SupportsBatch"/> (PostgreSQL, SQL Server, MySQL, MariaDB and SQLite). The
-/// in-memory context has no batch executor, so <see cref="CreateBatchBuilder(IDataContext)"/> rejects it immediately;
+/// in-memory context has no batch executor, so <see cref="CreateBatchBuilder(IDataSession)"/> rejects it immediately;
 /// a database-backed provider without the capability throws <see cref="NotSupportedException"/> when the
 /// batch renders instead of silently degrading to separate statements.
 /// </para>
@@ -43,7 +43,7 @@ public static class BatchExtensions
     /// <param name="context">The context that executes the batch.</param>
     /// <returns>A builder for the batch's statements.</returns>
     /// <exception cref="NotSupportedException">The context cannot execute batches.</exception>
-    public static BatchBuilder CreateBatchBuilder(this IDataContext context)
+    public static BatchBuilder CreateBatchBuilder(this IDataSession context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -71,7 +71,7 @@ internal interface ISourceReadBatch
 /// <remarks>Read-only providers can support asynchronous buffered query batches without SQL or side effects.</remarks>
 public sealed partial class BatchBuilder
 {
-    private readonly IDataContext _context;
+    private readonly IDataSession _context;
     private readonly IBatchExecutor? _executor;
     private readonly ISourceReadBatch? _source;
     private readonly List<BatchStepSpec> _steps;
@@ -81,7 +81,7 @@ public sealed partial class BatchBuilder
     private bool _hasResult;
     private bool _terminalQueryUsed;
 
-    internal BatchBuilder(IDataContext context, IBatchExecutor executor)
+    internal BatchBuilder(IDataSession context, IBatchExecutor executor)
     {
         _context = context;
         _executor = executor;
@@ -92,7 +92,7 @@ public sealed partial class BatchBuilder
         _tableVariableOwner = new object();
     }
 
-    internal BatchBuilder(IDataContext context, ISourceReadBatch source)
+    internal BatchBuilder(IDataSession context, ISourceReadBatch source)
     {
         _context = context;
         _source = source;
@@ -118,7 +118,7 @@ public sealed partial class BatchBuilder
         _variants = variants.ToArray();
     }
 
-    internal IDataContext ProviderContext => _context;
+    internal IDataSession ProviderContext => _context;
 
     internal void AddProviderStep(BatchStepSpec step)
     {
@@ -199,7 +199,7 @@ public sealed partial class BatchBuilder
     public BatchBuilder Insert<TEntity>(InsertBuilder<TEntity> insert)
     {
         ArgumentNullException.ThrowIfNull(insert);
-        return AddMutation(insert.DataContext, insert.BuildBatchCommand(), nameof(insert));
+        return AddMutation(insert.DataSession, insert.BuildBatchCommand(), nameof(insert));
     }
 
     /// <summary>
@@ -233,7 +233,7 @@ public sealed partial class BatchBuilder
     public BatchBuilder Update<TEntity>(UpdateBuilder<TEntity> update)
     {
         ArgumentNullException.ThrowIfNull(update);
-        return AddMutation(update.DataContext, update.BuildBatchCommand(), nameof(update));
+        return AddMutation(update.DataSession, update.BuildBatchCommand(), nameof(update));
     }
 
     /// <summary>
@@ -249,7 +249,7 @@ public sealed partial class BatchBuilder
     public BatchBuilder Delete<TEntity>(DeleteBuilder<TEntity> delete)
     {
         ArgumentNullException.ThrowIfNull(delete);
-        return AddMutation(delete.DataContext, delete.BuildBatchCommand(), nameof(delete));
+        return AddMutation(delete.DataSession, delete.BuildBatchCommand(), nameof(delete));
     }
 
     /// <summary>
@@ -265,7 +265,7 @@ public sealed partial class BatchBuilder
     public BatchBuilder Truncate<TEntity>(TruncateBuilder<TEntity> truncate)
     {
         ArgumentNullException.ThrowIfNull(truncate);
-        return AddMutation(truncate.DataContext, truncate.BuildBatchCommand(), nameof(truncate));
+        return AddMutation(truncate.DataSession, truncate.BuildBatchCommand(), nameof(truncate));
     }
 
     /// <summary>
@@ -288,7 +288,7 @@ public sealed partial class BatchBuilder
     public BatchBuilder Merge<TEntity>(MergeBuilder<TEntity> merge)
     {
         ArgumentNullException.ThrowIfNull(merge);
-        return AddMutation(merge.DataContext, merge.BuildBatchCommand(), nameof(merge));
+        return AddMutation(merge.DataSession, merge.BuildBatchCommand(), nameof(merge));
     }
 
     /// <summary>
@@ -323,10 +323,10 @@ public sealed partial class BatchBuilder
     public BatchBuilder OutputInto(OutputIntoBuilder mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
-        RequireMutationSlot(mutation.DataContext, nameof(mutation));
+        RequireMutationSlot(mutation.DataSession, nameof(mutation));
         if (mutation.TargetsTableVariable)
             throw new ArgumentException("Use the batch OutputIntoTableVariable registration for a table-variable capture.", nameof(mutation));
-        if (_context is not DataContext { Dialect.SupportsOutputInto: true })
+        if (_context is not DataSession { Dialect.SupportsOutputInto: true })
             throw new NotSupportedException("A batch OUTPUT INTO mutation requires SQL Server.");
 
         _steps.Add(BatchStepSpec.ForMutation(mutation.BuildExistingTableBatchCommand()));
@@ -398,7 +398,7 @@ public sealed partial class BatchBuilder
         if (_terminalQueryUsed)
             throw new InvalidOperationException("A batch ended with Query() cannot accept further statements; use AddQuery() for every result set and Execute() to materialise them.");
 
-        _steps.Add(BatchStepSpec.ForRaw(sql, parameters, (_context as DataContext)?.Dialect));
+        _steps.Add(BatchStepSpec.ForRaw(sql, parameters, (_context as DataSession)?.Dialect));
         return this;
     }
 
@@ -427,7 +427,7 @@ public sealed partial class BatchBuilder
     public BatchBuilder OutputIntoTableVariable<TEntity, TResult>(InsertReturningBuilder<TEntity, TResult> mutation, string variableName, string columnDefinitions)
     {
         RequireCaptureMutation(mutation);
-        var name = RequireCaptureSlot(variableName, columnDefinitions, mutation.ReturningColumns, ((IOutputIntoMutation)mutation).DataContext);
+        var name = RequireCaptureSlot(variableName, columnDefinitions, mutation.ReturningColumns, ((IOutputIntoMutation)mutation).DataSession);
         var shape = MutationReadShape.BuildShape<TEntity, TResult>(_context, mutation);
         return RegisterCapture(name, typeof(TResult), shape, mutation.BuildMutationCommand(), columnDefinitions);
     }
@@ -449,7 +449,7 @@ public sealed partial class BatchBuilder
     public BatchBuilder OutputIntoTableVariable<TEntity, TResult>(UpdateReturningBuilder<TEntity, TResult> mutation, string variableName, string columnDefinitions)
     {
         RequireCaptureMutation(mutation);
-        var name = RequireCaptureSlot(variableName, columnDefinitions, mutation.ReturningColumns, mutation.DataContext);
+        var name = RequireCaptureSlot(variableName, columnDefinitions, mutation.ReturningColumns, mutation.DataSession);
         var shape = BuildTypedCaptureShape<TResult>(mutation.Projection, typeof(TEntity), "update");
         return RegisterCapture(name, typeof(TResult), shape, mutation.BuildMutationCommand(), columnDefinitions);
     }
@@ -472,7 +472,7 @@ public sealed partial class BatchBuilder
     public BatchBuilder OutputIntoTableVariable<TEntity, TResult>(DeleteReturningBuilder<TEntity, TResult> mutation, string variableName, string columnDefinitions)
     {
         RequireCaptureMutation(mutation);
-        var name = RequireCaptureSlot(variableName, columnDefinitions, mutation.ReturningColumns, mutation.DataContext);
+        var name = RequireCaptureSlot(variableName, columnDefinitions, mutation.ReturningColumns, mutation.DataSession);
         var shape = BuildTypedCaptureShape<TResult>(mutation.Projection, typeof(TEntity), "delete");
         return RegisterCapture(name, typeof(TResult), shape, mutation.BuildMutationCommand(), columnDefinitions);
     }
@@ -485,7 +485,7 @@ public sealed partial class BatchBuilder
     public BatchBuilder OutputIntoTableVariable<TProjection, TResult>(UpdateJoinReturningBuilder<TProjection, TResult> mutation, string variableName, string columnDefinitions)
     {
         ArgumentNullException.ThrowIfNull(mutation);
-        var name = RequireCaptureSlot(variableName, columnDefinitions, mutation.ReturningColumns, mutation.DataContext);
+        var name = RequireCaptureSlot(variableName, columnDefinitions, mutation.ReturningColumns, mutation.DataSession);
         return RegisterJoinCapture<TResult>(name, mutation.BuildMutationCommand(), mutation.Projection, columnDefinitions);
     }
 
@@ -497,7 +497,7 @@ public sealed partial class BatchBuilder
     public BatchBuilder OutputIntoTableVariable<TProjection, TResult>(DeleteJoinReturningBuilder<TProjection, TResult> mutation, string variableName, string columnDefinitions)
     {
         ArgumentNullException.ThrowIfNull(mutation);
-        var name = RequireCaptureSlot(variableName, columnDefinitions, mutation.ReturningColumns, mutation.DataContext);
+        var name = RequireCaptureSlot(variableName, columnDefinitions, mutation.ReturningColumns, mutation.DataSession);
         return RegisterJoinCapture<TResult>(name, mutation.BuildMutationCommand(), mutation.Projection, columnDefinitions);
     }
 
@@ -521,7 +521,7 @@ public sealed partial class BatchBuilder
     public BatchBuilder OutputIntoTableVariable<TEntity, TResult>(MergeReturningBuilder<TEntity, TResult> mutation, string variableName, string columnDefinitions)
     {
         RequireCaptureMutation(mutation);
-        var name = RequireCaptureSlot(variableName, columnDefinitions, mutation.ReturningColumns, mutation.DataContext);
+        var name = RequireCaptureSlot(variableName, columnDefinitions, mutation.ReturningColumns, mutation.DataSession);
         var shape = BuildTypedCaptureShape<TResult>(mutation.Projection, typeof(TEntity), "merge");
         return RegisterCapture(name, typeof(TResult), shape, mutation.BuildMutationCommand(), columnDefinitions);
     }
@@ -608,7 +608,7 @@ public sealed partial class BatchBuilder
     /// <exception cref="InvalidOperationException">A result-bearing query has already been added.</exception>
     /// <exception cref="ArgumentException">The returned query is bound to a different data context.</exception>
     [OverloadResolutionPriority(-1)]
-    public BatchQuery<TResult> Query<TResult>(Func<IDataContext, QueryCommand<TResult>> buildQuery)
+    public BatchQuery<TResult> Query<TResult>(Func<IDataSession, QueryCommand<TResult>> buildQuery)
     {
         ArgumentNullException.ThrowIfNull(buildQuery);
         RequireTerminalQuerySlot();
@@ -697,9 +697,9 @@ public sealed partial class BatchBuilder
         RequireExecutable();
         if (_variants is { } variants)
         {
-            if (_context is not DataContext dataContext)
+            if (_context is not DataSession dataSession)
                 throw new NotSupportedException("AcrossBuckets(...) requires a database-backed data context.");
-            return dataContext.ExecuteBatchAcrossVariants(_steps, _resultFactories, variants);
+            return dataSession.ExecuteBatchAcrossVariants(_steps, _resultFactories, variants);
         }
 
         var (plan, materializers) = PrepareExecution();
@@ -720,9 +720,9 @@ public sealed partial class BatchBuilder
         RequireExecutable();
         if (_variants is { } variants)
         {
-            if (_context is not DataContext dataContext)
+            if (_context is not DataSession dataSession)
                 throw new NotSupportedException("AcrossBuckets(...) requires a database-backed data context.");
-            return await dataContext.ExecuteBatchAcrossVariantsAsync(_steps, _resultFactories, variants, cancellationToken).ConfigureAwait(false);
+            return await dataSession.ExecuteBatchAcrossVariantsAsync(_steps, _resultFactories, variants, cancellationToken).ConfigureAwait(false);
         }
 
         if (_source is { } source)
@@ -782,9 +782,9 @@ public sealed partial class BatchBuilder
         RequireExecutable();
         if (_variants is { } variants)
         {
-            if (_context is not DataContext dataContext)
+            if (_context is not DataSession dataSession)
                 throw new NotSupportedException("AcrossBuckets(...) requires a database-backed data context.");
-            return dataContext.StreamBatchAcrossVariants(_steps, _resultFactories, variants, cancellationToken);
+            return dataSession.StreamBatchAcrossVariants(_steps, _resultFactories, variants, cancellationToken);
         }
 
         if (_source is { } source)
@@ -846,14 +846,14 @@ public sealed partial class BatchBuilder
         return this;
     }
 
-    private BatchBuilder AddMutation(IDataContext context, MutationCommand command, string parameterName)
+    private BatchBuilder AddMutation(IDataSession context, MutationCommand command, string parameterName)
     {
         RequireMutationSlot(context, parameterName);
         _steps.Add(BatchStepSpec.ForMutation(command));
         return this;
     }
 
-    private void RequireMutationSlot(IDataContext context, string parameterName)
+    private void RequireMutationSlot(IDataSession context, string parameterName)
     {
         _ = Executor;
         if (_hasResult)
@@ -873,7 +873,7 @@ public sealed partial class BatchBuilder
             throw new ArgumentNullException(nameof(mutation), "A batch output source needs a mutation builder whose returned rows are captured (batch output source).");
     }
 
-    private string RequireCaptureSlot(string variableName, string columnDefinitions, IReadOnlyList<IPropertyMetadata>? columns, IDataContext context)
+    private string RequireCaptureSlot(string variableName, string columnDefinitions, IReadOnlyList<IPropertyMetadata>? columns, IDataSession context)
     {
         var name = NormalizeCaptureVariableName(variableName, nameof(variableName));
         if (string.IsNullOrWhiteSpace(columnDefinitions))
@@ -881,7 +881,7 @@ public sealed partial class BatchBuilder
                 "A batch output source needs the trusted column definitions of its DECLARE <variable> TABLE (...) declaration (batch output source).",
                 nameof(columnDefinitions));
 
-        if (_context is not DataContext { Dialect.SupportsOutputInto: true })
+        if (_context is not DataSession { Dialect.SupportsOutputInto: true })
             throw new NotSupportedException(
                 $"{_context.GetType().Name} cannot capture modified rows into a table variable: the provider has no OUTPUT INTO form (SQL Server only). Read the rows with the mutation's own returning terminal and query them separately instead.");
 
@@ -1018,7 +1018,7 @@ public sealed partial class BatchBuilder
 
     private void RequireSameContext(QueryCommand command)
     {
-        if (command.DataContext is { } commandContext && !ReferenceEquals(commandContext, _context))
+        if (command.DataSession is { } commandContext && !ReferenceEquals(commandContext, _context))
             throw new ArgumentException("A batch statement is bound to a different data context; build every statement from the batch's context.", nameof(command));
     }
 }
@@ -1425,7 +1425,7 @@ public sealed class BatchQuery<TResult>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
     public IAsyncEnumerable<TResult> ToAsyncEnumerable(CancellationToken cancellationToken = default)
     {
-        if (Executor is DataContext db && db.HasEntityAccessPolicy)
+        if (Executor is DataSession db && db.HasEntityAccessPolicy)
             return StreamEachEnumeration(cancellationToken);
 
         var (plan, mapper) = PrepareExecution();
@@ -1465,13 +1465,13 @@ internal static class MutationReadShape
     /// </summary>
     /// <typeparam name="TEntity">The mapped entity type inserted.</typeparam>
     /// <typeparam name="TReturn">The row shape the returning terminal projects.</typeparam>
-    /// <param name="dataContext">The context the read executes on.</param>
+    /// <param name="dataSession">The context the read executes on.</param>
     /// <param name="insert">The insert terminal whose returned columns define the shape.</param>
     /// <returns>The prepared shape command.</returns>
-    internal static QueryCommand BuildShape<TEntity, TReturn>(IDataContext dataContext, InsertReturningBuilder<TEntity, TReturn> insert)
+    internal static QueryCommand BuildShape<TEntity, TReturn>(IDataSession dataSession, InsertReturningBuilder<TEntity, TReturn> insert)
     {
         var projection = insert.Projection ?? BuildKeyProjection<TEntity>(insert.ReturningColumns);
-        return BuildShape<TReturn>(dataContext, projection, typeof(TEntity));
+        return BuildShape<TReturn>(dataSession, projection, typeof(TEntity));
     }
 
     /// <summary>
@@ -1479,19 +1479,19 @@ internal static class MutationReadShape
     /// that mirrors the returned columns, so member access resolves to the returned columns.
     /// </summary>
     /// <typeparam name="TShape">The row shape the read projects.</typeparam>
-    /// <param name="dataContext">The context the read executes on.</param>
+    /// <param name="dataSession">The context the read executes on.</param>
     /// <param name="projection">The returning selector that defines the projected columns.</param>
     /// <param name="sourceType">The mapped entity type the selector reads.</param>
     /// <param name="joinedSource">The joined source of a multi-table mutation read, or <see langword="null"/>.</param>
     /// <returns>The prepared shape command.</returns>
-    internal static QueryCommand BuildShape<TShape>(IDataContext dataContext, System.Linq.Expressions.LambdaExpression projection, Type sourceType, QueryCommand? joinedSource = null)
+    internal static QueryCommand BuildShape<TShape>(IDataSession dataSession, System.Linq.Expressions.LambdaExpression projection, Type sourceType, QueryCommand? joinedSource = null)
     {
         // An identity projection has no column-producing body for the normal
         // projector path, so the shape is built as a bare projection over TShape and expanded by
         // TryBuildProjectionSelectList into slot-tagged item columns (mirroring the mutation's
         // RETURNING list). Non-identity shapes keep their selector.
         var isIdentity = TypeFacts.UnwrapConvert(projection.Body) is System.Linq.Expressions.ParameterExpression;
-        var shape = dataContext.CreateCommand<TShape>(new QueryDefinition
+        var shape = dataSession.CreateCommand<TShape>(new QueryDefinition
         {
             Exp = isIdentity ? null : projection,
             SrcType = isIdentity ? typeof(TShape) : sourceType,

@@ -21,20 +21,20 @@ public abstract partial class CommonTestSuite
 
     private static int NextQueryFilterBase() => Interlocked.Add(ref _queryFilterIdSeed, -10);
 
-    private IDataContext QueryFilterContext(int tenant)
+    private IDataSession QueryFilterContext(int tenant)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ctx.Properties[QueryFilterFixtures.TenantKey] = tenant;
         return ctx;
     }
 
     private void SeedQueryFilterRows(params QueryFilterEntity[] rows)
-        => _sut.DataProvider.CreateInsertBuilder<QueryFilterEntity>().IgnoreFilters().Values(rows).Insert();
+        => _sut.DataSession.CreateInsertBuilder<QueryFilterEntity>().IgnoreFilters().Values(rows).Insert();
 
     // The three fixture rows for a test live at base, base - 1 and base - 2; restricting the query to
     // that id range keeps the assertions independent of the rows the other tests leave behind.
     private EntityBuilder<QueryFilterEntity> QueryFilterRange(int baseId)
-        => _sut.DataProvider.From<QueryFilterEntity>().Where(x => x.Id >= baseId - 2 && x.Id <= baseId);
+        => _sut.DataSession.From<QueryFilterEntity>().Where(x => x.Id >= baseId - 2 && x.Id <= baseId);
 
     private static QueryFilterEntity Active(int id, string name)
         => new() { Id = id, TenantId = 1, IsDeleted = false, Name = name };
@@ -46,7 +46,7 @@ public abstract partial class CommonTestSuite
         => new() { Id = id, TenantId = 2, IsDeleted = false, Name = name };
 
     private void SeedQueryFilterSourceRows(params QueryFilterSourceEntity[] rows)
-        => _sut.DataProvider.CreateInsertBuilder<QueryFilterSourceEntity>().IgnoreFilters().Values(rows).Insert();
+        => _sut.DataSession.CreateInsertBuilder<QueryFilterSourceEntity>().IgnoreFilters().Values(rows).Insert();
 
     // --- SELECT: the keyed tenant filter and the anonymous soft-delete filter, plus every selective
     // --- IgnoreFilters form (by key, by type, intersection, empty scope, AnonymousKey).
@@ -411,7 +411,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void QueryFilter_Insert_ContextOption_FillsEntityAndRespectsIgnoreScope()
     {
-        var ctx = (DataContext)QueryFilterContext(7);
+        var ctx = (DataSession)QueryFilterContext(7);
         var original = ctx.FillInsertValuesFromQueryFilters;
         ctx.FillInsertValuesFromQueryFilters = true;
         try
@@ -449,7 +449,7 @@ public abstract partial class CommonTestSuite
     [InlineData(true)]
     public async Task QueryFilter_BulkInsert_ContextOption_FillsEntities(bool asyncSource)
     {
-        var ctx = (DataContext)QueryFilterContext(7);
+        var ctx = (DataSession)QueryFilterContext(7);
         var original = ctx.FillInsertValuesFromQueryFilters;
         ctx.FillInsertValuesFromQueryFilters = true;
         try
@@ -564,7 +564,7 @@ public abstract partial class CommonTestSuite
     // --- rows, the DML target filter and the INSERT ... SELECT source are checked on every provider.
 
     private void SeedQueryFilterFuncRows(params QueryFilterFuncEntity[] rows)
-        => _sut.DataProvider.CreateInsertBuilder<QueryFilterFuncEntity>().IgnoreFilters().Values(rows).Insert();
+        => _sut.DataSession.CreateInsertBuilder<QueryFilterFuncEntity>().IgnoreFilters().Values(rows).Insert();
 
     private static QueryFilterFuncEntity FuncActive(int id, string name)
         => new() { Id = id, TenantId = 1, IsDeleted = false, Name = name };
@@ -704,7 +704,7 @@ public sealed class QueryFilterEntity
 
     public static Expression<Func<QueryFilterEntity, bool>> ActiveOnly() => e => !e.IsDeleted;
 
-    public static Expression<Func<QueryFilterEntity, IDataContext, bool>> Tenant()
+    public static Expression<Func<QueryFilterEntity, IDataSession, bool>> Tenant()
         => (e, c) => e.TenantId == (int)c.Properties[QueryFilterFixtures.TenantKey];
 }
 
@@ -726,7 +726,7 @@ public sealed class QueryFilterSiblingEntity
     [Column("name")]
     public string? Name { get; set; }
 
-    public static Expression<Func<QueryFilterSiblingEntity, IDataContext, bool>> Tenant()
+    public static Expression<Func<QueryFilterSiblingEntity, IDataSession, bool>> Tenant()
         => (e, c) => e.TenantId == (int)c.Properties[QueryFilterFixtures.TenantKey];
 }
 
@@ -748,7 +748,7 @@ public sealed class QueryFilterSourceEntity
     [Column("name")]
     public string? Name { get; set; }
 
-    public static Expression<Func<QueryFilterSourceEntity, IDataContext, bool>> Tenant()
+    public static Expression<Func<QueryFilterSourceEntity, IDataSession, bool>> Tenant()
         => (e, c) => e.TenantId == (int)c.Properties[QueryFilterFixtures.TenantKey];
 }
 
@@ -771,7 +771,7 @@ public sealed class QueryFilterTargetEntity
     [Column("name")]
     public string? Name { get; set; }
 
-    public static Expression<Func<QueryFilterTargetEntity, IDataContext, bool>> Tenant()
+    public static Expression<Func<QueryFilterTargetEntity, IDataSession, bool>> Tenant()
         => (e, c) => e.TenantId == (int)c.Properties[QueryFilterFixtures.TenantKey];
 }
 
@@ -796,7 +796,7 @@ public sealed class QueryFilterFuncEntity
 
     public static Expression<Func<QueryFilterFuncEntity, bool>> ActiveOnly() => e => !e.IsDeleted;
 
-    public static Func<EntityBuilder<QueryFilterFuncEntity>, IDataContext, EntityBuilder<QueryFilterFuncEntity>> TenantFunc
+    public static Func<EntityBuilder<QueryFilterFuncEntity>, IDataSession, EntityBuilder<QueryFilterFuncEntity>> TenantFunc
         => (b, c) => b.Where(e => e.TenantId == (int)c.Properties[QueryFilterFixtures.TenantKey]);
 }
 
@@ -819,7 +819,7 @@ public sealed class QueryFilterFuncTargetEntity
     [Column("name")]
     public string? Name { get; set; }
 
-    public static Func<EntityBuilder<QueryFilterFuncTargetEntity>, IDataContext, EntityBuilder<QueryFilterFuncTargetEntity>> TenantFunc
+    public static Func<EntityBuilder<QueryFilterFuncTargetEntity>, IDataSession, EntityBuilder<QueryFilterFuncTargetEntity>> TenantFunc
         => (b, c) => b.Where(e => e.TenantId == (int)c.Properties[QueryFilterFixtures.TenantKey]);
 }
 

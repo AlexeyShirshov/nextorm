@@ -14,7 +14,7 @@ public sealed class SqlServerVariantVariableTests(ITestOutputHelper output)
     {
         using var connection = new SqlConnection(SqlServerContainer.ConnectionString);
         connection.Open();
-        using var context = new SqlServerDataContext(connection, new DataContextBuilder());
+        using var context = new SqlServerDataSession(connection, new DataSessionBuilder());
         using var setup = connection.CreateCommand();
         setup.CommandText = "SELECT CAST(SERVERPROPERTY('ProductMajorVersion') AS int), CAST(@@SPID AS int)";
         int version, spid;

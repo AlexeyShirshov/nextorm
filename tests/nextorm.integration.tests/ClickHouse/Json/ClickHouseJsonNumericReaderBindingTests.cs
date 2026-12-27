@@ -55,9 +55,9 @@ public sealed class ClickHouseJsonNumericReaderBindingTests : ProviderTestSuite
                 .Select(x => new { x.Small, x.Integer, x.Big, x.Real, x.Double, x.Numeric }),
             """[{"Small":1,"Integer":2,"Big":3,"Real":4,"Double":5,"Numeric":6.00}]"""));
 
-    private void WithTable(Action<IDataContext> test)
+    private void WithTable(Action<IDataSession> test)
     {
-        var context = _sut.DataProvider;
+        var context = _sut.DataSession;
         try
         {
             Execute(context, $"drop table if exists {Table}");
@@ -93,10 +93,10 @@ public sealed class ClickHouseJsonNumericReaderBindingTests : ProviderTestSuite
         Encoding.UTF8.GetString(buffer.ToArray()).Should().Be(expected);
     }
 
-    private static void Execute(IDataContext context, string sql)
+    private static void Execute(IDataSession context, string sql)
     {
-        ((DataContext)context).EnsureConnectionOpen();
-        using var command = ((DataContext)context).CreateCommand(sql);
+        ((DataSession)context).EnsureConnectionOpen();
+        using var command = ((DataSession)context).CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 }

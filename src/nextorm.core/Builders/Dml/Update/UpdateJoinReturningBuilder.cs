@@ -6,7 +6,7 @@ namespace NextORM.Core;
 /// <see cref="UpdateJoinBuilder{TProjection}.Returning{TResult}(System.Linq.Expressions.Expression{System.Func{TProjection,TResult}})"/>.
 /// The returned rows are materialised with the same projection pipeline as a query; every terminal reads
 /// the result through <see cref="Single"/> or <see cref="ToList"/>. The same builder is also accepted as a
-/// data-modifying CTE body by <see cref="DataContextExtensions.With{TProjection,TResult}(IDataContext, string, UpdateJoinReturningBuilder{TProjection,TResult})"/>.
+/// data-modifying CTE body by <see cref="DataSessionExtensions.With{TProjection,TResult}(IDataSession, string, UpdateJoinReturningBuilder{TProjection,TResult})"/>.
 /// </summary>
 /// <typeparam name="TProjection">The positional join projection (<c>Projection&lt;T1, ...&gt;</c>).</typeparam>
 /// <typeparam name="TResult">The materialized row type (the projection or a projection of it).</typeparam>
@@ -33,7 +33,7 @@ public sealed class UpdateJoinReturningBuilder<TProjection, TResult>
     }
 
     /// <summary>The context the update executes on.</summary>
-    internal IDataContext DataContext => _update.DataContext;
+    internal IDataSession DataSession => _update.DataSession;
 
     /// <summary>The selector that defines the returned columns, used to shape a data-modifying CTE read.</summary>
     internal System.Linq.Expressions.LambdaExpression Projection => _projection;
@@ -80,10 +80,10 @@ public sealed class UpdateJoinReturningBuilder<TProjection, TResult>
     /// <exception cref="NotSupportedException">The context is not database-backed, or the provider cannot return rows from a multi-table update.</exception>
     public string ToSql()
     {
-        if (_update.DataContext is IMutationExecutor executor)
+        if (_update.DataSession is IMutationExecutor executor)
             return executor.Render(BuildCommand());
 
-        throw new NotSupportedException($"{_update.DataContext.GetType().Name} cannot render SQL or return updated rows: it is not a database-backed context.");
+        throw new NotSupportedException($"{_update.DataSession.GetType().Name} cannot render SQL or return updated rows: it is not a database-backed context.");
     }
 
     private MutationCommand BuildCommand() => _update.BuildCommand(_returningColumns, _projection);
@@ -98,10 +98,10 @@ public sealed class UpdateJoinReturningBuilder<TProjection, TResult>
 
     private IMutationExecutor RequireExecutor()
     {
-        if (_update.DataContext is IMutationExecutor executor)
+        if (_update.DataSession is IMutationExecutor executor)
             return executor;
 
         throw new NotSupportedException(
-            $"{_update.DataContext.GetType().Name} does not support returning updated rows from a multi-table update. Use a database-backed context with RETURNING (PostgreSQL).");
+            $"{_update.DataSession.GetType().Name} does not support returning updated rows from a multi-table update. Use a database-backed context with RETURNING (PostgreSQL).");
     }
 }

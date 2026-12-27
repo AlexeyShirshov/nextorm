@@ -12,7 +12,7 @@ namespace NextORM.SqlServer.Tests;
 /// projection type; preparing them on one context must never let the second adopt the first SQL.
 /// These tests use the placeholder connection string and open no connection.
 /// </summary>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public class T316ApplyPlanCacheTests
 {
     [SqlTable("t316_marker")]
@@ -43,22 +43,22 @@ public class T316ApplyPlanCacheTests
         public int? Amount { get; set; }
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, true, CancellationToken.None))
             .DbCommand.CommandText
             .Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> command, bool storeInCache)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> command, bool storeInCache)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None);
 
     /// <summary>The uncorrelated generated alias APPLY arm: a plain right-hand table.</summary>
-    private static QueryCommand<int> Uncorrelated(IDataContext ctx)
+    private static QueryCommand<int> Uncorrelated(IDataSession ctx)
         => ctx.From<T316Marker>()
             .CrossApply(ctx.From<T316Line>(), Alias.Buyer)
             .Select(p => p.Buyer.Id);
 
     /// <summary>The correlated alias APPLY arm from #316: the applied query filters on the left row.</summary>
-    private static QueryCommand<int> Correlated(IDataContext ctx)
+    private static QueryCommand<int> Correlated(IDataSession ctx)
         => ctx.From<T316Marker>()
             .JoinAlias<AliasJoin_P1_A2_Buyer<T316Marker, T316Line>, AliasProjection_P1_A2_Buyer<T316Marker, T316Line>, T316Line>(
                 static dc => new AliasJoin_P1_A2_Buyer<T316Marker, T316Line>(dc),

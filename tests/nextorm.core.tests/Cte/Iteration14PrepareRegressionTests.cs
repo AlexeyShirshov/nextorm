@@ -18,13 +18,13 @@ namespace NextORM.Core.Tests;
 /// a <c>SubQuery</c>/<c>ColumnShape</c> edge still fails fast.
 /// <para>
 /// Runs in the "Query cache controls" collection (serialized) because it clears the process-wide
-/// <see cref="DataContextCache"/> to drive the expansion pass through its metadata-absent fallback.
+/// <see cref="DataSessionCache"/> to drive the expansion pass through its metadata-absent fallback.
 /// </para>
 /// </summary>
 [Collection("Query cache controls")]
 public class Iteration14PrepareRegressionTests
 {
-    public Iteration14PrepareRegressionTests() => DataContextCache.Clear();
+    public Iteration14PrepareRegressionTests() => DataSessionCache.Clear();
 
     [SqlTable("d14_parent")]
     public sealed class NavParent
@@ -214,7 +214,7 @@ public class Iteration14PrepareRegressionTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
         return Normalize(prepared.DbCommand.CommandText);
@@ -231,11 +231,11 @@ public class Iteration14PrepareRegressionTests
         }
     }
 
-    private sealed class PrepareD3TestContext : DataContext
+    private sealed class PrepareD3TestContext : DataSession
     {
         private readonly FakeConnection _connection = new();
 
-        public PrepareD3TestContext() : base(new DataContextBuilder())
+        public PrepareD3TestContext() : base(new DataSessionBuilder())
         {
         }
 

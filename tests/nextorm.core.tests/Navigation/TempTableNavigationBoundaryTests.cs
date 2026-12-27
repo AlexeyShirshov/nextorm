@@ -14,7 +14,7 @@ public class TempTableNavigationBoundaryTests
     [Fact]
     public void InMemory_read_over_a_temp_table_source_should_throw_not_supported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var tempTable = ctx.From<ConventionalEntity>()
             .Where(x => x.Id > 0)

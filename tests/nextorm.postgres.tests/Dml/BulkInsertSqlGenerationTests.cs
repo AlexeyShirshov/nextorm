@@ -712,11 +712,11 @@ public class BulkInsertSqlGenerationTests
     private sealed class ToggleAccessPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public EntityOperation? DeniedOperation { get; set; }
-        public List<(Type Entity, EntityOperation Operation, IDataContext Context)> Requests { get; } = [];
+        public List<(Type Entity, EntityOperation Operation, IDataSession Context)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
-            Requests.Add((entityType, operation, dataContext));
+            Requests.Add((entityType, operation, dataSession));
             return DeniedOperation == operation;
         }
     }
@@ -748,11 +748,11 @@ public class BulkInsertSqlGenerationTests
 
     private sealed class CteAccessPolicy(bool denySelect) : IEntityAccessPolicy, IQueryInterceptor
     {
-        public List<(Type Entity, EntityOperation Operation, IDataContext Context)> Requests { get; } = [];
+        public List<(Type Entity, EntityOperation Operation, IDataSession Context)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
-            Requests.Add((entityType, operation, dataContext));
+            Requests.Add((entityType, operation, dataSession));
             return operation == EntityOperation.Select && denySelect;
         }
     }
@@ -830,7 +830,7 @@ public sealed class NullableBulkEntity : INullableBulkEntity
 /// so the unit tests can observe the importer lifecycle (chunks, <c>Complete</c>, disposal) without a
 /// live server.
 /// </summary>
-internal sealed class RecordingPostgresContext : PostgresDataContext
+internal sealed class RecordingPostgresContext : PostgresDataSession
 {
     private const string PlaceholderConnectionString =
         "Host=localhost;Port=5432;Database=nextorm;Username=nextorm;Password=nextorm";
@@ -844,7 +844,7 @@ internal sealed class RecordingPostgresContext : PostgresDataContext
         int? failAtRow = null,
         Action<int>? onRow = null,
         Func<int, CancellationToken, Task>? onRowAsync = null)
-        : base(PlaceholderConnectionString, new DataContextBuilder())
+        : base(PlaceholderConnectionString, new DataSessionBuilder())
     {
         _failAtRow = failAtRow;
         _onRow = onRow;
@@ -880,7 +880,7 @@ internal sealed class RecordingPostgresContext : PostgresDataContext
 
 /// <summary>An in-memory <c>NpgsqlBinaryImporter</c> stand-in that records what the COPY path did.</summary>
 internal sealed class RecordingCopySession(string copyCommand, TimeSpan? timeout, int? failAtRow)
-    : PostgresDataContext.IBinaryCopySession
+    : PostgresDataSession.IBinaryCopySession
 {
     private int _rowIndex;
 

@@ -25,7 +25,7 @@ internal interface ITimeEntity
 
 /// <summary>
 /// DB-free coverage of SQL Server <c>time</c> materialisation (T259): the buffered column mapper
-/// (<see cref="SqlServerDataContext.MapColumnExpression"/>) is compiled before the reader is open, so
+/// (<see cref="SqlServerDataSession.MapColumnExpression"/>) is compiled before the reader is open, so
 /// it must discriminate the driver's field type per invocation. SqlClient returns a boxed
 /// <see cref="TimeSpan"/> for <c>time</c>/<c>timefromparts</c> while a mapped duration property stays
 /// <c>bigint</c>, and both reach the same mapper.
@@ -278,7 +278,7 @@ public class SqlServerTimeSpanMappingTests
         return SqlServerTestContext.CreateSqlServer().MapColumnExpression(column, Record);
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 

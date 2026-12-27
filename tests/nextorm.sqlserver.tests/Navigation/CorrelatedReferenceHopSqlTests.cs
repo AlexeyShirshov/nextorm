@@ -56,13 +56,13 @@ public class CorrelatedReferenceHopSqlTests
         return count;
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Shape(Prepare(ctx, cmd).DbCommand.CommandText);
 
-    private static IDataContext CreateContext()
+    private static IDataSession CreateContext()
     {
         var ctx = SqlServerTestContext.Create();
         ctx.From<T304Root>();
@@ -75,7 +75,7 @@ public class CorrelatedReferenceHopSqlTests
 
     /// <summary>The same command shape built twice, so the captured parameter carries two distinct
     /// identities of one CLR type under one captured name.</summary>
-    private static QueryCommand<int> ParameterCommand(IDataContext ctx, string value)
+    private static QueryCommand<int> ParameterCommand(IDataSession ctx, string value)
     {
         var inner = ctx.From<T304Child>();
         return ctx.From<T304Parent>()

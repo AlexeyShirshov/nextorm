@@ -75,11 +75,11 @@ public class TypedCteTests
         public string? RenderElement(string row, int oneBasedIndex) => "(" + row + ").f" + oneBasedIndex;
     }
 
-    private sealed class TestContext : DataContext
+    private sealed class TestContext : DataSession
     {
         private readonly FakeConnection _connection = new();
 
-        public TestContext() : base(new DataContextBuilder())
+        public TestContext() : base(new DataSessionBuilder())
         {
         }
 
@@ -266,7 +266,7 @@ public class TypedCteTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
         return Normalize(prepared.DbCommand.CommandText);
@@ -356,7 +356,7 @@ public class TypedCteTests
     [Fact]
     public void TypedCte_Surface_ShouldExposeSliceAAndSliceB()
     {
-        var core = typeof(DataContextExtensions).Assembly;
+        var core = typeof(DataSessionExtensions).Assembly;
 
         // Slice B public surface present: the non-generic abstract identity, the generic typed
         // self-reference, both AsRecursiveCte overloads and the typed From(CteReference<T>).
@@ -374,7 +374,7 @@ public class TypedCteTests
         withLimit.GetParameters()[2].ParameterType.Should().Be(typeof(int));
         withLimit.GetParameters()[2].HasDefaultValue.Should().BeFalse();
 
-        typeof(DataContextExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
+        typeof(DataSessionExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Should().Contain(m => m.Name == "From" && m.GetParameters().Length == 2
                 && m.GetParameters()[1].ParameterType.IsGenericType
                 && m.GetParameters()[1].ParameterType.GetGenericTypeDefinition() == typeof(CteReference<>));
@@ -382,7 +382,7 @@ public class TypedCteTests
         // Slice A public surface present.
         typeof(QueryCommand<>).GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .Should().Contain(m => m.Name == "AsCte");
-        typeof(DataContextExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
+        typeof(DataSessionExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Should().Contain(m => m.Name == "From" && m.GetParameters().Length == 2
                 && m.GetParameters()[1].ParameterType.IsGenericType
                 && m.GetParameters()[1].ParameterType.GetGenericTypeDefinition() == typeof(Cte<>));

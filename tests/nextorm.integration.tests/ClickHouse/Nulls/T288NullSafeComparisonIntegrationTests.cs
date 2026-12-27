@@ -20,27 +20,27 @@ public sealed class T288NullSafeComparisonClickHouseIntegrationTests : ProviderT
 
     [Fact]
     public void T288_ClickHouse_TruthTable_ShouldMatchByRowsInPredicateAndProjection()
-        => T288NullSafeComparisonFixture.TruthTable(_sut.DataProvider);
+        => T288NullSafeComparisonFixture.TruthTable(_sut.DataSession);
 
     [Fact]
     public void T288_ClickHouse_ColumnParameterAndReversedOperands_ShouldAgreeByRows()
-        => T288NullSafeComparisonFixture.ColumnParameterAndReversed(_sut.DataProvider);
+        => T288NullSafeComparisonFixture.ColumnParameterAndReversed(_sut.DataSession);
 
     [Fact]
     public void T288_ClickHouse_CapturedNullThenValue_ShouldRebindWithoutValueDependentSql()
-        => T288NullSafeComparisonFixture.CapturedNullThenValueRebinding(_sut.DataProvider);
+        => T288NullSafeComparisonFixture.CapturedNullThenValueRebinding(_sut.DataSession);
 
     [Fact]
     public void T288_ClickHouse_LiteralAndTypedNull_ShouldFoldAndReturnRows()
-        => T288NullSafeComparisonFixture.LiteralNullAndDefault(_sut.DataProvider);
+        => T288NullSafeComparisonFixture.LiteralNullAndDefault(_sut.DataSession);
 
     [Fact]
     public void T288_ClickHouse_OuterJoinNullExtension_ShouldStayNullSafe()
-        => T288NullSafeComparisonFixture.OuterJoinNullExtension(_sut.DataProvider);
+        => T288NullSafeComparisonFixture.OuterJoinNullExtension(_sut.DataSession);
 
     [Fact]
     public void T288_ClickHouse_SharedCommandAndPlanCache_ShouldNotLeakState()
-        => T288NullSafeComparisonFixture.SharedCommandAndCacheReuse(_sut.DataProvider);
+        => T288NullSafeComparisonFixture.SharedCommandAndCacheReuse(_sut.DataSession);
 
     /// <summary>
     /// The singleton value <c>0</c> is distinct from <c>NULL</c>: the emulation uses guarded equality and
@@ -51,7 +51,7 @@ public sealed class T288NullSafeComparisonClickHouseIntegrationTests : ProviderT
     [Fact]
     public void T288_ClickHouse_NullVersusZero_ShouldBeDistinct()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         T288NullSafeComparisonFixture.Reset(ctx);
         try

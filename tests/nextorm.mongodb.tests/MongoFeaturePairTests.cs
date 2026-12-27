@@ -28,14 +28,14 @@ public sealed class MongoFeaturePairTests
         return new MongoClient(settings);
     }
 
-    private static IDataContext LiveContext(out MongoClient client, out IMongoDatabase database)
+    private static IDataSession LiveContext(out MongoClient client, out IMongoDatabase database)
     {
         client = Client(LiveConnection());
         database = client.GetDatabase($"nextorm_test_{Guid.NewGuid():N}");
-        return new DataContextBuilder().UseMongoDB(database).CreateDataContext();
+        return new DataSessionBuilder().UseMongoDB(database).CreateDataSession();
     }
 
-    private static void Seed(IDataContext context)
+    private static void Seed(IDataSession context)
     {
         context.CreateInsertBuilder<Item>().Value(x => x.Code, "a").Value(x => x.Name, "A").Value(x => x.Rank, 1).Insert().Should().Be(1);
         context.CreateInsertBuilder<Item>().Value(x => x.Code, "b").Value(x => x.Name, "B").Value(x => x.Rank, 2).Insert().Should().Be(1);
@@ -137,26 +137,26 @@ public sealed class MongoFeaturePairTests
         }
     }
 
-    // DCX-001-MONGO: IDataContext disposal releases the context; further queries fail
+    // DCX-001-MONGO: IDataSession disposal releases the context; further queries fail
     // with ObjectDisposedException and repeated disposal is a no-op. No server round-trip.
     [Fact]
     public async Task Dcx001_DisposeBlocksFurtherQueries()
     {
         using var client = new MongoClient("mongodb://127.0.0.1:1");
-        var context = new DataContextBuilder().UseMongoDB(client.GetDatabase("unused")).CreateDataContext();
+        var context = new DataSessionBuilder().UseMongoDB(client.GetDatabase("unused")).CreateDataSession();
 
         context.Dispose();
         FluentActions.Invoking(() => context.From<Item>().Where(x => x.Code == "a").ToList())
             .Should().Throw<ObjectDisposedException>();
         FluentActions.Invoking(() => context.Dispose()).Should().NotThrow();
 
-        var asyncContext = new DataContextBuilder().UseMongoDB(client.GetDatabase("unused")).CreateDataContext();
+        var asyncContext = new DataSessionBuilder().UseMongoDB(client.GetDatabase("unused")).CreateDataSession();
         await asyncContext.DisposeAsync();
         FluentActions.Invoking(() => asyncContext.From<Item>().ToList())
             .Should().Throw<ObjectDisposedException>();
     }
 
-    // DCX-002-MONGO: the context is resolved as scoped IDataContext through the core DI
+    // DCX-002-MONGO: the context is resolved as scoped IDataSession through the core DI
     // registration composed with the provider's UseMongoDB builder extension.
     [Fact]
     public void Dcx002_DiRegistrationResolvesMongoContext()
@@ -167,27 +167,27 @@ public sealed class MongoFeaturePairTests
         using var provider = services.BuildServiceProvider();
         var scope = provider.CreateScope();
 
-        var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
         context.Should().NotBeNull();
-        scope.ServiceProvider.GetRequiredService<IDataContext>().Should().BeSameAs(context);
+        scope.ServiceProvider.GetRequiredService<IDataSession>().Should().BeSameAs(context);
 
         scope.Dispose();
         FluentActions.Invoking(() => context.From<Item>().ToList())
             .Should().Throw<ObjectDisposedException>();
     }
 
-    // SPE-001-MONGO: the IDataContext planning role (IQueryMaterializer.GetPreparedQueryCommand)
+    // SPE-001-MONGO: the IDataSession planning role (IQueryMaterializer.GetPreparedQueryCommand)
     // prepares a typed command and the execution role runs it (live, when NEXTORM_MONGODB_TEST_URI
     // is set); after disposal the prepared command refuses to run. Preparation needs no round-trip.
     [Fact]
-    public async Task Spe001_DataContextRolesPrepareViaIDataContext()
+    public async Task Spe001_DataSessionRolesPrepareViaIDataSession()
     {
         using var client = new MongoClient("mongodb://127.0.0.1:1");
-        var context = new DataContextBuilder().UseMongoDB(client.GetDatabase("unused")).CreateDataContext();
-        IDataContext dataContext = context;
+        var context = new DataSessionBuilder().UseMongoDB(client.GetDatabase("unused")).CreateDataSession();
+        IDataSession dataSession = context;
         var command = context.From<Item>().Where(x => x.Code == "a").Select(x => x.Name);
 
-        var prepared = dataContext.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: false, TestContext.Current.CancellationToken);
+        var prepared = dataSession.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: false, TestContext.Current.CancellationToken);
 
         prepared.Should().NotBeNull();
 
@@ -198,11 +198,11 @@ public sealed class MongoFeaturePairTests
             try
             {
                 Seed(liveContext);
-                IDataContext liveDataContext = liveContext;
+                IDataSession liveDataSession = liveContext;
                 var liveCommand = liveContext.From<Item>().Where(x => x.Code == "a").Select(x => x.Name);
-                var livePrepared = liveDataContext.GetPreparedQueryCommand(liveCommand, createEnumerator: false, storeInCache: false, TestContext.Current.CancellationToken);
+                var livePrepared = liveDataSession.GetPreparedQueryCommand(liveCommand, createEnumerator: false, storeInCache: false, TestContext.Current.CancellationToken);
 
-                livePrepared.ToList(liveDataContext).Should().Equal("A");
+                livePrepared.ToList(liveDataSession).Should().Equal("A");
             }
             finally
             {
@@ -212,11 +212,11 @@ public sealed class MongoFeaturePairTests
         }
 
         context.Dispose();
-        FluentActions.Invoking(() => prepared.ToList(dataContext))
+        FluentActions.Invoking(() => prepared.ToList(dataSession))
             .Should().Throw<ObjectDisposedException>();
     }
 
-    private sealed class ItemRepositories(IDataContext dataContext) : RepositoryContext(dataContext)
+    private sealed class ItemRepositories(IDataSession dataSession) : RepositoryContext(dataSession)
     {
         public IRepository<Item> Items => Repository<Item>();
     }

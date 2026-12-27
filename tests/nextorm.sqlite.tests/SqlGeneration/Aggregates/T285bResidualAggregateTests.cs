@@ -13,7 +13,7 @@ public class T285bResidualAggregateTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText);
 
@@ -21,7 +21,7 @@ public class T285bResidualAggregateTests
     /// Invokes the SQL generation and returns the refusal. A returned SQL string (the success path) is a
     /// test failure by construction: every cell below must throw, so no percentile text can be produced.
     /// </summary>
-    private static Exception Refusal<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static Exception Refusal<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         try
         {

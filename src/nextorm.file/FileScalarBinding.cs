@@ -22,11 +22,11 @@ internal sealed class FileScalarBinding(bool evaluate, CancellationToken cancell
             cancellationToken.ThrowIfCancellationRequested();
             var build = Expression.Lambda<Func<IAggregateProjectionHost>>(
                 Expression.Convert(source, typeof(IAggregateProjectionHost))).Compile();
-            var builder = build() ?? throw SourceDataContext.Unsupported();
+            var builder = build() ?? throw SourceDataSession.Unsupported();
             var aggregate = Expression.Call(CommonFunctions.SQLExpression,
                 CommonFunctions.AverageMethodFor(average.ReturnType), average.Body);
             var command = builder.SelectAggregateProjection(Expression.Lambda(aggregate, average.Parameters), node.Type);
-            if (command.DataContext is not FileDataContext context)
+            if (command.DataSession is not FileDataSession context)
                 throw new NotSupportedException("An independent file average must query a file provider.");
 
             var prepared = context.PrepareSource<object?>(command, streaming: false, cancellationToken);

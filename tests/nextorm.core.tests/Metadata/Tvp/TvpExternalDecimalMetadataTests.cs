@@ -8,7 +8,7 @@ namespace NextORM.Core.Tests;
 
 /// <summary>
 /// Validates the decimal precision/scale declared by an <b>external</b> <see cref="IPropertyMetadata"/>
-/// implementation, injected directly through the public <see cref="DataContextCache.Metadata"/> seam so
+/// implementation, injected directly through the public <see cref="DataSessionCache.Metadata"/> seam so
 /// it bypasses <see cref="EntityMetadataBuilder{T}"/>/<see cref="EntityPropertyBuilder{T}"/>. The table
 /// parameter binder must reject an out-of-range, partial or non-decimal pair before a provider narrows
 /// (SQL Server casts precision/scale to <see cref="byte"/>) or formats (ClickHouse renders
@@ -16,7 +16,7 @@ namespace NextORM.Core.Tests;
 /// through a converter.
 /// <para>
 /// Runs in the "Query cache controls" collection (serialized, parallelization disabled) because it
-/// mutates and clears the process-wide <see cref="DataContextCache"/>.
+/// mutates and clears the process-wide <see cref="DataSessionCache"/>.
 /// </para>
 /// </summary>
 [Collection("Query cache controls")]
@@ -56,9 +56,9 @@ public class TvpExternalDecimalMetadataTests
         }
     }
 
-    private sealed class TestContext : DataContext
+    private sealed class TestContext : DataSession
     {
-        public TestContext() : base(new DataContextBuilder())
+        public TestContext() : base(new DataSessionBuilder())
         {
         }
 
@@ -90,7 +90,7 @@ public class TvpExternalDecimalMetadataTests
         };
 
     private static void Register(params IPropertyMetadata[] properties)
-        => DataContextCache.Metadata[typeof(ExternalDecimalRow)] = new ExternalEntityMetadata { Properties = properties };
+        => DataSessionCache.Metadata[typeof(ExternalDecimalRow)] = new ExternalEntityMetadata { Properties = properties };
 
     private static IReadOnlyList<TableParameterColumn> GetColumns()
     {
@@ -102,14 +102,14 @@ public class TvpExternalDecimalMetadataTests
 
     private static void Run(Action assert)
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         try
         {
             assert();
         }
         finally
         {
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
         }
     }
 

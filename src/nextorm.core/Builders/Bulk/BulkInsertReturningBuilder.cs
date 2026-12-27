@@ -43,7 +43,7 @@ public sealed class BulkInsertReturningBuilder<TEntity, TResult>
 
     internal IReadOnlyList<IPropertyMetadata> ReturningColumns => _returningColumns;
 
-    internal (InsertCommand Shape, Func<DataContext, object?, InsertCommand> Materialize, Func<object> CaptureSnapshot) BuildCteCommandShape(DataContext context)
+    internal (InsertCommand Shape, Func<DataSession, object?, InsertCommand> Materialize, Func<object> CaptureSnapshot) BuildCteCommandShape(DataSession context)
     {
         var command = ValidateCteCommand(context);
         RejectOversizedCteSource(command, context);
@@ -58,7 +58,7 @@ public sealed class BulkInsertReturningBuilder<TEntity, TResult>
 
     private object CaptureCteSourceSnapshot() => _bulk.CaptureSyncSnapshot();
 
-    private void RejectOversizedCteSource(BulkInsertCommand command, DataContext context)
+    private void RejectOversizedCteSource(BulkInsertCommand command, DataSession context)
     {
         if (command.Batch?.MaxBatchSize is not int maxBatchSize || maxBatchSize <= 0)
             return;
@@ -75,7 +75,7 @@ public sealed class BulkInsertReturningBuilder<TEntity, TResult>
             throw new InvalidOperationException("The bulk insert source does not fit in a single CTE statement.");
     }
 
-    internal InsertCommand MaterializeCteCommand(DataContext context, object? capturedSnapshot = null)
+    internal InsertCommand MaterializeCteCommand(DataSession context, object? capturedSnapshot = null)
     {
         var command = ValidateCteCommand(context);
         var maxRows = CteMaxRows(command);
@@ -102,13 +102,13 @@ public sealed class BulkInsertReturningBuilder<TEntity, TResult>
         return insert;
     }
 
-    private BulkInsertCommand ValidateCteCommand(DataContext context)
+    private BulkInsertCommand ValidateCteCommand(DataSession context)
     {
         // The bulk builder may be composed on one context and executed on another context of the same
         // provider (for example a prepared handle reused on the executing context). The source and the
         // row filters must be materialized against the executing context; a different provider would
         // make the rendered SQL and metadata incompatible.
-        if (_bulk.DataContext is not DataContext compositionContext || compositionContext.GetType() != context.GetType())
+        if (_bulk.DataSession is not DataSession compositionContext || compositionContext.GetType() != context.GetType())
             throw new ArgumentException("The bulk insert and its CTE must use the same provider context type.");
 
         _bulk.ValidateSyncSource();
@@ -229,7 +229,7 @@ public sealed class BulkInsertReturningBuilder<TEntity, TResult>
 
     private EntityAccessRequirements.Grant? DemandAccessBeforeSource()
     {
-        if (_bulk.DataContext is not DataContext context)
+        if (_bulk.DataSession is not DataSession context)
             return null;
 
         var command = _bulk.BuildCommand(null, null);

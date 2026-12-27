@@ -36,7 +36,7 @@ public interface IBook
 /// <summary>
 /// The user-shaped static context the LINQPad static driver expects: one public
 /// <c>string</c> constructor (the normalized SQLite connection string supplied by the
-/// driver), an <see cref="IDataContext"/> property, one table property per entity, and
+/// driver), an <see cref="IDataSession"/> property, one table property per entity, and
 /// disposal of the owned context. The class must not be sealed: LINQPad derives its
 /// generated query type from the context type. Build this project and point the static
 /// connection at the emitted assembly and the type
@@ -44,7 +44,7 @@ public interface IBook
 /// </summary>
 public class StaticDemoContext(string connectionString) : IDisposable
 {
-    public IDataContext Db { get; } = NextormSqliteContextFactory.Create(connectionString);
+    public IDataSession Db { get; } = NextormSqliteContextFactory.Create(connectionString);
 
     public EntityBuilder<IAuthor> Authors => Db.From<IAuthor>();
 

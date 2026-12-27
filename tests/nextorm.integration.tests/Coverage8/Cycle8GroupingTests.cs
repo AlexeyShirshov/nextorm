@@ -90,10 +90,10 @@ public sealed class Cycle8GroupingTests
     {
         protected override ITestProvider Provider => PostgresTestProvider.Instance;
 
-        internal IDataContext Context => _sut.DataProvider;
+        internal IDataSession Context => _sut.DataSession;
     }
 
-    private static IDataContext CreateSqlServerContext()
+    private static IDataSession CreateSqlServerContext()
     {
         var provider = SqlServerTestProvider.Instance;
         provider.IsAvailable.Should().BeTrue(
@@ -103,7 +103,7 @@ public sealed class Cycle8GroupingTests
     }
 
     // xUnit constructs the test before it supplies the row; defer all database work until here.
-    private static void OnEngine(string engine, Action<IDataContext> body)
+    private static void OnEngine(string engine, Action<IDataSession> body)
     {
         if (string.Equals(engine, PostgresEngine, StringComparison.Ordinal))
         {
@@ -119,11 +119,11 @@ public sealed class Cycle8GroupingTests
         body(sqlServer);
     }
 
-    private static void Execute(IDataContext context, string sql)
+    private static void Execute(IDataSession context, string sql)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 

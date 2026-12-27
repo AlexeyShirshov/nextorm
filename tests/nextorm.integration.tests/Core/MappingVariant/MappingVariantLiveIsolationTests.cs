@@ -17,7 +17,7 @@ public sealed class SqliteMappingVariantLiveTests : ProviderTestSuite
     [Fact]
     public void ScopedQuery_ReadsAlternateAttachedSchemaAndTable()
     {
-        using var context = (DataContext)SqliteTestProvider.Instance.CreateContext(Builder());
+        using var context = (DataSession)SqliteTestProvider.Instance.CreateContext(Builder());
         context.EnsureConnectionOpen();
         using (var setup = context.CreateCommand("ATTACH DATABASE ':memory:' AS scope_live; CREATE TABLE scope_live.scope_rows (live_id INTEGER PRIMARY KEY, live_name TEXT NOT NULL); INSERT INTO scope_live.scope_rows VALUES (41, 'scoped'); CREATE TABLE ScopedRow (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL); INSERT INTO ScopedRow VALUES (99, 'default');"))
             setup.ExecuteNonQuery();
@@ -38,7 +38,7 @@ public sealed class SqliteMappingVariantLiveTests : ProviderTestSuite
     [Fact]
     public void ExplicitVariantDml_OnlyMutatesAlternateAttachedTarget()
     {
-        using var context = new SqliteDataContext("Data Source=:memory:;Pooling=False", Builder());
+        using var context = new SqliteDataSession("Data Source=:memory:;Pooling=False", Builder());
         context.EnsureConnectionOpen();
         using (var setup = context.CreateCommand("ATTACH DATABASE ':memory:' AS scope_live; CREATE TABLE scope_live.scope_rows (live_id INTEGER PRIMARY KEY, live_name TEXT NOT NULL); INSERT INTO scope_live.scope_rows VALUES (1, 'scoped'); CREATE TABLE ScopedRow (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL); INSERT INTO ScopedRow VALUES (1, 'default');"))
             setup.ExecuteNonQuery();
@@ -72,14 +72,14 @@ public sealed class SqliteMappingVariantLiveTests : ProviderTestSuite
         var firstProvider = new EqualColumnMetadataProvider("first_id");
         var secondProvider = new EqualColumnMetadataProvider("second_id");
         firstProvider.Equals(secondProvider).Should().BeTrue();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().UseEntityMetadataProvider(firstProvider));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().UseEntityMetadataProvider(secondProvider));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().UseEntityMetadataProvider(firstProvider));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().UseEntityMetadataProvider(secondProvider));
 
         Read(first).Should().Equal(41);
         Read(second).Should().Equal(99);
         Read(first).Should().Equal(41);
 
-        static List<int> Read(DataContext context)
+        static List<int> Read(DataSession context)
             => context.From<DefaultProviderRow>(Scope).OrderBy(row => row.Id).Select(row => row.Id).ToList();
     }
 
@@ -102,7 +102,7 @@ public sealed class SqliteMappingVariantLiveTests : ProviderTestSuite
     private static WeakReference ExecuteAndGetProviderReference(SqliteConnection connection)
     {
         var provider = new EqualColumnMetadataProvider("first_id");
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().UseEntityMetadataProvider(provider));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().UseEntityMetadataProvider(provider));
         context.From<DefaultProviderRow>(Scope).OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(41);
         return new WeakReference(provider);
     }
@@ -118,9 +118,9 @@ public sealed class SqliteMappingVariantLiveTests : ProviderTestSuite
             """;
         using var firstConnection = Seed(sql);
         using var secondConnection = Seed(sql);
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder()
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder()
             .UseEntityMetadataProvider(new LiveMetadataProvider("first_rows", "main")));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder()
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder()
             .UseEntityMetadataProvider(new LiveMetadataProvider("second_rows", "main")));
         first.From<DefaultProviderRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(41);
         second.From<DefaultProviderRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(99);
@@ -142,15 +142,15 @@ public sealed class SqliteMappingVariantLiveTests : ProviderTestSuite
             """;
         using var firstConnection = Seed(sql);
         using var secondConnection = Seed(sql);
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder()
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder()
             .UseEntityMetadataProvider(new LiveMetadataProvider("shared_rows", "first_schema")));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder()
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder()
             .UseEntityMetadataProvider(new LiveMetadataProvider("shared_rows", "second_schema")));
         Read(first).Should().Equal(41);
         Read(second).Should().Equal(99);
         Read(first).Should().Equal(41);
 
-        List<int> Read(DataContext context)
+        List<int> Read(DataSession context)
         {
             var query = context.From<DefaultProviderRow>();
             return ordered
@@ -172,7 +172,7 @@ public sealed class SqliteMappingVariantLiveTests : ProviderTestSuite
     [Fact]
     public void ScopedInsertUpdateDelete_OnlyMutateAttachedTarget()
     {
-        using var context = (DataContext)SqliteTestProvider.Instance.CreateContext(DmlBuilder());
+        using var context = (DataSession)SqliteTestProvider.Instance.CreateContext(DmlBuilder());
         context.EnsureConnectionOpen();
         using (var setup = context.CreateCommand("ATTACH DATABASE ':memory:' AS scope_live_dml; CREATE TABLE scope_live_dml.scope_dml_rows (live_id INTEGER PRIMARY KEY, live_name TEXT NOT NULL); INSERT INTO scope_live_dml.scope_dml_rows VALUES (1, 'scoped-keep'), (2, 'scoped-delete'); CREATE TABLE scope_dml_rows (id INTEGER PRIMARY KEY, name TEXT NOT NULL); INSERT INTO scope_dml_rows VALUES (1, 'default-sentinel');"))
             setup.ExecuteNonQuery();
@@ -198,18 +198,18 @@ public sealed class SqliteMappingVariantLiveTests : ProviderTestSuite
     [Fact]
     public void ScopedTruncate_IsRejectedBySqlite()
     {
-        using var context = (DataContext)SqliteTestProvider.Instance.CreateContext(DmlBuilder());
+        using var context = (DataSession)SqliteTestProvider.Instance.CreateContext(DmlBuilder());
 
         var act = () => context.CreateTruncateBuilder<ScopedDmlRow>().Execute();
 
         act.Should().Throw<NotSupportedException>().WithMessage("*does not support TRUNCATE*");
     }
 
-    private static DataContextBuilder DmlBuilder() => new DataContextBuilder()
+    private static DataSessionBuilder DmlBuilder() => new DataSessionBuilder()
         .UseEntityMetadataProvider(new LiveDmlMetadataProvider())
         .UseVariantResolver(new LiveDmlVariantResolver());
 
-    private static DataContextBuilder Builder() => new DataContextBuilder()
+    private static DataSessionBuilder Builder() => new DataSessionBuilder()
         .UseEntityMetadataProvider(new LiveMetadataProvider());
 
     private static readonly MappingVariant Scope = new("live");
@@ -271,7 +271,7 @@ public sealed class PostgresMappingVariantLiveTests : ProviderTestSuite
     [Fact]
     public void ScopedQuery_ReadsAlternateSchemaAndTable()
     {
-        using var context = (DataContext)PostgresTestProvider.Instance.CreateContext(Builder());
+        using var context = (DataSession)PostgresTestProvider.Instance.CreateContext(Builder());
         context.EnsureConnectionOpen();
         using (var setup = context.CreateCommand("CREATE SCHEMA IF NOT EXISTS scope_live; CREATE TABLE IF NOT EXISTS scope_live.scope_rows (live_id INTEGER PRIMARY KEY, live_name TEXT NOT NULL); TRUNCATE TABLE scope_live.scope_rows; INSERT INTO scope_live.scope_rows VALUES (41, 'scoped'); CREATE TABLE IF NOT EXISTS public.scope_rows (id INTEGER PRIMARY KEY, name TEXT NOT NULL); TRUNCATE TABLE public.scope_rows; INSERT INTO public.scope_rows VALUES (99, 'default');"))
             setup.ExecuteNonQuery();
@@ -284,7 +284,7 @@ public sealed class PostgresMappingVariantLiveTests : ProviderTestSuite
     [Fact]
     public void ScopedInsertUpdateDelete_OnlyMutateAlternateSchemaTarget()
     {
-        using var context = (DataContext)PostgresTestProvider.Instance.CreateContext(DmlBuilder());
+        using var context = (DataSession)PostgresTestProvider.Instance.CreateContext(DmlBuilder());
         context.EnsureConnectionOpen();
         using (var setup = context.CreateCommand("CREATE SCHEMA IF NOT EXISTS scope_live_dml; CREATE TABLE IF NOT EXISTS scope_live_dml.scope_dml_rows (live_id INTEGER PRIMARY KEY, live_name TEXT NOT NULL); TRUNCATE TABLE scope_live_dml.scope_dml_rows; INSERT INTO scope_live_dml.scope_dml_rows VALUES (1, 'scoped-keep'), (2, 'scoped-delete'); CREATE TABLE IF NOT EXISTS public.scope_dml_rows (id INTEGER PRIMARY KEY, name TEXT NOT NULL); TRUNCATE TABLE public.scope_dml_rows; INSERT INTO public.scope_dml_rows VALUES (1, 'default-sentinel');"))
             setup.ExecuteNonQuery();
@@ -323,7 +323,7 @@ public sealed class PostgresMappingVariantLiveTests : ProviderTestSuite
     [Fact]
     public void ScopedMergeBatch_OnlyMutatesAlternateSchemaTarget()
     {
-        using var context = (DataContext)PostgresTestProvider.Instance.CreateContext(DmlBuilder());
+        using var context = (DataSession)PostgresTestProvider.Instance.CreateContext(DmlBuilder());
         context.EnsureConnectionOpen();
         using (var setup = context.CreateCommand("CREATE SCHEMA IF NOT EXISTS scope_live_dml; CREATE TABLE IF NOT EXISTS scope_live_dml.scope_dml_rows (live_id INTEGER PRIMARY KEY, live_name TEXT NOT NULL); TRUNCATE TABLE scope_live_dml.scope_dml_rows; INSERT INTO scope_live_dml.scope_dml_rows VALUES (1, 'scoped-keep'); CREATE TABLE IF NOT EXISTS public.scope_dml_rows (id INTEGER PRIMARY KEY, name TEXT NOT NULL); TRUNCATE TABLE public.scope_dml_rows; INSERT INTO public.scope_dml_rows VALUES (1, 'default-sentinel');"))
             setup.ExecuteNonQuery();
@@ -345,7 +345,7 @@ public sealed class PostgresMappingVariantLiveTests : ProviderTestSuite
     [Fact]
     public void ScopedTruncate_OnlyTruncatesAlternateSchemaTarget()
     {
-        using var context = (DataContext)PostgresTestProvider.Instance.CreateContext(DmlBuilder());
+        using var context = (DataSession)PostgresTestProvider.Instance.CreateContext(DmlBuilder());
         context.EnsureConnectionOpen();
         using (var setup = context.CreateCommand("CREATE SCHEMA IF NOT EXISTS scope_live_dml; CREATE TABLE IF NOT EXISTS scope_live_dml.scope_dml_rows (live_id INTEGER PRIMARY KEY, live_name TEXT NOT NULL); TRUNCATE TABLE scope_live_dml.scope_dml_rows; INSERT INTO scope_live_dml.scope_dml_rows VALUES (1, 'scoped'); CREATE TABLE IF NOT EXISTS public.scope_dml_rows (id INTEGER PRIMARY KEY, name TEXT NOT NULL); TRUNCATE TABLE public.scope_dml_rows; INSERT INTO public.scope_dml_rows VALUES (1, 'default-sentinel');"))
             setup.ExecuteNonQuery();
@@ -357,11 +357,11 @@ public sealed class PostgresMappingVariantLiveTests : ProviderTestSuite
         defaultRead.ExecuteScalar().Should().Be("default-sentinel");
     }
 
-    private static DataContextBuilder DmlBuilder() => new DataContextBuilder()
+    private static DataSessionBuilder DmlBuilder() => new DataSessionBuilder()
         .UseEntityMetadataProvider(new LiveDmlMetadataProvider())
         .UseVariantResolver(new LiveDmlVariantResolver());
 
-    private static DataContextBuilder Builder() => new DataContextBuilder()
+    private static DataSessionBuilder Builder() => new DataSessionBuilder()
         .UseEntityMetadataProvider(new LiveMetadataProvider())
         .UseVariantResolver(new LiveVariantResolver());
 

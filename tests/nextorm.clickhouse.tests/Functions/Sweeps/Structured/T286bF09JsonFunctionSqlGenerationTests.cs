@@ -22,10 +22,10 @@ public class T286bF09JsonFunctionSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
 
     [SqlTable("t286b_f09_entity")]
@@ -328,14 +328,14 @@ public class T286bF09JsonFunctionSqlGenerationTests
     public void RefusedMembers_ShouldFailClosedWithThePreciseReasonOnEveryProvider()
     {
         using var clickhouse = ClickHouseTestContext.Create();
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         using (new AssertionScope())
         {
-            foreach (var ctx in new IDataContext[] { clickhouse, postgres, sqlServer })
+            foreach (var ctx in new IDataSession[] { clickhouse, postgres, sqlServer })
             {
                 FluentActions.Invoking(() => SqlOf(ctx, ctx.From<IT286bJsonEntity>()
                         .Select(x => new { V = SqlFunctions.ClickHouse.pretty_print_json(x.Doc) })))
@@ -353,10 +353,10 @@ public class T286bF09JsonFunctionSqlGenerationTests
     [Fact]
     public void PostgresAndSqlServer_ShouldRejectEveryDeliveredMember()
     {
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         using (new AssertionScope())
         {
@@ -371,7 +371,7 @@ public class T286bF09JsonFunctionSqlGenerationTests
             AssertRejected(postgres, "json_shared_data_paths", "*native-JSON*not supported*");
         }
 
-        static void AssertRejected(IDataContext ctx, string name, string message)
+        static void AssertRejected(IDataSession ctx, string name, string message)
         {
             Func<string> query = name switch
             {

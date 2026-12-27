@@ -13,7 +13,7 @@ namespace NextORM.Sqlite.Tests;
 [Collection("Query plan cache")]
 public class PlanCacheTests
 {
-    private static (IDataContext Ctx, string Path) CreateDb()
+    private static (IDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-plancache-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -27,7 +27,7 @@ public class PlanCacheTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
@@ -44,7 +44,7 @@ public class PlanCacheTests
     /// Regression test: the cache-hit branch of GetPreparedQueryCommand used to ignore
     /// <c>createEnumerator</c>, so a shape first executed with a buffered terminal (createEnumerator: false)
     /// was cached without a ResultSetEnumerator and a later streaming call on the same shape threw
-    /// NullReferenceException (DataContext.CreateAsyncEnumerator dereferences <c>compiledQuery.Enumerator!</c>).
+    /// NullReferenceException (DataSession.CreateAsyncEnumerator dereferences <c>compiledQuery.Enumerator!</c>).
     /// </summary>
     [Fact]
     public async Task BufferedThenAsyncStreaming_OnTheSameShape_ShouldNotThrow()
@@ -74,7 +74,7 @@ public class PlanCacheTests
 
     /// <summary>
     /// Same root cause as <see cref="BufferedThenAsyncStreaming_OnTheSameShape_ShouldNotThrow"/> on the
-    /// synchronous path: DataContext.CreateEnumerator also dereferences <c>compiledQuery.Enumerator!</c>.
+    /// synchronous path: DataSession.CreateEnumerator also dereferences <c>compiledQuery.Enumerator!</c>.
     /// </summary>
     [Fact]
     public void BufferedThenSyncStreaming_OnTheSameShape_ShouldNotThrow()
@@ -280,7 +280,7 @@ public class PlanCacheTests
                     rows.Should().BeEmpty();
             }
 
-            static IPreparedQueryCommand<int> PrepareMatching(IDataContext ctx)
+            static IPreparedQueryCommand<int> PrepareMatching(IDataSession ctx)
             {
                 var inner = ctx
                     .With("i", ctx.From<ISimpleEntity>().Where(x => x.Id > 0).Select(x => new { x.Id }))
@@ -290,7 +290,7 @@ public class PlanCacheTests
                 return ctx.GetPreparedQueryCommand(cmd, false, true, TestContext.Current.CancellationToken);
             }
 
-            static IPreparedQueryCommand<int> PrepareDifferent(IDataContext ctx)
+            static IPreparedQueryCommand<int> PrepareDifferent(IDataSession ctx)
             {
                 var inner = ctx
                     .With("i", ctx.From<ISimpleEntity>().Where(x => x.Id > 1000).Select(x => new { x.Id }))
@@ -429,14 +429,14 @@ public class PlanCacheTests
         {
             ctx.PurgeQueryCache();
 
-            static IPreparedQueryCommand<int> PrepareIntersect(IDataContext ctx, long threshold)
+            static IPreparedQueryCommand<int> PrepareIntersect(IDataSession ctx, long threshold)
             {
                 var cmd = ctx.From<ISimpleEntity>().Select(s => s.Id)
                     .Intersect(ctx.From<IComplexEntity>().Where(c => c.Id > threshold).Select(c => (int)c.Id));
                 return ctx.GetPreparedQueryCommand(cmd, false, true, TestContext.Current.CancellationToken);
             }
 
-            static IPreparedQueryCommand<int> PrepareExcept(IDataContext ctx, long threshold)
+            static IPreparedQueryCommand<int> PrepareExcept(IDataSession ctx, long threshold)
             {
                 var cmd = ctx.From<ISimpleEntity>().Select(s => s.Id)
                     .Except(ctx.From<IComplexEntity>().Where(c => c.Id > threshold).Select(c => (int)c.Id));
@@ -480,7 +480,7 @@ public class PlanCacheTests
         {
             ctx.PurgeQueryCache();
 
-            static IPreparedQueryCommand<int> Prepare(IDataContext ctx, int max)
+            static IPreparedQueryCommand<int> Prepare(IDataSession ctx, int max)
             {
                 var anchor = ctx.From<ISimpleEntity>().Where(s => s.Id == 42).Select(s => new CteNumberRow { n = s.Id });
                 var step = ctx.From("nums").Where(t => t["n"].AsInt < max).Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });

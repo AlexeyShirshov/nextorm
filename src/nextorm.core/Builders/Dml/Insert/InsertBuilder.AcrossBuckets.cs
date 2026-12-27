@@ -36,7 +36,7 @@ public sealed partial class InsertBuilder<TEntity>
         if (list.Count == 0)
             throw new ArgumentException("At least one entity is required.", nameof(entities));
 
-        _acrossBucketGroups = _dataContext.GroupByBucket(list);
+        _acrossBucketGroups = _dataSession.GroupByBucket(list);
         return this;
     }
 
@@ -153,7 +153,7 @@ public sealed partial class InsertBuilder<TEntity>
             throw new InvalidOperationException(
                 "InsertAcrossBuckets requires ValuesAcrossBuckets(rows) first: the rows determine their own buckets.");
 
-        var router = _dataContext.GetShardRouter();
+        var router = _dataSession.GetShardRouter();
         var shardIndex = new Dictionary<string, int>(StringComparer.Ordinal);
         var shardGroups = new List<List<InsertBuilder<TEntity>>>();
         foreach (var group in _acrossBucketGroups)
@@ -174,7 +174,7 @@ public sealed partial class InsertBuilder<TEntity>
 
     private InsertBuilder<TEntity> CreateBucketBuilder(BucketGroup<TEntity> group)
     {
-        var builder = new InsertBuilder<TEntity>(_dataContext, _metadata, group.Variant)
+        var builder = new InsertBuilder<TEntity>(_dataSession, _metadata, group.Variant)
         {
             _onConflictDoNothing = _onConflictDoNothing,
             _filterScope = _filterScope

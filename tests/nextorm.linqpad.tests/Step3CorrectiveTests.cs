@@ -1,5 +1,5 @@
 using FluentAssertions;
-using LINQPad.Extensibility.DataContext;
+using LINQPad.Extensibility.DataSession;
 using Microsoft.Data.Sqlite;
 using NextORM.LINQPad;
 using Xunit;

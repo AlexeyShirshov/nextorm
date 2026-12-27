@@ -79,7 +79,7 @@ internal sealed class MappedShardKeyProvider : IShardKeyProvider
 
     // Do not auto-build metadata here: a lookup before From<T>(cfg) must not block that registration.
     private static IReadOnlyList<PropertyInfo>? GetMappedKey(Type entityType)
-        => DataContextCache.Metadata.TryGetValue(entityType, out var metadata) && metadata is EntityMetadata mapped
+        => DataSessionCache.Metadata.TryGetValue(entityType, out var metadata) && metadata is EntityMetadata mapped
             ? mapped.ShardKey
             : null;
 }

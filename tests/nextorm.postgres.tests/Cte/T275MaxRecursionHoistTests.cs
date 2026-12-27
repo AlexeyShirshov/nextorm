@@ -13,7 +13,7 @@ public class T275MaxRecursionHoistTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static Cte<int> Recursive(IDataContext ctx)
+    private static Cte<int> Recursive(IDataSession ctx)
         => ctx.From<ISimpleEntity>().Where(s => s.Id == 1).Select(s => s.Id)
             .AsRecursiveCte("nums", self => ctx.From(self).Where(n => n < 5).Select(n => n + 1), 7);
 

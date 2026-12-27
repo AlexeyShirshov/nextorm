@@ -394,18 +394,18 @@ public sealed class MultiProviderTests
         var trusted = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty;
         foreach (var path in trusted.Split(Path.PathSeparator))
             references.Add(Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(path));
-        references.Add(Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(IDataContext).Assembly.Location));
+        references.Add(Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(IDataSession).Assembly.Location));
         var (contextAssembly, factoryAssembly, adoAssembly) = provider switch
         {
-            "postgres" => (typeof(NextORM.Postgres.PostgresDataContext).Assembly.Location,
+            "postgres" => (typeof(NextORM.Postgres.PostgresDataSession).Assembly.Location,
                 typeof(NextormPostgresContextFactory).Assembly.Location, typeof(Npgsql.NpgsqlConnection).Assembly.Location),
-            "sqlserver" => (typeof(NextORM.SqlServer.SqlServerDataContext).Assembly.Location,
+            "sqlserver" => (typeof(NextORM.SqlServer.SqlServerDataSession).Assembly.Location,
                 typeof(NextormSqlServerContextFactory).Assembly.Location, typeof(SqlConnection).Assembly.Location),
-            "mysql" => (typeof(NextORM.MySql.MySqlDataContext).Assembly.Location,
+            "mysql" => (typeof(NextORM.MySql.MySqlDataSession).Assembly.Location,
                 typeof(NextormMySqlContextFactory).Assembly.Location, typeof(MySqlConnection).Assembly.Location),
-            "mariadb" => (typeof(NextORM.MariaDb.MariaDbDataContext).Assembly.Location,
+            "mariadb" => (typeof(NextORM.MariaDb.MariaDbDataSession).Assembly.Location,
                 typeof(NextormMariaDbContextFactory).Assembly.Location, typeof(MySqlConnection).Assembly.Location),
-            "clickhouse" => (typeof(NextORM.ClickHouse.ClickHouseDataContext).Assembly.Location,
+            "clickhouse" => (typeof(NextORM.ClickHouse.ClickHouseDataSession).Assembly.Location,
                 typeof(NextormClickHouseContextFactory).Assembly.Location, typeof(ClickHouseConnection).Assembly.Location),
             _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, null),
         };
@@ -520,7 +520,7 @@ public sealed class MultiProviderTests
 
     /// <summary>The static path: a user context built on the provider factory runs the typed
     /// filter/projection/join against the live database.</summary>
-    private static async Task LiveStaticQueryAsync(IDataContext db)
+    private static async Task LiveStaticQueryAsync(IDataSession db)
     {
         using var owned = db;
         var filtered = await db.From<IAuthorRow>()
@@ -543,7 +543,7 @@ public sealed class MultiProviderTests
     /// <summary>The ClickHouse static path: UInt64 columns materialize into ulong-typed
     /// properties (a long property fails the driver's UInt64 cast), so the ClickHouse
     /// static context uses its own unsigned interfaces.</summary>
-    private static async Task LiveClickHouseStaticQueryAsync(IDataContext db)
+    private static async Task LiveClickHouseStaticQueryAsync(IDataSession db)
     {
         using var owned = db;
         var filtered = await db.From<IAuthorRowClickHouse>()

@@ -3,27 +3,27 @@ using FluentAssertions;
 namespace NextORM.Core.Tests;
 
 /// <summary>
-/// T243/D243 safeguard: the SQL scalar fast path is a <see cref="DataContext"/>-owned artifact store,
+/// T243/D243 safeguard: the SQL scalar fast path is a <see cref="DataSession"/>-owned artifact store,
 /// so the in-memory provider must stay on its own executor and keep returning the same values. These
-/// tests pin that premise (<see cref="InMemoryDataContext"/> is not a <see cref="DataContext"/>) and
+/// tests pin that premise (<see cref="InMemoryDataSession"/> is not a <see cref="DataSession"/>) and
 /// the aggregate results themselves, including a nullable column and an empty source.
 /// </summary>
 public class T243WarmScalarArtifactInMemoryTests
 {
     [Fact]
-    public void Context_ShouldNotBeASqlDataContext()
+    public void Context_ShouldNotBeASqlDataSession()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
-        // The fast path is gated on `builder.DataProvider is DataContext`; the in-memory provider is a
+        // The fast path is gated on `builder.DataSession is DataSession`; the in-memory provider is a
         // separate implementation and therefore always keeps its ordinary executor.
-        ctx.Should().NotBeAssignableTo<DataContext>();
+        ctx.Should().NotBeAssignableTo<DataSession>();
     }
 
     [Fact]
     public void Count_And_LongCount_ShouldStayCorrectOnRepeatedCalls()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Data[typeof(SimpleEntity)] = new[] { new SimpleEntity { Id = 1 }, new SimpleEntity { Id = 2 } };
 
         ctx.From<SimpleEntity>().Count().Should().Be(2);
@@ -35,7 +35,7 @@ public class T243WarmScalarArtifactInMemoryTests
     [Fact]
     public void Sum_ShouldStayCorrect_IncludingANullableColumn()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Data[typeof(NullableRow)] = new[]
         {
             new NullableRow { Id = 1, Amount = 10 },
@@ -51,7 +51,7 @@ public class T243WarmScalarArtifactInMemoryTests
     [Fact]
     public void Sum_OnAnEmptySource_ShouldKeepTheInMemoryContract()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Data[typeof(NullableRow)] = Array.Empty<NullableRow>();
 
         ctx.From<NullableRow>().Count().Should().Be(0);

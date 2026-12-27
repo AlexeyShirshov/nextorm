@@ -20,10 +20,10 @@ public class T286bF07MapFunctionSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
 
     [SqlTable("t286b_f07_entity")]
@@ -330,10 +330,10 @@ public class T286bF07MapFunctionSqlGenerationTests
     [Fact]
     public void PostgresAndSqlServer_ShouldRejectEveryMember()
     {
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         using (new AssertionScope())
         {
@@ -344,7 +344,7 @@ public class T286bF07MapFunctionSqlGenerationTests
             }
         }
 
-        static void AssertRejected(IDataContext ctx, string name)
+        static void AssertRejected(IDataSession ctx, string name)
         {
             Func<string> query = name switch
             {

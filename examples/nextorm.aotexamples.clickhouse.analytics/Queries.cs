@@ -20,7 +20,7 @@ public static class ClickHouseQueries
     // length() of a higher-order lambda parameter cannot be written as x.Length (member access on the
     // parameter is rejected by the translator), so it is reached through the lower() call — a no-op on
     // the already-lowercased element. Grouping by the resulting array is supported by ClickHouse.
-    public static async Task<object> ArrayAnalytics(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> ArrayAnalytics(IDataSession ctx, CancellationToken ct)
     {
         var rows = await ctx.From<IHit>()
             .Where(h => h.SearchPhrase != "" && h.EventDate == new DateTime(2014, 3, 20))
@@ -43,7 +43,7 @@ public static class ClickHouseQueries
     // 2. Sql/clickhouse_funnel.sql
     // WORKING: windowFunnel(1800)(...) → SqlFunctions.ClickHouse.window_funnel(...); the inner
     // GROUP BY UserID and the outer GROUP BY level map to two derived queries.
-    public static async Task<object> Funnel(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> Funnel(IDataSession ctx, CancellationToken ct)
     {
         var perUser = ctx.From<IHit>()
             .Where(h => h.EventDate == new DateTime(2014, 3, 20))
@@ -69,7 +69,7 @@ public static class ClickHouseQueries
     // (`WithAlias(Alias.Week)` + `Alias.Cohort`) — the alias surface refuses an anonymous chain type
     // (#229). groupArray((week_number, pct)) → group_array(Tuple.Create(...)), which materialises as a CLR
     // Tuple<...>[]. The matrix is formatted for display in C# (there is no portable toString()).
-    public static async Task<object> Retention(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> Retention(IDataSession ctx, CancellationToken ct)
     {
         // CTE first_visits: each user's first (Monday-aligned) visit. UserID is projected as Int64 so the
         // later join with hits_v1.UserID (UInt64) has a common key type on both sides.
@@ -144,7 +144,7 @@ public static class ClickHouseQueries
     // lagInFrame → lag_in_frame(...).Over(...); runningAccumulate(if(…)) → framed sum_over(c ? 1 : 0)
     // (runningAccumulate still has no LINQ surface); the quantile threshold is computed once and
     // passed as a parameter.
-    public static async Task<object> Sessions(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> Sessions(IDataSession ctx, CancellationToken ct)
     {
         // CTE sessions.
         var sessions = ctx.From<IHit>()
@@ -208,7 +208,7 @@ public static class ClickHouseQueries
 
     // 6. daily_traffic
     // WORKING: GROUP BY EventDate with count() + uniqExact.
-    public static async Task<object> DailyTraffic(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> DailyTraffic(IDataSession ctx, CancellationToken ct)
     {
         var rows = await ctx.From<IHit>()
             .Where(h => h.EventDate >= new DateTime(2014, 3, 17) && h.EventDate <= new DateTime(2014, 3, 23))
@@ -226,7 +226,7 @@ public static class ClickHouseQueries
 
     // 7. top_landing_pages
     // WORKING: URL grouping with count() + uniq, top-N by hits.
-    public static async Task<object> TopLandingPages(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> TopLandingPages(IDataSession ctx, CancellationToken ct)
     {
         var rows = await ctx.From<IHit>()
             .Where(h => h.EventDate == new DateTime(2014, 3, 20) && h.Url != "")
@@ -245,7 +245,7 @@ public static class ClickHouseQueries
 
     // 8. device_split
     // WORKING: if(IsMobile = 1, …) → ternary; countIf → Sql.count(() => c); uniq → uniq; ROUND → Math.Round.
-    public static async Task<object> DeviceSplit(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> DeviceSplit(IDataSession ctx, CancellationToken ct)
     {
         var rows = await ctx.From<IHit>()
             .Where(h => h.EventDate >= new DateTime(2014, 3, 17) && h.EventDate <= new DateTime(2014, 3, 23))
@@ -267,7 +267,7 @@ public static class ClickHouseQueries
 
     // 9. top_referrers
     // WORKING: RefererDomain grouping with count() + uniq, top-N by hits.
-    public static async Task<object> TopReferrers(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> TopReferrers(IDataSession ctx, CancellationToken ct)
     {
         var rows = await ctx.From<IHit>()
             .Where(h => h.EventDate == new DateTime(2014, 3, 20) && h.RefererDomain != "")
@@ -286,7 +286,7 @@ public static class ClickHouseQueries
 
     // 10. session_depth
     // WORKING: lagInFrame → lag_in_frame; running sum → framed sum_over; multiIf → multi_if.
-    public static async Task<object> SessionDepth(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> SessionDepth(IDataSession ctx, CancellationToken ct)
     {
         var hits = ctx.From<IHit>()
             .Where(h => h.EventDate == new DateTime(2014, 3, 20))
@@ -335,7 +335,7 @@ public static class ClickHouseQueries
 
     // 11. rolling_activity
     // WORKING: window over an aggregate with 7-day and cumulative frames.
-    public static async Task<object> RollingActivity(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> RollingActivity(IDataSession ctx, CancellationToken ct)
     {
         var daily = ctx.From<IHit>()
             .Where(h => h.EventDate >= new DateTime(2014, 3, 17) && h.EventDate <= new DateTime(2014, 3, 23))

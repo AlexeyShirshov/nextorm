@@ -23,7 +23,7 @@ public sealed class T296bSqlServerParameterMetadataTests : ProviderTestSuite
     [Fact]
     public void NullToValueToNull_ShouldKeepParameterMetadataAndRefreshTheValue()
     {
-        var ctx = (DataContext)_sut.DataProvider;
+        var ctx = (DataSession)_sut.DataSession;
         Execute(ctx, "drop table if exists t296b_meta_rows");
         Execute(ctx, "create table t296b_meta_rows (id bigint not null primary key, n int null)");
         Execute(ctx, "insert into t296b_meta_rows (id, n) values (1, null), (2, 42), (3, 7)");
@@ -97,10 +97,10 @@ public sealed class T296bSqlServerParameterMetadataTests : ProviderTestSuite
         }
     }
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var command = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var command = ((DataSession)ctx).CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 

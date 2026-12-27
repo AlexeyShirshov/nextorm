@@ -19,7 +19,7 @@ public sealed class PostgresUpdateRowImagesLiveTests
         using var command = connection.CreateCommand();
         command.CommandText = "CREATE TEMP TABLE pg18_update_images (id integer primary key, amount integer NOT NULL); INSERT INTO pg18_update_images VALUES (1, 10), (2, 99);";
         command.ExecuteNonQuery();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
 
         using (var result = context.ExecuteRaw(
             "UPDATE pg_temp.pg18_update_images SET amount = @amount WHERE id = @id RETURNING old.amount AS before_amount, new.amount AS after_amount",

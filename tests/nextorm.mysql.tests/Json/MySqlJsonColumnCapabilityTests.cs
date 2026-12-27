@@ -47,7 +47,7 @@ public class MySqlJsonColumnCapabilityTests
     {
         var converter = JsonColumnConverterFactory.Create(typeof(MySqlJsonCapabilityPoco), JsonColumnStorage.Native);
 
-        // The refusal happens in converter resolution — no DataContext, connection or command is involved,
+        // The refusal happens in converter resolution — no DataSession, connection or command is involved,
         // so no statement can have been executed when this throws.
         var act = () => ((IJsonColumnConverter)converter).Resolve(Dialect);
 

@@ -28,12 +28,12 @@ public sealed class ClickHouseVectorSearchSqlGenerationTests
         Vector Embedding { get; set; }
     }
 
-    private static DbPreparedQueryCommand<T> Prepared<T>(IDataContext context, QueryCommand<T> command)
+    private static DbPreparedQueryCommand<T> Prepared<T>(IDataSession context, QueryCommand<T> command)
         => (DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(command, false, false, CancellationToken.None);
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
 
-    private static string SqlOf<T>(IDataContext context, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession context, QueryCommand<T> command)
         => Normalize(Prepared(context, command).DbCommand.CommandText);
 
     [Theory]
@@ -182,10 +182,10 @@ public sealed class ClickHouseVectorSearchSqlGenerationTests
             .WithMessage("Vector distance and nearest-neighbor search are not supported by the ClickHouseDialect provider.");
     }
 
-    private sealed class Declared257Context : ClickHouseDataContext
+    private sealed class Declared257Context : ClickHouseDataSession
     {
         public Declared257Context()
-            : base(new Version(25, 7), PlaceholderConnectionString, new DataContextBuilder())
+            : base(new Version(25, 7), PlaceholderConnectionString, new DataSessionBuilder())
         {
         }
     }

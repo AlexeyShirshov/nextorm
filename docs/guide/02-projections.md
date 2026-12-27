@@ -1,7 +1,7 @@
 # Projections
 
 Use a projection to choose which values a query returns. This page starts with the `orders` table from
-the [quickstart](../getting-started/02-quickstart.md). The opening example uses its `dataContext` and
+the [quickstart](../getting-started/02-quickstart.md). The opening example uses its `dataSession` and
 `IOrder` entity; the later reference examples use test entities and seed data described on this page.
 
 ## Select the fields you need
@@ -9,7 +9,7 @@ the [quickstart](../getting-started/02-quickstart.md). The opening example uses 
 The following query returns each order's ID and total in cents. It doesn't return other columns:
 
 ```csharp
-var rows = await dataContext.From<IOrder>()
+var rows = await dataSession.From<IOrder>()
     .OrderBy(order => order.Id)
     .Select(order => new { order.Id, order.TotalCents })
     .ToListAsync();
@@ -55,7 +55,7 @@ about mapping your own entities, see [Entities and metadata](../getting-started/
 ## Anonymous type
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Select(entity => new { entity.Id })
     .ToListAsync();
 ```
@@ -87,7 +87,7 @@ Output:
 A member can be computed from other columns or constants:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Select(entity => new { Id = entity.Id + 1 })
     .ToListAsync();
 ```
@@ -116,7 +116,7 @@ The arithmetic expression is parenthesised and, because it is not a plain column
 the projected member name. Naming the member keeps the alias stable for an enclosing query:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Select(it => new { it.Id, Calc = it.Id + 1 })
     .ToListAsync();
 ```
@@ -130,7 +130,7 @@ String members concatenate with the provider's concat operator (`||` on SQLite a
 SQL Server):
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Select(it => new { it.Id, Display = it.String + "/" + it.RequiredString })
     .ToListAsync();
 ```
@@ -156,7 +156,7 @@ undeclared column — for example in a wide ClickHouse table — use
 [`SqlFunctions.Column<T>`](xref:NextORM.Core.SqlFunctions.Column``1(System.Object,System.String)):
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Select(entity => new { Region = SqlFunctions.Column<ulong>(entity, "region_id") })
     .ToListAsync();
 ```
@@ -169,7 +169,7 @@ select region_id as 'Region'
 
 The first argument must be the query lambda parameter (a source), and the name is a **raw** database
 column name: it is always safely quoted by the provider, independently of the context's
-[`UseQuotedIdentifiers`](xref:NextORM.Core.DataContextBuilder.UseQuotedIdentifiers(System.Boolean)) option
+[`UseQuotedIdentifiers`](xref:NextORM.Core.DataSessionBuilder.UseQuotedIdentifiers(System.Boolean)) option
 (`` `region_id` `` on ClickHouse and MySQL, `"region_id"` on PostgreSQL and SQLite, `[region_id]` on
 SQL Server). A dot is a literal name character — not a schema or alias qualifier — and the name is never
 interpreted as SQL, so manual pre-quoting is not supported: `Column(t, "[1]")` is the literal
@@ -181,7 +181,7 @@ validated against entity metadata: a misspelled name raises an error on the data
 The same accessor works in a predicate and on a joined projection:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Join<ComplexEntity>((s, c) => s.Id == c.Id)
     .Where(p => SqlFunctions.Column<long>(p.Item2, "region_id") > 0)
     .Select(p => new { p.Item1.Id, Region = SqlFunctions.Column<long>(p.Item2, "region_id") })
@@ -202,7 +202,7 @@ public class SimpleEntityDto(int id)
     public int Id { get; } = id;
 }
 
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Select(entity => new SimpleEntityDto(entity.Id))
     .ToListAsync();
 ```
@@ -244,7 +244,7 @@ Positional records are projected by their constructor too:
 ```csharp
 public record SimpleEntityRecord(long Id);
 
-var rows = await dataContext.From("simple_entity")
+var rows = await dataSession.From("simple_entity")
     .Select(tbl => new SimpleEntityRecord(tbl.GetInt64("id")))
     .ToListAsync();
 ```
@@ -275,7 +275,7 @@ type is wider or narrower than the source column, nextorm renders the conversion
 ## Tuple
 
 ```csharp
-var rows = await dataContext.From("simple_entity")
+var rows = await dataSession.From("simple_entity")
     .Select(tbl => new Tuple<long>(tbl.GetInt64("id")))
     .ToListAsync();
 ```
@@ -307,7 +307,7 @@ Output:
 Instead of a constructor, a projection can use an object initialiser:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Select(it => new SimpleEntity { Id = it.Id })
     .ToListAsync();
 ```
@@ -337,7 +337,7 @@ Output:
 [`Select`](xref:NextORM.Core.EntityBuilder`1.Select``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})) can return a single value instead of a row object:
 
 ```csharp
-var ids = await dataContext.From<SimpleEntity>()
+var ids = await dataSession.From<SimpleEntity>()
     .Where(it => it.Id < 5)
     .Select(it => it.Id)
     .ToListAsync();
@@ -360,7 +360,7 @@ Output:
 A boolean member works the same way:
 
 ```csharp
-var flags = await dataContext.From<ComplexEntity>()
+var flags = await dataSession.From<ComplexEntity>()
     .Where(it => it.Boolean == true)
     .Select(it => it.Boolean)
     .ToListAsync();
@@ -396,7 +396,7 @@ reuses the entity's ordinary mapped column selection, so it renders the explicit
 never `*` — and materialises the rows like a projection-less read of the same source:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Where(it => it.Id < 3)
     .Select(it => it)
     .ToListAsync();
@@ -413,21 +413,21 @@ separate projection pipeline: it resolves through the same entity select list an
 
 Whole-object shapes that are not a mapped identity fail closed during preparation instead of
 rendering a malformed statement. A conversion of the row to an unrelated type
-(`Select(it => (object)it)`) is refused with `DataContextException`, and a prepared select list that
+(`Select(it => (object)it)`) is refused with `DataSessionException`, and a prepared select list that
 resolved no columns at all is rejected with
 [`BuildSqlCommandException`](xref:NextORM.Core.BuildSqlCommandException) before anything is rendered.
 
 ## Nested entity and calculated columns over a projection
 
 A [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1) can itself be used as the source of another query with
-`dataContext.From(query)`, so an inner projection (including calculated columns) can be read and
+`dataSession.From(query)`, so an inner projection (including calculated columns) can be read and
 projected again:
 
 ```csharp
-var inner = dataContext.From<ComplexEntity>()
+var inner = dataSession.From<ComplexEntity>()
     .Select(it => new { it.Id, Calc = it.String + it.String });
 
-var rows = await dataContext.From(inner)
+var rows = await dataSession.From(inner)
     .Select(t => new { t.Id, t.Calc })
     .ToListAsync();
 ```
@@ -450,7 +450,7 @@ select id, Calc
 
 The enclosing `Select` is what makes such a read work: the outer query addresses the derived
 `SELECT`'s output columns, so a named or computed inner column is reused as-is. Reading the same inner
-query without an outer projection (`dataContext.From(inner).ToList()`) is accepted only when every
+query without an outer projection (`dataSession.From(inner).ToList()`) is accepted only when every
 inner column is already such a resolved reference; a projection built from row-member expressions (an
 anonymous `new { it.Id }` or a DTO `new Dto { Id = it.Id }`) is refused during preparation with a
 `QueryPreparationException` and must be read through an outer `Select`. That is an expression-shape
@@ -512,7 +512,7 @@ trailing `Alias.<Name>` argument that names the new slot, and the root source ca
 `.WithAlias(Alias.X)`:
 
 ```csharp
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
     .WithAlias(Alias.Order)
     .Join<Person>(people, (p, buyer) => p.Order.BuyerId == buyer.Id, Alias.Buyer)
     .Select(p => new { OrderId = p.Order.Id, Buyer = p.Buyer.Id })
@@ -696,7 +696,7 @@ buffers the groups for enumeration. To control the order in which groups and
 their elements are enumerated, order the source before `GroupBy` and keep the
 ordering keys available in its result.
 
-On `InMemoryDataContext`, non-indexed `SelectMany` and comparer-free `GroupJoin`
+On `InMemoryDataSession`, non-indexed `SelectMany` and comparer-free `GroupJoin`
 work on mapped and projected sources. In a SQL context, these forms are
 available:
 

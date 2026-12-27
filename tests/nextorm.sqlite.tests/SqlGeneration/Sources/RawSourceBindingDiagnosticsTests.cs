@@ -43,17 +43,17 @@ public class RawSourceBindingDiagnosticsTests
         public int Id { get; set; }
     }
 
-    private static void Configure(IDataContext ctx)
+    private static void Configure(IDataSession ctx)
         => ctx.From<DiagEntity>(b => b
             .HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey])
             .HasQueryFilter(e => e.Id > 0));
 
-    private static (IDataContext Ctx, LogSink Sink) CreateWithLogger(bool enabled = true)
+    private static (IDataSession Ctx, LogSink Sink) CreateWithLogger(bool enabled = true)
     {
         var sink = new LogSink { Enabled = enabled };
-        var ctx = new SqliteDataContext(
+        var ctx = new SqliteDataSession(
             "Data Source=:memory:",
-            new DataContextBuilder().UseLoggerFactory(LoggerFactory.Create(b => b.AddProvider(sink))));
+            new DataSessionBuilder().UseLoggerFactory(LoggerFactory.Create(b => b.AddProvider(sink))));
         return (ctx, sink);
     }
 

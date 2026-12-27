@@ -217,10 +217,10 @@ public sealed class OrderVersion
 
 public sealed class OrderTracker
 {
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
     private readonly Dictionary<long, (IOrder Entity, long Version, string Status)> _original = new();
 
-    public OrderTracker(IDataContext ctx) => _ctx = ctx;
+    public OrderTracker(IDataSession ctx) => _ctx = ctx;
 
     public List<IOrder> Load()
     {
@@ -294,7 +294,7 @@ catch
 }
 ```
 
-Чтобы обобщить, сравнивайте не одно поле, а все отображённые свойства — `DataContextCache.Metadata[typeof(T)].Properties`
+Чтобы обобщить, сравнивайте не одно поле, а все отображённые свойства — `DataSessionCache.Metadata[typeof(T)].Properties`
 отдаёт маппинг ([`IPropertyMetadata`](xref:NextORM.Core.IPropertyMetadata)), — либо сгенерируйте
 типизированный трекер генератором исходников. nextorm намеренно останавливается на примитивах: identity
 map, ленивая загрузка, упорядочивание в `SaveChanges` и модель «изменённых свойств» — вне области

@@ -73,7 +73,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             if (isEmpty)
                 return null;
 
-            var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+            var context = command.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
             source = context.From(WithoutPresentationOrder(command));
         }
 

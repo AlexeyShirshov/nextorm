@@ -16,75 +16,75 @@ public sealed class EntityAccessPolicyTests
     [Fact]
     public void StaticPolicies_AppendReplaceAndFreezeAtFirstContext()
     {
-        DataContext.ResetEntityAccessPolicyForTests();
+        DataSession.ResetEntityAccessPolicyForTests();
         try
         {
-            DataContext.StaticEntityAccessPolicies.Should().BeNull();
+            DataSession.StaticEntityAccessPolicies.Should().BeNull();
 
             var first = new CountingPolicy();
             var second = new OtherPolicy();
-            DataContext.ConfigureEntityAccessPolicy(first);
-            DataContext.ConfigureEntityAccessPolicy(second);
+            DataSession.ConfigureEntityAccessPolicy(first);
+            DataSession.ConfigureEntityAccessPolicy(second);
 
             // Registering the same policy type twice is a no-op (first registration wins);
             // the editable set is not visible until frozen.
-            DataContext.ConfigureEntityAccessPolicy(first);
-            DataContext.ConfigureEntityAccessPolicy(new CountingPolicy());
-            DataContext.StaticEntityAccessPolicies.Should().BeNull();
+            DataSession.ConfigureEntityAccessPolicy(first);
+            DataSession.ConfigureEntityAccessPolicy(new CountingPolicy());
+            DataSession.StaticEntityAccessPolicies.Should().BeNull();
 
-            DataContext.RemoveEntityAccessPolicies<CountingPolicy>();
-            DataContext.ConfigureEntityAccessPolicy(first);
+            DataSession.RemoveEntityAccessPolicies<CountingPolicy>();
+            DataSession.ConfigureEntityAccessPolicy(first);
 
-            DataContext.ClearEntityAccessPolicies();
-            DataContext.ConfigureEntityAccessPolicy(first);
-            DataContext.ConfigureEntityAccessPolicy(second);
+            DataSession.ClearEntityAccessPolicies();
+            DataSession.ConfigureEntityAccessPolicy(first);
+            DataSession.ConfigureEntityAccessPolicy(second);
 
-            using var context = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+            using var context = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
-            DataContext.StaticEntityAccessPolicies.Should().Equal(first, second);
-            FluentActions.Invoking(() => DataContext.ConfigureEntityAccessPolicy(new OtherPolicy()))
+            DataSession.StaticEntityAccessPolicies.Should().Equal(first, second);
+            FluentActions.Invoking(() => DataSession.ConfigureEntityAccessPolicy(new OtherPolicy()))
                 .Should().Throw<InvalidOperationException>().WithMessage("*locked in*");
-            FluentActions.Invoking(() => DataContext.RemoveEntityAccessPolicies<CountingPolicy>())
+            FluentActions.Invoking(() => DataSession.RemoveEntityAccessPolicies<CountingPolicy>())
                 .Should().Throw<InvalidOperationException>().WithMessage("*locked in*");
-            FluentActions.Invoking(() => DataContext.ClearEntityAccessPolicies())
+            FluentActions.Invoking(() => DataSession.ClearEntityAccessPolicies())
                 .Should().Throw<InvalidOperationException>().WithMessage("*locked in*");
         }
         finally
         {
-            DataContext.ResetEntityAccessPolicyForTests();
+            DataSession.ResetEntityAccessPolicyForTests();
         }
     }
 
     [Fact]
-    public void DataContextIsAllowed_AppliesFrozenStaticPoliciesPerPair()
+    public void DataSessionIsAllowed_AppliesFrozenStaticPoliciesPerPair()
     {
-        DataContext.ResetEntityAccessPolicyForTests();
+        DataSession.ResetEntityAccessPolicyForTests();
         try
         {
-            DataContext.ConfigureEntityAccessPolicy(new DenyDeletePolicy());
-            using var context = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+            DataSession.ConfigureEntityAccessPolicy(new DenyDeletePolicy());
+            using var context = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
             context.IsAllowed(typeof(object), EntityOperation.Delete).Should().BeFalse();
             context.IsAllowed(typeof(object), EntityOperation.Select).Should().BeTrue();
         }
         finally
         {
-            DataContext.ResetEntityAccessPolicyForTests();
+            DataSession.ResetEntityAccessPolicyForTests();
         }
     }
 
     private sealed class CountingPolicy : IEntityAccessPolicy
     {
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext) => false;
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession) => false;
     }
 
     private sealed class OtherPolicy : IEntityAccessPolicy
     {
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext) => false;
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession) => false;
     }
 
     private sealed class DenyDeletePolicy : IEntityAccessPolicy
     {
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext) => operation == EntityOperation.Delete;
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession) => operation == EntityOperation.Delete;
     }
 }

@@ -2,7 +2,7 @@ using System.Data.Common;
 using System.Reflection;
 using ClickHouse.Driver;
 using ClickHouse.Driver.ADO;
-using LINQPad.Extensibility.DataContext;
+using LINQPad.Extensibility.DataSession;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using MySqlConnector;
@@ -125,7 +125,7 @@ internal static class NextormDriverSupport
 
     internal static bool ShowConnectionDialog(IConnectionInfo cxInfo, string mode, ConnectionDialogOptions options)
     {
-        if (DataContextDriver.IsAutomated)
+        if (DataSessionDriver.IsAutomated)
         {
             var configured = ReadConfig(cxInfo) is not null;
             Log($"ShowConnectionDialog({mode}) automated: configured={configured}");
@@ -258,14 +258,14 @@ internal static class NextormDriverSupport
                 $"{probe.Summary}. {ConnectionAdvice(config)}");
         }
 
-        var dataContext = FindDataContext(context);
-        if (dataContext is null)
+        var dataSession = FindDataSession(context);
+        if (dataSession is null)
         {
-            Log($"InitializeContext({mode}) no IDataContext found on {context.GetType().FullName}");
+            Log($"InitializeContext({mode}) no IDataSession found on {context.GetType().FullName}");
             return;
         }
 
-        if (dataContext is DataContext concrete)
+        if (dataSession is DataSession concrete)
         {
             concrete.AddInterceptor(new SqlTranslationInterceptor(
                 executionManager.SqlTranslationWriter,
@@ -275,13 +275,13 @@ internal static class NextormDriverSupport
         }
         else
         {
-            Log($"InitializeContext({mode}) SQL translation unavailable: {dataContext.GetType().FullName} is not a NextORM DataContext");
+            Log($"InitializeContext({mode}) SQL translation unavailable: {dataSession.GetType().FullName} is not a NextORM DataSession");
         }
     }
 
     /// <summary>
     /// Releases every resource the context owns: the context object itself when it
-    /// is disposable, and the discovered <see cref="IDataContext"/> when it is a
+    /// is disposable, and the discovered <see cref="IDataSession"/> when it is a
     /// distinct owned object. Both layers are disposed independently — a wrapper
     /// whose <c>Dispose</c> forgets its inner context (or throws) must not leave
     /// the Nextorm context's connection open. Nextorm disposal is idempotent, so
@@ -292,12 +292,12 @@ internal static class NextormDriverSupport
     /// </summary>
     internal static void TearDownContext(object context, string mode)
     {
-        IDataContext? inner = null;
+        IDataSession? inner = null;
         try
         {
             // Capture the inner context before disposing anything: a disposed
             // wrapper's property getters may no longer return it.
-            inner = FindDataContext(context);
+            inner = FindDataSession(context);
         }
         catch (Exception ex)
         {
@@ -312,7 +312,7 @@ internal static class NextormDriverSupport
 
         if (inner is not null && !ReferenceEquals(inner, context) && IsDisposable(inner))
         {
-            disposed += DisposeResource(inner, mode, "IDataContext");
+            disposed += DisposeResource(inner, mode, "IDataSession");
         }
 
         var poolsCleared = ClearConnectionPools(mode);
@@ -370,19 +370,19 @@ internal static class NextormDriverSupport
         }
     }
 
-    internal static IDataContext? FindDataContext(object context)
+    internal static IDataSession? FindDataSession(object context)
     {
-        if (context is IDataContext direct)
+        if (context is IDataSession direct)
             return direct;
 
         var type = context.GetType();
         foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
-            if (!typeof(IDataContext).IsAssignableFrom(property.PropertyType) || property.GetIndexParameters().Length > 0)
+            if (!typeof(IDataSession).IsAssignableFrom(property.PropertyType) || property.GetIndexParameters().Length > 0)
                 continue;
             try
             {
-                if (property.GetValue(context) is IDataContext found)
+                if (property.GetValue(context) is IDataSession found)
                     return found;
             }
             catch
@@ -393,7 +393,7 @@ internal static class NextormDriverSupport
 
         foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
         {
-            if (typeof(IDataContext).IsAssignableFrom(field.FieldType) && field.GetValue(context) is IDataContext found)
+            if (typeof(IDataSession).IsAssignableFrom(field.FieldType) && field.GetValue(context) is IDataSession found)
                 return found;
         }
 
@@ -685,8 +685,8 @@ internal static class NextormDriverSupport
     // callees, an unavailable host assembly faults at the call site — inside the
     // try — and is swallowed like any other logging failure.
     private static void WriteLogCore(string message)
-        => DataContextDriver.WriteToLog(message, LogFileName);
+        => DataSessionDriver.WriteToLog(message, LogFileName);
 
     private static void WriteSqlLogCore(string sql)
-        => DataContextDriver.WriteToLog(sql, "nextorm-linqpad-sql.log");
+        => DataSessionDriver.WriteToLog(sql, "nextorm-linqpad-sql.log");
 }

@@ -20,14 +20,14 @@ public sealed class ClickHouseCollectionProjectionIntegrationTests : ProviderTes
     public void CollectionProjectionLive_Depth1_Direct_Split()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.Depth1DirectSplit(_sut.DataProvider);
+        CommonTestSuite.Depth1DirectSplit(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_Depth1_Direct_Single()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        using var ctx = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var ctx = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         CommonTestSuite.RegisterCollectionProjectionLive(ctx);
         CommonTestSuite.Depth1DirectSingle(ctx);
     }
@@ -36,28 +36,28 @@ public sealed class ClickHouseCollectionProjectionIntegrationTests : ProviderTes
     public void CollectionProjectionLive_Depth1_Adapter_Split()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.Depth1AdapterSplit(_sut.DataProvider);
+        CommonTestSuite.Depth1AdapterSplit(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_Depth1_Adapter_Shapes()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.Depth1AdapterShapes(_sut.DataProvider);
+        CommonTestSuite.Depth1AdapterShapes(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_Depth2_Direct_Split()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.Depth2DirectSplit(_sut.DataProvider);
+        CommonTestSuite.Depth2DirectSplit(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_Depth2_Adapter_Single()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        using var ctx = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var ctx = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         CommonTestSuite.RegisterCollectionProjectionLive(ctx);
         CommonTestSuite.Depth2AdapterSingle(ctx);
     }
@@ -66,14 +66,14 @@ public sealed class ClickHouseCollectionProjectionIntegrationTests : ProviderTes
     public void CollectionProjectionLive_Depth3_Split()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.Depth3Split(_sut.DataProvider);
+        CommonTestSuite.Depth3Split(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_Depth3_Single()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        using var ctx = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var ctx = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         CommonTestSuite.RegisterCollectionProjectionLive(ctx);
         CommonTestSuite.Depth3Single(ctx);
     }
@@ -82,14 +82,14 @@ public sealed class ClickHouseCollectionProjectionIntegrationTests : ProviderTes
     public void CollectionProjectionLive_FlatManyToMany_Direct_Split()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.FlatManyToManyDirectSplit(_sut.DataProvider);
+        CommonTestSuite.FlatManyToManyDirectSplit(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_FlatManyToMany_Adapter_Single()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        using var ctx = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var ctx = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         CommonTestSuite.RegisterCollectionProjectionLive(ctx);
         CommonTestSuite.FlatManyToManyAdapterSingle(ctx);
     }
@@ -98,14 +98,14 @@ public sealed class ClickHouseCollectionProjectionIntegrationTests : ProviderTes
     public void CollectionProjectionLive_NestedManyToMany_Split()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.NestedManyToManySplit(_sut.DataProvider);
+        CommonTestSuite.NestedManyToManySplit(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_NestedManyToMany_Single()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        using var ctx = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var ctx = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         CommonTestSuite.RegisterCollectionProjectionLive(ctx);
         CommonTestSuite.NestedManyToManySingle(ctx);
     }
@@ -114,16 +114,16 @@ public sealed class ClickHouseCollectionProjectionIntegrationTests : ProviderTes
     public void CollectionProjectionLive_ManyToManyWithLimit_Split()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.ManyToManyWithLimit_Split(_sut.DataProvider);
-        CommonTestSuite.NestedManyToManyWithLimit_Split(_sut.DataProvider);
-        CommonTestSuite.LoadWithManyToManyPage_Split(_sut.DataProvider);
+        CommonTestSuite.ManyToManyWithLimit_Split(_sut.DataSession);
+        CommonTestSuite.NestedManyToManyWithLimit_Split(_sut.DataSession);
+        CommonTestSuite.LoadWithManyToManyPage_Split(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_ManyToManyWithLimit_Single()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        using var ctx = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var ctx = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         CommonTestSuite.RegisterCollectionProjectionLive(ctx);
         CommonTestSuite.ManyToManyWithLimit_Single(ctx);
         CommonTestSuite.LoadWithManyToManyPage_Single(ctx);
@@ -133,52 +133,52 @@ public sealed class ClickHouseCollectionProjectionIntegrationTests : ProviderTes
     public void CollectionProjectionLive_AdapterRefusals()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.AdapterRefusals(_sut.DataProvider);
+        CommonTestSuite.AdapterRefusals(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_CompositionAndShapeRefusals()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.CompositionAndShapeRefusals(_sut.DataProvider);
+        CommonTestSuite.CompositionAndShapeRefusals(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_BrokenReferenceCardinality()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        using var single = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var single = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         CommonTestSuite.RegisterCollectionProjectionLive(single);
-        CommonTestSuite.BrokenReferenceCardinalityThrows(_sut.DataProvider, single);
+        CommonTestSuite.BrokenReferenceCardinalityThrows(_sut.DataSession, single);
     }
 
     [Fact]
     public void CollectionProjectionLive_RepeatedIdentityAndMissingReference()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        using var single = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var single = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         CommonTestSuite.RegisterCollectionProjectionLive(single);
-        CommonTestSuite.RepeatedIdentityAndMissingReference(_sut.DataProvider, single);
+        CommonTestSuite.RepeatedIdentityAndMissingReference(_sut.DataSession, single);
     }
 
     [Fact]
     public void CollectionProjectionLive_EmptyAtEveryLevel()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.EmptyAtEveryLevel(_sut.DataProvider);
+        CommonTestSuite.EmptyAtEveryLevel(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_CapturedFilterRebinds()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.CapturedFilterRebinds(_sut.DataProvider);
+        CommonTestSuite.CapturedFilterRebinds(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_CompositeJunctionSlotAndPage()
     {
         CommonTestSuite.EnsureCollectionProjectionLiveSeeded(_sut);
-        CommonTestSuite.CompositeJunctionSlotAndPage(_sut.DataProvider);
+        CommonTestSuite.CompositeJunctionSlotAndPage(_sut.DataSession);
     }
 }

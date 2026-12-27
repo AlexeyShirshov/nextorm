@@ -80,13 +80,13 @@ public sealed class EntityMetadataCandidateBuilder<T>
 
     /// <summary>
     /// Adds an anonymous global query filter whose predicate receives the executing
-    /// <see cref="IDataContext"/> so it can read per-context state such as a tenant identifier.
+    /// <see cref="IDataSession"/> so it can read per-context state such as a tenant identifier.
     /// A repeated anonymous call adds another predicate; the declared anonymous filters are combined
     /// with <c>and</c>.
     /// </summary>
     /// <param name="filter">The filter predicate over the entity and the executing data context.</param>
     /// <returns>This builder, for chaining.</returns>
-    public EntityMetadataCandidateBuilder<T> HasQueryFilter(Expression<Func<T, IDataContext, bool>> filter)
+    public EntityMetadataCandidateBuilder<T> HasQueryFilter(Expression<Func<T, IDataSession, bool>> filter)
     {
         ArgumentNullException.ThrowIfNull(filter);
         State.HasQueryFilter(null, filter, null);
@@ -97,12 +97,12 @@ public sealed class EntityMetadataCandidateBuilder<T>
     /// Declares a named global query filter: the key occupies a slot so the filter can be targeted
     /// by the key-based <c>IgnoreFilters</c> overload. A repeated call with the same key
     /// <b>replaces</b> the earlier filter; passing a <see langword="null"/> <paramref name="filter"/>
-    /// removes the slot. The predicate receives the executing <see cref="IDataContext"/>.
+    /// removes the slot. The predicate receives the executing <see cref="IDataSession"/>.
     /// </summary>
     /// <param name="filterKey">The filter key; null, empty or whitespace declares an anonymous filter.</param>
     /// <param name="filter">The context-aware filter predicate, or <see langword="null"/> to remove the named slot.</param>
     /// <returns>This builder, for chaining.</returns>
-    public EntityMetadataCandidateBuilder<T> HasQueryFilter(string filterKey, Expression<Func<T, IDataContext, bool>>? filter)
+    public EntityMetadataCandidateBuilder<T> HasQueryFilter(string filterKey, Expression<Func<T, IDataSession, bool>>? filter)
     {
         State.HasQueryFilter(filterKey, filter, null);
         return this;
@@ -114,14 +114,14 @@ public sealed class EntityMetadataCandidateBuilder<T>
     // lambda that returns the builder.
     /// <summary>
     /// Declares an anonymous global query filter in the builder-function form. The function receives
-    /// a builder over the entity and the executing <see cref="IDataContext"/>, and must express the
+    /// a builder over the entity and the executing <see cref="IDataSession"/>, and must express the
     /// filter by calling <c>Where</c>; only that predicate is merged into every query in which the
     /// entity participates. A repeated anonymous call adds another filter.
     /// </summary>
     /// <param name="filter">The filter function that appends the predicate with <c>Where</c>.</param>
     /// <returns>This builder, for chaining.</returns>
     [OverloadResolutionPriority(-1)]
-    public EntityMetadataCandidateBuilder<T> HasQueryFilter(Func<EntityBuilder<T>, IDataContext, EntityBuilder<T>> filter)
+    public EntityMetadataCandidateBuilder<T> HasQueryFilter(Func<EntityBuilder<T>, IDataSession, EntityBuilder<T>> filter)
     {
         ArgumentNullException.ThrowIfNull(filter);
         State.HasQueryFilter(null, null, filter);
@@ -140,7 +140,7 @@ public sealed class EntityMetadataCandidateBuilder<T>
     /// <param name="filter">The filter function that appends the predicate with <c>Where</c>, or <see langword="null"/> to remove the named slot.</param>
     /// <returns>This builder, for chaining.</returns>
     [OverloadResolutionPriority(-1)]
-    public EntityMetadataCandidateBuilder<T> HasQueryFilter(string filterKey, Func<EntityBuilder<T>, IDataContext, EntityBuilder<T>>? filter)
+    public EntityMetadataCandidateBuilder<T> HasQueryFilter(string filterKey, Func<EntityBuilder<T>, IDataSession, EntityBuilder<T>>? filter)
     {
         State.HasQueryFilter(filterKey, null, filter);
         return this;

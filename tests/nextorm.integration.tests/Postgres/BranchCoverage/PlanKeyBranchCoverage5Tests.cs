@@ -32,11 +32,11 @@ public sealed class PostgresPlanKeyBranchCoverage5Tests : ProviderTestSuite
 {
     protected override ITestProvider Provider => PostgresTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -64,7 +64,7 @@ public sealed class PostgresPlanKeyBranchCoverage5Tests : ProviderTestSuite
         => command.PrepareCommand(dontCalculateHash: false, CancellationToken.None);
 
     private List<TResult> Run<TResult>(QueryCommand<TResult> command)
-        => Context.ToList(((DataContext)Context).GetPreparedQueryCommand(
+        => Context.ToList(((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: false,

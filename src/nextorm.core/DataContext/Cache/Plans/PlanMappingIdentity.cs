@@ -7,8 +7,8 @@ namespace NextORM.Core;
 /// </summary>
 internal readonly record struct PlanMappingIdentity(object? MetadataProvider, object? VariantResolver)
 {
-    internal static PlanMappingIdentity For(IDataContext? context)
-        => context is DataContext sql
+    internal static PlanMappingIdentity For(IDataSession? context)
+        => context is DataSession sql
             ? new(
                 sql.EntityMetadataProvider is DefaultEntityMetadataProvider ? null : PlanObjectIdentity.For(sql.EntityMetadataProvider),
                 sql.EntityVariantResolver is DefaultEntityVariantResolver ? null : PlanObjectIdentity.For(sql.EntityVariantResolver))

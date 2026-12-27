@@ -5,7 +5,7 @@ using NextORM.Core;
 namespace NextORM.EntityFrameworkCore;
 
 /// <summary>
-/// Binds each successfully created nextorm <see cref="IDataContext"/> to the exact EF Core
+/// Binds each successfully created nextorm <see cref="IDataSession"/> to the exact EF Core
 /// <see cref="DbContext"/> it was created from. An imported EF Core query filter that reads instance
 /// members of its context is rewritten to call <see cref="GetOwner"/> with the executing nextorm
 /// context, so the filter always evaluates against the live owner rather than the context that built
@@ -22,14 +22,14 @@ namespace NextORM.EntityFrameworkCore;
 /// </remarks>
 internal static class EfCoreFilterBinding
 {
-    private static readonly ConditionalWeakTable<IDataContext, DbContext> Owners = new();
+    private static readonly ConditionalWeakTable<IDataSession, DbContext> Owners = new();
 
     /// <summary>
     /// Records <paramref name="owner"/> as the live EF Core context behind <paramref name="context"/>.
     /// </summary>
     /// <param name="context">The successfully created nextorm context.</param>
     /// <param name="owner">The EF Core context the nextorm context was built from.</param>
-    public static void Bind(IDataContext context, DbContext owner)
+    public static void Bind(IDataSession context, DbContext owner)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(owner);
@@ -47,7 +47,7 @@ internal static class EfCoreFilterBinding
     /// <see cref="DbContext"/>. This happens when a filter imported into process-wide metadata runs on a
     /// plain nextorm context.
     /// </exception>
-    public static DbContext GetOwner(IDataContext context)
+    public static DbContext GetOwner(IDataSession context)
     {
         if (context is not null && Owners.TryGetValue(context, out var owner))
             return owner;

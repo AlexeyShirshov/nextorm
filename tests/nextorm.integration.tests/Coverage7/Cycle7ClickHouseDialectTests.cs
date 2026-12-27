@@ -52,7 +52,7 @@ public sealed class Cycle7ClickHouseDialectTests : ProviderTestSuite
 
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private IReadOnlyList<string> Statements()
     {
@@ -153,7 +153,7 @@ public sealed class Cycle7ClickHouseDialectTests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -646,7 +646,7 @@ public sealed class Cycle7ClickHouseDialectTests : ProviderTestSuite
     [Fact]
     public void DialectGuards_ShouldRejectUnsupportedUnitsAndNameTheJoinArms()
     {
-        var dialect = (ClickHouseDialect)((DataContext)Context).Dialect;
+        var dialect = (ClickHouseDialect)((DataSession)Context).Dialect;
 
         FluentActions.Invoking(() => dialect.MakeDateTrunc("century", "v"))
             .Should().Throw<NotSupportedException>()

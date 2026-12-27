@@ -319,8 +319,8 @@ public sealed class AotNativeRunTests
 
     private static Dictionary<string, JitScenarioResult> RunJitScenarios(string databasePath)
     {
-        using var context = new SqliteDataContext(
-            string.Format(SqliteTestProvider.ConnectionString, databasePath), new DataContextBuilder());
+        using var context = new SqliteDataSession(
+            string.Format(SqliteTestProvider.ConnectionString, databasePath), new DataSessionBuilder());
         var results = new Dictionary<string, JitScenarioResult>(StringComparer.Ordinal)
         {
             ["interface-entity"] = CaptureJit(() =>
@@ -506,9 +506,9 @@ public sealed class AotNativeRunTests
             }),
             ["load-with-single-query"] = CaptureJit(() =>
             {
-                using var eagerContext = new SqliteDataContext(
+                using var eagerContext = new SqliteDataSession(
                     string.Format(SqliteTestProvider.ConnectionString, databasePath),
-                    new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+                    new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
                 var counter = new AotQueryCounter();
                 eagerContext.AddInterceptor(counter);
                 var parents = eagerContext.From<AotRelCustomer>()
@@ -519,9 +519,9 @@ public sealed class AotNativeRunTests
             }),
             ["load-with-nested-single-query"] = CaptureJit(() =>
             {
-                using var eagerContext = new SqliteDataContext(
+                using var eagerContext = new SqliteDataSession(
                     string.Format(SqliteTestProvider.ConnectionString, databasePath),
-                    new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+                    new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
                 var counter = new AotQueryCounter();
                 eagerContext.AddInterceptor(counter);
                 var parents = eagerContext.From<AotRelCustomer>()
@@ -547,9 +547,9 @@ public sealed class AotNativeRunTests
         var connectionString = string.Format(SqliteTestProvider.ConnectionString, databasePath);
         var results = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        using (var context = new SqliteDataContext(
+        using (var context = new SqliteDataSession(
                    connectionString,
-                   new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery)))
+                   new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery)))
         {
             RegisterJunctionNavigation(context);
             var counter = new AotQueryCounter();
@@ -565,9 +565,9 @@ public sealed class AotNativeRunTests
             results["join-into-many-to-many-join-into"] = FormatJunctionGraph(parents, counter.CommandCount);
         }
 
-        using (var context = new SqliteDataContext(
+        using (var context = new SqliteDataSession(
                    connectionString,
-                   new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery)))
+                   new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery)))
         {
             RegisterJunctionNavigation(context);
             var counter = new AotQueryCounter();
@@ -581,9 +581,9 @@ public sealed class AotNativeRunTests
         }
 
         EnsureCompositeJunctionTables(databasePath);
-        using (var context = new SqliteDataContext(
+        using (var context = new SqliteDataSession(
                    connectionString,
-                   new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery)))
+                   new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery)))
         {
             RegisterCompositeJunctionNavigation(context);
             var counter = new AotQueryCounter();
@@ -599,9 +599,9 @@ public sealed class AotNativeRunTests
             results["join-into-many-to-many-composite-join-into"] = FormatCompositeJunctionGraph(parents, counter.CommandCount);
         }
 
-        using (var context = new SqliteDataContext(
+        using (var context = new SqliteDataSession(
                    connectionString,
-                   new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery)))
+                   new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery)))
         {
             RegisterCompositeJunctionNavigation(context);
             var counter = new AotQueryCounter();
@@ -622,8 +622,8 @@ public sealed class AotNativeRunTests
 
     private static Dictionary<string, string> RunJoinIntoKeyTypeMatrix(string databasePath)
     {
-        using var context = new SqliteDataContext(
-            string.Format(SqliteTestProvider.ConnectionString, databasePath), new DataContextBuilder());
+        using var context = new SqliteDataSession(
+            string.Format(SqliteTestProvider.ConnectionString, databasePath), new DataSessionBuilder());
         var counter = new AotQueryCounter();
         context.AddInterceptor(counter);
 
@@ -713,7 +713,7 @@ public sealed class AotNativeRunTests
         return $"graph={graph};commands={commandCount}";
     }
 
-    private static void RegisterJunctionNavigation(IDataContext context)
+    private static void RegisterJunctionNavigation(IDataSession context)
     {
         context.From<AotJunctionTag>();
         context.From<AotJunctionLink>();
@@ -722,7 +722,7 @@ public sealed class AotNativeRunTests
                 parent => parent.Tags, parent => parent.Id, link => link.ParentId, tag => tag.Id, link => link.ChildId));
     }
 
-    private static void RegisterCompositeJunctionNavigation(IDataContext context)
+    private static void RegisterCompositeJunctionNavigation(IDataSession context)
     {
         context.From<AotCompositeJunctionTag>();
         context.From<AotCompositeJunctionLink>();

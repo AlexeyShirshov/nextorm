@@ -20,7 +20,7 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
     [Fact]
     public void BoundNamedSource_ShouldExecute()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var ids = ctx.From("simple_entity")
             .BindEntity<SimpleEntity>(new[] { "id" })
@@ -35,7 +35,7 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
     [Fact]
     public void BoundRawSqlSource_ShouldExecute()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var ids = ctx.FromSql("select id from simple_entity where id <= 3")
             .BindEntity<SimpleEntity>(new[] { "id" })
@@ -49,7 +49,7 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
     [Fact]
     public void BoundSource_ShouldReuseThePlanCache()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         for (var i = 0; i < 3; i++)
         {
@@ -64,7 +64,7 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
     [Fact]
     public void ComposedSource_ShouldCarryCompositionAndRejectWindow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var cases = new (string Name, Func<EntityBuilder<TableAlias>> Compose)[]
         {
@@ -111,7 +111,7 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
     [Fact]
     public void NestedIn_OverSameTable_ShouldExecute()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var ids = ctx.From<SimpleEntity>()
             .Where(s => SqlFunctions.Sql.@in(
@@ -131,7 +131,7 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
     [Fact]
     public void BoundDynamicStore_Accesses_ShouldExecute()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var capturedKey = "id";
 
         // Declared columns are id (mapped) + value (dynamic), so the bound store count is 1.
@@ -197,7 +197,7 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
     [Fact]
     public void UnboundDynamicStore_CountAndContainsKey_ShouldThrowButIndexerTranslates()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         FluentActions.Invoking(() => ctx.From<MilestoneDynamicRow>()
                 .Where(row => row.Columns.Count > 0)
@@ -221,7 +221,7 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
     [Fact]
     public void UntypedSetOperations_ShouldComposeAndCount()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         ctx.From("simple_entity").Union(ctx.From("simple_entity")).Count().Should().Be(10);
         ctx.From("simple_entity").UnionAll(ctx.From("simple_entity")).Count().Should().Be(20);
@@ -270,7 +270,7 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
     [Fact]
     public void InvalidBinding_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         FluentActions
             .Invoking(() => ctx.From("simple_entity")
@@ -303,7 +303,7 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
     [Fact]
     public void DuplicateParameterName_WithRawSqlSource_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = 2;
         var floor = 3;
 

@@ -4,10 +4,10 @@
 
 ## A separate command for each execution
 
-Assume `SimpleEntity` is mapped, `dataContext` is available, and `ct` is a `CancellationToken`:
+Assume `SimpleEntity` is mapped, `dataSession` is available, and `ct` is a `CancellationToken`:
 
 ```csharp
-var ordered = dataContext.From<SimpleEntity>().OrderBy(e => e.Id);
+var ordered = dataSession.From<SimpleEntity>().OrderBy(e => e.Id);
 var first = await ordered.Select(e => e.Id).FirstOrDefaultAsync(ct);
 var ids = await ordered.Select(e => e.Id).ToListAsync(ct);
 ```
@@ -44,12 +44,12 @@ The row limits below are described in [Sorting and paging](../guide/06-sorting-a
 
 These adjustments become part of the prepared shape. Reusing the same terminal can reuse that shape; restoring `IgnoreColumns` for a later unrestricted execution would change the column-plan hash and require re-preparation. Hence a limit or flag may persist: terminals do not implicitly reset the command for the next, different terminal.
 
-This describes the ordinary SQL `QueryCommand` path. It is not a universal contract for `SourceDataContext`, in-memory, or `IQueryable`-backed paths, or for every provider; see the [LINQ provider](../guide/38-linq-provider.md). Rely on the fresh-command pattern below rather than on whether a particular mutation persists.
+This describes the ordinary SQL `QueryCommand` path. It is not a universal contract for `SourceDataSession`, in-memory, or `IQueryable`-backed paths, or for every provider; see the [LINQ provider](../guide/38-linq-provider.md). Rely on the fresh-command pattern below rather than on whether a particular mutation persists.
 
 ## Choosing reuse
 
 - **One-off or varied terminals:** create a fresh command from the builder for each execution. When the query is eligible, the implicit plan cache is still reused (see [plan cache and reuse](03-plan-cache-and-reuse.md)).
-- **Repeated execution with different values:** use the handle returned by `PrepareBuffered()` or `PrepareStreaming()`, which is designed for re-execution. Normal `QueryCommand` terminals execute against the context the query was built from, whereas prepared terminals take the `IDataContext` as an explicit argument. Keep one active operation per context and per connection; a streaming operation stays active until its reader is exhausted or disposed. Reader examples are in [plan cache and reuse](03-plan-cache-and-reuse.md).
+- **Repeated execution with different values:** use the handle returned by `PrepareBuffered()` or `PrepareStreaming()`, which is designed for re-execution. Normal `QueryCommand` terminals execute against the context the query was built from, whereas prepared terminals take the `IDataSession` as an explicit argument. Keep one active operation per context and per connection; a streaming operation stays active until its reader is exhausted or disposed. Reader examples are in [plan cache and reuse](03-plan-cache-and-reuse.md).
 - **Variants and export.** `QueryCommand.Limit(...)` returns a clone for a variant query; terminal adjustments are instead applied to the instance being executed. `ToQueryCommand()` exports a native command without executing it, without guaranteeing a fresh copy. Cloning after a terminal adjustment does not undo that adjustment.
 
 ## See also

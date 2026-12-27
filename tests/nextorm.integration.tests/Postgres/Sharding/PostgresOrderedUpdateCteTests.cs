@@ -34,7 +34,7 @@ public sealed class PostgresOrderedUpdateCteTests(ITestOutputHelper output)
             using var source = sourceBuilder.Build();
             var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
             topology.AddShard("one", settings.ConnectionString);
-            var builder = new DataContextBuilder().UseSharding(topology)
+            var builder = new DataSessionBuilder().UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", settings.ConnectionString));
             using var context = new ObservedContext(builder, source);
             RegisterMappings(context);
@@ -68,7 +68,7 @@ public sealed class PostgresOrderedUpdateCteTests(ITestOutputHelper output)
     public void OrdinaryUpdateCteDoesNotFanOut()
     {
         using var connection = Open();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder().UseQuotedIdentifiers(true));
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder().UseQuotedIdentifiers(true));
         var backend = connection.ProcessID;
         var rows = ReadUpdated(context, context.From<CteTarget>(), context.From<CteDelta>(), 3).ToList();
 
@@ -78,7 +78,7 @@ public sealed class PostgresOrderedUpdateCteTests(ITestOutputHelper output)
         output.WriteLine("ordinary_results=313; effects=313,505,17; same_pid=True");
     }
 
-    private static void RegisterMappings(DataContext context)
+    private static void RegisterMappings(DataSession context)
     {
         _ = context.From<RoutedCteTarget>(mapping =>
         {
@@ -96,7 +96,7 @@ public sealed class PostgresOrderedUpdateCteTests(ITestOutputHelper output)
         });
     }
 
-    private static QueryCommand<int> ReadUpdated(PostgresDataContext context, EntityBuilder<CteTarget> target,
+    private static QueryCommand<int> ReadUpdated(PostgresDataSession context, EntityBuilder<CteTarget> target,
         EntityBuilder<CteDelta> delta, int key)
     {
         var update = target.Join(delta, (left, right) => left.Id == right.Id)
@@ -145,7 +145,7 @@ public sealed class PostgresOrderedUpdateCteTests(ITestOutputHelper output)
         return (string?)command.ExecuteScalar();
     }
 
-    private sealed class ObservedContext(DataContextBuilder builder, NpgsqlDataSource source) : PostgresDataContext(builder)
+    private sealed class ObservedContext(DataSessionBuilder builder, NpgsqlDataSource source) : PostgresDataSession(builder)
     {
         protected override DbConnection CreateDbConnection(string? connectionString) => source.CreateConnection();
     }

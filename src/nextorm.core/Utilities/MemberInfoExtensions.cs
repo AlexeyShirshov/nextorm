@@ -9,7 +9,7 @@ namespace NextORM.Core;
 /// </summary>
 public static class MemberInfoExtensions
 {
-    // Entity metadata is registered once per type (DataContextCache.Metadata only builds on a miss),
+    // Entity metadata is registered once per type (DataSessionCache.Metadata only builds on a miss),
     // so the resolved column name is stable for a given naming convention for the lifetime of the
     // process. Caching it turns the per-member metadata lookup + linear scan into a dictionary read
     // on the SQL-build path.
@@ -78,17 +78,17 @@ public static class MemberInfoExtensions
             IPropertyMetadata? prop = null;
             var resolved = false;
 
-            if (entityType is not null && DataContextCache.Metadata.TryGetValue(entityType, out _))
+            if (entityType is not null && DataSessionCache.Metadata.TryGetValue(entityType, out _))
             {
-                resolved = DataContextCache.Metadata.TryGetValue(entityType, pi, out prop);
+                resolved = DataSessionCache.Metadata.TryGetValue(entityType, pi, out prop);
             }
             else
             {
                 if (pi.ReflectedType is { } reflected)
-                    resolved = DataContextCache.Metadata.TryGetValue(reflected, pi, out prop);
+                    resolved = DataSessionCache.Metadata.TryGetValue(reflected, pi, out prop);
 
                 if (!resolved && pi.DeclaringType is { } declaring && declaring != pi.ReflectedType)
-                    resolved = DataContextCache.Metadata.TryGetValue(declaring, pi, out prop);
+                    resolved = DataSessionCache.Metadata.TryGetValue(declaring, pi, out prop);
             }
 
             if (resolved)
@@ -101,7 +101,7 @@ public static class MemberInfoExtensions
                 return name;
             }
 
-            if (entityType is not null && DataContextCache.Metadata.ContainsKey(entityType))
+            if (entityType is not null && DataSessionCache.Metadata.ContainsKey(entityType))
                 _columnNames.TryAdd(key, string.Empty);
         }
 

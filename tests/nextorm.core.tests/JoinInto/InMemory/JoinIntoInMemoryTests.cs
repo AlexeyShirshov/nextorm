@@ -9,9 +9,9 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class JoinIntoInMemoryTests
 {
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<MemoryJoinParent>(b => b.HasMany(p => p.Children, c => c.ParentId).HasMany(p => p.Notes, n => n.ParentId))
             .WithData([
                 new MemoryJoinParent { Id = 1, Name = "p1" },

@@ -10,7 +10,7 @@ public sealed class VariantVariableSqlTests
     [Fact]
     public void SameLogicalNamesRenderDistinctVariablesAndBindTheirOwnValues()
     {
-        using var context = (DataContext)SqlServerTestContext.Create();
+        using var context = (DataSession)SqlServerTestContext.Create();
         const string raw = "INSERT INTO #audit VALUES (@@SPID)";
         var batch = context.CreateBatchBuilder();
         var variables = SqlServerVariantVariables.For(batch);
@@ -38,9 +38,9 @@ public sealed class VariantVariableSqlTests
         }
     }
 
-    private static BatchPlan RenderScoped(DataContext context, BatchBuilder scoped)
+    private static BatchPlan RenderScoped(DataSession context, BatchBuilder scoped)
     {
-        var prepare = typeof(DataContext).GetMethod("PrepareVariantGroups", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var prepare = typeof(DataSession).GetMethod("PrepareVariantGroups", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var variants = new[] { new MappingVariant("3"), new MappingVariant("5") };
         var prepared = prepare.Invoke(context, [scoped.DeclarationSteps, scoped.DeclarationFactories, variants])!;
         var renders = (System.Collections.IList)prepared.GetType().GetField("Item1")!.GetValue(prepared)!;

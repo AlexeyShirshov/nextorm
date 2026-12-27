@@ -5,5 +5,5 @@ namespace NextORM.Sqlite.Tests.QueryComponents;
 
 public sealed class ExtremeRowExSqlGenerationTests : ExtremeRowExSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => SqliteTestContext.Create();
+    protected override IDataSession CreateContext() => SqliteTestContext.Create();
 }

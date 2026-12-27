@@ -195,7 +195,7 @@ This comparison is based on documentation and source code, not cross-library exe
 If the database schema already exists, compare what each tool generates and how you rerun it:
 
 - **Nextorm** generates attributed C# classes and a `RepositoryContext` with typed repositories
-  over the application's `IDataContext`. The [separate CLI](../advanced/schema-scaffolding.md)
+  over the application's `IDataSession`. The [separate CLI](../advanced/schema-scaffolding.md)
   accepts filters and JSON configuration; it doesn't generate stored procedure or table-valued
   function wrappers. The ClickHouse generator consumes supplied metadata outside the CLI.
   See the [SQLite walkthrough](../getting-started/05-existing-database.md) to install and run the

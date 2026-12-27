@@ -291,9 +291,9 @@ public class EntityMetadataBuilder<[DynamicallyAccessedMembers(DynamicallyAccess
             || typeArguments.Length != 3
             || !typeArguments[0].IsGenericType
             || typeArguments[0].GetGenericTypeDefinition() != typeof(EntityBuilder<>)
-            || typeArguments[1] != typeof(IDataContext)
+            || typeArguments[1] != typeof(IDataSession)
             || typeArguments[2] != typeArguments[0])
-            throw new InvalidOperationException($"The static member '{memberName}' named by {nameof(QueryFilterAttribute)} on {typeof(T).Name} must return a Func<EntityBuilder<TEntity>, IDataContext, EntityBuilder<TEntity>>.");
+            throw new InvalidOperationException($"The static member '{memberName}' named by {nameof(QueryFilterAttribute)} on {typeof(T).Name} must return a Func<EntityBuilder<TEntity>, IDataSession, EntityBuilder<TEntity>>.");
 
         return func;
     }
@@ -1133,7 +1133,7 @@ public class EntityMetadataBuilder<[DynamicallyAccessedMembers(DynamicallyAccess
     /// <summary>
     /// Declares an anonymous global query filter that is applied to every query in which the entity
     /// participates (the primary source, joins and subqueries) unless the query calls
-    /// <c>IgnoreFilters</c>. The predicate receives the executing <see cref="IDataContext"/> so it can
+    /// <c>IgnoreFilters</c>. The predicate receives the executing <see cref="IDataSession"/> so it can
     /// read per-context state such as a tenant identifier. A repeated anonymous call on this builder
     /// adds another predicate; the declared anonymous filters are combined with <c>and</c>. The mapping
     /// is registered once per entity type: a later <c>From&lt;T&gt;(...)</c> configuration for the same
@@ -1141,7 +1141,7 @@ public class EntityMetadataBuilder<[DynamicallyAccessedMembers(DynamicallyAccess
     /// </summary>
     /// <param name="filter">The filter predicate over the entity and the executing data context.</param>
     /// <returns>This builder, for chaining.</returns>
-    public EntityMetadataBuilder<T> HasQueryFilter(Expression<Func<T, IDataContext, bool>> filter)
+    public EntityMetadataBuilder<T> HasQueryFilter(Expression<Func<T, IDataSession, bool>> filter)
     {
         ArgumentNullException.ThrowIfNull(filter);
 
@@ -1153,14 +1153,14 @@ public class EntityMetadataBuilder<[DynamicallyAccessedMembers(DynamicallyAccess
     /// Declares a named global query filter: the key occupies a slot so the filter can be targeted by
     /// the key-based <c>IgnoreFilters</c> overload. A repeated call with the same key <b>replaces</b>
     /// the earlier filter; passing a <see langword="null"/> <paramref name="filter"/> removes the slot.
-    /// The predicate receives the executing <see cref="IDataContext"/>. The mapping is registered once
+    /// The predicate receives the executing <see cref="IDataSession"/>. The mapping is registered once
     /// per entity type: a later <c>From&lt;T&gt;(...)</c> configuration for the same type is ignored, so
     /// the first registration wins.
     /// </summary>
     /// <param name="filterKey">The filter key; null, empty or whitespace declares an anonymous filter.</param>
     /// <param name="filter">The context-aware filter predicate, or <see langword="null"/> to remove the named slot.</param>
     /// <returns>This builder, for chaining.</returns>
-    public EntityMetadataBuilder<T> HasQueryFilter(string filterKey, Expression<Func<T, IDataContext, bool>>? filter)
+    public EntityMetadataBuilder<T> HasQueryFilter(string filterKey, Expression<Func<T, IDataSession, bool>>? filter)
     {
         _filters.Add((filterKey, filter, null));
         return this;
@@ -1172,10 +1172,10 @@ public class EntityMetadataBuilder<[DynamicallyAccessedMembers(DynamicallyAccess
     // lambda that returns the builder.
     /// <summary>
     /// Declares an anonymous global query filter in the builder-function form. The function receives a
-    /// builder over the entity and the executing <see cref="IDataContext"/>, and must express the filter
+    /// builder over the entity and the executing <see cref="IDataSession"/>, and must express the filter
     /// by calling <c>Where</c>; only that predicate is merged into every query in which the entity
     /// participates. The function is invoked once while the plan is built. Values that must stay
-    /// parameterised (so the plan can be cached) have to be read from the <see cref="IDataContext"/> or
+    /// parameterised (so the plan can be cached) have to be read from the <see cref="IDataSession"/> or
     /// supplied through <c>SqlFunctions.Parameter&lt;T&gt;(idx)</c>; snapshotting a runtime value into a
     /// local before the <c>Where</c> call, or changing anything other than <c>Where</c>, is rejected.
     /// A repeated anonymous call on this builder adds another filter. The mapping is registered once per
@@ -1185,7 +1185,7 @@ public class EntityMetadataBuilder<[DynamicallyAccessedMembers(DynamicallyAccess
     /// <param name="filter">The filter function that appends the predicate with <c>Where</c>.</param>
     /// <returns>This builder, for chaining.</returns>
     [OverloadResolutionPriority(-1)]
-    public EntityMetadataBuilder<T> HasQueryFilter(Func<EntityBuilder<T>, IDataContext, EntityBuilder<T>> filter)
+    public EntityMetadataBuilder<T> HasQueryFilter(Func<EntityBuilder<T>, IDataSession, EntityBuilder<T>> filter)
     {
         ArgumentNullException.ThrowIfNull(filter);
 
@@ -1200,7 +1200,7 @@ public class EntityMetadataBuilder<[DynamicallyAccessedMembers(DynamicallyAccess
     /// filter can be targeted by the key-based <c>IgnoreFilters</c> overload. A repeated call with the
     /// same key <b>replaces</b> the earlier filter; passing a <see langword="null"/>
     /// <paramref name="filter"/> removes the slot. The function receives the executing
-    /// <see cref="IDataContext"/> and must express the filter by calling <c>Where</c>; only that predicate
+    /// <see cref="IDataSession"/> and must express the filter by calling <c>Where</c>; only that predicate
     /// is merged. The mapping is registered once per entity type: a later <c>From&lt;T&gt;(...)</c>
     /// configuration for the same type is ignored, so the first registration wins.
     /// </summary>
@@ -1208,7 +1208,7 @@ public class EntityMetadataBuilder<[DynamicallyAccessedMembers(DynamicallyAccess
     /// <param name="filter">The filter function that appends the predicate with <c>Where</c>, or <see langword="null"/> to remove the named slot.</param>
     /// <returns>This builder, for chaining.</returns>
     [OverloadResolutionPriority(-1)]
-    public EntityMetadataBuilder<T> HasQueryFilter(string filterKey, Func<EntityBuilder<T>, IDataContext, EntityBuilder<T>>? filter)
+    public EntityMetadataBuilder<T> HasQueryFilter(string filterKey, Func<EntityBuilder<T>, IDataSession, EntityBuilder<T>>? filter)
     {
         _filters.Add((filterKey, null, filter));
         return this;

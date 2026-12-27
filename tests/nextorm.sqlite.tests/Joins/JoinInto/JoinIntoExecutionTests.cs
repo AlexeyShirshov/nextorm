@@ -13,7 +13,7 @@ namespace NextORM.Sqlite.Tests;
 /// </summary>
 public class JoinIntoExecutionTests
 {
-    private static (SqliteDataContext Ctx, string Path) CreateDb()
+    private static (SqliteDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-joininto-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -30,12 +30,12 @@ public class JoinIntoExecutionTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder().AddInterceptor(new CountingInterceptor()));
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder().AddInterceptor(new CountingInterceptor()));
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
 
-    private static EntityBuilder<ExecParent> Parents(SqliteDataContext ctx) =>
+    private static EntityBuilder<ExecParent> Parents(SqliteDataSession ctx) =>
         ctx.From<ExecParent>(b => b
             .HasMany(p => p.Children, c => c.ParentId)
             .HasMany(p => p.Notes, n => n.ParentId));

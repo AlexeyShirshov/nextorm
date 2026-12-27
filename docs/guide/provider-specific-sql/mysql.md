@@ -15,7 +15,7 @@ Every member of [`MySqlFunctions`](xref:NextORM.Core.MySqlFunctions) is called t
 `SqlFunctions.MySql.*` inside a query expression, exactly like `SqlFunctions.Sql.*`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(x => SqlFunctions.MySql.find_in_set(x.Status, "new,open") > 0)
     .Select(x => new
     {
@@ -61,7 +61,7 @@ surface keeps one pair per call, and the value is a string (MySQL treats a strin
 string unless it is valid JSON).
 
 ```csharp
-var updated = dataContext.From<IComplexEntity>()
+var updated = dataSession.From<IComplexEntity>()
     .Select(x => SqlFunctions.MySql.json_set(x.Payload, "$.active", "true"))
     .First();
 ```
@@ -221,7 +221,7 @@ Sequence access is provider-specific; see the common
 [Sequences and UUID generators](../../scalar-functions/10-sequences.md) page.
 
 ```csharp
-var rows = dataContext.From<IOrderEntity>()
+var rows = dataSession.From<IOrderEntity>()
     .Select(x => new
     {
         Label = SqlFunctions.MySql.nvl(x.Label, "unnamed"),

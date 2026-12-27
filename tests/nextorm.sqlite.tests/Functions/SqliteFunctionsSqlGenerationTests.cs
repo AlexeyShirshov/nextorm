@@ -9,7 +9,7 @@ public class SqliteFunctionsSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     [Fact]
@@ -199,7 +199,7 @@ public class SqliteFunctionsSqlGenerationTests
     // identity, hidden columns and parameterisation.
     // ---------------------------------------------------------------------------------------------
 
-    private static DbPreparedQueryCommand<T> Prepared<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepared<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
     [Fact]

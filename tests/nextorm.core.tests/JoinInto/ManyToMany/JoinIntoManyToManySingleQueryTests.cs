@@ -13,7 +13,7 @@ public class JoinIntoManyToManySingleQueryTests
 {
     public JoinIntoManyToManySingleQueryTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     [Fact]
@@ -21,7 +21,7 @@ public class JoinIntoManyToManySingleQueryTests
     {
         // #213: a many-to-many declaration contributes a link edge plus a child edge; the single-query
         // pairing consumes both and stitches the many-to-many collection alongside the LoadWith one.
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<SingleQueryMixedParent>(b => b
                 .HasManyThrough<SingleQueryMixedChild, ManyToManyJoinLink, int, int>(
                     p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId)
@@ -66,7 +66,7 @@ public class JoinIntoManyToManySingleQueryTests
     [Fact]
     public void PlainJoinInto_WithLoadWithAndSingleQuery_ShouldStitchBothCollections()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<SingleQueryMixedParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId))
             .WithData([new SingleQueryMixedParent { Id = 1, Name = "p1" }]);
@@ -91,7 +91,7 @@ public class JoinIntoManyToManySingleQueryTests
     {
         // The junction is deliberately not registered explicitly, so declaring the many-to-many JoinInto
         // reaches the auto-resolution path and marks the junction as auto-published.
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ManyToManyJoinParent>(b => b
             .HasManyThrough<ManyToManyJoinChild, ManyToManyJoinLink, int, int>(
                 p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId));
@@ -102,7 +102,7 @@ public class JoinIntoManyToManySingleQueryTests
         _ = ctx.From<ManyToManyJoinParent>()
             .JoinInto(ctx.From<ManyToManyJoinChild>(), (p, c) => true, p => p.Children);
 
-        DataContextCache.AutoPublishedJunctionMetadata.Should().ContainKey(typeof(ManyToManyJoinLink),
+        DataSessionCache.AutoPublishedJunctionMetadata.Should().ContainKey(typeof(ManyToManyJoinLink),
             "the many-to-many declaration auto-published the junction mapping");
 
         // Seed the process-wide per-property column-name cache for the junction, as the SQL build would.
@@ -114,7 +114,7 @@ public class JoinIntoManyToManySingleQueryTests
         // column names resolved against it, hitting the per-entity ClearColumnNames eviction loop.
         ctx.From<ManyToManyJoinLink>(_ => { });
 
-        DataContextCache.AutoPublishedJunctionMetadata.Should().NotContainKey(typeof(ManyToManyJoinLink));
+        DataSessionCache.AutoPublishedJunctionMetadata.Should().NotContainKey(typeof(ManyToManyJoinLink));
         typeof(ManyToManyJoinLink).GetProperty(nameof(ManyToManyJoinLink.ParentId))!
             .GetPropertyColumnName()
             .Should().NotBeNullOrEmpty("the configured mapping resolves the column again");

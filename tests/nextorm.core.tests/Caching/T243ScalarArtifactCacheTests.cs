@@ -6,7 +6,7 @@ namespace NextORM.Core.Tests;
 /// T243/D243 safeguard for the context-owned scalar artifact store itself (internal API, no private
 /// reflection): the bounded FIFO capacity, the normalized key identity that makes a fresh and a cached
 /// <c>Sum</c> selector one shape, and the purge/clear pairing that a purged or disposed context relies
-/// on. <c>DataContext.DisposeStaff</c> calls the same <c>ClearScalarArtifacts</c> that
+/// on. <c>DataSession.DisposeStaff</c> calls the same <c>ClearScalarArtifacts</c> that
 /// <see cref="QueryCache.PurgeQueryCache"/> uses here.
 /// </summary>
 public class T243ScalarArtifactCacheTests

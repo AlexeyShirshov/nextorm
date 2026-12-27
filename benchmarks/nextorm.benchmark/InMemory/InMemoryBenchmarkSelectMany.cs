@@ -19,7 +19,7 @@ public class InMemoryBenchmarkSelectMany
     private readonly IEnumerable<SimpleEntity> _data;
     private readonly QueryCommand<int> _preparedSelectMany;
     private readonly QueryCommand<int> _preparedGroupJoin;
-    private EFInMemoryDataContext? _efCtx;
+    private EFInMemoryDataSession? _efCtx;
 
     // Consumed by every benchmark to keep the JIT from eliminating the (otherwise unused) work.
     private long _sink;
@@ -31,8 +31,8 @@ public class InMemoryBenchmarkSelectMany
             data.Add(new SimpleEntity { Id = i });
         _data = data;
 
-        var provider = new InMemoryDataSession();
-        _ctx = new InMemoryDataRepository(provider);
+        var session = new InMemoryDataSession();
+        _ctx = new InMemoryDataRepository(session);
         _ctx.SimpleEntity.WithData(_data);
 
         // Built once so the implicit plan cache can be observed (the per-call benchmarks rebuild the
@@ -45,7 +45,7 @@ public class InMemoryBenchmarkSelectMany
             .Select(x => x.Id + x.Count);
     }
 
-    private EFInMemoryDataContext EfContext => _efCtx ??= EfInMemory.Create(Rows);
+    private EFInMemoryDataSession EfContext => _efCtx ??= EfInMemory.Create(Rows);
 
     [Benchmark(Baseline = true)]
     public void Nextorm_SelectMany()

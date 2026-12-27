@@ -180,7 +180,7 @@ public sealed class SqlServerDialectBranchCoverage3Tests : ProviderTestSuite
 
     /// <summary>The function table wired into the live SQL Server context, reached through the public dialect surface.</summary>
     private ISqlServerFunctions Functions =>
-        ((DataContext)_sut.DataProvider).Dialect.SqlServerFunctions!;
+        ((DataSession)_sut.DataSession).Dialect.SqlServerFunctions!;
 
     /// <summary>
     /// One case per SQL Server date/dialect branch: <c>datename</c> (quoted date part), <c>datepart</c>
@@ -201,7 +201,7 @@ public sealed class SqlServerDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var e = _sut.DataProvider.From<Ss3Marker>().Where(x => x.Id == 1);
+            var e = _sut.DataSession.From<Ss3Marker>().Where(x => x.Id == 1);
 
             switch (fn)
             {
@@ -259,7 +259,7 @@ public sealed class SqlServerDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var e = _sut.DataProvider.From<Ss3Marker>().Where(x => x.Id == 1);
+            var e = _sut.DataSession.From<Ss3Marker>().Where(x => x.Id == 1);
 
             switch (fn)
             {
@@ -313,7 +313,7 @@ public sealed class SqlServerDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var e = _sut.DataProvider.From<Ss3Marker>().Where(x => x.Id == 1);
+            var e = _sut.DataSession.From<Ss3Marker>().Where(x => x.Id == 1);
 
             switch (fn)
             {
@@ -342,7 +342,7 @@ public sealed class SqlServerDialectBranchCoverage3Tests : ProviderTestSuite
                     break;
                 case "page_offset_only":
                     // OFFSET without FETCH: the MakePage limit<=0 arm emits no "fetch next".
-                    _sut.DataProvider.From<Ss3Marker>()
+                    _sut.DataSession.From<Ss3Marker>()
                         .OrderBy(x => x.Id)
                         .Offset(1)
                         .Select(x => x.Id)
@@ -379,7 +379,7 @@ public sealed class SqlServerDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var e = _sut.DataProvider.From<Ss3Marker>().Where(x => x.Id == 1);
+            var e = _sut.DataSession.From<Ss3Marker>().Where(x => x.Id == 1);
 
             switch (fn)
             {
@@ -428,7 +428,7 @@ public sealed class SqlServerDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var page = _sut.DataProvider.From<Ss3Marker>()
+            var page = _sut.DataSession.From<Ss3Marker>()
                 .OrderBy(x => x.Id)
                 .Offset(1)
                 .Limit(2)
@@ -450,9 +450,9 @@ public sealed class SqlServerDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var rows = _sut.DataProvider
+            var rows = _sut.DataSession
                 .From<Ss3Marker>()
-                .Join(_sut.DataProvider.From<Ss3Marker>(), (a, b) => a.Id == b.Id)
+                .Join(_sut.DataSession.From<Ss3Marker>(), (a, b) => a.Id == b.Id)
                 .Select(x => new { x.Item1.Id, x.Item2.Label })
                 .ToList()
                 .OrderBy(r => r.Id)
@@ -564,7 +564,7 @@ public sealed class SqlServerDialectBranchCoverage3Tests : ProviderTestSuite
     [Fact]
     public void SqlServerFunctions_ShouldExecuteAgainstTheLiveServer()
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
 
         T Scalar<T>(string expression)
         {
@@ -641,7 +641,7 @@ public sealed class SqlServerDialectBranchCoverage3Tests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

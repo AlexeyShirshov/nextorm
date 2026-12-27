@@ -28,7 +28,7 @@ namespace NextORM.ClickHouse;
 /// <para>
 /// Scope: the fixed <c>Tuple&lt;double, double&gt;</c> registration only. A tuple-shaped <em>result
 /// column</em> of any other element types is constructed by the driver per row and stays unsupported in
-/// a native image; <c>ClickHouseDataContext.MapColumnExpression</c> refuses it up front with an
+/// a native image; <c>ClickHouseDataSession.MapColumnExpression</c> refuses it up front with an
 /// actionable message (see <c>docs/specs/design/D370-stream-a-clickhouse-tuples.md</c>).
 /// </para>
 /// </remarks>

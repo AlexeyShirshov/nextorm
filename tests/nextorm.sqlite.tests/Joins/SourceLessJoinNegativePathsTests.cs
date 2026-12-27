@@ -31,9 +31,9 @@ public class SourceLessJoinNegativePathsTests
         public int Broken { get; set; }
     }
 
-    private static IDataContext Create() => SqliteTestContext.Create();
+    private static IDataSession Create() => SqliteTestContext.Create();
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     // ---------- (a) unregistered TJoinEntity in CrossJoin/CrossApply/OuterApply ----------
@@ -70,7 +70,7 @@ public class SourceLessJoinNegativePathsTests
 
     // ---------- (b) empty / whitespace / null table name in all seven string-form operators ----------
 
-    private static void AssertTableGuard<T>(IDataContext ctx, Func<QueryCommand<T>> build, string form, Type expectedExceptionType)
+    private static void AssertTableGuard<T>(IDataSession ctx, Func<QueryCommand<T>> build, string form, Type expectedExceptionType)
     {
         Action act = () => build();
         if (expectedExceptionType == typeof(ArgumentNullException))
@@ -213,7 +213,7 @@ public class SourceLessJoinNegativePathsTests
         _ = eStage; _ = sStage;
     }
 
-    private static (Stage Stage, Exception? Error, string? Sql) TryPipeline<T>(IDataContext ctx, Func<QueryCommand<T>> build)
+    private static (Stage Stage, Exception? Error, string? Sql) TryPipeline<T>(IDataSession ctx, Func<QueryCommand<T>> build)
     {
         QueryCommand<T> cmd;
         try

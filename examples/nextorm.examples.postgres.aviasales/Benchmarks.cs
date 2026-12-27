@@ -32,9 +32,9 @@ public class AviasalesBenchmarks
     public void Setup()
     {
 #if NEXTORM_SOURCE_SESSION
-        _nextorm = new AviasalesRepositoryContext(new PostgresDataSession(ConnectionString, new DataContextBuilder()));
+        _nextorm = new AviasalesRepositoryContext(new PostgresDataSession(ConnectionString, new DataSessionBuilder()));
 #else
-        _nextorm = new AviasalesRepositoryContext(new PostgresDataContext(ConnectionString, new DataContextBuilder()));
+        _nextorm = new AviasalesRepositoryContext(new PostgresDataSession(ConnectionString, new DataSessionBuilder()));
 #endif
         _linq2db = new DataConnection(new DataOptions()
             .UsePostgreSQL(ConnectionString, PostgreSQLVersion.v15));
@@ -46,7 +46,7 @@ public class AviasalesBenchmarks
 #if NEXTORM_SOURCE_SESSION
         _nextorm.Session.Dispose();
 #else
-        _nextorm.DataContext.Dispose();
+        _nextorm.DataSession.Dispose();
 #endif
         _linq2db.Dispose();
     }

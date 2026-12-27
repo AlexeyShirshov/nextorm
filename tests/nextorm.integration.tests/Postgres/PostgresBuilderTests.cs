@@ -5,7 +5,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Exercises the terminal/aggregate extension surface of <see cref="EntityBuilder{TEntity}"/> and
-/// the prepared-command helpers of <see cref="DataContextExtensions"/> against PostgreSQL.
+/// the prepared-command helpers of <see cref="DataSessionExtensions"/> against PostgreSQL.
 /// </summary>
 public sealed class PostgresBuilderTests : ProviderTestSuite
 {
@@ -84,14 +84,14 @@ public sealed class PostgresBuilderTests : ProviderTestSuite
         var command = simple.Where(x => x.Id > 5).AnyCommand()
             .PrepareBuffered(cancellationToken: TestContext.Current.CancellationToken);
 
-        command.ExecuteScalar(_sut.DataProvider, throwIfNull: true).Should().BeTrue();
+        command.ExecuteScalar(_sut.DataSession, throwIfNull: true).Should().BeTrue();
     }
 
     [Fact]
     public void FirstOrFirstOrDefaultCommand_Entity_ShouldPrepareAndExecute()
     {
         var simple = _sut.SimpleEntityAsClass;
-        var db = _sut.DataProvider;
+        var db = _sut.DataSession;
 
         // Fixture/mapping precondition: the same entity projection read as a list must produce the seed
         // rows, otherwise a null single-row result would say nothing about the terminal itself.
@@ -111,7 +111,7 @@ public sealed class PostgresBuilderTests : ProviderTestSuite
         var command = simple.OrderBy(x => x.Id).FirstOrFirstOrDefaultCommand(x => x.Id)
             .PrepareBuffered(cancellationToken: TestContext.Current.CancellationToken);
 
-        command.FirstOrDefault(_sut.DataProvider).Should().Be(1);
+        command.FirstOrDefault(_sut.DataSession).Should().Be(1);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class PostgresBuilderTests : ProviderTestSuite
         var command = simple.Where(x => x.Id == 1).SingleOrSingleOrDefaultCommand()
             .PrepareBuffered(cancellationToken: TestContext.Current.CancellationToken);
 
-        var row = command.SingleOrDefault(_sut.DataProvider);
+        var row = command.SingleOrDefault(_sut.DataSession);
         (row?.Id).Should().Be(1);
     }
 
@@ -132,7 +132,7 @@ public sealed class PostgresBuilderTests : ProviderTestSuite
         var command = simple.Where(x => x.Id == 1).SingleOrSingleOrDefaultCommand(x => x.Id)
             .PrepareBuffered(cancellationToken: TestContext.Current.CancellationToken);
 
-        command.SingleOrDefault(_sut.DataProvider).Should().Be(1);
+        command.SingleOrDefault(_sut.DataSession).Should().Be(1);
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public sealed class PostgresBuilderTests : ProviderTestSuite
         var simple = _sut.SimpleEntityAsClass;
         var prepared = simple.Where(x => x.Id > 0).PrepareBuffered(default, TestContext.Current.CancellationToken);
 
-        prepared.ToList(_sut.DataProvider).Should().HaveCount(10);
+        prepared.ToList(_sut.DataSession).Should().HaveCount(10);
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class PostgresBuilderTests : ProviderTestSuite
     [Fact]
     public void FromSql_ShouldQuery()
     {
-        var rows = _sut.DataProvider.FromSql("select id from simple_entity where id <= 3")
+        var rows = _sut.DataSession.FromSql("select id from simple_entity where id <= 3")
             .Select(x => x["id"].AsInt)
             .ToList();
 

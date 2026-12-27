@@ -949,13 +949,13 @@ public sealed class ClickHouseFunctionExecutionTests : ProviderTestSuite
     /// <summary>
     /// T257 / CHECK #1: a captured local variable inside a <c>map_*</c> lambda body used to throw
     /// <c>NotSupportedException("Cannot clone in param mode")</c> on the parameter-collection pass.
-    /// The same query is executed twice on the same <see cref="IDataContext"/>, so the second run is
+    /// The same query is executed twice on the same <see cref="IDataSession"/>, so the second run is
     /// served by the plan cache and must return the same values and the same exact CLR types.
     /// </summary>
     [Fact]
     public void T257_MapFunctions_ShouldExecute_OnAPlanCacheHitWithCapturedVariables()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var threshold = 0;
         var source = new Dictionary<string, int>
         {
@@ -997,7 +997,7 @@ public sealed class ClickHouseFunctionExecutionTests : ProviderTestSuite
     [Fact]
     public void T257_MapFilter_ShouldExecute_InsideACteProjectionWithACapturedVariable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var threshold = 0;
 
         var filtered = ctx.From<IComplexEntity>()

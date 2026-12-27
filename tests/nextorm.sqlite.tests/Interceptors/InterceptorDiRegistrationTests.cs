@@ -112,7 +112,7 @@ public class InterceptorDiRegistrationTests
     private static ServiceProvider CreateProvider(
         string path,
         Action<IServiceCollection> register,
-        Action<DataContextBuilder> configure)
+        Action<DataSessionBuilder> configure)
     {
         _ = path;
         var services = new ServiceCollection();
@@ -133,7 +133,7 @@ public class InterceptorDiRegistrationTests
                 services => services.AddScoped<RecordingQueryInterceptor>(),
                 builder => builder.UseSqlite(path).AddInterceptor<RecordingQueryInterceptor>());
             using var scope = provider.CreateScope();
-            var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+            var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
             var interceptor = scope.ServiceProvider.GetRequiredService<RecordingQueryInterceptor>();
 
             context.PurgeQueryCache();
@@ -158,10 +158,10 @@ public class InterceptorDiRegistrationTests
                 services => services.AddScoped<RecordingConnectionInterceptor>(),
                 builder => builder.UseSqlite(path).AddInterceptor<RecordingConnectionInterceptor>());
             using var scope = provider.CreateScope();
-            var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+            var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
             var interceptor = scope.ServiceProvider.GetRequiredService<RecordingConnectionInterceptor>();
 
-            ((DataContext)context).EnsureConnectionOpen();
+            ((DataSession)context).EnsureConnectionOpen();
 
             interceptor.Events.Should().Equal("opening", "opened");
         }
@@ -189,7 +189,7 @@ public class InterceptorDiRegistrationTests
                     .AddInterceptor(new OrderProbeFirst(log))
                     .AddInterceptor<OrderProbeSecond>());
             using var scope = provider.CreateScope();
-            var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+            var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
 
             context.PurgeQueryCache();
             context.From<ISimpleEntity>().Select(x => x.Id).ToList();
@@ -215,7 +215,7 @@ public class InterceptorDiRegistrationTests
                     .AddInterceptor<RecordingQueryInterceptor>()
                     .AddInterceptor<RecordingQueryInterceptor>());
             using var scope = provider.CreateScope();
-            var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+            var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
             var interceptor = scope.ServiceProvider.GetRequiredService<RecordingQueryInterceptor>();
 
             scope.ServiceProvider.GetRequiredService<Registry>().Query.Should().ContainSingle();
@@ -244,9 +244,9 @@ public class InterceptorDiRegistrationTests
                 _ => { },
                 builder => builder.UseSqlite(path).AddInterceptor((IQueryInterceptor)dual));
             using var scope = provider.CreateScope();
-            var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+            var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
 
-            ((DataContext)context).EnsureConnectionOpen();
+            ((DataSession)context).EnsureConnectionOpen();
             context.PurgeQueryCache();
             context.From<ISimpleEntity>().Select(x => x.Id).ToList();
 
@@ -272,9 +272,9 @@ public class InterceptorDiRegistrationTests
                 _ => { },
                 builder => builder.UseSqlite(path).AddInterceptor((IConnectionInterceptor)dual));
             using var scope = provider.CreateScope();
-            var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+            var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
 
-            ((DataContext)context).EnsureConnectionOpen();
+            ((DataSession)context).EnsureConnectionOpen();
             context.PurgeQueryCache();
             context.From<ISimpleEntity>().Select(x => x.Id).ToList();
 
@@ -299,10 +299,10 @@ public class InterceptorDiRegistrationTests
                 builder => builder.UseSqlite(path).AddInterceptor<RecordingQueryInterceptor>());
             using var scope = provider.CreateScope();
             var registry = scope.ServiceProvider.GetRequiredService<Registry>();
-            var builder = scope.ServiceProvider.GetRequiredService<DataContextBuilder>();
+            var builder = scope.ServiceProvider.GetRequiredService<DataSessionBuilder>();
 
-            using (builder.CreateDataContext())
-            using (builder.CreateDataContext())
+            using (builder.CreateDataSession())
+            using (builder.CreateDataSession())
             {
                 registry.Query.Should().HaveCount(2);
             }
@@ -324,7 +324,7 @@ public class InterceptorDiRegistrationTests
                 services => services.AddScoped<RecordingQueryInterceptor>(),
                 builder => builder.UseSqlite(path).AddInterceptor<RecordingQueryInterceptor>());
             using var scope = provider.CreateScope();
-            var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+            var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
             var interceptor = scope.ServiceProvider.GetRequiredService<RecordingQueryInterceptor>();
 
             context.PurgeQueryCache();
@@ -347,8 +347,8 @@ public class InterceptorDiRegistrationTests
         {
             var registry = new Registry();
             var interceptor = new RecordingQueryInterceptor(registry);
-            var builder = new DataContextBuilder().UseSqlite(path).AddInterceptor(interceptor);
-            using var context = builder.CreateDataContext();
+            var builder = new DataSessionBuilder().UseSqlite(path).AddInterceptor(interceptor);
+            using var context = builder.CreateDataSession();
 
             context.PurgeQueryCache();
             context.From<ISimpleEntity>().Select(x => x.Id).ToList().Should().Equal(42, 43);

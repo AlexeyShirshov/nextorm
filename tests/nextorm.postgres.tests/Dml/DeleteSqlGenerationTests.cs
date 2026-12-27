@@ -285,7 +285,7 @@ public class DeleteSqlGenerationTests
         using var ctx = PostgresTestContext.Create();
 
         // The standalone terminal (no With(...) scope) renders DELETE ... USING ... RETURNING; the
-        // DataContext.BuildReturningSql DeleteJoinCommand arm feeds the same renderer.
+        // DataSession.BuildReturningSql DeleteJoinCommand arm feeds the same renderer.
         var sql = ctx.From<IComplexEntity>()
             .Join(ctx.From<ISimpleEntity>(), (c, s) => c.Id == s.Id)
             .CreateDeleteJoinBuilder()
@@ -375,6 +375,6 @@ public class DeleteSqlGenerationTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 }

@@ -13,11 +13,11 @@ public partial class EntityBuilder<TEntity>
         return builder;
     }
 
-    private EntityBuilder<TEntity> AddSourceExpansion<TChild>(SourceDataContext source, LambdaExpression navigation,
-        bool collection, EagerLoadMode mode, Func<IDataContext, EntityBuilder<TChild>>? childQuery)
+    private EntityBuilder<TEntity> AddSourceExpansion<TChild>(SourceDataSession source, LambdaExpression navigation,
+        bool collection, EagerLoadMode mode, Func<IDataSession, EntityBuilder<TChild>>? childQuery)
     {
         if (mode != EagerLoadMode.Default)
-            throw SourceDataContext.Unsupported();
+            throw SourceDataSession.Unsupported();
 
         return WithSourceQueryOptions(source.AddExpansion(SourceQueryOptions, navigation, collection, childQuery));
     }

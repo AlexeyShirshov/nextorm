@@ -15,7 +15,7 @@ public sealed class PostgresCopyTextLiveTests
     {
         var token = TestContext.Current.CancellationToken;
         await using var connection = await Open(token);
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
         using var source = new StringReader(csv
             ? "first header\nsecond header\n1,bad,\"first, item\"\n2,42,second\n"
             : "first header\nsecond header\n1\tbad\tfirst, item\n2\t42\tsecond\n");
@@ -34,7 +34,7 @@ public sealed class PostgresCopyTextLiveTests
     {
         var token = TestContext.Current.CancellationToken;
         await using var connection = await Open(token);
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
         using var source = new StringReader("1,4,first\n2,bad,second\n");
         var import = () => context.CopyText("pg_temp", "copy_text_rows", source, csv: true, headerLines: 0,
             setNullOnConversionError: false, token);

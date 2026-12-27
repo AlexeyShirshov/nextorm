@@ -57,10 +57,10 @@ public class JsonAccessSqlGenerationTests
     /// <summary>A nested JSONB fixture document.</summary>
     private const string Nested = "{\"a\":{\"b\":[1,2]}}";
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Prepare(ctx, cmd).DbCommand.CommandText.Replace("\r\n", "\n");
 
     /// <summary>The frozen document-cast fragment of a raw literal JSON value.</summary>
@@ -565,9 +565,9 @@ public class JsonAccessSqlGenerationTests
     {
         // A real non-PostgreSQL SQL dialect (SQL Server) is used because the guard lives in the SQL
         // renderer; the executable SQLite form of the same rejection is R33/AC6.
-        using var ctx = new SqlServerDataContext(
+        using var ctx = new SqlServerDataSession(
             "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         var act = () => SqlOf(ctx, ctx.From<ISimpleEntity>().Where(x => x.Id > 0)
             .Select(x => new { V = SqlFunctions.Postgres.json_get(Flat, "a") }));

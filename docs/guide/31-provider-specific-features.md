@@ -16,7 +16,7 @@ terminal it applies no implicit `TOP 1`, so the document covers every row; the q
 irrelevant since the database returns a single document column:
 
 ```csharp
-string? json = dataContext.From<IComplexEntity>()
+string? json = dataSession.From<IComplexEntity>()
     .Select(e => new { e.Id, e.String })
     .ForJson(ForJsonMode.Path, root: "items", includeNullValues: true);
 ```
@@ -40,7 +40,7 @@ hints or SQL inspection).
 `ELEMENTS` flag:
 
 ```csharp
-string? xml = dataContext.From<IComplexEntity>()
+string? xml = dataSession.From<IComplexEntity>()
     .Select(e => new { e.Id })
     .ForXml(ForXmlMode.Raw, elementName: "row", root: "items", elements: true);
 ```
@@ -64,7 +64,7 @@ PostgreSQL, MySQL and MariaDB put the lock clause after `WHERE`, `ORDER BY` and 
 Server instead attaches a `WITH (updlock)` or `WITH (holdlock)` table hint to each physical source:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Where(x => x.Id > 5)
     .ForUpdate()
     .ToListAsync();
@@ -101,7 +101,7 @@ The source is addressed by its SQL alias, so the lock never leaks to a neighbour
 instance of the same CLR type or to another alias:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>(o => o.ForUpdate())
+var rows = await dataSession.From<SimpleEntity>(o => o.ForUpdate())
     .Join<ComplexEntity>((s, c) => s.Id == c.Id, j => j.ForShare())
     .Select(p => new { p.Item1.Id })
     .ToListAsync();
@@ -146,7 +146,7 @@ already holds a selected row. `NoWait` fails immediately; `SkipLocked` leaves lo
 which is useful when workers claim jobs from a queue:
 
 ```csharp
-var claimed = await dataContext.From<Job>()
+var claimed = await dataSession.From<Job>()
     .Where(x => x.State == "pending")
     .ForUpdate(LockWaitMode.SkipLocked)
     .ToListAsync();
@@ -177,6 +177,7 @@ is the default and keeps the blocking behaviour.
 | Provider | Behaviour |
 |---|---|
 | SQLite | Column aliases are single-quoted (`as 'Calc'`); derived tables do not require an alias. |
+| libSQL | Column aliases are single-quoted (`as 'Calc'`); derived tables do not require an alias. String concatenation uses `||`. |
 | SQL Server | Column aliases are bracket-quoted (`as [Calc]`); every derived table must be aliased (`as [t1]`). String concatenation uses `+`. |
 | PostgreSQL | Column aliases are double-quoted (`as "Calc"`); derived tables must be aliased (`as "t1"`). |
 | MySQL | Column aliases are backtick-quoted (`` as `Calc` ``); every derived table must be aliased (`` as `t1` ``). String concatenation uses `concat(a, b)`. |

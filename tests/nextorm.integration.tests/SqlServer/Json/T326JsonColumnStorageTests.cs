@@ -92,7 +92,7 @@ public sealed class T326JsonAutoRow : IT326JsonAutoRow
 
 /// <summary>A version-17 (SQL Server 2025) context over the live container.</summary>
 internal sealed class T326V17LiveContext(string connectionString)
-    : SqlServerDataContext(new Version(17, 0), connectionString);
+    : SqlServerDataSession(new Version(17, 0), connectionString);
 
 /// <summary>
 /// Writes the structured evidence lines to the console and, when the run provides a path, to a file, so
@@ -410,11 +410,11 @@ public sealed class T326JsonColumnStorageTests : IDisposable
         return result;
     }
 
-    private static int ReadMajor(IDataContext context)
+    private static int ReadMajor(IDataSession context)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand("select cast(serverproperty('ProductMajorVersion') as int)");
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand("select cast(serverproperty('ProductMajorVersion') as int)");
         return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 

@@ -18,18 +18,18 @@ public class IdentifierSafetyTests
     private const string PlaceholderConnectionString =
         "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True";
 
-    private static IDataContext CreateContext()
-        => new SqlServerDataContext(PlaceholderConnectionString, new DataContextBuilder());
+    private static IDataSession CreateContext()
+        => new SqlServerDataSession(PlaceholderConnectionString, new DataSessionBuilder());
 
-    private static IDataContext CreateQuotedContext()
-        => new SqlServerDataContext(PlaceholderConnectionString, new DataContextBuilder().UseQuotedIdentifiers());
+    private static IDataSession CreateQuotedContext()
+        => new SqlServerDataSession(PlaceholderConnectionString, new DataSessionBuilder().UseQuotedIdentifiers());
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd, bool cached)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd, bool cached)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, cached, CancellationToken.None)).DbCommand.CommandText);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd) => SqlOf(ctx, cmd, false);
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd) => SqlOf(ctx, cmd, false);
 
     // ------------------------------------------------------------------ name shapes (R237-04)
 
@@ -154,7 +154,7 @@ public class IdentifierSafetyTests
     [Fact]
     public void InMemory_ColumnByName_IsStillRejected()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         // Seed a row so the in-memory provider actually evaluates the projection. With no data it
         // yields no rows and never invokes SqlFunctions.Column, so no rejection would be observed
         // (the existing InMemoryTests case seeds SimpleEntity the same way in its constructor).

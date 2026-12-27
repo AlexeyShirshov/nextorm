@@ -19,7 +19,7 @@ public class NavigationPathResolverTests
 {
     public NavigationPathResolverTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -295,7 +295,7 @@ public class NavigationPathResolverTests
     private static IEntityMetadata Register<T>(EntityMetadataBuilder<T> builder)
     {
         var metadata = builder.Build();
-        DataContextCache.Metadata[typeof(T)] = metadata;
+        DataSessionCache.Metadata[typeof(T)] = metadata;
         return metadata;
     }
 
@@ -734,17 +734,17 @@ public class NavigationPathResolverTests
     public void Resolve_DoesNotSeedOrOverwriteTheConfiguredMetadataCache()
     {
         var configured = Register(new EntityMetadataBuilder<ParentA>().HasMany(p => p.Children, c => c.ParentId));
-        var countBefore = DataContextCache.Metadata.Count;
+        var countBefore = DataSessionCache.Metadata.Count;
 
         var p = Expression.Parameter(typeof(ParentA), "p");
         var path = Resolve(Member(p, nameof(ParentA.Children)), new object(), p, typeof(ParentA));
 
         path.Hops.Should().ContainSingle();
-        DataContextCache.Metadata.Count.Should().Be(countBefore);
-        DataContextCache.Metadata[typeof(ParentA)].Should().BeSameAs(configured);
-        DataContextCache.Metadata.ContainsKey(typeof(ChildA)).Should().BeFalse(
+        DataSessionCache.Metadata.Count.Should().Be(countBefore);
+        DataSessionCache.Metadata[typeof(ParentA)].Should().BeSameAs(configured);
+        DataSessionCache.Metadata.ContainsKey(typeof(ChildA)).Should().BeFalse(
             "the resolver auto-resolves related metadata into its own private cache, never the configured one");
-        DataContextCache.TvpMetadata.ContainsKey(typeof(ChildA)).Should().BeTrue();
+        DataSessionCache.TvpMetadata.ContainsKey(typeof(ChildA)).Should().BeTrue();
     }
 
     [Fact]
@@ -757,9 +757,9 @@ public class NavigationPathResolverTests
         var p = Expression.Parameter(typeof(M2MParent), "p");
         _ = Resolve(Member(p, nameof(M2MParent.Children)), new object(), p, typeof(M2MParent));
 
-        DataContextCache.Metadata.ContainsKey(typeof(M2MChild)).Should().BeFalse();
-        DataContextCache.Metadata.ContainsKey(typeof(M2MLink)).Should().BeFalse();
-        DataContextCache.AutoPublishedJunctionMetadata.Should().BeEmpty(
+        DataSessionCache.Metadata.ContainsKey(typeof(M2MChild)).Should().BeFalse();
+        DataSessionCache.Metadata.ContainsKey(typeof(M2MLink)).Should().BeFalse();
+        DataSessionCache.AutoPublishedJunctionMetadata.Should().BeEmpty(
             "the resolver never auto-publishes a junction into the configured cache");
     }
 
@@ -781,7 +781,7 @@ public class NavigationPathResolverTests
     [Fact]
     public void Resolve_HiddenSameNameMember_Throws()
     {
-        DataContextCache.Metadata[typeof(HiddenDerived)] = new EntityMetadataBuilder<HiddenDerived>()
+        DataSessionCache.Metadata[typeof(HiddenDerived)] = new EntityMetadataBuilder<HiddenDerived>()
             .HasOne<HiddenChild, int>(d => ((HiddenBase)d).Nav, d => d.DerivedId)
             .Build();
 
@@ -796,7 +796,7 @@ public class NavigationPathResolverTests
     [Fact]
     public void Resolve_HiddenMember_DeclaredBaseMemberStillResolves()
     {
-        DataContextCache.Metadata[typeof(HiddenDerived)] = new EntityMetadataBuilder<HiddenDerived>()
+        DataSessionCache.Metadata[typeof(HiddenDerived)] = new EntityMetadataBuilder<HiddenDerived>()
             .HasOne<HiddenChild, int>(d => ((HiddenBase)d).Nav, d => d.DerivedId)
             .Build();
 
@@ -829,7 +829,7 @@ public class NavigationPathResolverTests
         Register(new EntityMetadataBuilder<NarrowParent>().HasMany(p => p.Children, c => c.ParentId));
         var narrowBuilder = new EntityMetadataBuilder<NarrowChild>();
         _ = narrowBuilder.Property(c => c.Id);
-        DataContextCache.Metadata[typeof(NarrowChild)] = narrowBuilder.Build();
+        DataSessionCache.Metadata[typeof(NarrowChild)] = narrowBuilder.Build();
 
         var p = Expression.Parameter(typeof(NarrowParent), "p");
         Action act = () => Resolve(Member(p, nameof(NarrowParent.Children)), new object(), p, typeof(NarrowParent));
@@ -928,7 +928,7 @@ public class NavigationPathResolverTests
     [Fact]
     public void Resolve_SafeReferenceUpcast_IsAcceptedAndPreservesDeclaredMember()
     {
-        DataContextCache.Metadata[typeof(ConvDerived)] = new EntityMetadataBuilder<ConvDerived>()
+        DataSessionCache.Metadata[typeof(ConvDerived)] = new EntityMetadataBuilder<ConvDerived>()
             .HasOne<ConvChild, int>(d => ((ConvBase)d).Child, d => d.ChildId)
             .Build();
         Register(new EntityMetadataBuilder<ConvChild>());

@@ -280,7 +280,7 @@ public sealed class SqliteExtendedFunctionTests : ProviderTestSuite
     [Fact]
     public void DateUnitGuards_ShouldRejectUnknownFields()
     {
-        var dialect = ((DataContext)_sut.DataProvider).Dialect;
+        var dialect = ((DataSession)_sut.DataSession).Dialect;
 
         FluentActions.Invoking(() => dialect.MakeDateAdd("fortnight", "1", "d"))
             .Should().Throw<NotSupportedException>()
@@ -526,11 +526,11 @@ public sealed class SqliteExtendedFunctionTests : ProviderTestSuite
         r.Pad.Should().Be("    42");
     }
 
-    private static void ExecuteT313(IDataContext ctx, string sql)
+    private static void ExecuteT313(IDataSession ctx, string sql)
     {
-        var dataContext = (DataContext)ctx;
-        dataContext.EnsureConnectionOpen();
-        using var cmd = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)ctx;
+        dataSession.EnsureConnectionOpen();
+        using var cmd = dataSession.CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 
@@ -543,7 +543,7 @@ public sealed class SqliteExtendedFunctionTests : ProviderTestSuite
     public void T313_BareDayOfWeekScalar_ShouldBeRefusedBeforeSql()
     {
         var value = new DateTimeOffset(2023, 5, 17, 13, 45, 30, TimeSpan.FromHours(2));
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         FluentActions.Invoking(() => _sut.SimpleEntity
                 .Where(x => x.Id == 1)
@@ -621,19 +621,19 @@ public sealed class SqliteExtendedFunctionTests : ProviderTestSuite
     [Fact]
     public void T313_EnumScalarRefusals_ShouldFailBeforeSql()
     {
-        var bare = _sut.DataProvider.From<T313BareEnumProbe>().Select(x => x.State);
-        FluentActions.Invoking(() => _sut.DataProvider
+        var bare = _sut.DataSession.From<T313BareEnumProbe>().Select(x => x.State);
+        FluentActions.Invoking(() => _sut.DataSession
                 .GetPreparedQueryCommand(bare, false, false, CancellationToken.None))
             .Should().Throw<NotSupportedException>()
             .WithMessage(T313EnumMessage);
 
-        var nullable = _sut.DataProvider.From<T313BareEnumProbe>().Select(x => x.MaybeState);
-        FluentActions.Invoking(() => _sut.DataProvider
+        var nullable = _sut.DataSession.From<T313BareEnumProbe>().Select(x => x.MaybeState);
+        FluentActions.Invoking(() => _sut.DataSession
                 .GetPreparedQueryCommand(nullable, false, false, CancellationToken.None))
             .Should().Throw<NotSupportedException>()
             .WithMessage(T313EnumMessage);
 
-        var aggregate = () => { _ = _sut.DataProvider.From<T313BareEnumProbe>().Max(x => x.State); };
+        var aggregate = () => { _ = _sut.DataSession.From<T313BareEnumProbe>().Max(x => x.State); };
         aggregate.Should().Throw<NotSupportedException>().WithMessage(T313EnumMessage);
     }
 
@@ -644,7 +644,7 @@ public sealed class SqliteExtendedFunctionTests : ProviderTestSuite
     [Fact]
     public void T313_ConvertedEnumScalar_ShouldExecuteAgainstSqlite()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ExecuteT313(ctx, "drop table if exists t313_enum_probe");
         ExecuteT313(ctx, "create table t313_enum_probe (id integer primary key, state text not null)");
 
@@ -774,7 +774,7 @@ public sealed class SqliteExtendedFunctionTests : ProviderTestSuite
     [Fact]
     public void RangeColumnPairProjectedAsScalar_ShouldBeRejected()
     {
-        var ctx = (DataContext)_sut.DataProvider;
+        var ctx = (DataSession)_sut.DataSession;
 
         FluentActions.Invoking(() => ctx.From<CommonTestSuite.IRangeProbe>()
                 .Where(x => x.During.Equals(new Range<int>(1, 10)))
@@ -1377,16 +1377,16 @@ public sealed class SqliteExtendedFunctionTests : ProviderTestSuite
     [Fact]
     public void Fts5Maintenance_RankValueArmsAndMergeFamily_ShouldExecute()
     {
-        using var _ = _sut.DataProvider.ExecuteRaw("drop table if exists sx5_fts");
-        using var __ = _sut.DataProvider.ExecuteRaw("create virtual table sx5_fts using fts5(title, body)");
-        using var ___ = _sut.DataProvider.ExecuteRaw(
+        using var _ = _sut.DataSession.ExecuteRaw("drop table if exists sx5_fts");
+        using var __ = _sut.DataSession.ExecuteRaw("create virtual table sx5_fts using fts5(title, body)");
+        using var ___ = _sut.DataSession.ExecuteRaw(
             "insert into sx5_fts(title, body) values ('hello', 'world'), ('other', 'text')");
 
-        var merge = _sut.DataProvider.CreateSqliteFts5CommandBuilder("sx5_fts").Merge(4).Execute();
-        var autoMerge = _sut.DataProvider.CreateSqliteFts5CommandBuilder("sx5_fts").AutoMerge(2).Execute();
-        var crisisMerge = _sut.DataProvider.CreateSqliteFts5CommandBuilder("sx5_fts").CrisisMerge(1).Execute();
-        var internalOnly = _sut.DataProvider.CreateSqliteFts5CommandBuilder("sx5_fts").IntegrityCheck(false).Execute();
-        var external = _sut.DataProvider.CreateSqliteFts5CommandBuilder("sx5_fts").IntegrityCheck(true).Execute();
+        var merge = _sut.DataSession.CreateSqliteFts5CommandBuilder("sx5_fts").Merge(4).Execute();
+        var autoMerge = _sut.DataSession.CreateSqliteFts5CommandBuilder("sx5_fts").AutoMerge(2).Execute();
+        var crisisMerge = _sut.DataSession.CreateSqliteFts5CommandBuilder("sx5_fts").CrisisMerge(1).Execute();
+        var internalOnly = _sut.DataSession.CreateSqliteFts5CommandBuilder("sx5_fts").IntegrityCheck(false).Execute();
+        var external = _sut.DataSession.CreateSqliteFts5CommandBuilder("sx5_fts").IntegrityCheck(true).Execute();
 
         merge.Should().BeGreaterThanOrEqualTo(0);
         autoMerge.Should().BeGreaterThanOrEqualTo(0);
@@ -1394,7 +1394,7 @@ public sealed class SqliteExtendedFunctionTests : ProviderTestSuite
         internalOnly.Should().BeGreaterThanOrEqualTo(0);
         external.Should().BeGreaterThanOrEqualTo(0);
 
-        var ids = _sut.DataProvider.From<Sx5Fts>().Select(x => x.RowId).ToList();
+        var ids = _sut.DataSession.From<Sx5Fts>().Select(x => x.RowId).ToList();
         ids.Should().HaveCount(2, "maintenance never removes indexed rows");
     }
 
@@ -1408,31 +1408,31 @@ public sealed class SqliteExtendedFunctionTests : ProviderTestSuite
     [Trait("Issue", "285")]
     public void TotalAggregate_ShouldUseNativeSemantics()
     {
-        _sut.DataProvider.From(() => SqlFunctions.Sqlite.json_each("[2, 2, -1, 0]"))
+        _sut.DataSession.From(() => SqlFunctions.Sqlite.json_each("[2, 2, -1, 0]"))
             .Select(x => SqlFunctions.Sqlite.total(x.Value)).First()
             .Should().Be(3.0);
 
-        _sut.DataProvider.From(() => SqlFunctions.Sqlite.json_each("[0.5, 0.25]"))
+        _sut.DataSession.From(() => SqlFunctions.Sqlite.json_each("[0.5, 0.25]"))
             .Select(x => SqlFunctions.Sqlite.total(x.Value)).First()
             .Should().Be(0.75);
 
-        _sut.DataProvider.From(() => SqlFunctions.Sqlite.json_each("[1, null, 3]"))
+        _sut.DataSession.From(() => SqlFunctions.Sqlite.json_each("[1, null, 3]"))
             .Select(x => SqlFunctions.Sqlite.total(x.Value)).First()
             .Should().Be(4.0, "null values are ignored, not treated as zero-sum rows");
 
-        _sut.DataProvider.From(() => SqlFunctions.Sqlite.json_each("[null, null]"))
+        _sut.DataSession.From(() => SqlFunctions.Sqlite.json_each("[null, null]"))
             .Select(x => SqlFunctions.Sqlite.total(x.Value)).First()
             .Should().Be(0.0, "an all-null group yields 0.0, never null");
 
-        _sut.DataProvider.From(() => SqlFunctions.Sqlite.json_each("[]"))
+        _sut.DataSession.From(() => SqlFunctions.Sqlite.json_each("[]"))
             .Select(x => SqlFunctions.Sqlite.total(x.Value)).First()
             .Should().Be(0.0, "an empty set still returns one aggregate row");
 
-        _sut.DataProvider.From(() => SqlFunctions.Sqlite.json_each("[\"1\", \"2\", \"3.5\", \"x\"]"))
+        _sut.DataSession.From(() => SqlFunctions.Sqlite.json_each("[\"1\", \"2\", \"3.5\", \"x\"]"))
             .Select(x => SqlFunctions.Sqlite.total(x.Value)).First()
             .Should().Be(6.5, "numeric text is coerced natively and non-numeric text contributes 0.0");
 
-        _sut.DataProvider.From(() => SqlFunctions.Sqlite.json_each("[9223372036854775807, 9223372036854775807]"))
+        _sut.DataSession.From(() => SqlFunctions.Sqlite.json_each("[9223372036854775807, 9223372036854775807]"))
             .Select(x => SqlFunctions.Sqlite.total(x.Value)).First()
             .Should().BeGreaterThan(long.MaxValue, "total sums in floating point instead of overflowing like sum");
 

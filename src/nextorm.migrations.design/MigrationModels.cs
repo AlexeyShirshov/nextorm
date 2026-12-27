@@ -28,7 +28,7 @@ public static class MigrationModels
     /// marked with <see cref="TableAttribute"/> or <see cref="SqlTableAttribute"/> in the supplied
     /// assemblies, so the scope initialized here contains annotated entities plus the explicit
     /// models, which are included regardless of annotations but must be initializable. The
-    /// returned list is a snapshot of all of <see cref="DataContextCache.Metadata"/> after that
+    /// returned list is a snapshot of all of <see cref="DataSessionCache.Metadata"/> after that
     /// initialization: types published before the call — for example a fluent mapping registered
     /// by a static constructor, or an entity the caller initialized or registered fluently
     /// beforehand — are therefore included as well, even without a table attribute. Types that
@@ -46,6 +46,6 @@ public static class MigrationModels
     public static Type[] InitializeFromMetadata(IEnumerable<Assembly> assemblies, params Type[] explicitModels)
     {
         EntityMetadataModels.Initialize(assemblies, explicitModels);
-        return [.. DataContextCache.Metadata.Keys];
+        return [.. DataSessionCache.Metadata.Keys];
     }
 }

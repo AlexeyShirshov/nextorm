@@ -73,7 +73,7 @@ public sealed class ExternalGroupingComponent<TEntity> : IQueryComponent, IQuery
     public IQueryComponentDescriptor Prepare(IQueryComponentPrepareContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (context.Command.DataContext is InMemoryDataContext)
+        if (context.Command.DataSession is InMemoryDataSession)
             throw new NotSupportedException("ExternalGrouping is not supported by the in-memory provider.");
 
         // Read the immutable snapshot (public surface only).

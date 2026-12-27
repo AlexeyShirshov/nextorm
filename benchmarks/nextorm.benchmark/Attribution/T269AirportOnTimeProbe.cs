@@ -12,7 +12,7 @@ internal static class T269AirportOnTimeProbe
     {
         Directory.CreateDirectory(outDir);
         await using var database = await DemoDatabase.Start(null, CancellationToken.None);
-        var context = new PostgresDataSession(database.ConnectionString, new DataContextBuilder());
+        var context = new PostgresDataSession(database.ConnectionString, new DataSessionBuilder());
         var repositories = new AviasalesRepositoryContext(context);
         try
         {

@@ -12,26 +12,26 @@ namespace NextORM.Postgres.Tests;
 [Collection("Query plan cache")]
 public class VersionGateTests
 {
-    private static IDataContext Context<TMarker>(Version? serverVersion)
+    private static IDataSession Context<TMarker>(Version? serverVersion)
         => PostgresTestContext.CreateVersioned<TMarker>(serverVersion);
 
-    private static string FilteredSql(IDataContext ctx, bool storeInCache)
+    private static string FilteredSql(IDataSession ctx, bool storeInCache)
         => Prepare(
             ctx,
             ctx.From<IComplexEntity>().Select(x => new { C = SqlFunctions.Sql.count(() => x.Id > 1L) }),
             storeInCache);
 
-    private static string Prepare<T>(IDataContext ctx, QueryCommand<T> cmd, bool storeInCache)
+    private static string Prepare<T>(IDataSession ctx, QueryCommand<T> cmd, bool storeInCache)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, storeInCache, CancellationToken.None))
             .DbCommand.CommandText;
 
-    private static void AssertRefused(IDataContext ctx)
+    private static void AssertRefused(IDataSession ctx)
     {
         using (ctx)
             FluentActions.Invoking(() => FilteredSql(ctx, storeInCache: false)).Should().Throw<NotSupportedException>();
     }
 
-    private static void AssertFiltered(IDataContext ctx)
+    private static void AssertFiltered(IDataSession ctx)
     {
         using (ctx)
             FilteredSql(ctx, storeInCache: false).Should().Contain("filter (where (id > 1))");
@@ -87,7 +87,7 @@ public class VersionGateTests
 
         Action act = () => Context<UnequalVersionMarker>(new Version(9, 6)).Dispose();
 
-        act.Should().Throw<InvalidOperationException>().WithMessage("*distinct DataContext subclass*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*distinct DataSession subclass*");
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public class VersionGateTests
 
         Action act = () => Context<UnsetFirstMarker>(new Version(9, 4)).Dispose();
 
-        act.Should().Throw<InvalidOperationException>().WithMessage("*distinct DataContext subclass*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*distinct DataSession subclass*");
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public class VersionGateTests
 
         Action act = () => Context<ExplicitFirstMarker>(null).Dispose();
 
-        act.Should().Throw<InvalidOperationException>().WithMessage("*distinct DataContext subclass*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*distinct DataSession subclass*");
     }
 
     [Fact]
@@ -149,13 +149,13 @@ public class VersionGateTests
 
         // The winner is stable: replaying it succeeds...
         using (var replay = Context<ConcurrentMarker>(winner))
-            ((PostgresDataContext)replay).Dialect.Should().NotBeNull();
+            ((PostgresDataSession)replay).Dialect.Should().NotBeNull();
 
         // ...and a losing version cannot overwrite the registered one.
         var loser = versions.First(v => v != winner);
         Action act = () => Context<ConcurrentMarker>(loser).Dispose();
 
-        act.Should().Throw<InvalidOperationException>().WithMessage("*distinct DataContext subclass*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*distinct DataSession subclass*");
     }
 
     [Fact]

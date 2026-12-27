@@ -83,7 +83,7 @@ before the first read or write of that entity type. The default router prefers `
 `[ShardKey]`. If you pass a custom `IShardKeyProvider` to `UseSharding`, that provider defines the key
 instead.
 
-Fluent shard-key mappings don't expire. If you call `DataContextCache.Clear()`, register the mapping
+Fluent shard-key mappings don't expire. If you call `DataSessionCache.Clear()`, register the mapping
 again before using the entity.
 
 The key values are hashed with a fixed, deterministic, non-cryptographic function, so the same key
@@ -102,7 +102,7 @@ var topology = new ShardTopology(bucketCount: 1024);
 topology.AddShard("pg-1", "Host=pg-1;Database=app");
 topology.AddShard("pg-2", "Host=pg-2;Database=app");
 
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSharding(topology)
     .UseDataRouting(routing => routing
         // The simplest topology: one connection string. It serves only statements that never
@@ -110,7 +110,7 @@ var builder = new DataContextBuilder()
         // routing target and never decides where a sharded statement runs.
         .UseDefaultTopology("main", "Host=pg-1;Database=app_master"));
 
-using var context = new PostgresDataContext(builder);
+using var context = new PostgresDataSession(builder);
 ```
 
 The context is created from the builder alone: its own connection comes from the default topology, and
@@ -208,12 +208,12 @@ var ring = new ConsistentHashRing(
 
 var topology = new MyTopology(ring);   // any IShardTopology implementation
 
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSharding(topology)
     // Only for what never reaches a bucket: unsharded entities, raw SQL, the context transaction.
     .UseDataRouting(routing => routing.UseDefaultTopology("main", "Host=pg-1;Database=app_master"));
 
-using var context = new PostgresDataContext(builder);
+using var context = new PostgresDataSession(builder);
 ```
 
 A custom function must be deterministic across processes and restarts: routing is stored in the data,

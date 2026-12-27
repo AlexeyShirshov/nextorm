@@ -32,9 +32,9 @@ internal static class T245PreparationRemainderProbe
             ? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(dbPath))).ToLowerInvariant()
             : "missing";
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(dbPath);
-        var context = (IDataContext)builder.CreateDataSession();
+        var context = (IDataSession)builder.CreateDataSession();
         var ctx = new TestDataRepository(context);
         ((IConnectionManager)context).EnsureConnectionOpen();
 

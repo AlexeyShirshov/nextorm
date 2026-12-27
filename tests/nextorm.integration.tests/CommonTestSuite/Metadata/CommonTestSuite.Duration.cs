@@ -41,15 +41,15 @@ public abstract partial class CommonTestSuite
     /// dropped again at the end.
     /// </summary>
     [Fact]
-    public void DurationColumns_ShouldRoundTrip() => DurationRoundTrip(_sut.DataProvider);
+    public void DurationColumns_ShouldRoundTrip() => DurationRoundTrip(_sut.DataSession);
 
     /// <summary>
     /// The round-trip body, shared with provider integration classes that do not inherit
     /// <see cref="CommonTestSuite"/> (ClickHouse runs its own provider-specific suite).
     /// </summary>
-    internal static void DurationRoundTrip(IDataContext ctx)
+    internal static void DurationRoundTrip(IDataSession ctx)
     {
-        var dialect = ((DataContext)ctx).Dialect;
+        var dialect = ((DataSession)ctx).Dialect;
         var durationType = dialect.MakeDurationType(null);
         var nullableDurationType = dialect.MakeNullableDurationType(null);
         var engine = dialect.GetType().Name.Contains("ClickHouse", StringComparison.Ordinal) ? " engine = Memory" : string.Empty;
@@ -103,10 +103,10 @@ public abstract partial class CommonTestSuite
         }
     }
 
-    private static void ExecuteDuration(IDataContext ctx, string sql)
+    private static void ExecuteDuration(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

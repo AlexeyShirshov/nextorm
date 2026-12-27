@@ -97,13 +97,13 @@ public sealed class ClickHouseServerTableFunctionTests : ProviderTestSuite
         }
     }
 
-    private static void CheckS3Rows(IDataContext context, string url) =>
+    private static void CheckS3Rows(IDataSession context, string url) =>
         ReadRows(context.From(() => SqlFunctions.ClickHouse.s3<ISourceRow>(url, Format, Structure)))
             .Should().Equal((18, "alder"), (53, "willow"));
 
-    private void CheckSeededTable(Func<IDataContext, string, string, EntityBuilder<ISourceRow>> source)
+    private void CheckSeededTable(Func<IDataSession, string, string, EntityBuilder<ISourceRow>> source)
     {
-        using var context = (ClickHouseDataContext)Provider.CreateContext();
+        using var context = (ClickHouseDataSession)Provider.CreateContext();
         using var connection = context.GetConnection();
         connection.Open();
         using var databaseCommand = connection.CreateCommand();

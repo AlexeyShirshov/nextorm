@@ -19,7 +19,7 @@ public class PrepareEquivalenceTests
         try
         {
             using var connection = PreparedCommandHarness.OpenProbe(path);
-            using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+            using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
             var command = ctx.From<PreparedCommandHarness.PreparedProbeRow>().OrderBy(x => x.Id).Select(x => x.Id);
             var cancellationToken = TestContext.Current.CancellationToken;
 
@@ -56,7 +56,7 @@ public class PrepareEquivalenceTests
         try
         {
             using var connection = PreparedCommandHarness.OpenProbe(path);
-            using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+            using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
             var command = ctx.From<PreparedCommandHarness.PreparedProbeRow>().OrderBy(x => x.Id).Select(x => x.Id);
 
             var cancellationToken = TestContext.Current.CancellationToken;

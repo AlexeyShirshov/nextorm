@@ -91,16 +91,16 @@ internal static class T320MyJsonTableTvf
 /// open a database connection: the connection string is a placeholder, so they run on every build. The
 /// live counterpart is <c>T320MySqlTvfTests</c> in the integration project.
 /// </summary>
-[Collection("DataContextCache clear")] // asserts plan-store contents; see SqlGeneration/RawSourceBindingSqlGenerationTests
+[Collection("DataSessionCache clear")] // asserts plan-store contents; see SqlGeneration/RawSourceBindingSqlGenerationTests
 [Trait("Category", "T320")]
 public class T320RuntimeTvfSqlTests(ITestOutputHelper output)
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> command, bool storeInCache)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> command, bool storeInCache)
         => Prepare(ctx, command, storeInCache, out _);
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> command, bool storeInCache, out object?[]? values)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> command, bool storeInCache, out object?[]? values)
     {
         var invocation = ctx.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None);
         values = (invocation as BoundQueryInvocation<T>)?.Values;

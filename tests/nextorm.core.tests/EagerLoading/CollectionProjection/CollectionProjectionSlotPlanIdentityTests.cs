@@ -21,7 +21,7 @@ public sealed class CollectionProjectionSlotPlanIdentityTests
 {
     public CollectionProjectionSlotPlanIdentityTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     [SqlTable("t353_key_parent")]
@@ -85,7 +85,7 @@ public sealed class CollectionProjectionSlotPlanIdentityTests
         public List<ChildDto> Items { get; set; } = [];
     }
 
-    private static (SqliteDataContext Context, string Path) CreateDb(EagerLoadMode mode = EagerLoadMode.SplitQuery)
+    private static (SqliteDataSession Context, string Path) CreateDb(EagerLoadMode mode = EagerLoadMode.SplitQuery)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-t353-key-{Guid.NewGuid():N}.db");
         using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -101,14 +101,14 @@ public sealed class CollectionProjectionSlotPlanIdentityTests
             command.ExecuteNonQuery();
         }
 
-        var context = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder().UseEagerLoadMode(mode));
+        var context = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder().UseEagerLoadMode(mode));
         return (context, path);
     }
 
-    private static void RegisterMetadata(SqliteDataContext context)
+    private static void RegisterMetadata(SqliteDataSession context)
         => _ = context.From<SlotParent>(cfg => cfg.HasMany(p => p.Children, c => c.ParentId));
 
-    private static void ClearPlanCache(SqliteDataContext context)
+    private static void ClearPlanCache(SqliteDataSession context)
     {
         context.PurgeQueryCache();
         PlanEntryCount().Should().Be(0, "the purge must leave a clean plan cache for the counting assertions");
@@ -124,7 +124,7 @@ public sealed class CollectionProjectionSlotPlanIdentityTests
         return PlanEntryCount() - before;
     }
 
-    private static void AssertParentRows(SqliteDataContext context)
+    private static void AssertParentRows(SqliteDataSession context)
     {
         // Guard against a vacuous run: every shape reads both parents, and parent 2 has no children.
         var ids = context.From<SlotParent>().OrderBy(p => p.Id).Select(p => p.Id).ToList();
@@ -267,7 +267,7 @@ public sealed class CollectionProjectionSlotPlanIdentityTests
     }
 
     [Fact]
-    public void OneDataContext_ShouldIsolatePredicateAndOrderingShapes()
+    public void OneDataSession_ShouldIsolatePredicateAndOrderingShapes()
     {
         var (context, path) = CreateDb(EagerLoadMode.SingleQuery);
         try

@@ -1,6 +1,6 @@
 # Изменение данных (INSERT)
 
-> Используйте [`CreateInsertBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateInsertBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})), чтобы вставить одну строку, набор строк или результат запроса. Выберите терминал по нужному результату: число затронутых строк, сгенерированный ключ или вставленные строки.
+> Используйте [`CreateInsertBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateInsertBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})), чтобы вставить одну строку, набор строк или результат запроса. Выберите терминал по нужному результату: число затронутых строк, сгенерированный ключ или вставленные строки.
 
 **Что нужно знать:** [Запросы и проекции](../engine/index.md) · [Сущности и метаданные](../getting-started/03-entities-and-metadata.md) · [Обзор провайдеров](../connecting-providers/overview.md)
 
@@ -19,7 +19,7 @@
 и в запросе:
 
 ```csharp
-using var ctx = new DataContextBuilder().UsePostgres(connectionString).CreateDataContext();
+using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
 
 var affected = ctx.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Id, 1)
@@ -382,8 +382,8 @@ PostgreSQL — единственный поддерживаемый прова�
 `RETURNING`. Возвращённые строки читаются через `From(имя)` (типизированно):
 
 ```csharp
-var rows = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var rows = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.Id, x.Total }))
     .From("ins")
@@ -405,11 +405,11 @@ with ins as (insert into orders (customer_id) values (@p0) returning id, total) 
 соседний read-CTE как обычный источник [`TableAlias`](xref:NextORM.Core.TableAlias):
 
 ```csharp
-var rows = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var rows = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.Id }))
-    .With("src", dataContext.From<IOrder>().Select(x => new { x.Total }))
+    .With("src", dataSession.From<IOrder>().Select(x => new { x.Total }))
     .FromTable("src")
     .Select(t => new { total = t["Total"].AsInt })
     .ToList();
@@ -432,11 +432,11 @@ read-CTE первыми, чтобы мутация могла на них ссы
 модифицирующий CTE **после** уже собранных read-CTE, поэтому его тело может их читать:
 
 ```csharp
-var scope = dataContext.With("src",
-    dataContext.From<ICustomer>().Where(c => c.Active).Select(c => new { c.Id }));
+var scope = dataSession.With("src",
+    dataSession.From<ICustomer>().Where(c => c.Active).Select(c => new { c.Id }));
 
 var rows = scope
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Values(scope.From("src"), a => new { CustomerId = a.GetInt32("Id") })
         .Returning(x => new { x.Id }))
     .From("ins")
@@ -457,13 +457,13 @@ with src as (select id
 (PostgreSQL требует модифицирующую инструкцию на верхнем уровне):
 
 ```csharp
-var source = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var source = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.CustomerId }))
     .From("ins");
 
-dataContext.CreateInsertBuilder<IOrder>()
+dataSession.CreateInsertBuilder<IOrder>()
     .Values(source, r => new { r.CustomerId })
     .Insert();
 ```
@@ -499,6 +499,7 @@ with ins as (insert into orders (customer_id) values (@p0) returning customer_id
 | Провайдер | Селектор колонки / ключ | Identity-функция |
 |---|---|---|
 | SQLite | `INSERT ... RETURNING id` | `SELECT last_insert_rowid()` |
+| libSQL | `INSERT ... RETURNING id` | `SELECT last_insert_rowid()` |
 | PostgreSQL | `INSERT ... RETURNING id` | `SELECT lastval()` |
 | SQL Server | `OUTPUT inserted.id` | `SELECT SCOPE_IDENTITY()` (тот же батч, что и вставка) |
 | MySQL / MariaDB | фолбэк `SELECT LAST_INSERT_ID()` | `SELECT LAST_INSERT_ID()` |
@@ -576,6 +577,7 @@ var rows = ctx.CreateInsertBuilder<Order>()
 | Провайдер | Форма | Поддержка |
 |---|---|---|
 | SQLite | `INSERT ... RETURNING <cols>` (3.35.0+) | да |
+| libSQL | `INSERT ... RETURNING <cols>` | да |
 | PostgreSQL | `INSERT ... RETURNING <cols>` | да |
 | SQL Server | `INSERT ... OUTPUT inserted.<cols>` (между списком колонок и `VALUES`) | да |
 | MySQL | — | `NotSupportedException` |
@@ -837,6 +839,7 @@ var sql = ctx.CreateInsertBuilder<ISimpleEntity>().Value(x => x.Name, "a").ToSql
 | Провайдер | `INSERT ... VALUES` | Сгенерированный ключ | Возврат строк | Примечание |
 |---|---|---|---|---|
 | SQLite | да | `RETURNING` (а также `last_insert_rowid()`) | да | |
+| libSQL | да | `RETURNING` (а также `last_insert_rowid()`) | да | |
 | PostgreSQL | да | `RETURNING` | да | |
 | SQL Server | да | `OUTPUT inserted.<col>` | да | |
 | MySQL | да | `LAST_INSERT_ID()` | — | общего `RETURNING` нет |

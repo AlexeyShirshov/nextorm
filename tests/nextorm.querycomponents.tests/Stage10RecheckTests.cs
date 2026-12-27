@@ -31,14 +31,14 @@ public class Stage10RecheckTests
         public int __nextorm_ext_rn { get; set; }
     }
 
-    private static (SqliteConnection Connection, SqliteDataContext Context) CreateContext(string seed)
+    private static (SqliteConnection Connection, SqliteDataSession Context) CreateContext(string seed)
     {
         var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
         using var seedCommand = connection.CreateCommand();
         seedCommand.CommandText = seed;
         seedCommand.ExecuteNonQuery();
-        var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+        var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
         return (connection, ctx);
     }
@@ -164,7 +164,7 @@ public class Stage10RecheckTests
     [Fact]
     public void R5_EmptyPreparedComponents_EqualsAndHashAgree()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
         var a = (QueryCommand<Entity>)ctx.From<Entity>().WithComponent(new StateComponent(1));
         var b = (QueryCommand<Entity>)ctx.From<Entity>().WithComponent(new StateComponent(2));
@@ -205,7 +205,7 @@ public class Stage10RecheckTests
     [Fact]
     public void R7_UnpreparedFallback_EqualsAndHashAgree()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
         // No preparation: the comparer falls back to the raw component list and GetHashCode(). Two
         // commands carrying the same component instance share that identity.

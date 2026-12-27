@@ -34,14 +34,14 @@ public sealed class SqliteStep4JsonStreamOptionTests : ProviderTestSuite
 
     public SqliteStep4JsonStreamOptionTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>The <c>Root</c> option wraps the array in one named object member.</summary>
     [Fact]
@@ -170,7 +170,7 @@ public sealed class SqliteStep4JsonStreamOptionTests : ProviderTestSuite
     public async Task WriteJson_NdJsonWithLargeEscapedValue_ShouldKeepRowsOnSeparateLines(bool useAsync)
     {
         var label = string.Concat(Enumerable.Repeat("quote \" backslash \\ newline \n 雪 ", 4096));
-        using (var insert = ((DataContext)Context).GetConnection().CreateCommand())
+        using (var insert = ((DataSession)Context).GetConnection().CreateCommand())
         {
             insert.CommandText = "insert into s4_js_row (id, label) values (9100, @label)";
             var parameter = insert.CreateParameter();

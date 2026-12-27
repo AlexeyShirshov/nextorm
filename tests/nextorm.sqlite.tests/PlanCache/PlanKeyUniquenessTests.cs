@@ -59,22 +59,22 @@ public class PlanKeyUniquenessTests
         public static TvfEntityBuilder<ITvfRow> RowsById(long id) => new("pk_rows_by_id");
     }
 
-    private static EntityBuilder<IComplexEntity> E(IDataContext ctx) => ctx.From<IComplexEntity>();
+    private static EntityBuilder<IComplexEntity> E(IDataSession ctx) => ctx.From<IComplexEntity>();
 
     private static QueryCommand Row(EntityBuilder<IComplexEntity> e)
         => e.Select(x => new PKRow { Id = x.Id, Int = x.Int });
 
-    private static JoinedEntityBuilder<EagerParent, EagerChild> DirectParentJoin(IDataContext ctx)
+    private static JoinedEntityBuilder<EagerParent, EagerChild> DirectParentJoin(IDataSession ctx)
         => ctx.From<EagerParent>().LeftJoin(ctx.From<EagerChild>(), (p, c) => p.Id == c.ParentId);
 
-    private static JoinedEntityBuilder<EagerChild, EagerChild> DirectSelfJoin(IDataContext ctx)
+    private static JoinedEntityBuilder<EagerChild, EagerChild> DirectSelfJoin(IDataSession ctx)
         => ctx.From<EagerChild>().Join(ctx.From<EagerChild>(), (a, b) => a.Id == b.Id);
 
     /// <summary>
     /// All query variants that must have a unique plan key. Each builds a fresh command so the matrix
     /// compares independent instances, exactly like two separate query call sites.
     /// </summary>
-    public static IEnumerable<(string Name, Func<IDataContext, QueryCommand> Build)> Variants()
+    public static IEnumerable<(string Name, Func<IDataSession, QueryCommand> Build)> Variants()
     {
         // Projection / source
         yield return ("base", ctx => Row(E(ctx)));
@@ -249,7 +249,7 @@ public class PlanKeyUniquenessTests
     }
 
     /// <summary>Builds and prepares every variant, returning the prepared commands keyed by name.</summary>
-    private static Dictionary<string, QueryCommand> PrepareAll(IDataContext ctx)
+    private static Dictionary<string, QueryCommand> PrepareAll(IDataSession ctx)
     {
         var result = new Dictionary<string, QueryCommand>(StringComparer.Ordinal);
         foreach (var (name, build) in Variants())
@@ -510,7 +510,7 @@ public class PlanKeyUniquenessTests
     /// xml.nodes, ...) are exercised by the comparer matrix above and by the provider test suites; here
     /// the plan cache itself must never hand one variant the SQL generated for another.
     /// </summary>
-    public static IEnumerable<(string Name, Func<IDataContext, QueryCommand> Build)> RenderableVariants()
+    public static IEnumerable<(string Name, Func<IDataSession, QueryCommand> Build)> RenderableVariants()
     {
         yield return ("base", ctx => Row(E(ctx)));
         yield return ("where", ctx => Row(E(ctx).Where(x => x.Id > 0)));
@@ -692,10 +692,10 @@ public class PlanKeyUniquenessTests
         using var ctx = SqliteTestContext.Create();
         ctx.PurgeQueryCache();
 
-        static string Own<T>((IDataContext Ctx, QueryCommand<T> Cmd) variant)
+        static string Own<T>((IDataSession Ctx, QueryCommand<T> Cmd) variant)
             => ((DbPreparedQueryCommand<T>)variant.Ctx.GetPreparedQueryCommand(variant.Cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
-        static string Cached<T>((IDataContext Ctx, QueryCommand<T> Cmd) variant)
+        static string Cached<T>((IDataSession Ctx, QueryCommand<T> Cmd) variant)
             => ((DbPreparedQueryCommand<T>)variant.Ctx.GetPreparedQueryCommand(variant.Cmd, false, true, CancellationToken.None)).DbCommand.CommandText;
 
         var parent = (ctx, DirectParentJoin(ctx).Select(p => p.Item1));
@@ -774,7 +774,7 @@ public class PlanKeyUniquenessTests
 
     private sealed class StubCommandHolder : IDbCommandHolder
     {
-        public void ResetConnection(DbConnection conn, IDataContext dbContext)
+        public void ResetConnection(DbConnection conn, IDataSession dbContext)
         {
         }
 

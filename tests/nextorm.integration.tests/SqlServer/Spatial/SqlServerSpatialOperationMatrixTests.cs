@@ -21,7 +21,7 @@ public sealed class SqlServerSpatialOperationMatrixTests : ProviderTestSuite
         public SqlServerGeography? Earth { get; set; }
     }
 
-    private sealed class MatrixContext(SqlConnection connection) : SqlServerDataContext(new Version(17, 0), connection)
+    private sealed class MatrixContext(SqlConnection connection) : SqlServerDataSession(new Version(17, 0), connection)
     {
     }
 

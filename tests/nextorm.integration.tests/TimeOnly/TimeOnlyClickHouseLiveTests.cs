@@ -8,7 +8,7 @@ namespace NextORM.Integration.Tests;
 /// <summary>
 /// T340 (#340) ClickHouse reality: there is no time-of-day type. The binder keeps
 /// <see cref="TimeOnly"/> as a <c>String</c> column type
-/// (<c>ClickHouseDataContext.ColumnTypeName</c>, the <c>typeof(TimeOnly) =&gt; "String"</c> arm), so a
+/// (<c>ClickHouseDataSession.ColumnTypeName</c>, the <c>typeof(TimeOnly) =&gt; "String"</c> arm), so a
 /// mapped <see cref="TimeOnly"/> reader has no native value to accept and must be refused. The raw
 /// probe reads the stored value back as the driver's <see cref="string"/>.
 /// </summary>
@@ -26,7 +26,7 @@ public sealed class TimeOnlyClickHouseLiveTests : ProviderTestSuite
 
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     [SqlTable(Table)]
     public interface ITimeProbe
@@ -105,7 +105,7 @@ public sealed class TimeOnlyClickHouseLiveTests : ProviderTestSuite
             rows[1].Should().Be("00:00:00.0000000");
             rows[2].Should().BeNull();
 
-            var context = (DataContext)Context;
+            var context = (DataSession)Context;
             context.EnsureConnectionOpen();
             using var command = context.CreateCommand($"select id, t from {Table} order by id");
             using var reader = command.ExecuteReader();
@@ -135,7 +135,7 @@ public sealed class TimeOnlyClickHouseLiveTests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

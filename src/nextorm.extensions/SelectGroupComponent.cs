@@ -96,7 +96,7 @@ public sealed class SelectGroupComponent<TEntity> : IQueryComponent, IQueryCompo
     public IQueryComponentDescriptor Prepare(IQueryComponentPrepareContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (context.Command.DataContext is InMemoryDataContext)
+        if (context.Command.DataSession is InMemoryDataSession)
             throw new NotSupportedException("SelectGroup is not supported by the in-memory provider.");
 
         var cmd = context.Command;

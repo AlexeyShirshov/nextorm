@@ -8,13 +8,13 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Live proof of the builder-shaped PgInline provider: <c>UsePgInline(dataDirectory)</c> on a
-/// <see cref="DataContextBuilder"/> creates a context that plans and executes through the embedded
+/// <see cref="DataSessionBuilder"/> creates a context that plans and executes through the embedded
 /// PgInline engine with no separate executor object, exactly like <c>UseSqlite(filepath)</c> for
 /// SQLite. Seeding uses the engine behind the shared harness context; cases use fresh ids
 /// (insert 44+, transaction 80+) and filter by id, so case order does not matter.
 /// </summary>
 [Collection("PgInline")]
-public class PgInlineDataContextTests
+public class PgInlineDataSessionTests
 {
     [Fact]
     public void Query_ParameterizedEntityQuery_ShouldReturnTypedRowDeterminedByTheParameter()
@@ -84,7 +84,7 @@ public class PgInlineDataContextTests
     [Fact]
     public void UsePgInline_EmptyPath_ShouldRefuseByName()
     {
-        var act = () => new DataContextBuilder().UsePgInline(string.Empty);
+        var act = () => new DataSessionBuilder().UsePgInline(string.Empty);
 
         act.Should().Throw<ArgumentException>().WithMessage("*dataDirectory*");
     }
@@ -351,7 +351,7 @@ public class PgInlineDataContextTests
     {
         var harness = PgInlineContextHarness.Shared;
 
-        using (var second = new PgInlineDataContext(harness.Context.Executor, new DataContextBuilder()))
+        using (var second = new PgInlineDataSession(harness.Context.Executor, new DataSessionBuilder()))
         {
             second.Should().NotBeSameAs(harness.Context);
             second.Executor.Should().BeSameAs(harness.Context.Executor);
@@ -388,7 +388,7 @@ public class PgInlineDataContextTests
             // so the context executes over the harness executor instead of opening a second engine.
             var executorHarness = PgInlinePostgresExecutorTests.PgInlineHarness.Shared;
             DataDirectory = executorHarness.DataDirectory;
-            Context = new PgInlineDataContext(executorHarness.Executor, new DataContextBuilder());
+            Context = new PgInlineDataSession(executorHarness.Executor, new DataSessionBuilder());
             Context.Engine.Execute(
                 "create table pginline_ctx_items (id integer primary key, name text not null, price numeric not null, active boolean not null)");
             Context.Engine.Execute(
@@ -400,7 +400,7 @@ public class PgInlineDataContextTests
 
         public string DataDirectory { get; }
 
-        public PgInlineDataContext Context { get; }
+        public PgInlineDataSession Context { get; }
     }
 
     [SqlTable("pginline_ctx_items")]

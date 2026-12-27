@@ -8,9 +8,9 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class JoinIntoInMemoryFilterTests
 {
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<FilteredJoinParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId)
                 .HasQueryFilter(p => !p.IsDeleted))
@@ -107,9 +107,9 @@ public class JoinIntoInMemoryFilterTests
         parents.Single(p => p.Id == 1).Children.Select(c => c.Id).Should().Equal(10, 11);
     }
 
-    private static InMemoryDataContext CreateTwoJoinContext()
+    private static InMemoryDataSession CreateTwoJoinContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<TwoJoinParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId)
                 .HasMany(p => p.Notes, n => n.ParentId))
@@ -141,9 +141,9 @@ public class JoinIntoInMemoryFilterTests
         parents[0].Notes.Select(n => n.Id).Should().Equal(new[] { 100 }, "the second JoinInto's child global filter must still apply");
     }
 
-    private static InMemoryDataContext CreateScopedContext()
+    private static InMemoryDataSession CreateScopedContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<ScopedJoinParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId)
                 .HasQueryFilter(p => !p.IsDeleted))
@@ -211,9 +211,9 @@ public class JoinIntoInMemoryFilterTests
 
     private const string FuncTenantKey = "joininto_func_tenant";
 
-    private static InMemoryDataContext CreateFuncFilterContext()
+    private static InMemoryDataSession CreateFuncFilterContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.Properties[FuncTenantKey] = 1;
         ctx.From<FuncFilteredJoinParent>(b => b.HasMany(p => p.Children, c => c.ParentId))
             .WithData([new FuncFilteredJoinParent { Id = 1 }]);

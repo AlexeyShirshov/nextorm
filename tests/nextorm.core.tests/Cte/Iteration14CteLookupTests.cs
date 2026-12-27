@@ -30,7 +30,7 @@ public class Iteration14CteLookupTests
     [Fact]
     public void CteWarmReuse_AllocatesZero()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var command = ctx
             .With("recent", ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => new { x.Id }))
@@ -56,7 +56,7 @@ public class Iteration14CteLookupTests
     [Fact]
     public void RecursiveCteWarmReuse_AllocatesZero()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var anchor = ctx.From<SimpleEntity>().Where(s => s.Id == 1).Select(s => new CteNumberRow { n = s.Id });
         var step = ctx.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });
@@ -104,7 +104,7 @@ public class Iteration14CteLookupTests
     [Fact]
     public void CyclicNestedGraph_TerminatesAndFindsMutation()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var a = ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => new { x.Id });
         var b = ctx.From<SimpleEntity>().Where(x => x.Id > 1).Select(x => new { x.Id });
@@ -144,7 +144,7 @@ public class Iteration14CteLookupTests
     [Fact]
     public void NestedReadCteWarmReuse_AllocatesZero()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         // Outer read CTE whose body itself declares a read CTE: after preparation the root list is
         // hoisted flat, but the nested body keeps its own declarations, which used to make the getter
@@ -167,7 +167,7 @@ public class Iteration14CteLookupTests
     [Fact]
     public void CteReuse_VariantMatrix()
     {
-        using var readCtx = new InMemoryDataContext();
+        using var readCtx = new InMemoryDataSession();
 
         BuildFlatRead(readCtx).HasDataModifyingCte.Should().BeFalse("read flat cold");
         var flatPrepared = BuildFlatRead(readCtx);
@@ -247,7 +247,7 @@ public class Iteration14CteLookupTests
         var outer = BuildNestedReadTyped(ctx, "sync_inner", "sync_outer", threshold: 0);
 
         // This pins what a provider-free core test can actually prove: the warm prepared-command policy
-        // shared by every terminal family (DataContext.GetPreparedQueryCommand -> QueryPlanner
+        // shared by every terminal family (DataSession.GetPreparedQueryCommand -> QueryPlanner
         // .GetPreparedQueryCommand, whose only HasDataModifyingCte read is QueryPlanner.cs:559). It is
         // NOT a real sync/async terminal test: the in-memory provider cannot execute a nested-read CTE
         // (see E04-terminal-probe.log: terminal fails in the materializer), and DmlCteTestContext has no
@@ -354,12 +354,12 @@ public class Iteration14CteLookupTests
             $"{api} warm getter must not allocate a traversal set");
     }
 
-    private static QueryCommand BuildFlatRead(IDataContext ctx)
+    private static QueryCommand BuildFlatRead(IDataSession ctx)
         => ctx.With("flat_read", ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => new { x.Id }))
             .From("flat_read")
             .Select(t => new { id = t["id"].AsInt });
 
-    private static QueryCommand<CteIdRow> BuildNestedReadTyped(IDataContext ctx, string innerName, string outerName, int threshold)
+    private static QueryCommand<CteIdRow> BuildNestedReadTyped(IDataSession ctx, string innerName, string outerName, int threshold)
     {
         var inner = ctx
             .With(innerName, ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => new { x.Id }))
@@ -403,11 +403,11 @@ public class Iteration14CteLookupTests
         public override bool SupportsDataModifyingCtes => true;
     }
 
-    private sealed class DmlCteTestContext : DataContext
+    private sealed class DmlCteTestContext : DataSession
     {
         private readonly FakeConnection _connection = new();
 
-        public DmlCteTestContext() : base(new DataContextBuilder())
+        public DmlCteTestContext() : base(new DataSessionBuilder())
         {
         }
 

@@ -79,11 +79,11 @@ public sealed class SqlServerSpatialTests
             .Should().Throw<FormatException>().WithMessage("SQL Server spatial data length is outside the supported range.");
     }
 
-    private sealed class SpatialTestContext() : SqlServerDataContext(new Version(16, 0),
+    private sealed class SpatialTestContext() : SqlServerDataSession(new Version(16, 0),
         "Server=localhost;Database=nextorm;Integrated Security=True")
     {
     }
 
-    private static string Render<T>(SqlServerDataContext ctx, QueryCommand<T> query) =>
+    private static string Render<T>(SqlServerDataSession ctx, QueryCommand<T> query) =>
         ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(query, false, false, CancellationToken.None)).DbCommand.CommandText;
 }

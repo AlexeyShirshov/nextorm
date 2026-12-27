@@ -8,7 +8,7 @@ namespace NextORM.MySql.Tests;
 /// <summary>
 /// #211 per-parent top-N SQL generation on the MariaDB dialect. MariaDB shares the MySQL connection
 /// behaviour but renders its own dialect, so the portable ranked per-parent paging lowering is proved
-/// against <see cref="MariaDbDataContext"/> independently of the MySQL provider. These tests never open
+/// against <see cref="MariaDbDataSession"/> independently of the MySQL provider. These tests never open
 /// a connection.
 /// </summary>
 [Trait("Feature", "D211")]
@@ -17,10 +17,10 @@ public sealed class MariaDbEagerLoadPerParentPagingTests
     private const string ConnectionString =
         "Server=localhost;Port=3306;Database=nextorm;User ID=nextorm;Password=nextorm";
 
-    private static IDataContext CreateCtx() => new MariaDbDataContext(ConnectionString, new DataContextBuilder());
+    private static IDataSession CreateCtx() => new MariaDbDataSession(ConnectionString, new DataSessionBuilder());
 
-    private static string SqlOf(IDataContext ctx, QueryCommand cmd)
-        => ((DbPreparedQueryCommand<object?>)((DataContext)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
+    private static string SqlOf(IDataSession ctx, QueryCommand cmd)
+        => ((DbPreparedQueryCommand<object?>)((DataSession)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     [Fact]
     public void MariaDb_Split_SkipAndTake_RendersPartitionedRanking()
@@ -80,7 +80,7 @@ public sealed class MariaDbEagerLoadPerParentPagingTests
         act.Should().Throw<NotSupportedException>().WithMessage($"*{shape}*");
     }
 
-    private static EntityBuilder<EagerLoadPerParentPagingTests.D211Child> UnsupportedChild(IDataContext ctx, string shape) => shape switch
+    private static EntityBuilder<EagerLoadPerParentPagingTests.D211Child> UnsupportedChild(IDataSession ctx, string shape) => shape switch
     {
         "Distinct" => ctx.From<EagerLoadPerParentPagingTests.D211Child>().Distinct().OrderBy(x => x.Id).Limit(1),
         "GroupBy" => ctx.From<EagerLoadPerParentPagingTests.D211Child>().GroupBy(x => x.ParentId).OrderBy(x => x.Id).Limit(1),
@@ -99,14 +99,14 @@ public sealed class MariaDbNestedEagerLoadingTests
     private const string ConnectionString =
         "Server=localhost;Port=3306;Database=nextorm;User ID=nextorm;Password=nextorm";
 
-    private static IDataContext CreateMySql() => new MySqlDataContext(ConnectionString, new DataContextBuilder());
+    private static IDataSession CreateMySql() => new MySqlDataSession(ConnectionString, new DataSessionBuilder());
 
-    private static IDataContext CreateMariaDb() => new MariaDbDataContext(ConnectionString, new DataContextBuilder());
+    private static IDataSession CreateMariaDb() => new MariaDbDataSession(ConnectionString, new DataSessionBuilder());
 
-    private static string SqlOf(IDataContext ctx, QueryCommand cmd)
-        => ((DbPreparedQueryCommand<object?>)((DataContext)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
+    private static string SqlOf(IDataSession ctx, QueryCommand cmd)
+        => ((DbPreparedQueryCommand<object?>)((DataSession)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
-    private static EntityBuilder<EagerStratNestedParent> Nested(IDataContext ctx)
+    private static EntityBuilder<EagerStratNestedParent> Nested(IDataSession ctx)
         => ctx.From<EagerStratNestedParent>(b => b.HasMany(p => p.Mids, m => m.ParentId))
             .LoadWith(
                 p => p.Mids,

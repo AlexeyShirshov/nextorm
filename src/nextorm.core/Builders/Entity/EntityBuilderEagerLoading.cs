@@ -50,9 +50,9 @@ internal interface IEagerLoadNodeSpec
     /// </summary>
     /// <param name="context">The data context the child query is built from.</param>
     /// <returns>The resolved child builder, viewed as an eager-load node source.</returns>
-    IEagerLoadNodeSource ResolveChildNodeSource(IDataContext context);
+    IEagerLoadNodeSource ResolveChildNodeSource(IDataSession context);
 
-    void DescribeSplitAccess(DataContext context, QueryFilterScope parentScope,
+    void DescribeSplitAccess(DataSession context, QueryFilterScope parentScope,
         List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken);
 
     /// <summary>
@@ -72,7 +72,7 @@ internal interface IEagerLoadNodeSpec
     /// </summary>
     /// <param name="context">The data context used to resolve child query builders.</param>
     /// <returns>The subtree item count (at least one).</returns>
-    int SubtreeItemCount(IDataContext context);
+    int SubtreeItemCount(IDataSession context);
 }
 
 /// <summary>
@@ -105,7 +105,7 @@ internal interface IEagerLoadSpec<TEntity> : IEagerLoadNodeSpec
     /// <param name="parentScope">The parent command's global-query-filter scope, inherited by the child side.</param>
     /// <param name="parents">The already materialized parents, in the order the parent query returned them.</param>
     /// <param name="accessGrant">The split invocation's preflight authorization.</param>
-    void Execute(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+    void Execute(IDataSession context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
         EntityAccessRequirements.Grant? accessGrant = null);
 
     /// <summary>
@@ -118,7 +118,7 @@ internal interface IEagerLoadSpec<TEntity> : IEagerLoadNodeSpec
     /// <param name="cancellationToken">A token used to cancel the operation.</param>
     /// <returns>A task that completes when the children have been loaded and assigned.</returns>
     /// <param name="accessGrant">The split invocation's preflight authorization.</param>
-    Task ExecuteAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+    Task ExecuteAsync(IDataSession context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
         CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant = null);
 
     /// <summary>
@@ -131,7 +131,7 @@ internal interface IEagerLoadSpec<TEntity> : IEagerLoadNodeSpec
     /// <param name="parentScope">The parent command's global-query-filter scope, folded into a per-parent paging child.</param>
     /// <param name="childSource">Receives the resolved <c>FROM</c> source of the joined child.</param>
     /// <returns>The join specification consumed by the pair command and the stitcher.</returns>
-    IJoinIntoSpec<TEntity> ToJoinIntoSpec(IDataContext context, QueryFilterScope parentScope, out FromExpression childSource);
+    IJoinIntoSpec<TEntity> ToJoinIntoSpec(IDataSession context, QueryFilterScope parentScope, out FromExpression childSource);
 
     /// <summary>
     /// Whether this load's child query requests a per-parent top-N (a child <c>Limit</c>/<c>Offset</c>/
@@ -143,7 +143,7 @@ internal interface IEagerLoadSpec<TEntity> : IEagerLoadNodeSpec
     /// </summary>
     /// <param name="context">The data context used to build the child query.</param>
     /// <returns><see langword="true"/> when the child query pages per parent.</returns>
-    bool RequiresPerParentTopN(IDataContext context);
+    bool RequiresPerParentTopN(IDataSession context);
 
     /// <summary>
     /// Validates a per-parent paging child (if any) against the shapes the ranked child source can
@@ -156,7 +156,7 @@ internal interface IEagerLoadSpec<TEntity> : IEagerLoadNodeSpec
     /// The child pages per parent and carries a shape the ranked source cannot fold in, or pages per
     /// parent without a window ordering.
     /// </exception>
-    void ValidatePerParentPaging(IDataContext context);
+    void ValidatePerParentPaging(IDataSession context);
 
     /// <summary>
     /// Builds the single-query plan of this declaration: its own <c>JoinInto</c> clause (folded with the
@@ -178,7 +178,7 @@ internal interface IEagerLoadSpec<TEntity> : IEagerLoadNodeSpec
     /// The child carries a shape the single-query fold cannot render, or a nested graph requests a
     /// per-parent top-N the ranked source cannot lower.
     /// </exception>
-    EagerLoadSingleQueryPlan<TEntity> PlanSingleQuery(IDataContext context, QueryFilterScope parentScope, int baseItemNumber, int parentItemNumber);
+    EagerLoadSingleQueryPlan<TEntity> PlanSingleQuery(IDataSession context, QueryFilterScope parentScope, int baseItemNumber, int parentItemNumber);
 }
 
 /// <summary>
@@ -206,7 +206,7 @@ internal interface IEagerSingleQueryStitch<TEntity>
         IReadOnlyList<PropertyInfo> columns,
         int parentColumn,
         int childColumn,
-        IDataContext context);
+        IDataSession context);
 }
 
 /// <summary>
@@ -510,7 +510,7 @@ internal sealed class MetadataEagerLoadKeyPlan<TEntity, TChild>
 
         if (EntityBuilderEagerLoading.HasPerParentTopN(child))
         {
-            if (!child.DataProvider.NeedMapping)
+            if (!child.DataSession.NeedMapping)
                 throw EntityBuilderEagerLoading.PerParentTopNNotSupported();
 
             EntityBuilderEagerLoading.ValidatePerParentPagingChild(child);
@@ -818,7 +818,7 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
 
     private readonly Func<TEntity, ICollection<TChild>> _collectionGetter;
     private readonly Action<TEntity, ICollection<TChild>>? _collectionSetter;
-    private readonly Func<IDataContext, EntityBuilder<TChild>> _childQuery;
+    private readonly Func<IDataSession, EntityBuilder<TChild>> _childQuery;
     private readonly Func<TEntity, TKey> _parentKey;
     private readonly Func<TChild, TKey> _childKey;
     private readonly Expression<Func<TEntity, ICollection<TChild>>> _collection;
@@ -835,7 +835,7 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
     // the same shareable builder observe one build and the specification carries no unsynchronized mutable
     // cache; it is keyed by the data context, so a different context resolves its own builder and no
     // builder is leaked from one context into another.
-    private readonly ConditionalWeakTable<IDataContext, Lazy<EntityBuilder<TChild>>> _resolvedChildren = new();
+    private readonly ConditionalWeakTable<IDataSession, Lazy<EntityBuilder<TChild>>> _resolvedChildren = new();
 
     /// <summary>
     /// Initializes the specification, compiling the collection accessor, the two key selectors and the
@@ -858,7 +858,7 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
     /// </param>
     public EagerLoadSpec(
         Expression<Func<TEntity, ICollection<TChild>>> collection,
-        Func<IDataContext, EntityBuilder<TChild>> childQuery,
+        Func<IDataSession, EntityBuilder<TChild>> childQuery,
         Expression<Func<TEntity, TKey>> parentKey,
         Expression<Func<TChild, TKey>> childKey,
         EagerLoadMode requestedMode = EagerLoadMode.Default,
@@ -919,19 +919,19 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
     public string PlanShapeKey => _planShapeKey ?? ShapeKey;
 
     /// <inheritdoc/>
-    IEagerLoadNodeSource IEagerLoadNodeSpec.ResolveChildNodeSource(IDataContext context)
+    IEagerLoadNodeSource IEagerLoadNodeSpec.ResolveChildNodeSource(IDataSession context)
         => ResolveChild(context);
 
     /// <inheritdoc/>
-    bool IEagerLoadSpec<TEntity>.RequiresPerParentTopN(IDataContext context)
+    bool IEagerLoadSpec<TEntity>.RequiresPerParentTopN(IDataSession context)
         => EntityBuilderEagerLoading.HasPerParentTopN(ResolveChild(context));
 
     /// <inheritdoc/>
-    void IEagerLoadSpec<TEntity>.ValidatePerParentPaging(IDataContext context)
+    void IEagerLoadSpec<TEntity>.ValidatePerParentPaging(IDataSession context)
         => EntityBuilderEagerLoading.ValidatePerParentPagingChild(ResolveChild(context));
 
     /// <inheritdoc/>
-    int IEagerLoadNodeSpec.SubtreeItemCount(IDataContext context)
+    int IEagerLoadNodeSpec.SubtreeItemCount(IDataSession context)
         => EntityBuilderEagerLoading.SubtreeItemCount(this, context);
 
     /// <inheritdoc/>
@@ -941,11 +941,11 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
         IReadOnlyList<PropertyInfo> columns,
         int parentColumn,
         int childColumn,
-        IDataContext context)
+        IDataSession context)
         => StitchSingleQueryCore(parents, rows, columns, parentColumn, childColumn, context);
 
     /// <inheritdoc/>
-    EagerLoadSingleQueryPlan<TEntity> IEagerLoadSpec<TEntity>.PlanSingleQuery(IDataContext context, QueryFilterScope parentScope, int baseItemNumber, int parentItemNumber)
+    EagerLoadSingleQueryPlan<TEntity> IEagerLoadSpec<TEntity>.PlanSingleQuery(IDataSession context, QueryFilterScope parentScope, int baseItemNumber, int parentItemNumber)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -1021,7 +1021,7 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
     /// </summary>
     /// <param name="context">The data context the child query is built from.</param>
     /// <returns>The reusable child builder.</returns>
-    private EntityBuilder<TChild> ResolveChild(IDataContext context)
+    private EntityBuilder<TChild> ResolveChild(IDataSession context)
         => _resolvedChildren.GetValue(
             context,
             ctx => new Lazy<EntityBuilder<TChild>>(
@@ -1089,7 +1089,7 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
         IReadOnlyList<PropertyInfo> columns,
         int parentColumn,
         int childColumn,
-        IDataContext context)
+        IDataSession context)
     {
         var children = AssignFromProjectionCollecting(parents, rows, columns, parentColumn, childColumn);
 
@@ -1171,7 +1171,7 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
     }
 
     /// <inheritdoc/>
-    IJoinIntoSpec<TEntity> IEagerLoadSpec<TEntity>.ToJoinIntoSpec(IDataContext context, QueryFilterScope parentScope, out FromExpression childSource)
+    IJoinIntoSpec<TEntity> IEagerLoadSpec<TEntity>.ToJoinIntoSpec(IDataSession context, QueryFilterScope parentScope, out FromExpression childSource)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -1212,7 +1212,7 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
     /// <param name="parentScope">The parent command's global-query-filter scope.</param>
     /// <param name="childSource">Receives the ranked derived-table source of the joined child.</param>
     /// <returns>The join specification whose predicate is the key equality alone.</returns>
-    private IJoinIntoSpec<TEntity> ToPerParentPagingJoinIntoSpec(IDataContext context, QueryFilterScope parentScope, out FromExpression childSource)
+    private IJoinIntoSpec<TEntity> ToPerParentPagingJoinIntoSpec(IDataSession context, QueryFilterScope parentScope, out FromExpression childSource)
     {
         var child = BuildChild(context, parentScope);
 
@@ -1242,11 +1242,11 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
         _ => false,
     };
 
-    void IEagerLoadNodeSpec.DescribeSplitAccess(DataContext context, QueryFilterScope parentScope,
+    void IEagerLoadNodeSpec.DescribeSplitAccess(DataSession context, QueryFilterScope parentScope,
         List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
         => EntityBuilderEagerLoading.DescribeSplitChild(context, BuildChild(context, parentScope), requirements, cancellationToken);
 
-    void IEagerLoadSpec<TEntity>.Execute(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+    void IEagerLoadSpec<TEntity>.Execute(IDataSession context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
         EntityAccessRequirements.Grant? accessGrant)
     {
         if (parents.Count == 0)
@@ -1266,7 +1266,7 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
             EntityBuilderEagerLoading.ExecuteLoadedChildren(child, loaded, accessGrant);
     }
 
-    async Task IEagerLoadSpec<TEntity>.ExecuteAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+    async Task IEagerLoadSpec<TEntity>.ExecuteAsync(IDataSession context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
         CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
         if (parents.Count == 0)
@@ -1279,7 +1279,7 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
         await EntityBuilderEagerLoading.ExecuteLoadedChildrenAsync(child, loaded, cancellationToken, accessGrant).ConfigureAwait(false);
     }
 
-    private EntityBuilder<TChild> BuildChild(IDataContext context, QueryFilterScope parentScope)
+    private EntityBuilder<TChild> BuildChild(IDataSession context, QueryFilterScope parentScope)
         => ResolveChild(context).WithFilterScope(parentScope);
 
     /// <summary>
@@ -1298,7 +1298,7 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
             // The in-memory provider has no SQL window and cannot apply a per-parent top-N; retain the
             // existing fail-closed rejection (this also covers the JoinInto+LoadWith path, which does not
             // mark the parent command for the preparation-time guard).
-            if (!child.DataProvider.NeedMapping)
+            if (!child.DataSession.NeedMapping)
                 throw EntityBuilderEagerLoading.PerParentTopNNotSupported();
 
             // The split loader shares the single-query path's fail-closed shape/ordering guard: the
@@ -1488,7 +1488,7 @@ internal static class EntityBuilderEagerLoading
     /// <param name="spec">The subtree root declaration.</param>
     /// <param name="context">The data context used to resolve child query builders.</param>
     /// <returns>The subtree item count (at least one).</returns>
-    internal static int SubtreeItemCount(IEagerLoadNodeSpec spec, IDataContext context)
+    internal static int SubtreeItemCount(IEagerLoadNodeSpec spec, IDataSession context)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(context);
@@ -1559,7 +1559,7 @@ internal static class EntityBuilderEagerLoading
         // conflicts with the graph-wide mode fails closed here, before any descendant command is built.
         // Building the graph resolves the child factories through the same per-context memo the loader uses,
         // so no factory is invoked twice and no shared command is mutated.
-        EagerLoadGraph.Build(builder, builder.DataProvider);
+        EagerLoadGraph.Build(builder, builder.DataSession);
 
         ExecuteLoadedChildren(builder, parents);
     }
@@ -1582,7 +1582,7 @@ internal static class EntityBuilderEagerLoading
             return;
 
         for (var i = 0; i < specs.Count; i++)
-            specs[i].Execute(builder.DataProvider, builder.FilterScope, parents, accessGrant);
+            specs[i].Execute(builder.DataSession, builder.FilterScope, parents, accessGrant);
     }
 
     /// <summary>Asynchronously runs every load specification on <paramref name="builder"/>.</summary>
@@ -1598,7 +1598,7 @@ internal static class EntityBuilderEagerLoading
             return;
 
         // Same single-graph validation as the synchronous root (see <see cref="Execute{TEntity}"/>).
-        EagerLoadGraph.Build(builder, builder.DataProvider);
+        EagerLoadGraph.Build(builder, builder.DataSession);
 
         await ExecuteLoadedChildrenAsync(builder, parents, cancellationToken).ConfigureAwait(false);
     }
@@ -1620,22 +1620,22 @@ internal static class EntityBuilderEagerLoading
         for (var i = 0; i < specs.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await specs[i].ExecuteAsync(builder.DataProvider, builder.FilterScope, parents, cancellationToken, accessGrant).ConfigureAwait(false);
+            await specs[i].ExecuteAsync(builder.DataSession, builder.FilterScope, parents, cancellationToken, accessGrant).ConfigureAwait(false);
         }
     }
 
-    internal static void DescribeSplitChildren<TEntity>(DataContext context, EntityBuilder<TEntity> builder,
+    internal static void DescribeSplitChildren<TEntity>(DataSession context, EntityBuilder<TEntity> builder,
         List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
     {
         EagerLoadGraph.Build(builder, context);
         DescribeChildren(context, builder, requirements, cancellationToken);
     }
 
-    internal static void DescribeSplitChild<TEntity>(DataContext context, EntityBuilder<TEntity> child,
+    internal static void DescribeSplitChild<TEntity>(DataSession context, EntityBuilder<TEntity> child,
         List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!ReferenceEquals(child.DataProvider, context))
+        if (!ReferenceEquals(child.DataSession, context))
             throw new UnauthorizedAccessException("Entity access denied: split source uses another data context.");
         var command = child.ToCommand();
         command.PrepareCommand(false, cancellationToken);
@@ -1643,7 +1643,7 @@ internal static class EntityBuilderEagerLoading
         DescribeChildren(context, child, requirements, cancellationToken);
     }
 
-    private static void DescribeChildren<TEntity>(DataContext context, EntityBuilder<TEntity> builder,
+    private static void DescribeChildren<TEntity>(DataSession context, EntityBuilder<TEntity> builder,
         List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
     {
         if (builder.LoadSpecs is { } specs)
@@ -1655,7 +1655,7 @@ internal static class EntityBuilderEagerLoading
     {
         if (accessGrant is null)
             return command.ToList();
-        var context = (DataContext)command.DataContext!;
+        var context = (DataSession)command.DataSession!;
         var prepared = context.PrepareTerminal(command, CancellationToken.None, null);
         return context.ReadAuthorizedList(prepared, accessGrant);
     }
@@ -1665,7 +1665,7 @@ internal static class EntityBuilderEagerLoading
     {
         if (accessGrant is null)
             return command.ToListAsync(cancellationToken);
-        var context = (DataContext)command.DataContext!;
+        var context = (DataSession)command.DataSession!;
         var prepared = context.PrepareTerminal(command, cancellationToken, null);
         return context.ReadAuthorizedListAsync(prepared, accessGrant, cancellationToken);
     }
@@ -1720,14 +1720,14 @@ internal static class EntityBuilderEagerLoading
     /// in-memory provider keep their existing behavior.
     /// </summary>
     /// <typeparam name="TEntity">The entity the builder queries.</typeparam>
-    /// <param name="dataProvider">The provider that will execute the query.</param>
+    /// <param name="dataSession">The provider that will execute the query.</param>
     /// <param name="specs">The builder's eager-load declarations, or <see langword="null"/>.</param>
     /// <exception cref="NotSupportedException">A metadata declaration is used on a non-SQL provider.</exception>
     internal static void EnsureMetadataEagerLoadSupported<TEntity>(
-        IDataContext dataProvider,
+        IDataSession dataSession,
         IReadOnlyList<IEagerLoadSpec<TEntity>>? specs)
     {
-        if (dataProvider.NeedMapping == false && HasMetadataEagerLoadSpec(specs))
+        if (dataSession.NeedMapping == false && HasMetadataEagerLoadSpec(specs))
             throw MetadataEagerLoadNotSupported();
     }
 
@@ -1825,7 +1825,7 @@ internal static class EntityBuilderEagerLoading
 
         for (var i = 0; i < specs.Count; i++)
         {
-            if (specs[i].RequiresPerParentTopN(builder.DataProvider))
+            if (specs[i].RequiresPerParentTopN(builder.DataSession))
                 throw PerParentTopNNotSupported();
         }
     }
@@ -1993,7 +1993,7 @@ internal sealed class EagerLoadNestedJoinIntoSpec<TEntity, TChild, TKey> : IJoin
         IReadOnlyList<PropertyInfo> columns,
         int parentColumn,
         int childColumn,
-        IDataContext context)
+        IDataSession context)
         => _eager.StitchSingleQueryCore(parents, rows, columns, parentColumn, childColumn, context);
 }
 
@@ -2145,7 +2145,7 @@ internal sealed class EagerLoadGraph
     /// The declaration is cyclic, a nested declaration requests a conflicting explicit mode, or the shared
     /// resolver rejects the graph-wide mode (an explicit <see cref="EagerLoadMode.Correlated"/>).
     /// </exception>
-    public static EagerLoadGraph Build<TEntity>(EntityBuilder<TEntity> builder, IDataContext context)
+    public static EagerLoadGraph Build<TEntity>(EntityBuilder<TEntity> builder, IDataSession context)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(context);
@@ -2175,7 +2175,7 @@ internal sealed class EagerLoadGraph
         HashSet<string> ancestorSegments,
         List<EagerLoadNode> nodes,
         List<EagerLoadNode> roots,
-        IDataContext context)
+        IDataSession context)
     {
         var segment = spec.ShapeKey;
         if (!ancestorSegments.Add(segment))

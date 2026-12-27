@@ -16,12 +16,12 @@ public class ImplicitNavigationD6Tests
 {
     public ImplicitNavigationD6Tests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<D6Parent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         ctx.From<D6Child>(b => b.HasOne(c => c.Parent, c => c.ParentId));
         ctx.From<D6Parent>().WithData([
@@ -36,9 +36,9 @@ public class ImplicitNavigationD6Tests
         return ctx;
     }
 
-    private static InMemoryDataContext CreateManyToMany()
+    private static InMemoryDataSession CreateManyToMany()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<D6MChild>();
         ctx.From<D6MLink>();
         ctx.From<D6MParent>(b => b.HasManyThrough<D6MChild, D6MLink, int, int>(
@@ -54,9 +54,9 @@ public class ImplicitNavigationD6Tests
 
     // #148-B R2.1: parent 1 has 3 valid junction rows (two to the same child) plus 1 dangling; parent 2
     // has only a dangling row; parent 3 has none.
-    private static InMemoryDataContext CreateManyToManyWithDangling()
+    private static InMemoryDataSession CreateManyToManyWithDangling()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<D6MChild>();
         ctx.From<D6MLink>();
         ctx.From<D6MParent>(b => b.HasManyThrough<D6MChild, D6MLink, int, int>(

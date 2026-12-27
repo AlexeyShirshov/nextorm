@@ -22,7 +22,7 @@ namespace NextORM.Core;
 /// </remarks>
 public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable<ResultSet>, IAsyncEnumerable<ResultSet>, IResultSetCursorSource
 {
-    private readonly DataContext _context;
+    private readonly DataSession _context;
     private readonly CommandReaderOwner _owner;
     private int _resultSetIndex = -1;
     private bool _outputsRead;
@@ -35,7 +35,7 @@ public sealed class ProcedureResult : IAsyncDisposable, IDisposable, IEnumerable
     private IReadOnlyList<ProcedureOutputParameter>? _outputs;
     private object? _returnValue;
 
-    internal ProcedureResult(DataContext context, CommandReaderOwner owner)
+    internal ProcedureResult(DataSession context, CommandReaderOwner owner)
     {
         _context = context;
         _owner = owner;

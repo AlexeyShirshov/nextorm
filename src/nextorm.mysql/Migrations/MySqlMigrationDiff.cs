@@ -12,7 +12,7 @@ internal static class MySqlMigrationDiff
     internal const string BucketTemplate = "bucket_${BUCKET}";
 
     internal static (string GlobalSql, string BucketSql, string Snapshot) GenerateMixed(
-        DataContextBuilder options, string previousSnapshot, Type globalModel, Type bucketModel,
+        DataSessionBuilder options, string previousSnapshot, Type globalModel, Type bucketModel,
         MappingVariant bucketVariant, string bucketSchema, bool mariaDb)
     {
         var dialect = mariaDb ? "MariaDB" : "MySQL";
@@ -30,7 +30,7 @@ internal static class MySqlMigrationDiff
     }
 
     internal static (string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool mariaDb, bool requireEmptyTables = false,
+        DataSessionBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool mariaDb, bool requireEmptyTables = false,
         MySqlMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);

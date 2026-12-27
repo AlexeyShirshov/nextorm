@@ -2,7 +2,7 @@
 
 Проекция задаёт, какие значения вернёт запрос. Первый пример использует таблицу `orders` из
 [быстрого старта](../getting-started/02-quickstart.md). В нём используются созданные там
-`dataContext` и сущность `IOrder`; справочные примеры ниже используют тестовые сущности и данные,
+`dataSession` и сущность `IOrder`; справочные примеры ниже используют тестовые сущности и данные,
 описанные на этой странице.
 
 ## Выберите нужные поля
@@ -11,7 +11,7 @@
 возвращает:
 
 ```csharp
-var rows = await dataContext.From<IOrder>()
+var rows = await dataSession.From<IOrder>()
     .OrderBy(order => order.Id)
     .Select(order => new { order.Id, order.TotalCents })
     .ToListAsync();
@@ -58,7 +58,7 @@ select id, total_cents
 ## Анонимный тип
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Select(entity => new { entity.Id })
     .ToListAsync();
 ```
@@ -90,7 +90,7 @@ select id
 Член может вычисляться из других колонок или констант:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Select(entity => new { Id = entity.Id + 1 })
     .ToListAsync();
 ```
@@ -120,7 +120,7 @@ select (id + 1) as 'Id'
 запроса:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Select(it => new { it.Id, Calc = it.Id + 1 })
     .ToListAsync();
 ```
@@ -134,7 +134,7 @@ select id, (id + 1) as 'Calc'
 SQL Server):
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Select(it => new { it.Id, Display = it.String + "/" + it.RequiredString })
     .ToListAsync();
 ```
@@ -161,7 +161,7 @@ select id, ((somestring || '/') || requiredstring) as 'Display'
 [`SqlFunctions.Column<T>`](xref:NextORM.Core.SqlFunctions.Column``1(System.Object,System.String)):
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Select(entity => new { Region = SqlFunctions.Column<ulong>(entity, "region_id") })
     .ToListAsync();
 ```
@@ -174,7 +174,7 @@ select region_id as 'Region'
 
 Первым аргументом должен быть параметр лямбды запроса (источник). Укажите **точное имя** колонки в
 базе; провайдер безопасно заключит его в кавычки независимо от опции контекста
-[`UseQuotedIdentifiers`](xref:NextORM.Core.DataContextBuilder.UseQuotedIdentifiers(System.Boolean))
+[`UseQuotedIdentifiers`](xref:NextORM.Core.DataSessionBuilder.UseQuotedIdentifiers(System.Boolean))
 (`` `region_id` `` в ClickHouse и MySQL, `"region_id"` в PostgreSQL и SQLite, `[region_id]` в SQL
 Server). Точка в имени — обычный символ, а не разделитель схемы и псевдонима. NextORM не
 интерпретирует имя как SQL, поэтому передавать имя в кавычках нельзя:
@@ -186,7 +186,7 @@ Server). Точка в имени — обычный символ, а не ра�
 Тот же доступ работает в предикате и на join-проекции:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Join<ComplexEntity>((s, c) => s.Id == c.Id)
     .Where(p => SqlFunctions.Column<long>(p.Item2, "region_id") > 0)
     .Select(p => new { p.Item1.Id, Region = SqlFunctions.Column<long>(p.Item2, "region_id") })
@@ -207,7 +207,7 @@ public class SimpleEntityDto(int id)
     public int Id { get; } = id;
 }
 
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Select(entity => new SimpleEntityDto(entity.Id))
     .ToListAsync();
 ```
@@ -250,7 +250,7 @@ NextORM связывает его свойства со столбцами эт�
 ```csharp
 public record SimpleEntityRecord(long Id);
 
-var rows = await dataContext.From("simple_entity")
+var rows = await dataSession.From("simple_entity")
     .Select(tbl => new SimpleEntityRecord(tbl.GetInt64("id")))
     .ToListAsync();
 ```
@@ -281,7 +281,7 @@ select id
 ## Кортеж
 
 ```csharp
-var rows = await dataContext.From("simple_entity")
+var rows = await dataSession.From("simple_entity")
     .Select(tbl => new Tuple<long>(tbl.GetInt64("id")))
     .ToListAsync();
 ```
@@ -320,7 +320,7 @@ select id
 Вместо конструктора проекция может использовать инициализатор объекта:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Select(it => new SimpleEntity { Id = it.Id })
     .ToListAsync();
 ```
@@ -350,7 +350,7 @@ select id
 [`Select`](xref:NextORM.Core.EntityBuilder`1.Select``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})) может возвращать одно значение вместо объекта строки:
 
 ```csharp
-var ids = await dataContext.From<SimpleEntity>()
+var ids = await dataSession.From<SimpleEntity>()
     .Where(it => it.Id < 5)
     .Select(it => it.Id)
     .ToListAsync();
@@ -373,7 +373,7 @@ select id
 Логический член работает так же:
 
 ```csharp
-var flags = await dataContext.From<ComplexEntity>()
+var flags = await dataSession.From<ComplexEntity>()
     .Where(it => it.Boolean == true)
     .Select(it => it.Boolean)
     .ToListAsync();
@@ -411,7 +411,7 @@ select b
 создаёт сущности так же, как запрос без проекции:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Where(it => it.Id < 3)
     .Select(it => it)
     .ToListAsync();
@@ -428,21 +428,21 @@ select id
 
 Формы «объекта целиком», которые не являются тождественной проекцией сопоставленной сущности,
 закрываются ошибкой на этапе подготовки, а не рендерят повреждённую инструкцию. Приведение строки
-к несвязанному типу (`Select(it => (object)it)`) отклоняется с `DataContextException`, а
+к несвязанному типу (`Select(it => (object)it)`) отклоняется с `DataSessionException`, а
 подготовленный список выборки, не разрешивший ни одной колонки, отклоняется с
 [`BuildSqlCommandException`](xref:NextORM.Core.BuildSqlCommandException) до любого рендеринга.
 
 ## Вложенная сущность и вычисляемые колонки поверх проекции
 
 [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1) сам может использоваться как источник другого запроса с помощью
-`dataContext.From(query)`, поэтому внутреннюю проекцию (включая вычисляемые колонки) можно прочитать и
+`dataSession.From(query)`, поэтому внутреннюю проекцию (включая вычисляемые колонки) можно прочитать и
 спроецировать снова:
 
 ```csharp
-var inner = dataContext.From<ComplexEntity>()
+var inner = dataSession.From<ComplexEntity>()
     .Select(it => new { it.Id, Calc = it.String + it.String });
 
-var rows = await dataContext.From(inner)
+var rows = await dataSession.From(inner)
     .Select(t => new { t.Id, t.Calc })
     .ToListAsync();
 ```
@@ -465,7 +465,7 @@ select id, Calc
 
 Чтение делает работоспособным именно внешний `Select`: внешний запрос адресует выходные столбцы
 внутреннего `SELECT`, поэтому именованный или вычисляемый внутренний столбец переиспользуется как есть.
-Чтение того же внутреннего запроса без внешней проекции (`dataContext.From(inner).ToList()`) допускается,
+Чтение того же внутреннего запроса без внешней проекции (`dataSession.From(inner).ToList()`) допускается,
 только если каждый внутренний столбец уже является такой разрешённой ссылкой; проекция, построенная из
 выражений над членом строки (анонимная `new { it.Id }` или DTO `new Dto { Id = it.Id }`), отклоняется на
 этапе подготовки с `QueryPreparationException` и должна читаться через внешний `Select`. Это ограничение
@@ -527,7 +527,7 @@ var digest = ctx.From<Post>()
 именовать через `.WithAlias(Alias.X)`:
 
 ```csharp
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
     .WithAlias(Alias.Order)
     .Join<Person>(people, (p, buyer) => p.Order.BuyerId == buyer.Id, Alias.Buyer)
     .Select(p => new { OrderId = p.Order.Id, Buyer = p.Buyer.Id })
@@ -721,7 +721,7 @@ NextORM выполняет штатные скалярные команды и �
 Чтобы задать порядок групп и их элементов, отсортируйте источник до `GroupBy`
 и сохраните ключи сортировки в результатах источника.
 
-В `InMemoryDataContext` неиндексный `SelectMany` и `GroupJoin` без компаратора
+В `InMemoryDataSession` неиндексный `SelectMany` и `GroupJoin` без компаратора
 работают с отображёнными источниками и проекциями. В SQL-контексте доступны
 следующие формы:
 

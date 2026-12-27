@@ -12,18 +12,18 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class JoinSourceLessInMemoryTests
 {
-    private static InMemoryDataContext RawContext(int count)
+    private static InMemoryDataSession RawContext(int count)
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var rows = Enumerable.Range(0, count).Select(_ => new TableAlias()).ToArray();
         ctx.From("a").WithData(rows);
         ctx.From("b").WithData(rows);
         return ctx;
     }
 
-    private static InMemoryDataContext TypedContext(int count)
+    private static InMemoryDataSession TypedContext(int count)
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var rows = Enumerable.Range(1, count).Select(i => new SimpleEntity { Id = i }).ToArray();
         ctx.From<SimpleEntity>().WithData(rows);
         return ctx;
@@ -216,7 +216,7 @@ public class JoinSourceLessInMemoryTests
     public void Chain_RawThenTyped_ReadsColumnsViaTableAlias_LikeExplicit()
     {
         // source-less
-        var slCtx = new InMemoryDataContext();
+        var slCtx = new InMemoryDataSession();
         slCtx.From("a").WithData(new[] { new TableAlias() });
         slCtx.From<SimpleEntity>().WithData(new[] { new SimpleEntity { Id = 7 } });
 
@@ -226,7 +226,7 @@ public class JoinSourceLessInMemoryTests
             .ToList();
 
         // explicit
-        var exCtx = new InMemoryDataContext();
+        var exCtx = new InMemoryDataSession();
         exCtx.From("a").WithData(new[] { new TableAlias() });
         exCtx.From<SimpleEntity>().WithData(new[] { new SimpleEntity { Id = 7 } });
 
@@ -272,8 +272,8 @@ public class JoinSourceLessInMemoryTests
     [InlineData(3)]
     public void NonGeneric_TypeOnly_CrossJoin_MaterialisesLikeExplicit(int count)
     {
-        using var slCtx = new InMemoryDataContext();
-        using var exCtx = new InMemoryDataContext();
+        using var slCtx = new InMemoryDataSession();
+        using var exCtx = new InMemoryDataSession();
         var rawRows = Enumerable.Range(0, count).Select(_ => new TableAlias()).ToArray();
         var typedRows = Enumerable.Range(1, count).Select(i => new SimpleEntity { Id = i }).ToArray();
         slCtx.From("a").WithData(rawRows);
@@ -293,8 +293,8 @@ public class JoinSourceLessInMemoryTests
     [InlineData(3)]
     public void NonGeneric_TypeOnly_CrossApply_RefusesLikeExplicit(int count)
     {
-        using var slCtx = new InMemoryDataContext();
-        using var exCtx = new InMemoryDataContext();
+        using var slCtx = new InMemoryDataSession();
+        using var exCtx = new InMemoryDataSession();
         var rawRows = Enumerable.Range(0, count).Select(_ => new TableAlias()).ToArray();
         var typedRows = Enumerable.Range(1, count).Select(i => new SimpleEntity { Id = i }).ToArray();
         slCtx.From("a").WithData(rawRows);
@@ -315,8 +315,8 @@ public class JoinSourceLessInMemoryTests
     [InlineData(3)]
     public void NonGeneric_TypeOnly_OuterApply_RefusesLikeExplicit(int count)
     {
-        using var slCtx = new InMemoryDataContext();
-        using var exCtx = new InMemoryDataContext();
+        using var slCtx = new InMemoryDataSession();
+        using var exCtx = new InMemoryDataSession();
         var rawRows = Enumerable.Range(0, count).Select(_ => new TableAlias()).ToArray();
         var typedRows = Enumerable.Range(1, count).Select(i => new SimpleEntity { Id = i }).ToArray();
         slCtx.From("a").WithData(rawRows);

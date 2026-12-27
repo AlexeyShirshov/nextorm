@@ -6,7 +6,7 @@
 dotnet add package nextorm.odata
 ```
 
-Подключите `NextORM.Core` и вызовите `UseOData` на `DataContextBuilder`.
+Подключите `NextORM.Core` и вызовите `UseOData` на `DataSessionBuilder`.
 Передайте корневой URL доверенного сервиса, предпочтительно HTTPS, без
 имени набора сущностей, учётных данных, параметров запроса и фрагмента.
 Для сопоставления моделей используйте штатные метаданные сущностей Nextorm.
@@ -56,9 +56,9 @@ using System;
 using System.ComponentModel.DataAnnotations.Schema;
 using NextORM.Core;
 
-using var context = new DataContextBuilder()
+using var context = new DataSessionBuilder()
     .UseOData(new Uri("https://example.com/odata/"))
-    .CreateDataContext();
+    .CreateDataSession();
 
 var orders = context.From<Order>();
 var rows = await orders
@@ -289,9 +289,9 @@ JSON и формирует результат из выбранных полей
 если фильтр или другие параметры не помещаются в URL:
 
 ```csharp
-using var context = new DataContextBuilder()
+using var context = new DataSessionBuilder()
     .UseOData(serviceRoot, new Version(4, 1), useQueryBody: true)
-    .CreateDataContext();
+    .CreateDataSession();
 
 var rows = await context.From<Order>()
     .Where(order => order.Total > 10m)
@@ -421,9 +421,9 @@ app.MapGet("/$metadata", (HttpContext context) =>
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-odata"></a>[`DCX-001-ODATA`](#dcx-001-odata) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-odata"></a>[`DCX-002-ODATA`](#dcx-002-odata) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-odata"></a>[`DCX-003-ODATA`](#dcx-003-odata) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-001-odata"></a>[`DCX-001-ODATA`](#dcx-001-odata) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-odata"></a>[`DCX-002-ODATA`](#dcx-002-odata) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-odata"></a>[`DCX-003-ODATA`](#dcx-003-odata) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 
 ### Сопоставление данных
 
@@ -442,7 +442,7 @@ app.MapGet("/$metadata", (HttpContext context) =>
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-odata"></a>[`SPE-001-ODATA`](#spe-001-odata) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-odata"></a>[`SPE-001-ODATA`](#spe-001-odata) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 
 ### Операторы пакета расширений
 

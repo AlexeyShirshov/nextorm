@@ -34,7 +34,7 @@ public class ToDataReaderSqliteTests
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
     /// <summary>Prepares through the same buffered route the reader terminal uses (no connection opened).</summary>
-    private static string BufferedSql<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string BufferedSql<T>(IDataSession ctx, QueryCommand<T> command)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     private sealed class SqlRecordingInterceptor : IQueryInterceptor
@@ -127,7 +127,7 @@ public class ToDataReaderSqliteTests
                 : base.ExecuteDbDataReaderAsync(behavior, cancellationToken);
     }
 
-    private static SqliteDataContext CreateDb(out string path, SqlRecordingInterceptor? interceptor = null)
+    private static SqliteDataSession CreateDb(out string path, SqlRecordingInterceptor? interceptor = null)
     {
         path = Path.Combine(Path.GetTempPath(), $"nextorm-todatareader-{Guid.NewGuid():N}.db");
         using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -140,11 +140,11 @@ public class ToDataReaderSqliteTests
             command.ExecuteNonQuery();
         }
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         if (interceptor is not null)
             builder = builder.AddInterceptor(interceptor);
 
-        return new SqliteDataContext($"Data Source={path};Pooling=False", builder);
+        return new SqliteDataSession($"Data Source={path};Pooling=False", builder);
     }
 
     [Fact]
@@ -481,7 +481,7 @@ public class ToDataReaderSqliteTests
         // executions and is asserted by the plan-cache/ownership tests, not here.
         using var connection = CreateTrackingDb();
         var interceptor = new SqlRecordingInterceptor();
-        using var ctx = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var ctx = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
 
         var command = ctx.From<ReaderProbeEntity>()
             .OrderBy(x => x.Id)
@@ -528,7 +528,7 @@ public class ToDataReaderSqliteTests
     public void ToDataReader_Sqlite_ExecuteReaderFails_DisposesCommandAndContextRemainsUsable()
     {
         using var connection = CreateTrackingDb();
-        using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+        using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
         var command = ctx.From<ReaderProbeEntity>().OrderBy(x => x.Id).ToParentCommand();
         command.Cache.Should().BeTrue("a new command caches by default");
 
@@ -556,7 +556,7 @@ public class ToDataReaderSqliteTests
     public async Task ToDataReaderAsync_Sqlite_ExecuteReaderFails_DisposesCommandAndContextRemainsUsable()
     {
         using var connection = CreateTrackingDb();
-        using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+        using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
         var command = ctx.From<ReaderProbeEntity>().OrderBy(x => x.Id).ToParentCommand();
         command.Cache.Should().BeTrue("a new command caches by default");
 
@@ -584,7 +584,7 @@ public class ToDataReaderSqliteTests
     public void ToDataReader_Sqlite_ConnectionOpenFails_DisposesCommandAndContextRemainsUsable()
     {
         var connection = CreateTrackingFileDb(out var path);
-        var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+        var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
         try
         {
             var command = ctx.From<ReaderProbeEntity>().OrderBy(x => x.Id).ToParentCommand();
@@ -621,7 +621,7 @@ public class ToDataReaderSqliteTests
     public async Task ToDataReaderAsync_Sqlite_ConnectionOpenFails_DisposesCommandAndContextRemainsUsable()
     {
         var connection = CreateTrackingFileDb(out var path);
-        var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+        var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
         try
         {
             var command = ctx.From<ReaderProbeEntity>().OrderBy(x => x.Id).ToParentCommand();

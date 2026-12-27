@@ -1,19 +1,19 @@
 #nullable enable
-NextORM.Valkey.ValkeyDataContext
-NextORM.Valkey.ValkeyDataContext.CommandLogger.get -> Microsoft.Extensions.Logging.ILogger?
-NextORM.Valkey.ValkeyDataContext.CommandLogger.init -> void
-NextORM.Valkey.ValkeyDataContext.Dispose() -> void
-NextORM.Valkey.ValkeyDataContext.DisposeAsync() -> System.Threading.Tasks.ValueTask
-NextORM.Valkey.ValkeyDataContext.LogSensitiveData.get -> bool
-NextORM.Valkey.ValkeyDataContext.LogSensitiveData.set -> void
-NextORM.Valkey.ValkeyDataContext.Logger.get -> Microsoft.Extensions.Logging.ILogger?
-NextORM.Valkey.ValkeyDataContext.Logger.init -> void
-NextORM.Valkey.ValkeyDataContext.Properties.get -> System.Collections.Generic.Dictionary<string!, object!>!
-NextORM.Valkey.ValkeyDataContext.PurgeQueryCache() -> void
-NextORM.Valkey.ValkeyDataContext.QueryCacheEnabled.get -> bool
-NextORM.Valkey.ValkeyDataContext.QueryCacheEnabled.set -> void
-NextORM.Valkey.ValkeyDataContext.ValkeyDataContext(Valkey.Glide.GlideClient! client, bool ownsClient) -> void
-NextORM.Valkey.ValkeyDataContextOptionsBuilderExtensions
+NextORM.Valkey.ValkeyDataSession
+NextORM.Valkey.ValkeyDataSession.CommandLogger.get -> Microsoft.Extensions.Logging.ILogger?
+NextORM.Valkey.ValkeyDataSession.CommandLogger.init -> void
+NextORM.Valkey.ValkeyDataSession.Dispose() -> void
+NextORM.Valkey.ValkeyDataSession.DisposeAsync() -> System.Threading.Tasks.ValueTask
+NextORM.Valkey.ValkeyDataSession.LogSensitiveData.get -> bool
+NextORM.Valkey.ValkeyDataSession.LogSensitiveData.set -> void
+NextORM.Valkey.ValkeyDataSession.Logger.get -> Microsoft.Extensions.Logging.ILogger?
+NextORM.Valkey.ValkeyDataSession.Logger.init -> void
+NextORM.Valkey.ValkeyDataSession.Properties.get -> System.Collections.Generic.Dictionary<string!, object!>!
+NextORM.Valkey.ValkeyDataSession.PurgeQueryCache() -> void
+NextORM.Valkey.ValkeyDataSession.QueryCacheEnabled.get -> bool
+NextORM.Valkey.ValkeyDataSession.QueryCacheEnabled.set -> void
+NextORM.Valkey.ValkeyDataSession.ValkeyDataSession(Valkey.Glide.GlideClient! client, bool ownsClient) -> void
+NextORM.Valkey.ValkeyDataSessionOptionsBuilderExtensions
 NextORM.Valkey.ValkeyFieldKind
 NextORM.Valkey.ValkeyFieldKind.Numeric = 0 -> NextORM.Valkey.ValkeyFieldKind
 NextORM.Valkey.ValkeyFieldKind.Tag = 1 -> NextORM.Valkey.ValkeyFieldKind
@@ -93,7 +93,7 @@ override NextORM.Valkey.ValkeyTagOptions.ToString() -> string!
 override NextORM.Valkey.ValkeyVectorOptions.Equals(object? obj) -> bool
 override NextORM.Valkey.ValkeyVectorOptions.GetHashCode() -> int
 override NextORM.Valkey.ValkeyVectorOptions.ToString() -> string!
-static NextORM.Valkey.ValkeyDataContextOptionsBuilderExtensions.UseValkey(this NextORM.Core.DataContextBuilder! builder, Valkey.Glide.GlideClient! client, bool ownsClient) -> NextORM.Core.DataContextBuilder!
+static NextORM.Valkey.ValkeyDataSessionOptionsBuilderExtensions.UseValkey(this NextORM.Core.DataSessionBuilder! builder, Valkey.Glide.GlideClient! client, bool ownsClient) -> NextORM.Core.DataSessionBuilder!
 static NextORM.Valkey.ValkeyFieldMapping.operator !=(NextORM.Valkey.ValkeyFieldMapping? left, NextORM.Valkey.ValkeyFieldMapping? right) -> bool
 static NextORM.Valkey.ValkeyFieldMapping.operator ==(NextORM.Valkey.ValkeyFieldMapping? left, NextORM.Valkey.ValkeyFieldMapping? right) -> bool
 static NextORM.Valkey.ValkeyMetadataExtensions.HasValkeyField<TEntity>(this NextORM.Core.EntityPropertyBuilder<TEntity>! builder, string! alias, string! storagePath, NextORM.Valkey.ValkeyFieldKind kind, bool loadable = true, bool sortable = false, NextORM.Valkey.ValkeyNullSemantics nullSemantics = NextORM.Valkey.ValkeyNullSemantics.Required, NextORM.Valkey.ValkeyTagOptions? tagOptions = null, NextORM.Valkey.ValkeyVectorOptions? vector = null) -> NextORM.Core.EntityPropertyBuilder<TEntity>!

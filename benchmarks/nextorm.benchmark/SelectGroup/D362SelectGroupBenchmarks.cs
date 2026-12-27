@@ -21,7 +21,7 @@ public class D362SelectGroupBenchmarks
     {
         // Seed a real SQLite table (deterministic, fixed schema + 1000 rows).
         SeedDatabase();
-        _ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataContextBuilder());
+        _ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataSessionBuilder());
         _ctx.PurgeQueryCache();
     }
 
@@ -56,7 +56,7 @@ public class D362SelectGroupBenchmarks
     [Benchmark]
     public void Prepare_Cold()
     {
-        using var ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataContextBuilder());
+        using var ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataSessionBuilder());
         var e = ctx.From<D362BenchRow>();
         var cmd = e.SelectGroup(x => new { x.Category, Total = x.Score });
         _ = ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);

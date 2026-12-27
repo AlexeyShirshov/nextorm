@@ -30,9 +30,9 @@ public class EagerLoadingModeTests
         public int ParentId { get; set; }
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         // Declare the relationships once, before any data seeding, so JoinInto can resolve the
         // collection navigation from metadata (LoadWith uses its explicit key selectors regardless).
         context.From<ModeParent>(b => b
@@ -124,12 +124,12 @@ public class EagerLoadingModeTests
         {
             using var context = CreateContext();
             var childCommands = 0;
-            Func<IDataContext, EntityBuilder<ModeChild>> children = c =>
+            Func<IDataSession, EntityBuilder<ModeChild>> children = c =>
             {
                 childCommands++;
                 return c.From<ModeChild>();
             };
-            Func<IDataContext, EntityBuilder<ModeNote>> notes = c =>
+            Func<IDataSession, EntityBuilder<ModeNote>> notes = c =>
             {
                 childCommands++;
                 return c.From<ModeNote>();
@@ -178,7 +178,7 @@ public class EagerLoadingModeTests
     [Fact]
     public void EmptyParentResult_SplitMode_DoesNotExecuteAChildCommand()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<ModeChild>().WithData(Array.Empty<ModeChild>());
         context.From<ModeParent>().WithData(Array.Empty<ModeParent>());
 
@@ -448,7 +448,7 @@ public class EagerLoadingModeTests
     [InlineData(EagerLoadMode.Auto)]
     public void UseEagerLoadMode_AcceptsEveryConcreteStrategy(EagerLoadMode mode)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         builder.UseEagerLoadMode(mode);
 
@@ -458,7 +458,7 @@ public class EagerLoadingModeTests
     [Fact]
     public void UseEagerLoadMode_RejectsDefaultAndUndefinedValuesWithoutChangingTheDefault()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         Action @default = () => builder.UseEagerLoadMode(EagerLoadMode.Default);
         @default.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be("mode");
@@ -474,7 +474,7 @@ public class EagerLoadingModeTests
     [Fact]
     public void InMemoryContext_DefaultEagerLoadMode_IsSplitQuery()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         IContextEnvironment environment = context;
 
         environment.EagerLoadMode.Should().Be(EagerLoadMode.SplitQuery, "the legacy default stays split");    }
@@ -523,7 +523,7 @@ public class EagerLoadingModeTests
     }
 
     private QueryCommand<ModeParent> PlannedCommand(
-        InMemoryDataContext context,
+        InMemoryDataSession context,
         EagerLoadMode mode,
         bool children)
     {
@@ -886,7 +886,7 @@ public class EagerLoadingModeTests
     {
         using var context = CreateContext();
 
-        static QueryCommand SingleQueryCommand(InMemoryDataContext context, int excludedId, bool extraFilter)
+        static QueryCommand SingleQueryCommand(InMemoryDataSession context, int excludedId, bool extraFilter)
         {
             var builder = context.From<ModeParent>()
                 .LoadWith(

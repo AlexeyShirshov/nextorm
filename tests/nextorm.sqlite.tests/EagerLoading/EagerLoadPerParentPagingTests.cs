@@ -25,7 +25,7 @@ public sealed class EagerLoadPerParentPagingTests
             => Statements.Add(command.CommandText);
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb()
+    private static (SqliteDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-perparent-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -60,7 +60,7 @@ public sealed class EagerLoadPerParentPagingTests
             cmd.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), path);
     }
 
     [Fact]
@@ -395,7 +395,7 @@ public sealed class EagerLoadPerParentPagingTests
     {
         using var ctx = SqliteTestContext.Create();
 
-        static QueryCommand Child(IDataContext c, System.Linq.Expressions.Expression<Func<PerPagePageChild, int>> partition, bool paged, bool embedded)
+        static QueryCommand Child(IDataSession c, System.Linq.Expressions.Expression<Func<PerPagePageChild, int>> partition, bool paged, bool embedded)
         {
             var cmd = c.From<PerPagePageChild>().OrderBy(x => x.SortKey).Limit(2).Select(x => x.Id);
             cmd.PerParentPaging = paged;
@@ -589,7 +589,7 @@ public sealed class EagerLoadPerParentPagingTests
         }
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateOrdinalDb()
+    private static (SqliteDataSession Ctx, string Path) CreateOrdinalDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-perparent-ordinal-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -607,7 +607,7 @@ public sealed class EagerLoadPerParentPagingTests
                 " (22, 2, 5, 2, 1), (21, 2, 50, 1, 1);";
             cmd.ExecuteNonQuery();
         }
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), path);
     }
 
     [Fact]
@@ -1294,14 +1294,14 @@ public sealed class EagerLoadPerParentPagingTests
 
     // --- #211 V17 / EV-06: builder argument form vs `.ToList(@params)` parity, rebinding, re-execution ----
 
-    private static List<PerPagePageParent> LoadPagedByArgument(SqliteDataContext ctx, int minId)
+    private static List<PerPagePageParent> LoadPagedByArgument(SqliteDataSession ctx, int minId)
         => ctx.From<PerPagePageParent>()
             .Where(p => p.Id >= minId)
             .LoadWith(p => p.Children, c => c.From<PerPagePageChild>().OrderBy(x => x.SortKey).Limit(2), p => p.Id, c => c.ParentId)
             .OrderBy(p => p.Id)
             .ToList();
 
-    private static List<PerPagePageParent> LoadPagedByParams(SqliteDataContext ctx, int minId)
+    private static List<PerPagePageParent> LoadPagedByParams(SqliteDataSession ctx, int minId)
         => ctx.From<PerPagePageParent>()
             .Where(p => p.Id >= SqlFunctions.Parameter<int>(0))
             .LoadWith(p => p.Children, c => c.From<PerPagePageChild>().OrderBy(x => x.SortKey).Limit(2), p => p.Id, c => c.ParentId)
@@ -1605,7 +1605,7 @@ public sealed class EagerLoadPerParentPagingOracleTests
         return dir?.FullName ?? Directory.GetCurrentDirectory();
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb()
+    private static (SqliteDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-perparent-oracle-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -1621,7 +1621,7 @@ public sealed class EagerLoadPerParentPagingOracleTests
                 " (21, 2, 50, 1, 1), (22, 2, 5, 2, 1);";
             cmd.ExecuteNonQuery();
         }
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), path);
     }
 
     /// <summary>Reads the child table over a plain ADO connection — no ORM, no SQL builder, no window.</summary>

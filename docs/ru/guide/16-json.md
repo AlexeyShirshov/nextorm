@@ -84,6 +84,7 @@
 | SQL Server | Поддерживается ([`SupportsForJson`](xref:NextORM.Core.ISqlDialect.SupportsForJson)) | `json` в 2025+ ([`SupportsJson`](xref:NextORM.Core.ISqlDialect.SupportsJson)), включается объявленной major-версией 17+ или редакцией движка Azure/Fabric SQL database; только корни-объекты и массивы. Иначе JSON хранится в `nvarchar` | Поддерживаются ([`SupportsTextJson`](xref:NextORM.Core.ISqlDialect.SupportsTextJson)) | Поддерживается |
 | PostgreSQL | Нет | Поддерживаются ([`SupportsJson`](xref:NextORM.Core.ISqlDialect.SupportsJson)) | Нет | Нет |
 | SQLite | Нет | Нет | Нет (JSON1 через `SqlFunctions.Sqlite`) | Нет |
+| libSQL | Нет | Нет | Нет (JSON1 через `SqlFunctions.Sqlite`) | Нет |
 | MySQL / MariaDB | Нет | Настоящая колонка `json` (MySQL) / `JSON` = псевдоним `LONGTEXT` + CHECK `json_valid()` (MariaDB); обе — через **текстовое** хранение, `Native` отклоняется | Поддерживаются ([`SupportsTextJson`](xref:NextORM.Core.ISqlDialect.SupportsTextJson)) | Нет |
 | ClickHouse | Нет | Нативный `JSON` ([`SupportsJson`](xref:NextORM.Core.ISqlDialect.SupportsJson); корень-объект, через `[JsonColumn]`/`JsonObject`/`JsonDocument`/`JsonElement`) | Строковый JSON + JSONPath-скаляры + функции нативного JSON (`JSONAllPaths`/`JSONAllPathsWithTypes`/`toJSONString`; [`SupportsJsonExtract`](xref:NextORM.Core.ISqlDialect.SupportsJsonExtract)) | Нет |
 | In-memory | Не применимо (нет SQL) | Не применимо | Не применимо | Не применимо |
@@ -100,7 +101,7 @@
 важен, так как база возвращает одну колонку-документ):
 
 ```csharp
-string? json = dataContext.From<IComplexEntity>()
+string? json = dataSession.From<IComplexEntity>()
     .Select(e => new { e.Id, e.String })
     .ForJson(ForJsonMode.Path, root: "items", includeNullValues: true);
 ```
@@ -114,7 +115,7 @@ select id, somestring
 [`Auto`](xref:NextORM.Core.ForJsonMode.Auto) — по структуре таблицы:
 
 ```csharp
-string? json = dataContext.From<IComplexEntity>()
+string? json = dataSession.From<IComplexEntity>()
     .Select(e => new { e.Id, e.String })
     .ForJson(ForJsonMode.Auto);
 ```
@@ -155,7 +156,7 @@ select id, somestring
 `nvarchar`, и поверх нативного типа `json` (см. [Нативный `json` в SQL Server 2025+](#нативный-json-в-sql-server-2025)):
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Id = SqlFunctions.SqlServer.json_value(e.String, "$.id"),
@@ -175,7 +176,7 @@ select json_value(somestring, '$.id') as [Id], json_query(somestring, '$.name') 
 проецируемое значение приводится к `bit`; в MySQL/MariaDB он рендерится как `json_valid(x)`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.SqlServer.isjson(e.String))
     .Select(e => new { e.Id })
     .ToList();
@@ -197,10 +198,10 @@ select id
 
 ```csharp
 // Azure SQL Database / база данных SQL в Microsoft Fabric: объявите редакцию движка, а не выдуманную major-версию.
-using var azure = new SqlServerDataContext(SqlServerEngineEdition.SqlDatabase, connectionString);
+using var azure = new SqlServerDataSession(SqlServerEngineEdition.SqlDatabase, connectionString);
 
 // Конструктор «версия первой»: объявленная major-версия открывает возможности, зависящие от версии.
-using var dataContext = new SqlServerDataContext(new Version(17, 0), connectionString);
+using var dataSession = new SqlServerDataSession(new Version(17, 0), connectionString);
 
 [JsonColumn(Storage = JsonColumnStorage.Native)]   // Auto и Text здесь столь же допустимы
 public Address Address { get; set; } = new();
@@ -225,14 +226,14 @@ public Address Address { get; set; } = new();
 ### Развернуть JSON в строки через `openjson`
 
 `SqlFunctions.SqlServer.openjson(json)` — табличная функция (SQL Server 2016+), используемая через
-[`From`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) с вызовом фабрики. Её
+[`From`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) с вызовом фабрики. Её
 схема по умолчанию выдаёт свойства JSON-объекта или элементы JSON-массива в виде
 [`SqlFunctions.IOpenJsonRow`](xref:NextORM.Core.SqlFunctions.IOpenJsonRow) (`Key`/`Value`/`Type`):
 
 ```csharp
 var json = """{"a":1,"b":2}""";
 
-var entries = dataContext
+var entries = dataSession
     .From(() => SqlFunctions.SqlServer.openjson(json))
     .Select(r => new { r.Key, r.Value, r.Type })
     .ToList();
@@ -261,7 +262,7 @@ using System.Text.Json;
 
 var document = JsonDocument.Parse("""{"name":"Alice","tags":["a","b"]}""");
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.json_get_text(SqlFunctions.Parameter<JsonDocument>(0), "name") == "Alice")
     .Select(e => new { e.Id })
     .ToList(document);
@@ -362,7 +363,7 @@ connection-level параметр `allow_experimental_object_type=1` позво�
 аргументы-константы становятся ключами:
 
 ```csharp
-var document = dataContext.From<IComplexEntity>()
+var document = dataSession.From<IComplexEntity>()
     .Select(e => new { V = SqlFunctions.Postgres.jsonb_build_object("id", e.Id, "name", e.String) })
     .First()
     .V;
@@ -386,7 +387,7 @@ select jsonb_build_object('id', id, 'name', somestring) as "V"
 `jsonb_agg`/`json_agg` для массива значений или `jsonb_object_agg` для словаря:
 
 ```csharp
-var json = dataContext.From<IComplexEntity>()
+var json = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.Postgres.jsonb_agg(
         SqlFunctions.Postgres.jsonb_build_object("id", e.Id, "name", e.String)))
     .First();
@@ -401,7 +402,7 @@ select jsonb_agg(jsonb_build_object('id', id, 'name', somestring))
 группы:
 
 ```csharp
-var groups = dataContext.From<IComplexEntity>()
+var groups = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Select(e => new
     {
@@ -450,7 +451,7 @@ JSON-функции сохраняют собственное независим
 ```csharp
 var path = new[] { "a", "b" };
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.json_contains(
         SqlFunctions.Parameter<JsonDocument>(0),
         SqlFunctions.Parameter<JsonDocument>(1)))
@@ -478,7 +479,7 @@ SQL/JSON-функции запроса принимают `jsonpath` (приво
 ```csharp
 var json = SqlFunctions.Postgres.jsonb_build_object("a", 1);
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Value = SqlFunctions.Postgres.json_value(json, "$.a"),
@@ -575,7 +576,7 @@ select json_value(jsonb_build_object('a', 1), cast('$.a' as jsonpath)) as "Value
 
 Source: `src/nextorm.core/Visitors/Structured/JsonSqlTranslator.cs`, `src/nextorm.core/Query/SqlFunctions/SqlFunctions.Postgres.cs`,
 `src/nextorm.core/Query/SqlFunctions/SqlFunctions.SqlServer.cs`, `src/nextorm.core/Expressions/Formats/ForJson.cs`,
-`src/nextorm.core/DataContext/Dialect/ISqlDialect.cs`, `src/nextorm.sqlserver/SqlServerDialect.cs`,
+`src/nextorm.core/DataSession/Dialect/ISqlDialect.cs`, `src/nextorm.sqlserver/SqlServerDialect.cs`,
 `src/nextorm.postgres/PostgresDialect.cs`; tests `tests/nextorm.sqlserver.tests/SqlGeneration/SqlGenerationTests.cs:443,695,1313,1390`,
 `tests/nextorm.postgres.tests/SqlGeneration/SqlGenerationTests.cs:848,868,887,930,950,1831,1861`,
 `tests/nextorm.sqlite.tests/SqlGeneration/SqlGenerationTests.cs:1773`.

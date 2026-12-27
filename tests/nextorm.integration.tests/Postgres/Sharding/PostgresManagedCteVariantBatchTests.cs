@@ -39,7 +39,7 @@ public sealed class PostgresManagedCteVariantBatchTests(ITestOutputHelper output
             using var source = sourceBuilder.Build();
             var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
             topology.AddShard("one", settings.ConnectionString);
-            var builder = new DataContextBuilder().UseSharding(topology)
+            var builder = new DataSessionBuilder().UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", settings.ConnectionString));
             using var context = new ObservedContext(builder, source);
             _ = context.From<ManagedTarget>(mapping =>
@@ -154,7 +154,7 @@ public sealed class PostgresManagedCteVariantBatchTests(ITestOutputHelper output
         public int SavedValue { get; set; }
     }
 
-    private sealed class ObservedContext(DataContextBuilder builder, NpgsqlDataSource source) : PostgresDataContext(builder)
+    private sealed class ObservedContext(DataSessionBuilder builder, NpgsqlDataSource source) : PostgresDataSession(builder)
     {
         protected override DbConnection CreateDbConnection(string? connectionString) => source.CreateConnection();
     }

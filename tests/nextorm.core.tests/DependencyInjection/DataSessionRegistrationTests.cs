@@ -9,10 +9,10 @@ public sealed class DataSessionRegistrationTests
     [Fact]
     public void ABuilderCanConfigureBothFactorySlotsWithoutReplacingEither()
     {
-        var builder = new DataContextBuilder().UseInMemoryContext().UseInMemorySession();
-        using var legacy = builder.CreateDataContext();
+        var builder = new DataSessionBuilder().UseInMemoryContext().UseInMemorySession();
+        using var legacy = builder.CreateDataSession();
         using var session = builder.CreateDataSession();
-        legacy.Should().BeOfType<InMemoryDataContext>();
+        legacy.Should().BeOfType<InMemoryDataSession>();
         session.Should().BeOfType<InMemoryDataSession>();
         session.Should().NotBeSameAs(legacy);
     }
@@ -72,9 +72,9 @@ public sealed class DataSessionRegistrationTests
                 if (mode == 2)
                     configured.Should().BeSameAs(sp.GetRequiredService<Marker>());
 
-                var legacy = Resolve<IDataContext>(sp);
-                legacy.Should().BeOfType<InMemoryDataContext>();
-                Resolve<IDataContext>(sp).Should().BeSameAs(legacy);
+                var legacy = Resolve<IDataSession>(sp);
+                legacy.Should().BeOfType<InMemoryDataSession>();
+                Resolve<IDataSession>(sp).Should().BeSameAs(legacy);
 
                 actual.Data[typeof(Row)] = new List<Row> { new() { Id = 42 } };
                 var facade = new Facade(session);

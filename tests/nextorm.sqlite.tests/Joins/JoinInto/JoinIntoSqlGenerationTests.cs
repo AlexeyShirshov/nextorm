@@ -15,10 +15,10 @@ public class JoinIntoSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static EntityBuilder<JoinIntoParent> Parents(IDataContext ctx) =>
+    private static EntityBuilder<JoinIntoParent> Parents(IDataSession ctx) =>
         ctx.From<JoinIntoParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
 
     [Fact]
@@ -116,7 +116,7 @@ public class JoinIntoSqlGenerationTests
             .HasMany(p => p.As, c => c.ParentId)
             .HasMany(p => p.Bs, c => c.ParentId));
 
-        static QueryCommand<JoinPlanParent> Command(IDataContext ctx, EntityBuilder<JoinPlanParent> parent, bool useAs)
+        static QueryCommand<JoinPlanParent> Command(IDataSession ctx, EntityBuilder<JoinPlanParent> parent, bool useAs)
         {
             var cmd = parent
                 .JoinInto(ctx.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, useAs ? p => p.As : p => p.Bs)
@@ -158,7 +158,7 @@ public class JoinIntoSqlGenerationTests
         var distinct = Prepare(useAs: false);
 
         ReferenceEquals(first, repeat).Should()
-            .BeTrue("two identical JoinInto declarations on one DataContext must actually hit the plan cache");
+            .BeTrue("two identical JoinInto declarations on one DataSession must actually hit the plan cache");
         ReferenceEquals(first, distinct).Should()
             .BeFalse("two different JoinInto declarations must not share a cached plan");
     }

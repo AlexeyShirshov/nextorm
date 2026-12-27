@@ -40,7 +40,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private QueryCommand<TResult> TranslateDefaultIfEmpty<TResult>(MethodCallExpression call)
     {
         var input = TranslateCommandSource<TResult>(call.Arguments[0], out var isEmpty);
-        if (input.DataContext is not { } context || context is InMemoryDataContext)
+        if (input.DataSession is not { } context || context is InMemoryDataSession)
             throw new NotSupportedException("NextORM LINQ DefaultIfEmpty requires a SQL source.");
 
         TResult fallback = default!;
@@ -116,7 +116,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if ((input.ProjectionExpression?.Body is null or ParameterExpression
                 || IsWholeMappedJoinItem<TResult>(input.ProjectionExpression))
             && typeof(TResult).GetConstructor(Type.EmptyTypes) is { } constructor
-            && DataContextCache.Metadata.TryGetValue(typeof(TResult), out var metadata)
+            && DataSessionCache.Metadata.TryGetValue(typeof(TResult), out var metadata)
             && metadata.Properties.Count > 0)
         {
             var row = Expression.Parameter(typeof(TResult), "row");
@@ -230,7 +230,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     }
 
     private static bool HasMappedEntityKey<T>() =>
-        DataContextCache.Metadata.TryGetValue(typeof(T), out var metadata)
+        DataSessionCache.Metadata.TryGetValue(typeof(T), out var metadata)
         && metadata.Properties.Any(static property =>
             property.IsKey && property.PropertyInfo.PropertyType is { IsValueType: true } type
             && Nullable.GetUnderlyingType(type) is null);
@@ -242,7 +242,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     }
 
     private bool IsSqlGroupJoinCarrier(MethodCallExpression call) =>
-        _source.DataProvider is not InMemoryDataContext && IsOperator(call, GroupJoinDefinition)
+        _source.DataSession is not InMemoryDataSession && IsOperator(call, GroupJoinDefinition)
         && call.Arguments[4] is UnaryExpression { Operand: LambdaExpression selector }
         && selector.Body is NewExpression { Members: not null } projection
         && projection.Arguments.Contains(selector.Parameters[1]);
@@ -356,12 +356,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (_rootCommand is null && typeof(TInput) == typeof(TEntity) && IsOwnedSource(expression))
         {
             var source = (EntityBuilder<TInput>)(object)TranslateSource(expression);
-            if (source.DataProvider is InMemoryDataContext || (source.Paging.IsEmpty && source.Sorting is not { Count: > 0 }))
+            if (source.DataSession is InMemoryDataSession || (source.Paging.IsEmpty && source.Sorting is not { Count: > 0 }))
                 return source;
         }
 
         var command = TranslateCommandSource<TInput>(expression, out var isEmpty);
-        if (command.DataContext is InMemoryDataContext)
+        if (command.DataSession is InMemoryDataSession)
             return ToCollectionSource(command, isEmpty);
 
         projection = command.ProjectionExpression;
@@ -370,7 +370,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static EntityBuilder<TInput> ToCollectionSource<TInput>(QueryCommand<TInput> command, bool isEmpty)
     {
-        if (command.DataContext is not InMemoryDataContext context)
+        if (command.DataSession is not InMemoryDataSession context)
             throw new NotSupportedException("NextORM LINQ SelectMany and GroupJoin are only available on the in-memory provider.");
 
         return context.From(isEmpty ? ExportEmpty(command) : command);
@@ -409,7 +409,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         var selector = GetCollectionLambda<Func<TInput, IEnumerable<TResult>>>(call.Arguments[1]);
         var left = TranslateCollectionSource<TInput>(call.Arguments[0], out var sorting);
-        return left.DataProvider is InMemoryDataContext
+        return left.DataSession is InMemoryDataSession
             ? left.SelectMany(selector).Select(static value => value)
             : TranslateSqlSelectMany(left, sorting, selector, static (_, right) => right);
     }
@@ -419,7 +419,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var collection = GetCollectionLambda<Func<TInput, IEnumerable<TCollection>>>(call.Arguments[1]);
         var result = GetCollectionLambda<Func<TInput, TCollection, TResult>>(call.Arguments[2]);
         var left = TranslateCollectionSource<TInput>(call.Arguments[0], out var sorting);
-        return left.DataProvider is InMemoryDataContext
+        return left.DataSession is InMemoryDataSession
             ? left.SelectMany(collection, result).Select(static value => value)
             : TranslateSqlSelectMany(left, sorting, collection, result);
     }
@@ -467,7 +467,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return TranslateDefaultedSqlProjection(left, outerSorting, source, outer,
                 static (TCollection value) => value, result, fallback);
 
-        var collectionSource = ReadSqlCollection<TCollection>(left.DataProvider, source, outer);
+        var collectionSource = ReadSqlCollection<TCollection>(left.DataSession, source, outer);
         var (right, innerFilter, ordering, page, slices, isEmpty) = collectionSource;
         if (preserveLeft && !typeof(TCollection).IsValueType && right.ProjectionExpression?.Body is
             NewExpression { Members.Count: > 0 } or MemberInitExpression { Bindings.Count: > 0 })
@@ -538,7 +538,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         IsOperator(call, TakeDefinition) || IsOperator(call, SkipDefinition) || IsOperator(call, TakeRangeDefinition);
 
     private static SqlCollection<TCollection> ReadSqlCollection<TCollection>(
-        IDataContext? context, Expression source, ParameterExpression outer)
+        IDataSession? context, Expression source, ParameterExpression outer)
     {
         var windowedSource = source;
         var paging = new Stack<(bool Take, int Count)>();
@@ -623,7 +623,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             throw new NotSupportedException("SQL SelectMany cannot bind an outer row inside this inner query operator.");
 
         var right = provider.TranslateOperand<TCollection>(operand, out var isEmpty);
-        if (!ReferenceEquals(context, right.DataContext))
+        if (!ReferenceEquals(context, right.DataSession))
             throw new NotSupportedException("NextORM LINQ SelectMany operands must use the same data context.");
 
         var page = ReadCollectionPage(paging);
@@ -747,7 +747,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     }
 
     private static EntityBuilder<T> DeriveCollectionPage<T>(EntityBuilder<T> page, QueryCommand<T> shape) =>
-        page.DataProvider.From(RawMapperFactory.IsScalarType(typeof(T))
+        page.DataSession.From(RawMapperFactory.IsScalarType(typeof(T))
             ? page.Select(static value => value)
             : ReadDerived(page, shape));
 
@@ -771,7 +771,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return ApplyCollectionPage(source, sorting, null, range.End.Value, reverse: true);
         }
 
-        var context = source.DataProvider;
+        var context = source.DataSession;
         if (RawMapperFactory.IsScalarType(typeof(T)))
         {
             var selected = BuildTailToHeadRange(source, static (T value) => value, sorting, range.Start.Value, range.End.Value);
@@ -813,7 +813,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             throw new NotSupportedException("SQL SelectMany requires an explicit default for a projected value type.");
 
         var (right, filter, ordering, page, slices, isEmpty) =
-            collectionSource ?? ReadSqlCollection<TInner>(left.DataProvider, source, outer);
+            collectionSource ?? ReadSqlCollection<TInner>(left.DataSession, source, outer);
         if (!scalar && projection.Body == projection.Parameters[0] && typeof(TInner) == typeof(TCollection))
         {
             var shape = BuildDefaultRowProjection(right);
@@ -824,7 +824,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         {
             if (nullRowDefault)
             {
-                var emptySource = right.DataContext!.From(ExportEmpty(right));
+                var emptySource = right.DataSession!.From(ExportEmpty(right));
                 return ProjectNamedDefaultedCollection(left, outerSorting, emptySource, static _ => true, outer,
                     projection, result, [], null, Expression.Constant(emptySource));
             }
@@ -838,7 +838,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
                 return defaulted;
             }
 
-            var context = right.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+            var context = right.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
             var empty = context.From(ExportEmpty(right)).Select(static _ => default(TCollection)!);
             return ProjectCollectionJoin(left.LeftJoin(empty, static (_, _) => true), result, outerSorting, [], preserveLeft: true);
         }
@@ -1160,7 +1160,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var outerKey = GetCollectionLambda<Func<TInput, TKey>>(call.Arguments[2]);
         var innerKey = GetCollectionLambda<Func<TInner, TKey>>(call.Arguments[3]);
         var result = GetCollectionLambda<Func<TInput, IEnumerable<TInner>, TResult>>(call.Arguments[4]);
-        if (left.DataProvider is InMemoryDataContext)
+        if (left.DataSession is InMemoryDataSession)
             return left.GroupJoin(ToCollectionSource(rightCommand, isEmpty), outerKey, innerKey, result)
                 .Select(static value => value);
 
@@ -1177,7 +1177,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var provider = FindOperandProvider(operand)
             ?? throw new NotSupportedException("NextORM LINQ group joins require two native NextORM queries.");
         var command = provider.TranslateOperand<TInner>(operand, out isEmpty);
-        if (!ReferenceEquals(_source.DataProvider, command.DataContext))
+        if (!ReferenceEquals(_source.DataSession, command.DataSession))
             throw new NotSupportedException("NextORM LINQ group join operands must use the same data context.");
 
         return command;
@@ -1213,7 +1213,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         // Group only the inner rows. Joining the summaries keeps each outer occurrence,
         // including duplicates, and an unmatched outer row gets a count of zero.
-        var grouped = left.DataProvider.From(WithoutPresentationOrder(right)).GroupBy(innerKey).Select(project);
+        var grouped = left.DataSession.From(WithoutPresentationOrder(right)).GroupBy(innerKey).Select(project);
         var joined = left.LeftJoin(grouped, match);
         var selector = BindGroupJoinResult<TInput, TInner, GroupJoinSummary<TKey>, TResult>(result, summary, rows);
         return ProjectCollectionJoin(joined, selector, sorting, [], preserveLeft: true);
@@ -1228,7 +1228,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var innerShape = Reproject<TKey>(innerKey.Body);
         var match = Expression.Lambda<Func<TInput, TKey, bool>>(
             MatchJoinKey(outerKey.Body, innerShape.Body), outerKey.Parameters[0], innerShape.Parameters[0]);
-        var grouped = left.DataProvider.From(WithoutPresentationOrder(right)).GroupBy(innerKey).Select(innerKey);
+        var grouped = left.DataSession.From(WithoutPresentationOrder(right)).GroupBy(innerKey).Select(innerKey);
         Expression<Func<long>> count = () => SqlFunctions.Sql.count_big();
         grouped.DerivedOutputColumn = (countName, count.Body);
 

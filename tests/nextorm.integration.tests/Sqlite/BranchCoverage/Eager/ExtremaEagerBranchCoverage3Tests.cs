@@ -79,9 +79,9 @@ public sealed class ExtremaEagerBranchCoverage3Tests : ProviderTestSuite
 
     public ExtremaEagerBranchCoverage3Tests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
 
@@ -94,7 +94,7 @@ public sealed class ExtremaEagerBranchCoverage3Tests : ProviderTestSuite
             .HasMany(p => p.Notes, n => n.ParentId));
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     // ---------------------------------------------------------------------------------------------
     // 5. The two eager modes order the same child collection differently

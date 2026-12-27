@@ -43,7 +43,7 @@ public sealed class TimeOnlyMySqlLiveTests : ProviderTestSuite
 
     protected override ITestProvider Provider => MySqlTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     [SqlTable(Table)]
     public interface ITimeProbe
@@ -177,7 +177,7 @@ public sealed class TimeOnlyMySqlLiveTests : ProviderTestSuite
         CreateFixture();
         try
         {
-            var context = (DataContext)Context;
+            var context = (DataSession)Context;
             context.EnsureConnectionOpen();
             using var command = context.CreateCommand($"select id, t from {Table} order by id");
             using var reader = command.ExecuteReader();
@@ -229,7 +229,7 @@ public sealed class TimeOnlyMySqlLiveTests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

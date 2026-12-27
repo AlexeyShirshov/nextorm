@@ -15,12 +15,12 @@ namespace NextORM.MySql.Tests.SqlGeneration;
 /// the next execution. Every test inspects the command the context would execute (a recording
 /// connection, no database): the SQL text and the parameter list are both asserted.
 /// </summary>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public class PreparedTextLoweringTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static (DbPreparedQueryCommand<T> Plan, object?[]? Values) Prepare<T>(IDataContext ctx, QueryCommand<T> command, bool cache)
+    private static (DbPreparedQueryCommand<T> Plan, object?[]? Values) Prepare<T>(IDataSession ctx, QueryCommand<T> command, bool cache)
     {
         var prepared = ctx.GetPreparedQueryCommand(command, false, cache, CancellationToken.None);
         return (BoundQueryInvocation<T>.GetPlan(prepared)!, (prepared as BoundQueryInvocation<T>)?.Values);
@@ -80,7 +80,7 @@ public class PreparedTextLoweringTests
     public void CapturedString_ShouldBecomeAHexLiteral_AndLoseItsDriverParameter()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MySqlDataContext(connection, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
 
         var captured = "it's";
@@ -100,7 +100,7 @@ public class PreparedTextLoweringTests
     public void SecondExecution_ShouldReRenderTheChangedValue_WithoutAStaleLiteral()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MySqlDataContext(connection, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
         var e = ctx.From<IComplexEntity>();
 
@@ -122,7 +122,7 @@ public class PreparedTextLoweringTests
     public void TextThenNullThenText_ShouldKeepThePlaceholderAndParameterForNull_AndLowerAgainAfterwards()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MySqlDataContext(connection, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
         var e = ctx.From<IComplexEntity>();
 
@@ -154,7 +154,7 @@ public class PreparedTextLoweringTests
     public void RepeatedCapture_ShouldLowerEveryOccurrence_AndRemoveTheBindingOnce()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MySqlDataContext(connection, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
 
         var value = "abc";
@@ -174,7 +174,7 @@ public class PreparedTextLoweringTests
     public void MixedStatement_ShouldLowerOnlyTheText_AndKeepTheRemainingParametersInOrder()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MySqlDataContext(connection, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
 
         var text = "abc";
@@ -208,7 +208,7 @@ public class PreparedTextLoweringTests
     public void NonMySqlProvider_ShouldKeepTheCommandTextAndParametersByteIdentical()
     {
         var connection = new RecordingConnection();
-        using var ctx = new SqlServerDataContext(connection, new DataContextBuilder());
+        using var ctx = new SqlServerDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
 
         var captured = "it's";
@@ -233,7 +233,7 @@ public class PreparedTextLoweringTests
     public void CallerOwnedText_ShouldKeepItsCommandTextAndBindingsUnchanged()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MySqlDataContext(connection, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
 
         var prepared = (DbPreparedQueryCommand<long>)ctx.From<IComplexEntity>()
@@ -256,7 +256,7 @@ public class PreparedTextLoweringTests
     public void FastRefresh_ShouldBindTheCurrentValuesBeforeSpecialization()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MySqlDataContext(connection, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
         var e = ctx.From<IComplexEntity>();
 
@@ -276,7 +276,7 @@ public class PreparedTextLoweringTests
     public void FallbackRefresh_ShouldBindTheCurrentValuesBeforeSpecialization()
     {
         var connection = new RecordingConnection();
-        using var ctx = new MySqlDataContext(connection, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
         var e = ctx.From<IComplexEntity>();
 

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source": "src/nextorm.core/DataContext/Dialect/NullsOrderingRenderer.cs",
+  "source": "src/nextorm.core/DataSession/Dialect/NullsOrderingRenderer.cs",
   "source_sha256": "051c66a92a60e390fcd34c63391147c3a7ad7a367a6f3ecb6ec9640d88a886b0",
   "test_project": "tests/nextorm.postgres.tests/nextorm.postgres.tests.csproj",
   "test_assembly": "nextorm.postgres.tests.dll",

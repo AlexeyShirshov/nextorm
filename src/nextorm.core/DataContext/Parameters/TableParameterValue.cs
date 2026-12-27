@@ -70,7 +70,7 @@ public abstract class TableParameterValue
     /// <exception cref="NotSupportedException">A property maps a <see cref="Range{T}"/> to two columns, the entity has no mapped column, or a property maps through a value converter to <see cref="TimeSpan"/> on a provider without a native duration type.</exception>
     /// <exception cref="InvalidOperationException">A column declares a decimal precision/scale whose bound provider type is not decimal, or as a partial pair.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A column declares a decimal precision/scale outside the allowed range (precision 1..38, scale 0..precision).</exception>
-    public IReadOnlyList<TableParameterColumn> GetColumns(DataContext context)
+    public IReadOnlyList<TableParameterColumn> GetColumns(DataSession context)
     {
         ArgumentNullException.ThrowIfNull(context);
         return TableParameterBinder.BuildColumns(this, context);
@@ -85,7 +85,7 @@ public abstract class TableParameterValue
     /// <param name="writer">The writer to write to.</param>
     /// <param name="context">The context supplying the naming convention and dialect.</param>
     /// <exception cref="NotSupportedException">A row holds a value with no JSON representation (<c>NaN</c>/<c>±∞</c>) or an unsupported CLR type.</exception>
-    public void WriteJson(Utf8JsonWriter writer, DataContext context)
+    public void WriteJson(Utf8JsonWriter writer, DataSession context)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(context);
@@ -96,7 +96,7 @@ public abstract class TableParameterValue
     /// <param name="context">The context supplying the naming convention and dialect.</param>
     /// <returns>The UTF-8 JSON document as a string.</returns>
     /// <exception cref="NotSupportedException">A row holds a value with no JSON representation (<c>NaN</c>/<c>±∞</c>) or an unsupported CLR type.</exception>
-    public string WriteJson(DataContext context)
+    public string WriteJson(DataSession context)
     {
         ArgumentNullException.ThrowIfNull(context);
         return TableParameterBinder.WriteJson(this, context);
@@ -115,7 +115,7 @@ public abstract class TableParameterValue
     /// </summary>
     /// <param name="context">The context supplying the dialect.</param>
     /// <returns>The typed array.</returns>
-    public Array ToArray(DataContext context)
+    public Array ToArray(DataSession context)
     {
         ArgumentNullException.ThrowIfNull(context);
         return TableParameterBinder.ToTypedArray(this, context);

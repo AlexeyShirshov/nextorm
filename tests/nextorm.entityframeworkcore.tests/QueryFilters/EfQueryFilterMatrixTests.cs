@@ -32,14 +32,14 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
     {
         NextOrmModelMapper.Register(MatrixModel());
 
-        var named = DataContextCache.Metadata[typeof(MatrixDoc)].Filters.Should().ContainSingle().Subject;
+        var named = DataSessionCache.Metadata[typeof(MatrixDoc)].Filters.Should().ContainSingle().Subject;
         named.Key.Should().Be("tenant");
         named.Lambda.Should().NotBeNull();
 
-        var anonymous = DataContextCache.Metadata[typeof(MatrixAudit)].Filters.Should().ContainSingle().Subject;
+        var anonymous = DataSessionCache.Metadata[typeof(MatrixAudit)].Filters.Should().ContainSingle().Subject;
         anonymous.Key.Should().Be(QueryFilters.AnonymousKey);
 
-        DataContextCache.Metadata[typeof(MatrixPlain)].Filters.Should().BeEmpty();
+        DataSessionCache.Metadata[typeof(MatrixPlain)].Filters.Should().BeEmpty();
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
 
         NextOrmModelMapper.Register(builder.FinalizeModel());
 
-        var filter = DataContextCache.Metadata[typeof(MatrixDoc)].Filters.Should().ContainSingle().Subject;
+        var filter = DataSessionCache.Metadata[typeof(MatrixDoc)].Filters.Should().ContainSingle().Subject;
         filter.Key.Should().Be(QueryFilters.AnonymousKey);
         filter.Lambda.Should().NotBeNull();
     }
@@ -79,7 +79,7 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
     [Fact]
     public void Register_ShouldThrow_WhenEfNamedFilterCollidesWithCoreNamedFilter()
     {
-        using (var context = new InMemoryDataContext())
+        using (var context = new InMemoryDataSession())
         {
             // Publish the core mapping first, so the bridge takes the merge-with-existing path.
             context.From<CollisionRow>(configuration => configuration.HasQueryFilter("tenant", CollisionRow.TenantFilter()));
@@ -100,7 +100,7 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
     [Fact]
     public void Register_ShouldMerge_WhenEfAndCoreAnonymousFilters()
     {
-        using (var context = new InMemoryDataContext())
+        using (var context = new InMemoryDataSession())
         {
             context.From<AnonymousCoreRow>(configuration => configuration.HasQueryFilter(row => row.TenantId > 0));
         }
@@ -114,7 +114,7 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
 
         NextOrmModelMapper.Register(builder.FinalizeModel());
 
-        var filters = DataContextCache.Metadata[typeof(AnonymousCoreRow)].Filters;
+        var filters = DataSessionCache.Metadata[typeof(AnonymousCoreRow)].Filters;
         filters.Should().HaveCount(2, "anonymous filters from the core mapping and the EF model are AND-ed, not replaced");
         filters.Should().OnlyContain(filter => filter.Key == QueryFilters.AnonymousKey);
     }
@@ -136,8 +136,8 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
 
         NextOrmModelMapper.Register(builder.FinalizeModel());
 
-        DataContextCache.Metadata[typeof(DistinctNamedA)].Filters.Should().ContainSingle().Which.Key.Should().Be("tenant");
-        DataContextCache.Metadata[typeof(DistinctNamedB)].Filters.Should().ContainSingle().Which.Key.Should().Be("tenant");
+        DataSessionCache.Metadata[typeof(DistinctNamedA)].Filters.Should().ContainSingle().Which.Key.Should().Be("tenant");
+        DataSessionCache.Metadata[typeof(DistinctNamedB)].Filters.Should().ContainSingle().Which.Key.Should().Be("tenant");
     }
 
     // The mapper rejects any mapped inheritance hierarchy (TPH/TPT/TPC) before it looks at filters:
@@ -159,8 +159,8 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
         var act = () => NextOrmModelMapper.Register(builder.FinalizeModel());
 
         act.Should().Throw<NotSupportedException>().WithMessage("*inheritance*");
-        DataContextCache.Metadata.Should().NotContainKey(typeof(MatrixFilteredBase));
-        DataContextCache.Metadata.Should().NotContainKey(typeof(MatrixFilteredDerived));
+        DataSessionCache.Metadata.Should().NotContainKey(typeof(MatrixFilteredBase));
+        DataSessionCache.Metadata.Should().NotContainKey(typeof(MatrixFilteredDerived));
     }
 
     // EF Core 10 applies same-key HasQueryFilter declarations on one entity as last-writer-wins: the
@@ -178,7 +178,7 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
 
         NextOrmModelMapper.Register(builder.FinalizeModel());
 
-        var filter = DataContextCache.Metadata[typeof(MatrixDoc)].Filters
+        var filter = DataSessionCache.Metadata[typeof(MatrixDoc)].Filters
             .Should().ContainSingle("EF Core 10 collapses repeated same-key declarations before import").Subject;
         filter.Key.Should().Be("tenant");
         filter.Lambda!.ToString().Should().Contain("2", "the last same-key declaration is the surviving one");
@@ -194,7 +194,7 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
         var act = () => NextOrmModelMapper.Register(NamedMatrixModel(variant: 2));
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*different*");
-        DataContextCache.Metadata[typeof(MatrixDoc)].Filters.Should().ContainSingle().Which.Key.Should().Be("tenant");
+        DataSessionCache.Metadata[typeof(MatrixDoc)].Filters.Should().ContainSingle().Which.Key.Should().Be("tenant");
     }
 
     // Repeating the identical complete named registration is idempotent (the owner-free fingerprint
@@ -207,21 +207,21 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
         var act = () => NextOrmModelMapper.Register(NamedMatrixModel(variant: 1));
 
         act.Should().NotThrow();
-        DataContextCache.Metadata[typeof(MatrixDoc)].Filters.Should().ContainSingle().Which.Key.Should().Be("tenant");
+        DataSessionCache.Metadata[typeof(MatrixDoc)].Filters.Should().ContainSingle().Which.Key.Should().Be("tenant");
     }
 
     [Fact]
     public void Register_Failure_ShouldLeavePriorMetadataIntact()
     {
         NextOrmModelMapper.Register(AtomicModel(includeInvalid: false));
-        var beforeA = DataContextCache.Metadata[typeof(AtomicA)];
+        var beforeA = DataSessionCache.Metadata[typeof(AtomicA)];
 
         var act = () => NextOrmModelMapper.Register(AtomicModel(includeInvalid: true));
 
         act.Should().Throw<NotSupportedException>().WithMessage("*closure/local*");
-        DataContextCache.Metadata[typeof(AtomicA)].Should().BeSameAs(beforeA, "the staged batch is published all-or-none");
-        DataContextCache.Metadata.Should().ContainKey(typeof(AtomicB));
-        DataContextCache.Metadata.Should().NotContainKey(typeof(AtomicC), "the invalid entity must not be partially published");
+        DataSessionCache.Metadata[typeof(AtomicA)].Should().BeSameAs(beforeA, "the staged batch is published all-or-none");
+        DataSessionCache.Metadata.Should().ContainKey(typeof(AtomicB));
+        DataSessionCache.Metadata.Should().NotContainKey(typeof(AtomicC), "the invalid entity must not be partially published");
     }
 
     // The owner-free fingerprint is order-independent over the AND-ed filter list: two named filters
@@ -233,13 +233,13 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
     {
         NextOrmModelMapper.Register(MultiFilterModel(zetaFirst: true));
 
-        var metadata = DataContextCache.Metadata[typeof(MultiFilterRow)];
+        var metadata = DataSessionCache.Metadata[typeof(MultiFilterRow)];
         metadata.Filters.Should().HaveCount(2, "both named filters must be imported");
 
         var act = () => NextOrmModelMapper.Register(MultiFilterModel(zetaFirst: false));
 
         act.Should().NotThrow("the fingerprint sorts the filter list, so declaration order is irrelevant");
-        DataContextCache.Metadata[typeof(MultiFilterRow)].Should().BeSameAs(metadata,
+        DataSessionCache.Metadata[typeof(MultiFilterRow)].Should().BeSameAs(metadata,
             "an order-only difference is the identical registration and must stay idempotent");
     }
 
@@ -248,21 +248,21 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
     {
         NextOrmModelMapper.Register(MatrixModel());
 
-        DataContextCache.Metadata[typeof(MatrixPlain)].Filters.Should().BeEmpty();
+        DataSessionCache.Metadata[typeof(MatrixPlain)].Filters.Should().BeEmpty();
     }
 
     [Fact]
     public void Register_AfterCacheClear_ShouldSucceedAgain()
     {
         NextOrmModelMapper.Register(MatrixModel());
-        DataContextCache.Metadata.Should().ContainKey(typeof(MatrixDoc));
+        DataSessionCache.Metadata.Should().ContainKey(typeof(MatrixDoc));
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
         var act = () => NextOrmModelMapper.Register(MatrixModel());
 
         act.Should().NotThrow();
-        DataContextCache.Metadata[typeof(MatrixDoc)].Filters.Should().ContainSingle().Which.Key.Should().Be("tenant");
+        DataSessionCache.Metadata[typeof(MatrixDoc)].Filters.Should().ContainSingle().Which.Key.Should().Be("tenant");
     }
 
     [Fact]
@@ -292,8 +292,8 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
         nextOne.From<NestedDoc>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2);
         nextTwo.From<NestedDoc>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().BeEmpty("the nested threshold is read from the live owner");
 
-        DataContextCache.Metadata[typeof(DirectDoc)].Filters.Single().Lambda!.ToString().Should().Contain("GetOwner");
-        DataContextCache.Metadata[typeof(NestedDoc)].Filters.Single().Lambda!.ToString().Should().Contain("GetOwner");
+        DataSessionCache.Metadata[typeof(DirectDoc)].Filters.Single().Lambda!.ToString().Should().Contain("GetOwner");
+        DataSessionCache.Metadata[typeof(NestedDoc)].Filters.Single().Lambda!.ToString().Should().Contain("GetOwner");
     }
 
     private static IModel MatrixModel()
@@ -494,7 +494,7 @@ public sealed class EfQueryFilterMatrixTests : EfCoreMetadataCleanup
         [Column("tenant_id")]
         public int TenantId { get; set; }
 
-        public static Expression<Func<CollisionRow, IDataContext, bool>> TenantFilter()
+        public static Expression<Func<CollisionRow, IDataSession, bool>> TenantFilter()
             => (entity, context) => entity.TenantId == 1;
     }
 

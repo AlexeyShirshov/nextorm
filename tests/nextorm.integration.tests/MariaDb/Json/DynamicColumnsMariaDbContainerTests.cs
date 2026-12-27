@@ -19,13 +19,13 @@ public sealed class DynamicColumnsMariaDbContainerTests : IDisposable
 {
     private const string ProbeTable = "dynamic_read_probe";
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public DynamicColumnsMariaDbContainerTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
@@ -47,7 +47,7 @@ public sealed class DynamicColumnsMariaDbContainerTests : IDisposable
             .Should().Be("select t1.id, t1.name, `t1`.*\n from dynamic_read_probe as `t1`");
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(
             cmd, false, false, CancellationToken.None);
@@ -63,7 +63,7 @@ public sealed class DynamicColumnsMariaDbContainerTests : IDisposable
 
     private void Execute(string sql)
     {
-        var ctx = (DataContext)_ctx;
+        var ctx = (DataSession)_ctx;
         ctx.EnsureConnectionOpen();
         using var cmd = ctx.CreateCommand(sql);
         cmd.ExecuteNonQuery();

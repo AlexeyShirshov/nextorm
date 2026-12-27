@@ -26,11 +26,11 @@
 | Хук | Настройка | Кто вызывает | Когда | Раздел |
 |---|---|---|---|---|
 | `[SqlFunction]` | атрибут на методе/типе | транслятор выражений | при трансляции LINQ-выражения | [SQL-функции](#sql-функции-sqlfunction) |
-| `INamingConvention` | `DataContextBuilder.UseNamingConvention` / `EntityBuilder.WithNamingConvention` | метаданные + SQL-строитель | разрешение имён таблиц/колонок | [Соглашения об именовании](#соглашения-об-именовании-inamingconvention) |
+| `INamingConvention` | `DataSessionBuilder.UseNamingConvention` / `EntityBuilder.WithNamingConvention` | метаданные + SQL-строитель | разрешение имён таблиц/колонок | [Соглашения об именовании](#соглашения-об-именовании-inamingconvention) |
 | `IPropertyValueConverter` / `ValueConverter<TModel,TProvider>` | атрибут или fluent `HasConversion` | путь чтения и путь записи/параметров | чтение и запись свойства | [Преобразователи значений](#преобразователи-значений-ipropertyvalueconverter--valueconvertertmodeltprovider) |
 | `HasQueryFilter` | `EntityMetadataBuilder<T>` | планировщик запросов | каждый запрос по сущности (с учётом флагов обхода) | [Глобальные фильтры запросов](#глобальные-фильтры-запросов-hasqueryfilter) |
-| `IQueryPreparationInterceptor` | `DataContextBuilder.AddPreparationInterceptor` / `DataContextBuilder.AddInterceptor<T>()` (DI) | диагностика подготовки запросов | в конце подготовки SQL-запроса, для каждого выбранного события | [Диагностика подготовки запросов](../infrastructure/02-interceptors.md#диагностика-подготовки-запросов) |
-| `IQueryInterceptor` / `IConnectionInterceptor` | `DataContextBuilder.AddInterceptor` / `DataContext.AddInterceptor` | исполнитель команд и управление соединением | жизненный цикл команды и соединения | [Перехватчики](#перехватчики-iqueryinterceptor--iconnectioninterceptor) |
+| `IQueryPreparationInterceptor` | `DataSessionBuilder.AddPreparationInterceptor` / `DataSessionBuilder.AddInterceptor<T>()` (DI) | диагностика подготовки запросов | в конце подготовки SQL-запроса, для каждого выбранного события | [Диагностика подготовки запросов](../infrastructure/02-interceptors.md#диагностика-подготовки-запросов) |
+| `IQueryInterceptor` / `IConnectionInterceptor` | `DataSessionBuilder.AddInterceptor` / `DataSession.AddInterceptor` | исполнитель команд и управление соединением | жизненный цикл команды и соединения | [Перехватчики](#перехватчики-iqueryinterceptor--iconnectioninterceptor) |
 | `IQueryComponent` (+ дескриптор, необязательная форма) | `EntityBuilder.WithComponent` | планировщик + `SqlBuilder` | подготовка (возможно, несколько раз) и рендеринг (только промах) | [Расширение построения запросов компонентами запроса](#расширение-построения-запросов-компонентами-запроса) |
 | `ISqlDialect` / `SqlDialectBase` | подкласс контекста провайдера | SQL-строитель повсюду | каждый фрагмент SQL | [Продвинутое: пользовательские SQL-диалекты и рендереры](#продвинутое-пользовательские-sql-диалекты-и-рендереры) |
 
@@ -115,7 +115,7 @@ public sealed class PrefixedNamingConvention : INamingConvention
 ```
 
 ```csharp example
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseNamingConvention(new PrefixedNamingConvention())
     .UseSqlite(connectionString);
 ```
@@ -147,7 +147,7 @@ ctx.From<Order>(m => m.Property(x => x.Status).HasConversion(new StatusConverter
 
 ### Глобальные фильтры запросов (`HasQueryFilter`)
 
-Присоединяет предикат к типу сущности; он применяется к каждому запросу по этой сущности. Перегрузки принимают `Expression<Func<T,bool>>`, `Expression<Func<T,IDataContext,bool>>`, именованные варианты и делегаты-трансформеры построителя.
+Присоединяет предикат к типу сущности; он применяется к каждому запросу по этой сущности. Перегрузки принимают `Expression<Func<T,bool>>`, `Expression<Func<T,IDataSession,bool>>`, именованные варианты и делегаты-трансформеры построителя.
 
 ```csharp example
 ctx.From<Player>(m => m.HasQueryFilter(p => p.IsActive));
@@ -157,7 +157,7 @@ ctx.From<Player>(m => m.HasQueryFilter(p => p.IsActive));
 
 ### Перехватчики (`IQueryInterceptor` / `IConnectionInterceptor`)
 
-Наблюдают за выполнением команд и открытием соединений без наследования от `DataContext`. Регистрируются на построителе или на экземпляре контекста.
+Наблюдают за выполнением команд и открытием соединений без наследования от `DataSession`. Регистрируются на построителе или на экземпляре контекста.
 
 ```csharp declarations
 using System.Data.Common;
@@ -178,7 +178,7 @@ public sealed class AuditConnectionInterceptor : IConnectionInterceptor
 ```
 
 ```csharp example
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSqlite(connectionString)
     .AddInterceptor(new TimingInterceptor())
     .AddInterceptor(new AuditConnectionInterceptor());
@@ -221,8 +221,8 @@ var rows = ctx.From<Player>()
 - **Группировка объявляется, а не переписывается.** Компонент группировки возвращает `IQueryPreparationDescriptor` с `QueryPreparationContribution`: упорядоченные лямбды ключей группировки, `QueryPreparationHavingMode` (`Unchanged`, `Clear` или `Replace`) с необязательной лямбдой HAVING, необязательный предикат источника и `RequireDistinct`. Ядро применяет этот вклад к отдельному эффективному состоянию подготовки до подготовки колонок и группировки и никогда не мутирует сырые поля [`QueryCommand`](xref:NextORM.Core.QueryCommand); активный вклад с пустым вектором ключей — это явная глобальная агрегация. Вклад `Replace` несёт только *добавляемое* условие — ядро ровно один раз объединяет с ним сырой `Having` источника через AND.
 - **Аддитивные предикаты объединяете вы.** Ядро **не** делает AND автоматически. Возьмите существующий `LambdaExpression`, переиспользуйте его параметр (или создайте `Expression.Parameter(typeof(Player), "p")`), объедините тела через AND и оберните результат в новое лямбда-выражение: `SetComponentPreparedCondition(Expression.Lambda(Expression.AndAlso(existingBody, predicateBody), param))`. Никогда не пишите `Expression.AndAlso(existingLambda, predicateLambda)`.
 - **Идентичность слота.** `Slot` — стабильная идентичность логического оператора. Присоединение компонента, чей слот уже присутствует, заменяет его на месте; построитель/команда никогда не вкладывают два компонента одного слота. `Min` и `Max` одного семейства делят слот. Слотов `ExclusiveRowSource` и владельцев `ExclusiveGrouping` может быть не больше одного; второй различный эксклюзивный слот или владелец группировки отвергается на подготовке с `BuildSqlCommandException`, а владелец группировки несовместим с перестроением источника строк.
-- **Безопасность псевдонима скрытой колонки.** Вспомогательная колонка не должна ни протекать, ни сталкиваться. Автор компонента обязан выбрать уникальный псевдоним (например, вывести его из метаданных цели через `DataContextCache.Metadata`), держать его вне внешнего списка выборки и читать обратно через `SqlFunctions.Column<T>`. Ядро не гарантирует автоматически, что произвольная пользовательская колонка не столкнётся; исключайте псевдоним из внешней проекции и проверяйте метаданные.
-- **Без поддержки in-memory, если не добавите сами.** SQL-only компонент отвергает `InMemoryDataContext` в `Prepare` через `NotSupportedException`; он не должен молча деградировать.
+- **Безопасность псевдонима скрытой колонки.** Вспомогательная колонка не должна ни протекать, ни сталкиваться. Автор компонента обязан выбрать уникальный псевдоним (например, вывести его из метаданных цели через `DataSessionCache.Metadata`), держать его вне внешнего списка выборки и читать обратно через `SqlFunctions.Column<T>`. Ядро не гарантирует автоматически, что произвольная пользовательская колонка не столкнётся; исключайте псевдоним из внешней проекции и проверяйте метаданные.
+- **Без поддержки in-memory, если не добавите сами.** SQL-only компонент отвергает `InMemoryDataSession` в `Prepare` через `NotSupportedException`; он не должен молча деградировать.
 - **Форма (необязательно).** Реализуйте `IQueryComponentShape`, чтобы сырой кэш рецептов обслуживал ваш компонент: сообщите неизменяемое скалярное состояние в `ShapeState` (со стабильными `Equals`/`GetHashCode`) и селекторы через `ShapeSelectorCount`/`GetShapeSelector`. Два компонента с равным состоянием формы и структурно равными селекторами должны рендерить одинаковое утверждение. Без интерфейса — обычный путь подготовки.
 
 ### Пример аддитивного компонента
@@ -246,7 +246,7 @@ internal sealed class ActiveOnlyComponent : IQueryComponent, IQueryComponentShap
 
     public IQueryComponentDescriptor Prepare(IQueryComponentPrepareContext context)
     {
-        if (context.Command.DataContext is InMemoryDataContext)
+        if (context.Command.DataSession is InMemoryDataSession)
             throw new NotSupportedException("ActiveOnly работает только в SQL.");
         return new ActiveOnlyDescriptor();
     }
@@ -352,17 +352,17 @@ var rows = ctx.From<Order>()
 
 ### Установка пользовательского диалекта
 
-Переключателя `DataContextBuilder.UseDialect` нет. `DataContext.Dialect` абстрактен; каждый провайдерный контекст переопределяет его. Унаследуйте провайдерный контекст и переопределите `Dialect`:
+Переключателя `DataSessionBuilder.UseDialect` нет. `DataSession.Dialect` абстрактен; каждый провайдерный контекст переопределяет его. Унаследуйте провайдерный контекст и переопределите `Dialect`:
 
 ```csharp declarations
 using NextORM.Core;
 using NextORM.Postgres;
 
-public sealed class MyPostgresDataContext : PostgresDataContext
+public sealed class MyPostgresDataSession : PostgresDataSession
 {
     private readonly ISqlDialect _dialect;
 
-    public MyPostgresDataContext(string connectionString, DataContextBuilder builder, ISqlDialect dialect)
+    public MyPostgresDataSession(string connectionString, DataSessionBuilder builder, ISqlDialect dialect)
         : base(connectionString, builder) => _dialect = dialect;
 
     public override ISqlDialect Dialect => _dialect;
@@ -371,10 +371,10 @@ public sealed class MyPostgresDataContext : PostgresDataContext
 ```
 
 ```csharp example
-using var ctx = new MyPostgresDataContext(connectionString, new DataContextBuilder(), customDialect);
+using var ctx = new MyPostgresDataSession(connectionString, new DataSessionBuilder(), customDialect);
 ```
 
-Кэш планов ключуется по типу контекста, поэтому заводите отдельный подкласс `DataContext` на каждый диалект. Та же форма работает для `MyClickHouseDataContext : ClickHouseDataContext`.
+Кэш планов ключуется по типу контекста, поэтому заводите отдельный подкласс `DataSession` на каждый диалект. Та же форма работает для `MyClickHouseDataSession : ClickHouseDataSession`.
 
 ### Прочие возможности диалекта
 

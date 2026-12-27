@@ -21,7 +21,7 @@ Choose the section for the result you need:
 ## Ordering by expression
 
 ```csharp
-var last = await dataContext.From<SimpleEntity>()
+var last = await dataSession.From<SimpleEntity>()
     .OrderByDescending(it => it.Id)
     .Select(it => it.Id)
     .FirstAsync();
@@ -46,7 +46,7 @@ Output:
 Ascending is the default and is not written explicitly:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .OrderBy(it => it.Int)
     .OrderByDescending(it => it.Id)
     .Select(it => new { it.Id })
@@ -82,7 +82,7 @@ After a projection, the sort key can be the ordinal of a select-list column (1-b
 usual way to order by a computed column without repeating the expression:
 
 ```csharp
-var last = await dataContext.From<SimpleEntity>()
+var last = await dataSession.From<SimpleEntity>()
     .Select(it => it.Id)
     .OrderByDescending(1)
     .First();
@@ -112,7 +112,7 @@ the corresponding output column, so the `ORDER BY` re-emits the underlying expre
 output alias:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .GroupBy(it => it.Int)
     .Select(it => new { it.Int, Count = SqlFunctions.Sql.count() })
     .OrderByDescending(it => it.Count)
@@ -139,7 +139,7 @@ sort member that is not part of the projection is rejected while the query is pr
 `Limit(int)` caps the number of rows and `Offset(int)` skips rows before the result:
 
 ```csharp
-var page = await dataContext.From<SimpleEntity>()
+var page = await dataSession.From<SimpleEntity>()
     .Offset(1)
     .Select(it => it.Id)
     .FirstAsync();
@@ -167,7 +167,7 @@ SQL Server; see below). A plain `Limit(5).Select(it => it.Id)` produces
 `Page(limit, offset)` sets both bounds in one call:
 
 ```csharp
-var page = await dataContext.From<SimpleEntity>()
+var page = await dataSession.From<SimpleEntity>()
     .Page(5, 10)
     .Select(it => it.Id)
     .ToListAsync();
@@ -176,6 +176,7 @@ var page = await dataContext.From<SimpleEntity>()
 | Provider | SQL for `Page(5, 10)` |
 |---|---|
 | SQLite | `select id from simple_entity limit 5 offset 10` |
+| libSQL | `select id from simple_entity limit 5 offset 10` |
 | PostgreSQL | `select id from simple_entity limit 5 offset 10` |
 | SQL Server | `select id from simple_entity order by (select null as anyorder) offset 10 rows fetch next 5 rows only` |
 
@@ -188,6 +189,7 @@ Offset/limit rendering per provider:
 | Provider | `Limit(5)` | `Offset(10)` | `Page(5, 10)` |
 |---|---|---|---|
 | SQLite | `limit 5` | `limit -1 offset 10` | `limit 5 offset 10` |
+| libSQL | `limit 5` | `limit -1 offset 10` | `limit 5 offset 10` |
 | SQL Server | `select top(5) ...` | `offset 10 rows` (plus injected `ORDER BY`) | `offset 10 rows fetch next 5 rows only` (plus injected `ORDER BY`) |
 | PostgreSQL | `limit 5` | `offset 10` | `limit 5 offset 10` |
 
@@ -225,7 +227,7 @@ Each form below exists on [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBui
 its own direction and placement, so mixed secondary keys are legal:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .OrderBy(it => it.Int, NullsPosition.Last)
     .ThenBy(it => it.Id, OrderDirection.Desc, NullsPosition.First)
     .Select(it => new { it.Id })
@@ -257,7 +259,7 @@ and MariaDB have no `NULLS FIRST`/`NULLS LAST` syntax and get the portable emula
 
 | Provider | `ASC` / `First` | `DESC` / `Last` |
 |---|---|---|
-| SQLite, PostgreSQL, ClickHouse | `k NULLS FIRST` | `k desc NULLS LAST` |
+| SQLite, libSQL, PostgreSQL, ClickHouse | `k NULLS FIRST` | `k desc NULLS LAST` |
 | SQL Server, MySQL, MariaDB | `CASE WHEN k IS NULL THEN 0 ELSE 1 END ASC, k` | `CASE WHEN k IS NULL THEN 1 ELSE 0 END ASC, k desc` |
 
 `k` is the qualified, quoted key SQL. On the emulating providers a parameterized key occurs **twice** in the
@@ -272,6 +274,7 @@ and per direction:
 | Provider | `ASC` | `DESC` |
 |---|---|---|
 | SQLite | nulls first | nulls last |
+| libSQL | nulls first | nulls last |
 | SQL Server | nulls first | nulls last |
 | MySQL | nulls first | nulls last |
 | MariaDB | nulls first | nulls last |
@@ -284,7 +287,7 @@ does not move the `NULL` group to the front. Do not rely on a cross-provider nul
 request `NullsPosition.First`/`Last` when the placement is part of the result.
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .OrderByDescending(it => it.Int)
     .Select(it => new { it.Id })
     .ToListAsync();
@@ -321,7 +324,7 @@ Every ordering key accepts an explicit string comparison through [`SortCompariso
 The comparison is per key: keys without an explicit comparison keep their existing collation behaviour, including when mixed with explicit keys. It combines with `OrderDirection` and `NullsPosition`, and a composite selector applies it to every expanded key:
 
 ```csharp
-var rows = await dataContext.From<SqliteSchema>()
+var rows = await dataSession.From<SqliteSchema>()
     .Where(row => row.Column4 != null)
     .OrderBy(row => row.Column0, SortComparison.Ordinal)
     .ThenBy(row => row.Column1, SortComparison.Ordinal)
@@ -347,7 +350,7 @@ to key on several columns, and an overload takes a per-key `offset` (`LIMIT offs
 clause is emitted after `ORDER BY` and before the final `LIMIT`:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
+var rows = await dataSession.From<IComplexEntity>()
     .OrderBy(x => x.Id)
     .LimitBy(2, x => x.Int)
     .Select(x => new { x.Id, x.Int })
@@ -369,7 +372,7 @@ request: the result keeps every row tied with the last row of the page according
 requires a positive page limit and an `ORDER BY`:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
+var rows = await dataSession.From<IComplexEntity>()
     .OrderBy(x => x.Int)
     .Limit(3)
     .WithTies()
@@ -412,7 +415,7 @@ The single-row terminals are available in synchronous and asynchronous forms:
 | [`SingleOrDefault`](xref:NextORM.Core.EntityBuilderExtensions.SingleOrDefault``1(NextORM.Core.EntityBuilder{``0})) / [`SingleOrDefaultAsync`](xref:NextORM.Core.EntityBuilderExtensions.SingleOrDefaultAsync``1(NextORM.Core.EntityBuilder{``0},System.Object[])) | the only row, or `default` if empty; throws if more than one |
 
 ```csharp
-var first = await dataContext.From<SimpleEntity>()
+var first = await dataSession.From<SimpleEntity>()
     .OrderBy(it => it.Id)
     .Select(it => it.Id)
     .FirstAsync();
@@ -431,7 +434,7 @@ Output:
 | 1 |
 
 ```csharp
-var only = await dataContext.From<SimpleEntity>()
+var only = await dataSession.From<SimpleEntity>()
     .Where(it => it.Id == 2)
     .Select(it => it.Id)
     .SingleAsync();
@@ -466,7 +469,7 @@ A SQL terminal such as `First` may leave its limit on the command, so if you swi
 emit an `exists(...)` predicate and read a single boolean:
 
 ```csharp
-var exists = await dataContext.From<SimpleEntity>()
+var exists = await dataSession.From<SimpleEntity>()
     .Where(it => it.Id == 100)
     .AnyAsync();
 ```
@@ -506,6 +509,7 @@ as [`ToListAsync`](xref:NextORM.Core.EntityBuilderExtensions.ToListAsync``1(Next
 | Provider | Behaviour |
 |---|---|
 | SQLite | `LIMIT` / `OFFSET`; offset without limit emits `limit -1 offset n`; nulls sort as the smallest value by default, explicit placement is native (`NULLS FIRST`/`NULLS LAST`). |
+| libSQL | `LIMIT` / `OFFSET`; offset without limit emits `limit -1 offset n`; nulls sort as the smallest value by default, explicit placement is native (`NULLS FIRST`/`NULLS LAST`). |
 | SQL Server | `TOP(n)` when there is no offset; `OFFSET n ROWS` / `FETCH NEXT n ROWS ONLY` otherwise, with an injected `ORDER BY`; nulls sort as the smallest value by default, explicit placement is emulated with a `CASE` prefix. |
 | PostgreSQL | `LIMIT` / `OFFSET`; nulls sort as the largest value by default, explicit placement is native (`NULLS FIRST`/`NULLS LAST`). |
 | MySQL | `LIMIT` / `OFFSET`; offset without limit emits `limit 18446744073709551615 offset n`; nulls sort as the smallest value (first ascending) by default, explicit placement is emulated with a `CASE` prefix. |

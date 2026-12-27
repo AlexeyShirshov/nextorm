@@ -121,7 +121,7 @@ property (for example `Authors`).
 ## Static mode: configure your context
 
 Build your context assembly first. The shape the driver expects is a public,
-non-sealed class with a single `string` constructor, an `IDataContext`
+non-sealed class with a single `string` constructor, an `IDataSession`
 property (or field), one `EntityBuilder<T>` property per table, and
 `IDisposable` disposing the owned context:
 
@@ -131,7 +131,7 @@ using NextORM.LINQPad;
 
 public class MyDb(string connectionString) : IDisposable
 {
-    public IDataContext Db { get; } = NextormSqliteContextFactory.Create(connectionString);
+    public IDataSession Db { get; } = NextormSqliteContextFactory.Create(connectionString);
 
     public EntityBuilder<IAuthor> Authors => Db.From<IAuthor>();
 

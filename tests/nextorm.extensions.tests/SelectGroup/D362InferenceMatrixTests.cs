@@ -18,7 +18,7 @@ public class D362InferenceMatrixTests
         public decimal Amount { get; set; }
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => NextORM.Tests.PreparedPlanObservation.GetPlan(ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None));
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
@@ -33,7 +33,7 @@ public class D362InferenceMatrixTests
     [Fact]
     public void WholeScalarFunction_OneKey()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, (Expression<Func<E, string>>)(x => x.Name!.ToUpper()));
         var sql = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -44,7 +44,7 @@ public class D362InferenceMatrixTests
     [Fact]
     public void AggregatePlusMember_DescendsToMember()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, x => new { Key = x.Category, Total = SqlFunctions.Sql.count() });
         var sql = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -55,7 +55,7 @@ public class D362InferenceMatrixTests
     [Fact]
     public void AggregatePlusProduct_StaysWhole()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, x => new { Key = x.Category, Prod = x.Score * 2 });
         var sql = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -67,7 +67,7 @@ public class D362InferenceMatrixTests
     [Fact]
     public void ScalarWrapperAroundAggregate_Descends()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, x => new { Key = x.Score + 1, Total = SqlFunctions.Sql.count() });
         var sql = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -78,7 +78,7 @@ public class D362InferenceMatrixTests
     [Fact]
     public void DuplicateKeys_Collapse()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, x => new { A = x.Category, B = x.Category });
         var sql = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -89,7 +89,7 @@ public class D362InferenceMatrixTests
     [Fact]
     public void DifferentLiterals_TwoKeys()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, x => new { A = x.Score > 5 ? x.Category : x.Name, B = x.Score > 10 ? x.Category : x.Name });
         var sql = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -101,7 +101,7 @@ public class D362InferenceMatrixTests
     public void CapturedMembers_DistinctVsRepeated()
     {
         int a = 5, b = 10;
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, x => new { X = x.Score > a ? x.Category : x.Name, Y = x.Score > b ? x.Category : x.Name });
         var sql = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -112,7 +112,7 @@ public class D362InferenceMatrixTests
     [Fact]
     public void AggregateDistinct_ArgOpaque()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, x => new { Total = SqlFunctions.Sql.count_distinct(x.Score) });
         var sql = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -124,7 +124,7 @@ public class D362InferenceMatrixTests
     [Fact]
     public void AggregateFilter_PredicateOpaque()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, x => new { Total = SqlFunctions.Sql.count() });
         var sql = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -135,7 +135,7 @@ public class D362InferenceMatrixTests
     [Fact]
     public void FirstAppearance_Order()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, x => new { A = x.Category, B = x.Name, C = x.Score });
         var sql = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -146,7 +146,7 @@ public class D362InferenceMatrixTests
     [Fact]
     public void CompositeKey_AnonymousType()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, x => new { x.Category, x.Name });
         var sql = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -157,7 +157,7 @@ public class D362InferenceMatrixTests
     [Fact]
     public void ConstantProjection_NotKeyed()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, x => 42);
         var sql = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);

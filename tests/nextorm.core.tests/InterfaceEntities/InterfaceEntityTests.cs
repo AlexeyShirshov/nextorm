@@ -43,7 +43,7 @@ public sealed class InterfaceEntityTests
     [Fact]
     public void InMemoryIdentityAndCompositeKeepInterfaceRows()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<IMemoryEntity>().WithData([new MemoryRow { Id = 1 }, new MemoryRow { Id = 2 }]);
         context.From<IMemoryOther>().WithData([new OtherRow { Id = 1 }]);
 

@@ -5,7 +5,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Rendering contract of a SQL dialect: everything that differs between providers when SQL text is
-/// produced. Kept separate from <see cref="DataContext"/> so that SQL generation does not depend on the
+/// produced. Kept separate from <see cref="DataSession"/> so that SQL generation does not depend on the
 /// whole execution pipeline (connection lifecycle, plan cache, materialization) — see
 /// <c>SqlBuilder</c> and the expression visitors, which depend on this interface only.
 /// <para>
@@ -1043,7 +1043,7 @@ public interface ISqlDialect
     /// <summary>
     /// Quotes a physical identifier (table or column name) with the provider's delimiter, doubling an
     /// embedded delimiter. Used when identifier quoting is enabled on the context
-    /// (<c>DataContextBuilder.UseQuotedIdentifiers</c>) or on a single command
+    /// (<c>DataSessionBuilder.UseQuotedIdentifiers</c>) or on a single command
     /// (<c>WithQuotedIdentifiers</c>). The default is the ANSI <c>"name"</c> form; a provider with a
     /// different delimiter (SQL Server brackets, MySQL/MariaDB/ClickHouse backticks) overrides it.
     /// <para>
@@ -1562,7 +1562,7 @@ public interface ISqlDialect
         => MakeTableAlias(tableAlias, keywordCase);
     /// <summary>
     /// True when the provider can use a raw SQL fragment as a composable <c>FROM</c> source rendered as a
-    /// derived table (<c>(&lt;sql&gt;) AS alias</c>; see <see cref="DataContextExtensions.FromSql"/>). The
+    /// derived table (<c>(&lt;sql&gt;) AS alias</c>; see <see cref="DataSessionExtensions.FromSql"/>). The
     /// safe default is <c>false</c>; a provider that leaves it <c>false</c> rejects such a source with a
     /// clear <see cref="NotSupportedException"/>.
     /// </summary>
@@ -1959,7 +1959,7 @@ public interface ISqlDialect
 
     /// <summary>
     /// Whether the provider can execute a stored procedure through
-    /// <c>DataContext.ExecuteProcedure</c> (command type <see cref="System.Data.CommandType.StoredProcedure"/>).
+    /// <c>DataSession.ExecuteProcedure</c> (command type <see cref="System.Data.CommandType.StoredProcedure"/>).
     /// SQL Server, PostgreSQL and MySQL/MariaDB opt in; SQLite and ClickHouse have no stored procedures
     /// and leave it <c>false</c>, so the call is rejected before a connection is opened. Declared as a
     /// default interface method returning <c>false</c> so existing external implementations keep

@@ -23,8 +23,8 @@ public class TransactionTests
         return conn;
     }
 
-    private static SqliteDataContext ContextFor(SqliteConnection connection)
-        => new(connection, new DataContextBuilder());
+    private static SqliteDataSession ContextFor(SqliteConnection connection)
+        => new(connection, new DataSessionBuilder());
 
     private static int RawCount(SqliteConnection connection)
     {

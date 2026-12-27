@@ -10,7 +10,7 @@ namespace NextORM.Core;
 /// <remarks>
 /// <para>
 /// Metadata authority: relationship metadata is read through the same configured, CLR-type-keyed path
-/// <see cref="RelationshipResolver"/> uses (<see cref="DataContextExtensions.ResolveMetadata(IDataContext?, Type)"/>
+/// <see cref="RelationshipResolver"/> uses (<see cref="DataSessionExtensions.ResolveMetadata(IDataSession?, Type)"/>
 /// with a <see langword="null"/> context). A mapping registered through <c>From&lt;T&gt;(cfg)</c> therefore
 /// wins over any auto-built mapping; the resolver itself never writes, seeds, overwrites or clears a
 /// metadata cache.
@@ -194,7 +194,7 @@ internal static class NavigationPathResolver
         // Exactly RelationshipResolver.ResolveEntityMetadata: the configured, CLR-type-keyed path with a
         // null context. An auto-built fallback is produced by that shared path; this resolver adds no
         // registration of its own.
-        var metadata = DataContextExtensions.ResolveMetadata(null, entityType);
+        var metadata = DataSessionExtensions.ResolveMetadata(null, entityType);
         var relationships = metadata.Relationships;
 
         for (var i = 0; i < relationships.Count; i++)
@@ -271,7 +271,7 @@ internal static class NavigationPathResolver
 
         // The junction mapping identity is resolved through the same configured path; it is captured for
         // plan identity only and is never registered or mutated here.
-        var junctionMetadata = DataContextExtensions.ResolveMetadata(null, junction.JunctionType);
+        var junctionMetadata = DataSessionExtensions.ResolveMetadata(null, junction.JunctionType);
 
         return new ResolvedNavigationHop(
             navigation,

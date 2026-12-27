@@ -8,7 +8,7 @@ namespace NextORM.Postgres.Tests;
 
 /// <summary>
 /// DB-free coverage of the single-range null wrappers in
-/// <see cref="PostgresDataContext.MapColumnExpression"/> (S07): a SQL NULL must become
+/// <see cref="PostgresDataSession.MapColumnExpression"/> (S07): a SQL NULL must become
 /// <see langword="null"/> for a nullable <see cref="Range{T}"/> target and
 /// <see langword="default"/> for a <c>DefaultOnNull</c> target, in both cases without
 /// reading a range value from the reader. Present-value reads are covered live by the

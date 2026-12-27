@@ -51,7 +51,7 @@ public class T296bNullComparisonAcceptanceBenchmarks
         if (string.IsNullOrEmpty(databasePath))
             databasePath = Path.Combine(Path.GetTempPath(), "nextorm.t296b.perf.db");
 
-        _ctx = new SqliteDataSession($"Data Source='{databasePath}'", new DataContextBuilder());
+        _ctx = new SqliteDataSession($"Data Source='{databasePath}'", new DataSessionBuilder());
         _ctx.PurgeQueryCache();
         Seed();
         VerifyExpectedResults();

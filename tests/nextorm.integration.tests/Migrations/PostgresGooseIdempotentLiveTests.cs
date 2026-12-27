@@ -496,7 +496,7 @@ public sealed class PostgresGooseIdempotentLiveTests(ITestOutputHelper output)
             {
                 var sqlDirectory = root.CreateSubdirectory("sql").FullName;
                 var snapshotDirectory = root.CreateSubdirectory("snapshots").FullName;
-                var options = new DataContextBuilder().UsePostgres();
+                var options = new DataSessionBuilder().UsePostgres();
                 var baseline = PostgresMigrationHistory.GenerateSnapshotOnly(
                     options, sqlDirectory, snapshotDirectory, typeof(GooseLiveStockBase));
                 File.WriteAllText(Path.Combine(snapshotDirectory, baseline.FileName), baseline.Snapshot);
@@ -522,7 +522,7 @@ public sealed class PostgresGooseIdempotentLiveTests(ITestOutputHelper output)
             {
                 var sqlDirectory = root.CreateSubdirectory("sql").FullName;
                 var snapshotDirectory = root.CreateSubdirectory("snapshots").FullName;
-                var options = new DataContextBuilder().UsePostgres();
+                var options = new DataSessionBuilder().UsePostgres();
                 var baseline = PostgresMigrationHistory.GenerateSnapshotOnly(
                     options, sqlDirectory, snapshotDirectory, typeof(GooseLiveStockBase));
                 File.WriteAllText(Path.Combine(snapshotDirectory, baseline.FileName), baseline.Snapshot);

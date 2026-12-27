@@ -55,9 +55,9 @@ public class EagerTerminalGuardTests : IDisposable
         JoinIntoLimit,
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<TgParent>(b => b
             .HasMany(p => p.Children, c => c.ParentId)
             .HasMany(p => p.Notes, n => n.ParentId));
@@ -84,7 +84,7 @@ public class EagerTerminalGuardTests : IDisposable
     {
         Action factory = onFactory ?? (() => { });
         if (shape == Shape.JoinIntoLimit)
-            builder = builder.JoinInto(builder.DataProvider.From<TgChild>(), (p, c) => p.Id == c.ParentId, p => p.Children);
+            builder = builder.JoinInto(builder.DataSession.From<TgChild>(), (p, c) => p.Id == c.ParentId, p => p.Children);
 
         return shape switch
         {
@@ -353,7 +353,7 @@ public class EagerTerminalGuardTests : IDisposable
         using var second = CreateContext();
         var calls = 0;
 
-        EntityBuilder<TgParent> Build(InMemoryDataContext ctx) => ctx.From<TgParent>()
+        EntityBuilder<TgParent> Build(InMemoryDataSession ctx) => ctx.From<TgParent>()
             .LoadWith(p => p.Notes, c => { calls++; return c.From<TgNote>(); }, p => p.Id, n => n.ParentId);
 
         Build(first).ToParentCommand();

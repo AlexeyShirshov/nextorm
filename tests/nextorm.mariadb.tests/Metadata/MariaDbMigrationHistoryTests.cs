@@ -19,7 +19,7 @@ public sealed class MariaDbMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             Type[] models = [typeof(Base), typeof(Principal)];
             var key = new MySqlMigrationForeignKey("stock_parent", "", "stock", "stored_number",
                 "", "parents", "id");
@@ -85,7 +85,7 @@ public sealed class MariaDbMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             var initial = MariaDbMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename))!.Value;
             File.WriteAllText(Path.Combine(sql, "1_initial.sql"), initial.Sql);
             File.WriteAllText(Path.Combine(snapshots, "1_initial.snapshot.json"), initial.Snapshot);
@@ -124,7 +124,7 @@ public sealed class MariaDbMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             var initial = MariaDbMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename))!.Value;
             var initialPath = Path.Combine(sql, "1_initial.sql");
             var snapshotPath = Path.Combine(snapshots, "1_initial.snapshot.json");
@@ -196,7 +196,7 @@ public sealed class MariaDbMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             void Save((long Version, string Sql, string Snapshot) value)
             {
                 File.WriteAllText(Path.Combine(sql, $"{value.Version}_generated.sql"), value.Sql);

@@ -173,7 +173,7 @@ public sealed class LoadWithProviderTests
         });
     }
 
-    private static void WithDb(Action<SqliteDataContext> test)
+    private static void WithDb(Action<SqliteDataSession> test)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-loadwith-provider-{Guid.NewGuid():N}.db");
         try
@@ -188,7 +188,7 @@ public sealed class LoadWithProviderTests
                 + "insert into probe_order values (1,1,'o1',null),(2,1,'o2',2),(3,2,'o3',1);";
             setup.ExecuteNonQuery();
 
-            using var context = new SqliteDataContext(connection, new DataContextBuilder());
+            using var context = new SqliteDataSession(connection, new DataSessionBuilder());
             test(context);
         }
         finally

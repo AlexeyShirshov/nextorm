@@ -33,14 +33,14 @@ public sealed class SqliteStep4StringFunctionTests : ProviderTestSuite
 
     public SqliteStep4StringFunctionTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>The four culture-less case spellings and the invariant-culture overloads.</summary>
     [Fact]

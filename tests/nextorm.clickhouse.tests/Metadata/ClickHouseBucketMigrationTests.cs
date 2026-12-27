@@ -37,7 +37,7 @@ public sealed class ClickHouseBucketMigrationTests
         GenerateCh(west, westHistory, typeof(BucketEntry), true)!.Value.Sql.Should().Contain(
             "ALTER TABLE `bucket_52`.`ledger_entries` DROP COLUMN `note`;");
 
-        (long Version, string Sql, string Snapshot)? GenerateCh(DataContextBuilder options, TemporaryMigrationHistory history,
+        (long Version, string Sql, string Snapshot)? GenerateCh(DataSessionBuilder options, TemporaryMigrationHistory history,
             Type model, bool remove = false) => ClickHouseMigrationHistory.GenerateForVariant(options, variant, history.Sql, history.Snapshots, remove, model);
 
         static void Save(TemporaryMigrationHistory history, (long Version, string Sql, string Snapshot) value)
@@ -46,12 +46,12 @@ public sealed class ClickHouseBucketMigrationTests
             File.WriteAllText(Path.Combine(history.Snapshots, $"{value.Version}_migration.snapshot.json"), value.Snapshot);
         }
 
-        static DataContextBuilder BucketOptions(params string[] shards)
+        static DataSessionBuilder BucketOptions(params string[] shards)
         {
             var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
             foreach (var shard in shards)
                 topology.AddShard(shard, $"Server={shard}.invalid;Database=unused");
-            return new DataContextBuilder().UseSharding(topology);
+            return new DataSessionBuilder().UseSharding(topology);
         }
     }
 
@@ -79,19 +79,19 @@ public sealed class ClickHouseBucketMigrationTests
         using var suffixHistory = new TemporaryMigrationHistory();
         var suffixTopology = new ShardTopology(128, BucketPlacementMode.TableSuffix);
         suffixTopology.AddShard("west", "Server=west.invalid;Database=unused");
-        var suffixOptions = new DataContextBuilder().UseSharding(suffixTopology);
+        var suffixOptions = new DataSessionBuilder().UseSharding(suffixTopology);
         FluentActions.Invoking(() => ClickHouseMigrationHistory.GenerateBucketInitial(
             suffixOptions, 52, suffixHistory.Sql, suffixHistory.Snapshots, typeof(BucketEntry)))
             .Should().Throw<NotSupportedException>().WithMessage("*matching bucket-local*");
 
-        (long Version, string Sql, string Snapshot)? Generate(DataContextBuilder options, int id)
+        (long Version, string Sql, string Snapshot)? Generate(DataSessionBuilder options, int id)
             => ClickHouseMigrationHistory.GenerateBucketInitial(options, id, history.Sql, history.Snapshots, typeof(BucketEntry));
 
-        static DataContextBuilder CreateOptions(string owner)
+        static DataSessionBuilder CreateOptions(string owner)
         {
             var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
             topology.AddShard(owner, $"Server={owner}.invalid;Database=unused");
-            return new DataContextBuilder().UseSharding(topology);
+            return new DataSessionBuilder().UseSharding(topology);
         }
     }
 
@@ -101,7 +101,7 @@ public sealed class ClickHouseBucketMigrationTests
         using var history = new TemporaryMigrationHistory();
         var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
         topology.AddShard("west", "Server=west.invalid;Database=unused");
-        var options = new DataContextBuilder().UseSharding(topology);
+        var options = new DataSessionBuilder().UseSharding(topology);
         FluentActions.Invoking(() => ClickHouseMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(BucketEntry)))
             .Should().Throw<NotSupportedException>().WithMessage("*sharded*GenerateForVariant*");
     }
@@ -114,7 +114,7 @@ public sealed class ClickHouseBucketMigrationTests
         {
             var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
             topology.AddShard("west", "Server=west.invalid;Database=unused");
-            var options = new DataContextBuilder().UseSharding(topology);
+            var options = new DataSessionBuilder().UseSharding(topology);
             var input = Path.Combine(root.FullName, "1_initial.snapshot.json");
             var initial = ClickHouseMigrationHistory.GenerateBucketInitial(options, 52, root.FullName,
                 root.FullName, typeof(BucketEntry))!.Value;
@@ -147,7 +147,7 @@ public sealed class ClickHouseBucketMigrationTests
     public void Foreign_key_opt_in_and_opt_out_boundary()
     {
         using var history = new TemporaryMigrationHistory();
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var initial = ClickHouseMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
             typeof(ForeignKeyEntry), typeof(ForeignKeyCategory))!.Value;
         // No explicit opt-in: ordinary generation manages no foreign key.

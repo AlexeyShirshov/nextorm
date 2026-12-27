@@ -24,7 +24,7 @@ public static TvfEntityBuilder<ITvfRow> Between(long lo, long hi) => new("rows_b
 **выражение**, чтобы построитель SQL мог разобрать вызов фабрики и сохранить его аргументы:
 
 ```csharp
-var values = dataContext
+var values = dataSession
     .From(() => Tvf.JsonEach("[1,2,3]"))
     .Select(r => r.Value)
     .ToList();
@@ -40,7 +40,7 @@ select value
  from json_each('[1,2,3]') as [t1]
 ```
 
-Дескриптор не зависит от контекста: он не хранит `DataContext`, композируется без него и
+Дескриптор не зависит от контекста: он не хранит `DataSession`, композируется без него и
 привязывается к контексту только тогда, когда его потребляет `From`, соединение или APPLY. nextorm
 только генерирует вызов — функция уже должна существовать в целевой базе данных.
 
@@ -162,7 +162,7 @@ SQL-выражения сохраняются, а член внешней стр
 ```csharp
 var id = 5L;
 
-var prepared = dataContext
+var prepared = dataSession
     .From(() => Tvf.ById(id))
     .Select(r => new { r.Id })
     .PrepareBuffered();
@@ -180,7 +180,7 @@ select id
 var lo = 1L;
 var hi = 3L;
 
-var prepared = dataContext
+var prepared = dataSession
     .From(() => Tvf.Between(lo, hi))
     .Select(r => new { r.Id })
     .PrepareBuffered();
@@ -197,7 +197,7 @@ select id
 
 ```csharp
 var id = 1L;
-QueryCommand<long> Build() => dataContext.From(() => Tvf.ById(id)).Select(r => r.Id);
+QueryCommand<long> Build() => dataSession.From(() => Tvf.ById(id)).Select(r => r.Id);
 
 var first = Build().PrepareBuffered();   // id = 1
 id = 2;
@@ -220,7 +220,7 @@ var second = Build().PrepareBuffered();  // захватывает новое з
 операции, возвращающие построитель, в исходном порядке, если сохранены переданные им лямбда-выражения или константные аргументы; вызов фабрики при этом не принимается за внешнюю операцию:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => Tvf.JsonEach("[3,1,2]").Where(r => r.Value > 1).OrderByDescending(r => r.Value))
     .Select(r => r.Value)
     .ToList();
@@ -237,7 +237,7 @@ where (value > 1) order by value desc
 Группировка и агрегаты работают так же:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => Tvf.JsonEach("[1,1,2]"))
     .GroupBy(r => new { r.Value })
     .Select(g => new { g.Value, Cnt = SqlFunctions.Sql.count() })
@@ -260,7 +260,7 @@ var rows = dataContext
 non-generic и соединённые получатели арностей 2–8, с callback `JoinOptions` и без него:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From<ISimpleEntity>()
     .Join(() => Tvf.AllRows(), (s, r) => r.Id == s.Id)
     .Select(p => new { p.Item1.Id, p.Item2.Value })
@@ -288,7 +288,7 @@ select t1.id, t2.value
 ссылками на SQL-колонки, а функция применяется один раз на каждую строку левой стороны.
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From<ISimpleEntity>()
     .CrossApply(s => Tvf.ById(s.Id))
     .Select(p => new { p.Item1.Id, p.Item2.Value })
@@ -329,7 +329,7 @@ select t1.id, jt.child_id
 Некоррелированная функция передаётся с пустым списком параметров и применяется один раз:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From<ISimpleEntity>()
     .CrossApply(() => Tvf.AllRows())
     .Select(p => new { p.Item1.Id, p.Item2.Value })
@@ -366,7 +366,7 @@ select t1.id, t2.value
 раздельно, поэтому проекция в другой DTO сохраняет источник и его аргументы:
 
 ```csharp
-var builder = dataContext.From(() => Tvf.ById(id).As(row => new RowDto { Id = row.Id }));
+var builder = dataSession.From(() => Tvf.ById(id).As(row => new RowDto { Id = row.Id }));
 ```
 
 То же относится к типизированной ссылке, клону и апкасту к `EntityBuilder<T>`: семантика TVF следует за
@@ -390,7 +390,7 @@ descriptor.Where(r => r.Id > 0).ToCommand();
 
 ```csharp
 var descriptor = Tvf.ById(5);
-var act = () => dataContext.From(() => descriptor);
+var act = () => dataSession.From(() => descriptor);
 // NotSupportedException: The source expression must be a direct call to a runtime
 // table-valued-function factory, ... A captured descriptor loses the original argument provenance
 // and cannot be lowered.
@@ -408,7 +408,7 @@ var act = () => dataContext.From(() => descriptor);
 от пользовательской фабрики, которая выводится verbatim.
 
 Для каждой поддерживаемой встроенной табличной функции PostgreSQL можно начать
-запрос с именованного расширения `IDataContext` из `NextORM.Core`, например
+запрос с именованного расширения `IDataSession` из `NextORM.Core`, например
 `FromGenerateSeries`, `FromUnnest` или `FromJsonbArrayElements`. Передавайте каждый
 аргумент отдельной лямбдой. Маркер `SqlFunctions.Parameter<T>(index)` и захваченные
 значения остаются в дереве выражения и обрабатываются так же, как в
@@ -416,12 +416,12 @@ var act = () => dataContext.From(() => descriptor);
 композицию, в том числе `Where` и `Select`:
 
 ```csharp
-var numbers = dataContext
+var numbers = dataSession
     .FromGenerateSeries(() => 1L, () => 3L)
     .Select(row => row.Value)
     .ToList();
 
-var elements = dataContext
+var elements = dataSession
     .FromUnnest(() => SqlFunctions.Parameter<long[]>(0))
     .Where(row => row.Value > 1L)
     .Select(row => row.Value)
@@ -448,7 +448,7 @@ var elements = dataContext
 `jsonb`, разверните массив и отсортируйте результат по ID заказа и позиции элемента:
 
 ```csharp
-var rows = dataContext.From<Order>()
+var rows = dataSession.From<Order>()
     .OuterApply(o => SqlFunctions.Postgres.jsonb_array_elements(o.Items)
         .WithOrdinality<OrderItem>())
     .OrderBy(p => p.Item1.Id)
@@ -488,7 +488,7 @@ PostgreSQL также предоставляет set-returning функции д
 ```csharp
 var json = JsonDocument.Parse("""{"a":1,"b":2}""");
 
-var entries = dataContext
+var entries = dataSession
     .From(() => SqlFunctions.Postgres.jsonb_each_text(json))
     .Select(r => new { r.Key, r.Value })
     .ToList();
@@ -502,7 +502,7 @@ var entries = dataContext
 var json = JsonDocument.Parse("""{"a":[1,2]}""");
 var path = "$.a[*]";
 
-var values = dataContext
+var values = dataSession
     .From(() => SqlFunctions.Postgres.jsonb_path_query(json, SqlFunctions.Postgres.jsonpath(path)))
     .Select(r => r.Value)
     .ToList();
@@ -523,7 +523,7 @@ PostgreSQL переименовывает единственную колонк�
 var csv = "a,b,c";
 var separator = ",";
 
-var fragments = dataContext
+var fragments = dataSession
     .From(() => SqlFunctions.SqlServer.string_split(csv, separator))
     .Select(r => r.Value)
     .ToList();
@@ -540,7 +540,7 @@ select value
 ```csharp
 var json = """{"a":1,"b":2}""";
 
-var entries = dataContext
+var entries = dataSession
     .From(() => SqlFunctions.SqlServer.openjson(json))
     .Select(r => new { r.Key, r.Value, r.Type })
     .ToList();
@@ -570,7 +570,7 @@ public static class OpenJsonTvf
         new("openjson", null, "name nvarchar(50) '$.name', age int '$.age'");
 }
 
-var person = dataContext
+var person = dataSession
     .From(() => OpenJsonTvf.Typed("""{"name":"Ada","age":36}"""))
     .Select(r => new { r.Name, r.Age })
     .First();
@@ -589,7 +589,7 @@ SQL Server также предоставляет табличные функци
 ```csharp
 var search = "stuffed bear";
 
-var ranked = dataContext
+var ranked = dataSession
     .From(() => SqlFunctions.SqlServer.containstable<int>("documents", "title", search))
     .Join<IDocument>((k, d) => k.Key == d.Id)
     .OrderByDescending(p => p.Item1.Rank)
@@ -643,7 +643,7 @@ select id, name
 последовательные целые от нуля, `numbers(start, stop[, step])` — произвольный диапазон:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.ClickHouse.numbers(3))
     .Select(r => new { r.Value })
     .ToList();
@@ -662,7 +662,7 @@ select number as `Value`
 [`SqlFunctions.IZerosRow`](xref:NextORM.Core.SqlFunctions.IZerosRow) (единственная колонка `zero UInt8`):
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.ClickHouse.zeros(3))
     .Select(r => new { r.Value })
     .ToList();
@@ -684,7 +684,7 @@ ClickHouse, возвращающие [`SqlFunctions.IGenerateRandomRow`](xref:Ne
 добавьте страницу/лимит:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.ClickHouse.generate_random())
     .Page(3, 0)
     .Select(r => new { r.Id, r.Value, r.Name })
@@ -722,7 +722,7 @@ public interface IHitsRow
     string? Name { get; set; }
 }
 
-var hits = dataContext
+var hits = dataSession
     .From(() => SqlFunctions.ClickHouse.url<IHitsRow>(
         "http://127.0.0.1:12345/", "CSV", "id UInt64, name String"))
     .Select(r => new { r.Id, r.Name })
@@ -740,7 +740,7 @@ select id as `Id`, name as `Name`
 его плана. Табличные функции `format`/`merge`/`input` намеренно **не** предобъявлены — схема `format`
 может выводиться из данных, `merge` берёт её из нижележащих таблиц, а `input` допустима только в
 INSERT, — поэтому объявите собственную фабрику или используйте
-[`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object))
+[`FromSql`](xref:NextORM.Core.DataSessionExtensions.FromSql(NextORM.Core.IDataSession,System.String,System.Object))
 для них.
 
 Отображённая функция должна существовать в базе данных — nextorm только генерирует вызов, он не создаёт
@@ -806,6 +806,7 @@ var refs = db.From<InstructionState>()
 | Провайдер | Поведение |
 |---|---|
 | SQLite | Вызов функции выводится без псевдонима для простого источника; псевдоним всё равно выводится, когда источник соединён. Коррелированный APPLY отклоняется. |
+| libSQL | Вызов функции выводится без псевдонима для простого источника; псевдоним всё равно выводится, когда источник соединён. Коррелированный APPLY отклоняется. |
 | SQL Server | Производный источник получает псевдоним (`as [t1]`); коррелированный APPLY рендерится как `cross apply`/`outer apply`. |
 | PostgreSQL | Псевдоним обязателен и всегда выводится (`as "t1"`); коррелированный APPLY рендерится как `cross join lateral`/`left join lateral`. |
 | MySQL | Производный источник получает псевдоним (`` as `t1` ``); коррелированный `JSON_TABLE` сам является источником соединения, без `LATERAL`. |
@@ -831,7 +832,7 @@ var refs = db.From<InstructionState>()
 
 ---
 
-Source: `src/nextorm.core/Builders/Tvf/TvfEntityBuilder.cs`, `src/nextorm.core/Builders/Tvf/SourceExpressionLowerer.cs`, `src/nextorm.core/Builders/Tvf/TvfJoinSourceExtensions.cs`, `src/nextorm.core/DataContext/Sql/SqlSourceRenderer.cs`;
+Source: `src/nextorm.core/Builders/Tvf/TvfEntityBuilder.cs`, `src/nextorm.core/Builders/Tvf/SourceExpressionLowerer.cs`, `src/nextorm.core/Builders/Tvf/TvfJoinSourceExtensions.cs`, `src/nextorm.core/DataSession/Sql/SqlSourceRenderer.cs`;
 `tests/nextorm.core.tests/Builders/Tvf/T320RuntimeTvfTests.cs`, `tests/nextorm.core.tests/Builders/Tvf/T320RuntimeTvfIdentityTests.cs`;
 `tests/nextorm.integration.tests/T320/T320MariaDbTvfTests.cs`;
 сгенерированный SQL: `tests/nextorm.sqlite.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.sqlserver.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.postgres.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.mysql.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.clickhouse.tests/T320/T320RuntimeTvfSqlTests.cs`.

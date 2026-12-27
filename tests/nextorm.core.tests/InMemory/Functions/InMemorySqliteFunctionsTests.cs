@@ -189,7 +189,7 @@ public class InMemorySqliteFunctionsTests
     [Trait("Issue", "181")]
     public void Fts5MatchTable_ShouldThrow()
     {
-        var act = () => _sut.DataProvider
+        var act = () => _sut.DataSession
             .From(() => SqlFunctions.Sqlite.MatchTable<SimpleEntity>("docs_fts", "foo"))
             .Select(r => new { r.Id })
             .ToList();
@@ -217,8 +217,8 @@ public class InMemorySqliteFunctionsTests
     [Trait("Issue", "278")]
     public void Soundex_ShouldRemainRejected()
     {
-        _sut.DataProvider.From<SoundexRow>().WithData([new SoundexRow { Id = 1, Name = "Robert" }]);
-        var rows = _sut.DataProvider.From<SoundexRow>();
+        _sut.DataSession.From<SoundexRow>().WithData([new SoundexRow { Id = 1, Name = "Robert" }]);
+        var rows = _sut.DataSession.From<SoundexRow>();
         string? typedNull = null;
 
         var column = () => rows.Select(it => new { V = SqlFunctions.Sqlite.soundex(it.Name) }).ToList();
@@ -234,8 +234,8 @@ public class InMemorySqliteFunctionsTests
     [Trait("Issue", "278")]
     public void Soundex_RepeatedExecutionShouldRemainRejected()
     {
-        _sut.DataProvider.From<SoundexRow>().WithData([new SoundexRow { Id = 1, Name = "Robert" }]);
-        var command = _sut.DataProvider.From<SoundexRow>()
+        _sut.DataSession.From<SoundexRow>().WithData([new SoundexRow { Id = 1, Name = "Robert" }]);
+        var command = _sut.DataSession.From<SoundexRow>()
             .Select(it => new { V = SqlFunctions.Sqlite.soundex(it.Name) });
 
         // The same query instance twice: the refusal is not a first-call-only effect and never falls

@@ -93,7 +93,7 @@ public sealed class EntityMetadataCandidateBuilder
     /// <summary>
     /// Adds or replaces a named global query filter in builder-function form, or removes its slot
     /// when <paramref name="filter"/> is <see langword="null"/>. The function must be a
-    /// <c>Func&lt;EntityBuilder&lt;TEntity&gt;, IDataContext, EntityBuilder&lt;TEntity&gt;&gt;</c> for
+    /// <c>Func&lt;EntityBuilder&lt;TEntity&gt;, IDataSession, EntityBuilder&lt;TEntity&gt;&gt;</c> for
     /// the candidate entity type. A null, empty or whitespace key declares an anonymous filter.
     /// </summary>
     /// <param name="filterKey">The filter key, or <see langword="null"/>/empty for an anonymous filter.</param>

@@ -14,16 +14,16 @@ builds, `UseSqlite(string)` also checks that the file exists:
 using NextORM.Core;
 using NextORM.Sqlite;
 
-var builder = new DataContextBuilder().UseSqlite("app.db");
-using var ctx = builder.CreateDataContext();
+var builder = new DataSessionBuilder().UseSqlite("app.db");
+using var ctx = builder.CreateDataSession();
 ```
 
 To reuse a caller-owned connection, pass the connection instead:
 
 ```csharp
 using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
-var builder = new DataContextBuilder().UseSqlite(connection);
-using var ctx = builder.CreateDataContext();
+var builder = new DataSessionBuilder().UseSqlite(connection);
+using var ctx = builder.CreateDataSession();
 ```
 
 You can also construct the context directly:
@@ -32,12 +32,12 @@ You can also construct the context directly:
 using NextORM.Core;
 using NextORM.Sqlite;
 
-using IDataContext ctx = new SqliteDataContext("Data Source=app.db", new DataContextBuilder());
+using IDataSession ctx = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 ```
 
 ## Overview
 
-[`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext) (`src/nextorm.sqlite/SqliteDataContext.cs`) wraps `Microsoft.Data.Sqlite`. It creates a
+[`SqliteDataSession`](xref:NextORM.Sqlite.SqliteDataSession) (`src/nextorm.sqlite/SqliteDataSession.cs`) wraps `Microsoft.Data.Sqlite`. It creates a
 `SqliteConnection` from the connection string, registers the custom aggregate functions on every
 connection it creates, and returns [`Instance`](xref:NextORM.Sqlite.SqliteDialect.Instance) from its `Dialect` property.
 
@@ -56,7 +56,7 @@ connection it creates, and returns [`Instance`](xref:NextORM.Sqlite.SqliteDialec
 
 Microsoft.Data.Sqlite has no attribute-based auto-registration, so the core library registers its custom
 aggregates explicitly and once per connection
-(`src/nextorm.sqlite/SQLiteFunctions.cs`, called from [`OnConnectionCreated`](xref:NextORM.Sqlite.SqliteDataContext.OnConnectionCreated(System.Data.Common.DbConnection))):
+(`src/nextorm.sqlite/SQLiteFunctions.cs`, called from [`OnConnectionCreated`](xref:NextORM.Sqlite.SqliteDataSession.OnConnectionCreated(System.Data.Common.DbConnection))):
 
 | Function | Meaning |
 |---|---|
@@ -145,7 +145,7 @@ group yields `0.0`.
 ### Full-text search (FTS3/FTS4/FTS5)
 
 The FTS members query an FTS virtual table, and the SQLite-only maintenance command surface (the
-`IDataContext.CreateSqliteFts5CommandBuilder(tableName)` factory, returning `SqliteFts5CommandBuilder`)
+`IDataSession.CreateSqliteFts5CommandBuilder(tableName)` factory, returning `SqliteFts5CommandBuilder`)
 tunes it; nextorm never creates the table. Query support exists only when the SQLite build includes
 the module (the bundled provider ships `fts3`, `fts4` and `fts5`). The scalar/table-valued FTS query
 API lives on `SqlFunctions.Sqlite`; the maintenance commands are a separate command-builder surface,
@@ -245,7 +245,7 @@ var scores = ctx.From<Article>()
 
 Creating and populating the index stays outside the query surface (create the virtual table with raw
 SQL), but the FTS5 maintenance/control commands are available through the SQLite-only command builder
-`IDataContext.CreateSqliteFts5CommandBuilder(string tableName)`:
+`IDataSession.CreateSqliteFts5CommandBuilder(string tableName)`:
 
 | Operation | Rendered values | Notes |
 |---|---|---|
@@ -420,9 +420,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="dcx-001-sqlite"></a>[`DCX-001-SQLITE`](#dcx-001-sqlite) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002-sqlite"></a>[`DCX-002-SQLITE`](#dcx-002-sqlite) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003-sqlite"></a>[`DCX-003-SQLITE`](#dcx-003-sqlite) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-001-sqlite"></a>[`DCX-001-SQLITE`](#dcx-001-sqlite) | [`IDataSession` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-sqlite"></a>[`DCX-002-SQLITE`](#dcx-002-sqlite) | [`IDataSession` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-sqlite"></a>[`DCX-003-SQLITE`](#dcx-003-sqlite) | [Data source configuration with `DataSessionBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 | <a id="dcx-004-sqlite"></a>[`DCX-004-SQLITE`](#dcx-004-sqlite) | [Application-supplied `DbConnection`](../features/index.md#dcx-004) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 
 ### Data mapping
@@ -495,7 +495,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="spe-001-sqlite"></a>[`SPE-001-SQLITE`](#spe-001-sqlite) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001-sqlite"></a>[`SPE-001-SQLITE`](#spe-001-sqlite) | [`IDataSession` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 | <a id="spe-002-sqlite"></a>[`SPE-002-SQLITE`](#spe-002-sqlite) | [SQL provider dialect (`ISqlDialect`)](../features/index.md#spe-002) | [Map of public hooks](../advanced/extensibility.md#map-of-public-hooks) |
 | <a id="spe-003-sqlite"></a>[`SPE-003-SQLITE`](#spe-003-sqlite) | [Structural SQL query construction (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Who implements what, and who calls it](../advanced/extensibility.md#who-implements-what-and-who-calls-it) |
 
@@ -531,4 +531,4 @@ Source: `tests/nextorm.sqlite.tests/Dialect/SqliteDialectTests.cs:23,29,42,50`,
 `tests/nextorm.sqlite.tests/SqlGeneration/SqlGenerationTests.cs:120,133,142,152,161,173,204,217,892`,
 `tests/nextorm.integration.tests/Sqlite/SqliteSpecificTests.cs:16,30`,
 `src/nextorm.sqlite/SqliteDialect.cs`, `src/nextorm.sqlite/SQLiteFunctions.cs`,
-`src/nextorm.sqlite/SqliteDataContext.cs`, `src/nextorm.sqlite/DI/SqliteDataContextOptionsBuilderExtensions.cs`.
+`src/nextorm.sqlite/SqliteDataSession.cs`, `src/nextorm.sqlite/DI/SqliteDataSessionOptionsBuilderExtensions.cs`.

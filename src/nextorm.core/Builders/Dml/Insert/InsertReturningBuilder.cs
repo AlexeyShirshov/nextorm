@@ -85,7 +85,7 @@ public sealed class InsertReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     internal LambdaExpression? Projection { get; }
 
     /// <summary>The context the insert was built on; used by out-of-ADO.NET executors (for example PgInline) that execute the insert themselves.</summary>
-    internal IDataContext ReturningContext => _insert.DataContext;
+    internal IDataSession ReturningContext => _insert.DataSession;
     /// <summary>The returned projection, in result-set order; used by out-of-ADO.NET executors to materialise the returned rows.</summary>
     internal SelectExpression[] ReturningSelectList => _selectList;
     /// <summary>Whether the projection is a single scalar column; used by out-of-ADO.NET executors to materialise the returned rows.</summary>
@@ -102,9 +102,9 @@ public sealed class InsertReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     /// <summary>Builds the <c>INSERT</c> command that becomes the body of a data-modifying CTE.</summary>
     internal InsertCommand BuildMutationCommand() => BuildCommand();
 
-    internal InsertCommand BuildAdditionalCteCommand(IDataContext dataContext)
+    internal InsertCommand BuildAdditionalCteCommand(IDataSession dataSession)
     {
-        if (!ReferenceEquals(_insert.DataContext, dataContext))
+        if (!ReferenceEquals(_insert.DataSession, dataSession))
             throw new ArgumentException("The insert and its CTE must use the same data context.");
 
         _insert.EnsureNoCteWriteFilters();
@@ -262,7 +262,7 @@ public sealed class InsertReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     /// <returns>The rendered SQL text.</returns>
     public string ToSql()
     {
-        if (_insert.DataContext is IMutationExecutor executor)
+        if (_insert.DataSession is IMutationExecutor executor)
         {
             if (_identityFunction)
                 return executor.RenderIdentityFunction(BuildIdentityFunctionCommand());
@@ -273,7 +273,7 @@ public sealed class InsertReturningBuilder<TEntity, TResult> : IOutputIntoMutati
             return executor.Render(BuildCommand());
         }
 
-        throw new NotSupportedException($"{_insert.DataContext.GetType().Name} cannot render SQL: it is not a database-backed context.");
+        throw new NotSupportedException($"{_insert.DataSession.GetType().Name} cannot render SQL: it is not a database-backed context.");
     }
 
     private TResult SingleCore()
@@ -306,7 +306,7 @@ public sealed class InsertReturningBuilder<TEntity, TResult> : IOutputIntoMutati
 
     Task IOutputIntoMutation.ValidateFiltersAsync(CancellationToken cancellationToken) => _insert.ValidateFiltersAsync(cancellationToken);
 
-    IDataContext IOutputIntoMutation.DataContext => _insert.DataContext;
+    IDataSession IOutputIntoMutation.DataSession => _insert.DataSession;
 
     private InsertCommand BuildIdentityCommand() => _insert.BuildIdentityCommand(_identityColumn!);
 
@@ -328,11 +328,11 @@ public sealed class InsertReturningBuilder<TEntity, TResult> : IOutputIntoMutati
 
     private IMutationExecutor RequireExecutor()
     {
-        if (_insert.DataContext is IMutationExecutor executor)
+        if (_insert.DataSession is IMutationExecutor executor)
             return executor;
 
         throw new NotSupportedException(
-            $"{_insert.DataContext.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB or ClickHouse); the in-memory provider is read-only.");
+            $"{_insert.DataSession.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB or ClickHouse); the in-memory provider is read-only.");
     }
 
     internal static (IReadOnlyList<IPropertyMetadata> Columns, SelectExpression[] SelectList, bool OneColumn) ParseProjection(

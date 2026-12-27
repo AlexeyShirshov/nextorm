@@ -48,7 +48,7 @@ internal static class T232PivotFixture
     /// </summary>
     /// <param name="context">The provider context under test.</param>
     /// <param name="provider">The provider name, used for the failure message only.</param>
-    internal static void AssertTypedOperatorsRejected(IDataContext context, string provider)
+    internal static void AssertTypedOperatorsRejected(IDataSession context, string provider)
     {
         var pivot = () => context.From<IT232CapabilityEntity>()
             .Pivot(PivotAggregate.Sum, e => e.Margin, e => e.Quarter, (m, pv) => new { m.Category, Q1 = pv.Value<decimal?>("1") })
@@ -78,7 +78,7 @@ internal static class T232PivotFixture
     /// capability case therefore runs all six providers: five reject and SQL Server executes.
     /// </summary>
     /// <param name="context">The SQL Server context under test.</param>
-    internal static void AssertTypedOperatorsSupported(IDataContext context)
+    internal static void AssertTypedOperatorsSupported(IDataSession context)
     {
         T232SqlServerFixture.EnsureSeeded(context);
 
@@ -117,13 +117,13 @@ internal static class T232PivotFixture
 /// </summary>
 public sealed class MariaDbT232PivotTests : IDisposable
 {
-    private readonly IDataContext _context;
+    private readonly IDataSession _context;
 
     public MariaDbT232PivotTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _context = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _context = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
     }
 
     public void Dispose() => _context.Dispose();
@@ -144,7 +144,7 @@ public sealed class ClickHouseT232PivotTests : ProviderTestSuite
 
     [Fact]
     public void T232TypedOperators_RespectCapability()
-        => T232PivotFixture.AssertTypedOperatorsRejected(_sut.DataProvider, Provider.Name);
+        => T232PivotFixture.AssertTypedOperatorsRejected(_sut.DataSession, Provider.Name);
 }
 
 /// <summary>
@@ -210,7 +210,7 @@ internal static class T232SqlServerFixture
 
     /// <summary>Creates and seeds the fixture tables once per process (idempotent).</summary>
     /// <param name="ctx">The SQL Server context to execute the DDL/DML through.</param>
-    internal static void EnsureSeeded(IDataContext ctx)
+    internal static void EnsureSeeded(IDataSession ctx)
     {
         if (_seeded)
             return;
@@ -234,7 +234,7 @@ internal static class T232SqlServerFixture
         }
     }
 
-    private static void Exec(IDataContext ctx, string sql)
+    private static void Exec(IDataSession ctx, string sql)
     {
         using var _ = ctx.ExecuteRaw(sql);
     }
@@ -284,7 +284,7 @@ public sealed class T232CaseSensitiveAliasTests : ProviderTestSuite
         DropDatabase(admin);
         Execute(admin, $"create database [{DatabaseName}] collate {CaseSensitiveCollation}");
 
-        SqlServerDataContext? ctx = null;
+        SqlServerDataSession? ctx = null;
         try
         {
             // The database must really be case-sensitive, otherwise the route would pass on a spelling
@@ -298,7 +298,7 @@ public sealed class T232CaseSensitiveAliasTests : ProviderTestSuite
             Execute(caseSensitive,
                 "insert into t232_cs_sales (category, quarter, margin) values (N'North', 1, 10), (N'North', 2, 20), (N'South', 1, 5)");
 
-            ctx = new SqlServerDataContext(caseSensitive, new DataContextBuilder());
+            ctx = new SqlServerDataSession(caseSensitive, new DataSessionBuilder());
 
             var typed = ctx.From<IT232CsSales>()
                 .Pivot(PivotAggregate.Sum, s => s.Margin, s => s.Quarter,

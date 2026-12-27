@@ -41,7 +41,7 @@ public abstract partial class CommonTestSuite
 
     private static int NextProbeMarker() => Interlocked.Increment(ref _probeMarker);
 
-    private EntityBuilder<IStringLiteralProbe> Probe => _sut.DataProvider.From<IStringLiteralProbe>();
+    private EntityBuilder<IStringLiteralProbe> Probe => _sut.DataSession.From<IStringLiteralProbe>();
 
     // =============================================================================================
     // Inline literal and captured parameter forms
@@ -362,7 +362,7 @@ public abstract partial class CommonTestSuite
     [Trait("Issue", "327")]
     public void StringLiteralSafety_SharedCommandCacheFlag_ShouldStayEnabled()
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         _sut.SimpleEntity.Where(x => x.Id > 0).Any();
 
         context.AnyCommand.Should().NotBeNull("the terminal created the shared Any command");
@@ -409,8 +409,8 @@ public abstract partial class CommonTestSuite
         const string secret = "secret\0payload";
 
         var inlineCounter = new ExecutingCounter();
-        using (var context = new PostgresDataContext(
-                   PostgresContainer.ConnectionString, new DataContextBuilder().AddInterceptor(inlineCounter)))
+        using (var context = new PostgresDataSession(
+                   PostgresContainer.ConnectionString, new DataSessionBuilder().AddInterceptor(inlineCounter)))
         {
             var parameter = Expression.Parameter(typeof(ISimpleEntity), "e");
             var projection = Expression.Lambda<Func<ISimpleEntity, string>>(
@@ -426,8 +426,8 @@ public abstract partial class CommonTestSuite
         }
 
         var capturedCounter = new ExecutingCounter();
-        using (var context = new PostgresDataContext(
-                   PostgresContainer.ConnectionString, new DataContextBuilder().AddInterceptor(capturedCounter)))
+        using (var context = new PostgresDataSession(
+                   PostgresContainer.ConnectionString, new DataSessionBuilder().AddInterceptor(capturedCounter)))
         {
             var captured = secret;
 
@@ -505,21 +505,21 @@ public abstract partial class CommonTestSuite
 
     private void ExecuteProbeSql(string sql)
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
     private void InsertProbe(long id, int marker, string? value)
-        => _sut.DataProvider.CreateInsertBuilder<IStringLiteralProbe>()
+        => _sut.DataSession.CreateInsertBuilder<IStringLiteralProbe>()
             .Value(x => x.Id, id)
             .Value(x => x.Marker, marker)
             .Value(x => x.Svalue, value)
             .Insert();
 
     private void UpdateProbe(int marker, string? value)
-        => _sut.DataProvider.CreateUpdateBuilder<IStringLiteralProbe>()
+        => _sut.DataSession.CreateUpdateBuilder<IStringLiteralProbe>()
             .Set(x => x.Svalue, value)
             .Where(x => x.Marker == marker)
             .Update();
@@ -589,7 +589,7 @@ public abstract partial class CommonTestSuite
             : string.Empty;
         var escapeClause = escape.Length == 0 ? string.Empty : " escape " + escape;
 
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(
             $"select id from {ProbeTable} where marker = @m and svalue like @p{escapeClause}");
@@ -613,7 +613,7 @@ public abstract partial class CommonTestSuite
         return ids;
     }
 
-    private void RunReconnectProbe(IDataContext context)
+    private void RunReconnectProbe(IDataSession context)
     {
         foreach (var literal in StringLiteralSafetyCases.Strings)
         {
@@ -630,7 +630,7 @@ public abstract partial class CommonTestSuite
         }
     }
 
-    private static string? CapturedTextOn(IDataContext context, string? value)
+    private static string? CapturedTextOn(IDataSession context, string? value)
     {
         var captured = value;
         return context.From<ISimpleEntity>().Limit(1).Select(e => captured).First();
@@ -676,7 +676,7 @@ public abstract partial class CommonTestSuite
 
     private (bool IsNull, object? Value) ReadDbNullScalar()
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand("select @v");
 

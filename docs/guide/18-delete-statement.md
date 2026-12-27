@@ -188,6 +188,7 @@ See [UPDATE and DELETE (DML)](../advanced/query-filters.md#update-and-delete-dml
 | PostgreSQL | yes | `RETURNING` | yes | `USING` |
 | SQL Server | yes | `OUTPUT deleted.<col>` | yes | `DELETE <alias> FROM ... JOIN` |
 | SQLite | yes | `RETURNING` | `NotSupportedException` | `NotSupportedException` |
+| libSQL | yes | `RETURNING` | `NotSupportedException` | `NotSupportedException` |
 | MySQL / MariaDB | yes | `NotSupportedException` | yes | `DELETE <alias> FROM ... JOIN` |
 | ClickHouse | `ALTER TABLE ... DELETE` | `NotSupportedException` | yes | `NotSupportedException` |
 | In-memory | `NotSupportedException` (query-only) | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` |
@@ -217,7 +218,7 @@ delete from simple_entity where id = 1 returning id, name, age
 
 | Provider | Form |
 |---|---|
-| SQLite, PostgreSQL | `DELETE ... RETURNING <cols>` |
+| SQLite, libSQL, PostgreSQL | `DELETE ... RETURNING <cols>` |
 | SQL Server | `DELETE ... OUTPUT deleted.<col> ...` |
 | MySQL, MariaDB, ClickHouse, in-memory | `NotSupportedException` |
 
@@ -290,7 +291,7 @@ delete from simple_entity as "t1" using complex_entity as "t2" where cast(t1.id 
 | PostgreSQL | `DELETE FROM <t> AS a USING <u> AS b WHERE ...` |
 | SQL Server | `DELETE a FROM <t> AS a JOIN <u> AS b ON ... WHERE ...` |
 | MySQL, MariaDB | ``DELETE `a` FROM <t> AS `a` JOIN <u> AS `b` ON ... WHERE ...`` |
-| SQLite, ClickHouse, in-memory | `NotSupportedException` |
+| SQLite, libSQL, ClickHouse, in-memory | `NotSupportedException` |
 
 * The target is the first table (`Item1`); only `Join` (INNER) is accepted. `LeftJoin`/`RightJoin`/`FullJoin`/`CrossJoin` and the `APPLY` joins throw `NotSupportedException`, because they change which rows are deleted.
 * The terminals are extension methods on the joined builder for arities 2–8; `Delete()`/`DeleteAsync()` return the affected-row count. `ToSql()` renders the statement without opening a connection and throws on an in-memory context.
@@ -325,13 +326,13 @@ On PostgreSQL a row-returning joined `DELETE` can be the body of a data-modifyin
 `With(name, delete)` and read the removed rows typed through `From(name)`:
 
 ```csharp
-var doomed = dataContext
+var doomed = dataSession
     .From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .CreateDeleteJoinBuilder()
     .Returning(p => new { OrderId = p.Item1.Id, CustomerName = p.Item2.Name });
 
-var removed = dataContext
+var removed = dataSession
     .With("del", doomed)
     .From("del")
     .Select(r => new { r.OrderId, r.CustomerName })

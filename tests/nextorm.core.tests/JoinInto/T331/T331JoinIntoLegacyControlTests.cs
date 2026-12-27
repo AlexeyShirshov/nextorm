@@ -18,7 +18,7 @@ namespace NextORM.Core.Tests;
 /// </para>
 /// <para>
 /// Runs in the "Query cache controls" collection because it writes the process-wide
-/// <see cref="DataContextCache"/>.
+/// <see cref="DataSessionCache"/>.
 /// </para>
 /// </summary>
 [Collection("Query cache controls")]
@@ -27,7 +27,7 @@ public class T331JoinIntoLegacyControlTests
 {
     public T331JoinIntoLegacyControlTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -112,22 +112,22 @@ public class T331JoinIntoLegacyControlTests
                 l => l.ParentId,
                 t => t.Id,
                 l => l.TagId);
-        DataContextCache.Metadata[typeof(CtrlParent)] = parent.Build();
-        DataContextCache.Metadata[typeof(CtrlChild)] = new EntityMetadataBuilder<CtrlChild>().Build();
-        DataContextCache.Metadata[typeof(CtrlDetail)] = new EntityMetadataBuilder<CtrlDetail>().Build();
-        DataContextCache.Metadata[typeof(CtrlTag)] = new EntityMetadataBuilder<CtrlTag>().Build();
-        DataContextCache.Metadata[typeof(CtrlTagLink)] = new EntityMetadataBuilder<CtrlTagLink>().Build();
+        DataSessionCache.Metadata[typeof(CtrlParent)] = parent.Build();
+        DataSessionCache.Metadata[typeof(CtrlChild)] = new EntityMetadataBuilder<CtrlChild>().Build();
+        DataSessionCache.Metadata[typeof(CtrlDetail)] = new EntityMetadataBuilder<CtrlDetail>().Build();
+        DataSessionCache.Metadata[typeof(CtrlTag)] = new EntityMetadataBuilder<CtrlTag>().Build();
+        DataSessionCache.Metadata[typeof(CtrlTagLink)] = new EntityMetadataBuilder<CtrlTagLink>().Build();
     }
 
     private static void RegisterComposite()
     {
         var blog = new EntityMetadataBuilder<CtrlBlog>();
         blog.HasMany(b => b.Posts, p => new { p.TenantId, p.ParentId });
-        DataContextCache.Metadata[typeof(CtrlBlog)] = blog.Build();
-        DataContextCache.Metadata[typeof(CtrlPost)] = new EntityMetadataBuilder<CtrlPost>().Build();
+        DataSessionCache.Metadata[typeof(CtrlBlog)] = blog.Build();
+        DataSessionCache.Metadata[typeof(CtrlPost)] = new EntityMetadataBuilder<CtrlPost>().Build();
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(
                 command,
                 createEnumerator: false,

@@ -15,9 +15,9 @@ public sealed class StandaloneProviderTests
         var dataDirectory = Directory.CreateTempSubdirectory("nextorm-pginline-");
         try
         {
-            using var context = (PgInlineDataContext)new DataContextBuilder()
+            using var context = (PgInlineDataSession)new DataSessionBuilder()
                 .UsePgInline(dataDirectory.FullName)
-                .CreateDataContext();
+                .CreateDataSession();
             context.Engine.Scalar<int>("select pg_backend_pid()").Should().Be(Environment.ProcessId);
             context.Engine.Execute("create table standalone_items (id integer primary key, name text not null)");
 

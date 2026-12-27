@@ -41,22 +41,22 @@ public class JoinIntoChildWhereSqlGenerationTests
         return end < 0 ? tail : tail[..end];
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
-    private static string SqlOf(IDataContext ctx, QueryCommand cmd)
-        => ((DbPreparedQueryCommand<object?>)((DataContext)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
+    private static string SqlOf(IDataSession ctx, QueryCommand cmd)
+        => ((DbPreparedQueryCommand<object?>)((DataSession)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
-    private static EntityBuilder<CwSqlParent> Parents(IDataContext ctx)
+    private static EntityBuilder<CwSqlParent> Parents(IDataSession ctx)
         => ctx.From<CwSqlParent>(b => b
             .HasMany(p => p.Children, c => c.ParentId)
             .HasOneToOne(p => p.PrimaryProfile, p => p.Id, c => c.ParentId));
 
-    private static EntityBuilder<CwSqlM2MParent> ManyParents(IDataContext ctx)
+    private static EntityBuilder<CwSqlM2MParent> ManyParents(IDataSession ctx)
         => ctx.From<CwSqlM2MParent>(b => b.HasManyThrough<CwSqlM2MChild, CwSqlM2MLink, int, int>(
             p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId));
 
-    private static EntityBuilder<CwSqlChild> Children(IDataContext ctx) => ctx.From<CwSqlChild>();
+    private static EntityBuilder<CwSqlChild> Children(IDataSession ctx) => ctx.From<CwSqlChild>();
 
     [Fact]
     public void ChildWhere_CollectionLeft_ShouldRenderInTheJoinOnAndNotInTheOuterWhere()
@@ -223,7 +223,7 @@ public class JoinIntoChildWhereSqlGenerationTests
             .WithMessage("*JoinInto cannot fold*only the child's own Where is supported*");
     }
 
-    private static EntityBuilder<CwSqlChild> ChildWithShape(IDataContext ctx, CwSqlChildShape shape)
+    private static EntityBuilder<CwSqlChild> ChildWithShape(IDataSession ctx, CwSqlChildShape shape)
     {
         var child = Children(ctx);
 

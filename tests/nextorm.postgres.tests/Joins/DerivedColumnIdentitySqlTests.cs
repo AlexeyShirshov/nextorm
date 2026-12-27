@@ -158,13 +158,13 @@ public class DerivedColumnIdentitySqlTests
         sql.Should().NotContain("t3.\"CId\"", "no derived identity is invented for a plain table");
     }
 
-    private static JoinedEntityBuilder<DerivedIdentityParent, DerivedIdentityOwner> Joined(IDataContext ctx)
+    private static JoinedEntityBuilder<DerivedIdentityParent, DerivedIdentityOwner> Joined(IDataSession ctx)
         => ctx.From<DerivedIdentityParent>().Join(ctx.From<DerivedIdentityOwner>(), (p, o) => p.OwnerId == o.OId);
 
-    private static QueryCommand<DerivedIdentityRow> PagedChain(IDataContext ctx)
+    private static QueryCommand<DerivedIdentityRow> PagedChain(IDataSession ctx)
         => Chain(ctx, paged: true);
 
-    private static QueryCommand<DerivedIdentityRow> Chain(IDataContext ctx, bool paged)
+    private static QueryCommand<DerivedIdentityRow> Chain(IDataSession ctx, bool paged)
     {
         var first = Joined(ctx).CrossApply((Projection<DerivedIdentityParent, DerivedIdentityOwner> p) =>
             paged
@@ -178,7 +178,7 @@ public class DerivedColumnIdentitySqlTests
             .Select(q => new DerivedIdentityRow { A = q.Item1.PId, B = q.Item3.CId, T = q.Item4.Label });
     }
 
-    private static QueryCommand<DerivedIdentityRow> ScalarChain(IDataContext ctx)
+    private static QueryCommand<DerivedIdentityRow> ScalarChain(IDataSession ctx)
     {
         var first = Joined(ctx).CrossApply((Projection<DerivedIdentityParent, DerivedIdentityOwner> p) =>
             ctx.From<DerivedIdentityChild>().Where(c => c.ParentId == p.Item1.PId).Select(c => c.CId));
@@ -189,7 +189,7 @@ public class DerivedColumnIdentitySqlTests
             .Select(q => new DerivedIdentityRow { A = q.Item1.PId, B = q.Item3, T = q.Item4.Label });
     }
 
-    private static QueryCommand<DerivedIdentityRow> PlainTableChain(IDataContext ctx)
+    private static QueryCommand<DerivedIdentityRow> PlainTableChain(IDataSession ctx)
     {
         var first = Joined(ctx).CrossApply(ctx.From<DerivedIdentityChild>());
         return first
@@ -198,7 +198,7 @@ public class DerivedColumnIdentitySqlTests
             .Select(q => new DerivedIdentityRow { A = q.Item1.PId, B = q.Item3.CId, T = q.Item4.Label });
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
 }

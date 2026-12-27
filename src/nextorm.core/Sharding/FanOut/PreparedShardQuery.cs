@@ -47,128 +47,128 @@ public sealed class PreparedShardQuery<TEntity>
     /// <summary>The buckets this fan-out runs against, in the order fixed at preparation.</summary>
     public IReadOnlyList<int> Buckets => _core.Buckets;
 
-    /// <summary>Executes the prepared fan-out through <paramref name="dataContext"/>.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Executes the prepared fan-out through <paramref name="dataSession"/>.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One element per bucket, in <see cref="Buckets"/> order; each holds that bucket's rows or is empty.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public List<TEntity>[] ToList(IDataContext dataContext, params object?[] @params)
-        => _core.ToList(dataContext, @params);
+    public List<TEntity>[] ToList(IDataSession dataSession, params object?[] @params)
+        => _core.ToList(dataSession, @params);
 
-    /// <summary>Executes the prepared fan-out through <paramref name="dataContext"/>.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Executes the prepared fan-out through <paramref name="dataSession"/>.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One element per bucket, in <see cref="Buckets"/> order; each holds that bucket's rows or is empty.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public Task<List<TEntity>[]> ToListAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
-        => _core.ToListAsync(dataContext, cancellationToken, @params);
+    public Task<List<TEntity>[]> ToListAsync(IDataSession dataSession, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.ToListAsync(dataSession, cancellationToken, @params);
 
-    /// <summary>Executes the prepared fan-out through <paramref name="dataContext"/> and returns one array per bucket.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Executes the prepared fan-out through <paramref name="dataSession"/> and returns one array per bucket.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One element per bucket, in <see cref="Buckets"/> order; each holds that bucket's rows or is empty.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public TEntity[][] ToArray(IDataContext dataContext, params object?[] @params)
-        => _core.ToArray(dataContext, @params);
+    public TEntity[][] ToArray(IDataSession dataSession, params object?[] @params)
+        => _core.ToArray(dataSession, @params);
 
-    /// <summary>Executes the prepared fan-out through <paramref name="dataContext"/> and returns one array per bucket.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Executes the prepared fan-out through <paramref name="dataSession"/> and returns one array per bucket.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One element per bucket, in <see cref="Buckets"/> order; each holds that bucket's rows or is empty.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public Task<TEntity[][]> ToArrayAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
-        => _core.ToArrayAsync(dataContext, cancellationToken, @params);
+    public Task<TEntity[][]> ToArrayAsync(IDataSession dataSession, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.ToArrayAsync(dataSession, cancellationToken, @params);
 
-    /// <summary>Counts the matching rows of every bucket through <paramref name="dataContext"/>.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Counts the matching rows of every bucket through <paramref name="dataSession"/>.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One server-side count per bucket, in <see cref="Buckets"/> order.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public int[] Count(IDataContext dataContext, params object?[] @params)
-        => _core.Count(dataContext, @params);
+    public int[] Count(IDataSession dataSession, params object?[] @params)
+        => _core.Count(dataSession, @params);
 
-    /// <summary>Counts the matching rows of every bucket through <paramref name="dataContext"/>.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Counts the matching rows of every bucket through <paramref name="dataSession"/>.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One server-side count per bucket, in <see cref="Buckets"/> order.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public Task<int[]> CountAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
-        => _core.CountAsync(dataContext, cancellationToken, @params);
+    public Task<int[]> CountAsync(IDataSession dataSession, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.CountAsync(dataSession, cancellationToken, @params);
 
-    /// <summary>Reports, per bucket through <paramref name="dataContext"/>, whether any row matches.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Reports, per bucket through <paramref name="dataSession"/>, whether any row matches.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One server-side existence result per bucket, in <see cref="Buckets"/> order; false for an empty bucket.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public bool[] Any(IDataContext dataContext, params object?[] @params)
-        => _core.Any(dataContext, @params);
+    public bool[] Any(IDataSession dataSession, params object?[] @params)
+        => _core.Any(dataSession, @params);
 
-    /// <summary>Reports, per bucket through <paramref name="dataContext"/>, whether any row matches.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Reports, per bucket through <paramref name="dataSession"/>, whether any row matches.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One server-side existence result per bucket, in <see cref="Buckets"/> order; false for an empty bucket.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public Task<bool[]> AnyAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
-        => _core.AnyAsync(dataContext, cancellationToken, @params);
+    public Task<bool[]> AnyAsync(IDataSession dataSession, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.AnyAsync(dataSession, cancellationToken, @params);
 
-    /// <summary>Returns the first matching row of every bucket through <paramref name="dataContext"/>.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Returns the first matching row of every bucket through <paramref name="dataSession"/>.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One row per bucket, in <see cref="Buckets"/> order.</returns>
     /// <exception cref="AggregateException">
     /// A bucket has no matching row, mirroring the ordinary <see cref="ShardQuery{TEntity}.First"/> failure.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public TEntity[] First(IDataContext dataContext, params object?[] @params)
-        => _core.First(dataContext, @params);
+    public TEntity[] First(IDataSession dataSession, params object?[] @params)
+        => _core.First(dataSession, @params);
 
-    /// <summary>Returns the only matching row of every bucket through <paramref name="dataContext"/>.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Returns the only matching row of every bucket through <paramref name="dataSession"/>.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One row per bucket, in <see cref="Buckets"/> order.</returns>
     /// <exception cref="AggregateException">
     /// A bucket has zero or more than one matching row, mirroring the ordinary <see cref="ShardQuery{TEntity}.Single"/> failure.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public TEntity[] Single(IDataContext dataContext, params object?[] @params)
-        => _core.Single(dataContext, @params);
+    public TEntity[] Single(IDataSession dataSession, params object?[] @params)
+        => _core.Single(dataSession, @params);
 
-    /// <summary>Streams the prepared fan-out through <paramref name="dataContext"/>, one vector per bucket.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Streams the prepared fan-out through <paramref name="dataSession"/>, one vector per bucket.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>
@@ -176,11 +176,11 @@ public sealed class PreparedShardQuery<TEntity>
     /// holds that bucket's rows or is empty. Buckets run sequentially, like the ordinary streaming terminal.
     /// </returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public IAsyncEnumerable<TEntity[]> AsAsyncEnumerable(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
-        => _core.AsAsyncEnumerable(dataContext, cancellationToken, @params);
+    public IAsyncEnumerable<TEntity[]> AsAsyncEnumerable(IDataSession dataSession, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.AsAsyncEnumerable(dataSession, cancellationToken, @params);
 }
 
 /// <summary>
@@ -217,100 +217,100 @@ public sealed class PreparedShardQuery<TEntity, TResult>
     /// <summary>The buckets this fan-out runs against, in the order fixed at preparation.</summary>
     public IReadOnlyList<int> Buckets => _core.Buckets;
 
-    /// <summary>Executes the prepared fan-out through <paramref name="dataContext"/>.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Executes the prepared fan-out through <paramref name="dataSession"/>.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One element per bucket, in <see cref="Buckets"/> order; each holds that bucket's projected rows or is empty.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public List<TResult>[] ToList(IDataContext dataContext, params object?[] @params)
-        => _core.ToList(dataContext, @params);
+    public List<TResult>[] ToList(IDataSession dataSession, params object?[] @params)
+        => _core.ToList(dataSession, @params);
 
-    /// <summary>Executes the prepared fan-out through <paramref name="dataContext"/>.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Executes the prepared fan-out through <paramref name="dataSession"/>.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One element per bucket, in <see cref="Buckets"/> order; each holds that bucket's projected rows or is empty.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public Task<List<TResult>[]> ToListAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
-        => _core.ToListAsync(dataContext, cancellationToken, @params);
+    public Task<List<TResult>[]> ToListAsync(IDataSession dataSession, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.ToListAsync(dataSession, cancellationToken, @params);
 
-    /// <summary>Executes the prepared fan-out through <paramref name="dataContext"/> and returns one array per bucket.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Executes the prepared fan-out through <paramref name="dataSession"/> and returns one array per bucket.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One element per bucket, in <see cref="Buckets"/> order; each holds that bucket's projected rows or is empty.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public TResult[][] ToArray(IDataContext dataContext, params object?[] @params)
-        => _core.ToArray(dataContext, @params);
+    public TResult[][] ToArray(IDataSession dataSession, params object?[] @params)
+        => _core.ToArray(dataSession, @params);
 
-    /// <summary>Executes the prepared fan-out through <paramref name="dataContext"/> and returns one array per bucket.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Executes the prepared fan-out through <paramref name="dataSession"/> and returns one array per bucket.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One element per bucket, in <see cref="Buckets"/> order; each holds that bucket's projected rows or is empty.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public Task<TResult[][]> ToArrayAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
-        => _core.ToArrayAsync(dataContext, cancellationToken, @params);
+    public Task<TResult[][]> ToArrayAsync(IDataSession dataSession, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.ToArrayAsync(dataSession, cancellationToken, @params);
 
-    /// <summary>Counts the matching rows of every bucket through <paramref name="dataContext"/>.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Counts the matching rows of every bucket through <paramref name="dataSession"/>.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One server-side count per bucket, in <see cref="Buckets"/> order.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public int[] Count(IDataContext dataContext, params object?[] @params)
-        => _core.Count(dataContext, @params);
+    public int[] Count(IDataSession dataSession, params object?[] @params)
+        => _core.Count(dataSession, @params);
 
-    /// <summary>Counts the matching rows of every bucket through <paramref name="dataContext"/>.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Counts the matching rows of every bucket through <paramref name="dataSession"/>.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One server-side count per bucket, in <see cref="Buckets"/> order.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public Task<int[]> CountAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
-        => _core.CountAsync(dataContext, cancellationToken, @params);
+    public Task<int[]> CountAsync(IDataSession dataSession, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.CountAsync(dataSession, cancellationToken, @params);
 
-    /// <summary>Reports, per bucket through <paramref name="dataContext"/>, whether any row matches.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Reports, per bucket through <paramref name="dataSession"/>, whether any row matches.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One server-side existence result per bucket, in <see cref="Buckets"/> order; false for an empty bucket.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public bool[] Any(IDataContext dataContext, params object?[] @params)
-        => _core.Any(dataContext, @params);
+    public bool[] Any(IDataSession dataSession, params object?[] @params)
+        => _core.Any(dataSession, @params);
 
-    /// <summary>Reports, per bucket through <paramref name="dataContext"/>, whether any row matches.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Reports, per bucket through <paramref name="dataSession"/>, whether any row matches.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>One server-side existence result per bucket, in <see cref="Buckets"/> order; false for an empty bucket.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public Task<bool[]> AnyAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
-        => _core.AnyAsync(dataContext, cancellationToken, @params);
+    public Task<bool[]> AnyAsync(IDataSession dataSession, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.AnyAsync(dataSession, cancellationToken, @params);
 
-    /// <summary>Streams the prepared fan-out through <paramref name="dataContext"/>, one vector per bucket.</summary>
-    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <summary>Streams the prepared fan-out through <paramref name="dataSession"/>, one vector per bucket.</summary>
+    /// <param name="dataSession">The compatible context that supplies routing, connections and the current access checks.</param>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
     /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
     /// <returns>
@@ -318,11 +318,11 @@ public sealed class PreparedShardQuery<TEntity, TResult>
     /// holds that bucket's projected rows or is empty. Buckets run sequentially, like the ordinary streaming terminal.
     /// </returns>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// <paramref name="dataSession"/> is not a shard-capable database context, its provider/dialect
     /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
     /// </exception>
-    public IAsyncEnumerable<TResult[]> AsAsyncEnumerable(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
-        => _core.AsAsyncEnumerable(dataContext, cancellationToken, @params);
+    public IAsyncEnumerable<TResult[]> AsAsyncEnumerable(IDataSession dataSession, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.AsAsyncEnumerable(dataSession, cancellationToken, @params);
 }
 
 /// <summary>
@@ -355,7 +355,7 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
     {
         _templates = templates;
         // The count, existence, first and single templates arrive detached from the preparing
-        // context (null DataContext; see the ShardQueryExecution.Detach* helpers) and are
+        // context (null DataSession; see the ShardQueryExecution.Detach* helpers) and are
         // published at the first count/existence/first/single use through this handle, then
         // reused by every later such call (null on the projected facade, which has no
         // cardinality terminals). Lazy's publication lock guards only that one-time publication
@@ -373,7 +373,7 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
 
     internal IReadOnlyList<int> Buckets => _buckets;
 
-    internal static string MappingFingerprint(DataContext context)
+    internal static string MappingFingerprint(DataSession context)
     {
         var metadata = context.EntityMetadataProvider.GetMetadata(typeof(TEntity), MappingVariant.Default);
         var fingerprint = new StringBuilder();
@@ -390,9 +390,9 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         return fingerprint.ToString();
     }
 
-    internal List<TResult>[] ToList(IDataContext dataContext, object?[] parameters)
+    internal List<TResult>[] ToList(IDataSession dataSession, object?[] parameters)
     {
-        var (context, groups) = ResolveExecution(dataContext);
+        var (context, groups) = ResolveExecution(dataSession);
         var results = new List<TResult>[_buckets.Length];
         Parallel.ForEach(groups, new ParallelOptions
         {
@@ -401,9 +401,9 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         return results;
     }
 
-    internal async Task<List<TResult>[]> ToListAsync(IDataContext dataContext, CancellationToken cancellationToken, object?[] parameters)
+    internal async Task<List<TResult>[]> ToListAsync(IDataSession dataSession, CancellationToken cancellationToken, object?[] parameters)
     {
-        var (context, groups) = ResolveExecution(dataContext);
+        var (context, groups) = ResolveExecution(dataSession);
         var results = new List<TResult>[_buckets.Length];
         await Parallel.ForEachAsync(groups, new ParallelOptions
         {
@@ -419,27 +419,27 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
 
     // The array form is the ordinary ToArray semantics: the buffered list execution, materialized
     // per bucket as arrays (empty buckets stay empty arrays), so its send budget is the list budget.
-    internal TResult[][] ToArray(IDataContext dataContext, object?[] parameters)
+    internal TResult[][] ToArray(IDataSession dataSession, object?[] parameters)
     {
-        var lists = ToList(dataContext, parameters);
+        var lists = ToList(dataSession, parameters);
         var results = new TResult[lists.Length][];
         for (var i = 0; i < lists.Length; i++)
             results[i] = lists[i].ToArray();
         return results;
     }
 
-    internal async Task<TResult[][]> ToArrayAsync(IDataContext dataContext, CancellationToken cancellationToken, object?[] parameters)
+    internal async Task<TResult[][]> ToArrayAsync(IDataSession dataSession, CancellationToken cancellationToken, object?[] parameters)
     {
-        var lists = await ToListAsync(dataContext, cancellationToken, parameters).ConfigureAwait(false);
+        var lists = await ToListAsync(dataSession, cancellationToken, parameters).ConfigureAwait(false);
         var results = new TResult[lists.Length][];
         for (var i = 0; i < lists.Length; i++)
             results[i] = lists[i].ToArray();
         return results;
     }
 
-    internal int[] Count(IDataContext dataContext, object?[] parameters)
+    internal int[] Count(IDataSession dataSession, object?[] parameters)
     {
-        var (context, groups) = ResolveExecution(dataContext);
+        var (context, groups) = ResolveExecution(dataSession);
         var plans = PrepareCountPlans(context, CancellationToken.None);
         if (context.HasEntityAccessPolicy)
             context.PreflightPrepared(plans);
@@ -456,9 +456,9 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         return results;
     }
 
-    internal async Task<int[]> CountAsync(IDataContext dataContext, CancellationToken cancellationToken, object?[] parameters)
+    internal async Task<int[]> CountAsync(IDataSession dataSession, CancellationToken cancellationToken, object?[] parameters)
     {
-        var (context, groups) = ResolveExecution(dataContext);
+        var (context, groups) = ResolveExecution(dataSession);
         var plans = PrepareCountPlans(context, cancellationToken);
         if (context.HasEntityAccessPolicy)
             context.PreflightPrepared(plans);
@@ -476,9 +476,9 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         return results;
     }
 
-    internal bool[] Any(IDataContext dataContext, object?[] parameters)
+    internal bool[] Any(IDataSession dataSession, object?[] parameters)
     {
-        var (context, groups) = ResolveExecution(dataContext);
+        var (context, groups) = ResolveExecution(dataSession);
         var plans = PrepareAnyPlans(context, CancellationToken.None);
         if (context.HasEntityAccessPolicy)
             context.PreflightPrepared(plans);
@@ -495,9 +495,9 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         return results;
     }
 
-    internal async Task<bool[]> AnyAsync(IDataContext dataContext, CancellationToken cancellationToken, object?[] parameters)
+    internal async Task<bool[]> AnyAsync(IDataSession dataSession, CancellationToken cancellationToken, object?[] parameters)
     {
-        var (context, groups) = ResolveExecution(dataContext);
+        var (context, groups) = ResolveExecution(dataSession);
         var plans = PrepareAnyPlans(context, cancellationToken);
         if (context.HasEntityAccessPolicy)
             context.PreflightPrepared(plans);
@@ -520,9 +520,9 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
     // context's First/Single terminal dispatch, so zero-row and multi-row buckets fail with the
     // same executor exceptions the ordinary per-bucket terminals produce. Buckets run grouped by
     // current owner under the same parallelism policy as Count/Any.
-    internal TResult[] First(IDataContext dataContext, object?[] parameters)
+    internal TResult[] First(IDataSession dataSession, object?[] parameters)
     {
-        var (context, groups) = ResolveExecution(dataContext);
+        var (context, groups) = ResolveExecution(dataSession);
         var plans = PrepareCardinalityPlans(context, _firstTemplates.Value);
         if (context.HasEntityAccessPolicy)
             context.PreflightPrepared(plans);
@@ -539,9 +539,9 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         return results;
     }
 
-    internal TResult[] Single(IDataContext dataContext, object?[] parameters)
+    internal TResult[] Single(IDataSession dataSession, object?[] parameters)
     {
-        var (context, groups) = ResolveExecution(dataContext);
+        var (context, groups) = ResolveExecution(dataSession);
         var plans = PrepareCardinalityPlans(context, _singleTemplates.Value);
         if (context.HasEntityAccessPolicy)
             context.PreflightPrepared(plans);
@@ -565,10 +565,10 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
     // including the policy fallback). Compatibility and current routing are resolved once, at the
     // first MoveNext, before any SQL; nothing about the preparing context is retained or reused.
     internal async IAsyncEnumerable<TResult[]> AsAsyncEnumerable(
-        IDataContext dataContext, [EnumeratorCancellation] CancellationToken cancellationToken, object?[] parameters)
+        IDataSession dataSession, [EnumeratorCancellation] CancellationToken cancellationToken, object?[] parameters)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var (context, _) = ResolveExecution(dataContext);
+        var (context, _) = ResolveExecution(dataSession);
         for (var position = 0; position < _buckets.Length; position++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -581,7 +581,7 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
     // ordinary authorized count prepares its terminal plans per invocation: the current
     // invocation's policies are demanded by PreflightPrepared (above) before any bucket runs,
     // and the context's plan cache reuses the rendered shape while it stays compatible.
-    private IPreparedQueryCommand<int>[] PrepareCountPlans(DataContext context, CancellationToken cancellationToken)
+    private IPreparedQueryCommand<int>[] PrepareCountPlans(DataSession context, CancellationToken cancellationToken)
     {
         var templates = _countTemplates.Value;
         var plans = new IPreparedQueryCommand<int>[templates.Length];
@@ -597,11 +597,11 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         return plans;
     }
 
-    private static int ExecuteCount(DataContext context, IPreparedQueryCommand<int> plan, object?[] parameters)
+    private static int ExecuteCount(DataSession context, IPreparedQueryCommand<int> plan, object?[] parameters)
         => context.ExecuteScalar<int>(plan, parameters, throwIfNull: true);
 
     private static async Task<int> ExecuteCountAsync(
-        DataContext context, IPreparedQueryCommand<int> plan, object?[] parameters, CancellationToken cancellationToken)
+        DataSession context, IPreparedQueryCommand<int> plan, object?[] parameters, CancellationToken cancellationToken)
         => await context.ExecuteScalar<int>(
             plan, parameters.Select(static value => (object)value!).ToArray(), throwIfNull: true, cancellationToken).ConfigureAwait(false);
 
@@ -610,7 +610,7 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
     // the detached inner subquery template is bound to the executing context and wrapped in a
     // fresh EXISTS outer command carrying the bucket variant and route entity. The current
     // invocation's policies are demanded by PreflightPrepared before any bucket runs.
-    private IPreparedQueryCommand<bool>[] PrepareAnyPlans(DataContext context, CancellationToken cancellationToken)
+    private IPreparedQueryCommand<bool>[] PrepareAnyPlans(DataSession context, CancellationToken cancellationToken)
     {
         var templates = _anyTemplates.Value;
         var plans = new IPreparedQueryCommand<bool>[templates.Length];
@@ -640,7 +640,7 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
     // ordinary authorized First/Single dispatch prepares its terminal plans per invocation: the
     // current invocation's policies are demanded by PreflightPrepared (above) before any bucket
     // runs, and the context's plan cache reuses the rendered shape while it stays compatible.
-    private IPreparedQueryCommand<TResult>[] PrepareCardinalityPlans(DataContext context, QueryCommand<TResult>[] templates)
+    private IPreparedQueryCommand<TResult>[] PrepareCardinalityPlans(DataSession context, QueryCommand<TResult>[] templates)
     {
         if (templates.Length != _buckets.Length)
             throw new InvalidOperationException("First/Single are only available on the prepared entity facade.");
@@ -654,22 +654,22 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         return plans;
     }
 
-    private static bool ExecuteAny(DataContext context, IPreparedQueryCommand<bool> plan, object?[] parameters)
+    private static bool ExecuteAny(DataSession context, IPreparedQueryCommand<bool> plan, object?[] parameters)
         => context.ExecuteScalar<bool>(plan, parameters, throwIfNull: true);
 
     private static async Task<bool> ExecuteAnyAsync(
-        DataContext context, IPreparedQueryCommand<bool> plan, object?[] parameters, CancellationToken cancellationToken)
+        DataSession context, IPreparedQueryCommand<bool> plan, object?[] parameters, CancellationToken cancellationToken)
         => await context.ExecuteScalar<bool>(
             plan, parameters.Select(static value => (object)value!).ToArray(), throwIfNull: true, cancellationToken).ConfigureAwait(false);
 
     // Compatibility is established before any grouping or rendering, so a refusal can never
     // partially execute: nothing below this gate runs SQL on any shard.
-    private (DataContext Context, List<List<(int Bucket, int Position)>> Groups) ResolveExecution(IDataContext dataContext)
+    private (DataSession Context, List<List<(int Bucket, int Position)>> Groups) ResolveExecution(IDataSession dataSession)
     {
-        ArgumentNullException.ThrowIfNull(dataContext);
-        if (dataContext is not DataContext context)
+        ArgumentNullException.ThrowIfNull(dataSession);
+        if (dataSession is not DataSession context)
             throw new InvalidOperationException(
-                "Prepared shard fan-out execution requires a database-backed DataContext; the supplied context cannot run shard batches.");
+                "Prepared shard fan-out execution requires a database-backed DataSession; the supplied context cannot run shard batches.");
         ObjectDisposedException.ThrowIf(context.IsDisposed, context);
 
         if (context.EntityVariantResolver is not IShardRouter router)
@@ -697,7 +697,7 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         return (context, ShardQueryExecution.BucketsByShard(_buckets, owners));
     }
 
-    private void ExecuteGroup(DataContext context, List<(int Bucket, int Position)> group, object?[] parameters, List<TResult>[] results)
+    private void ExecuteGroup(DataSession context, List<(int Bucket, int Position)> group, object?[] parameters, List<TResult>[] results)
     {
         if (TryExecuteBatch(context, group, parameters, results))
             return;
@@ -707,7 +707,7 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
     }
 
     private async Task<(int Position, List<TResult> Rows)[]> ExecuteGroupAsync(
-        DataContext context, List<(int Bucket, int Position)> group, object?[] parameters, CancellationToken cancellationToken)
+        DataSession context, List<(int Bucket, int Position)> group, object?[] parameters, CancellationToken cancellationToken)
     {
         if (await TryExecuteBatchAsync(context, group, parameters, cancellationToken).ConfigureAwait(false) is { } batched)
             return batched;
@@ -719,7 +719,7 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
     }
 
     private bool TryExecuteBatch(
-        DataContext context, List<(int Bucket, int Position)> group, object?[] parameters, List<TResult>[] results)
+        DataSession context, List<(int Bucket, int Position)> group, object?[] parameters, List<TResult>[] results)
     {
         // The ordinary path executes a policy-governed read per bucket (its authorized path), so
         // the prepared path must preserve that eligibility boundary instead of batching it.
@@ -740,7 +740,7 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
     }
 
     private async Task<(int Position, List<TResult> Rows)[]?> TryExecuteBatchAsync(
-        DataContext context, List<(int Bucket, int Position)> group, object?[] parameters, CancellationToken cancellationToken)
+        DataSession context, List<(int Bucket, int Position)> group, object?[] parameters, CancellationToken cancellationToken)
     {
         // Same eligibility boundary as the synchronous path: never batch a policy-governed read
         // the ordinary path executes per bucket.
@@ -761,7 +761,7 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         return rows;
     }
 
-    private List<BatchStepSpec> CloneSteps(DataContext context, List<(int Bucket, int Position)> group)
+    private List<BatchStepSpec> CloneSteps(DataSession context, List<(int Bucket, int Position)> group)
     {
         var steps = new List<BatchStepSpec>(group.Count);
         foreach (var (_, position) in group)
@@ -769,17 +769,17 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         return steps;
     }
 
-    private QueryCommand<TResult> Clone(DataContext context, int position)
+    private QueryCommand<TResult> Clone(DataSession context, int position)
         => new(context, _templates[position], forCache: false);
 
-    private List<TResult> ExecuteBucket(DataContext context, int position, object?[] parameters)
+    private List<TResult> ExecuteBucket(DataSession context, int position, object?[] parameters)
     {
         var prepared = Clone(context, position).PrepareBuffered(cancellationToken: CancellationToken.None);
         return prepared.ToList(context, parameters);
     }
 
     private async Task<List<TResult>> ExecuteBucketAsync(
-        DataContext context, int position, object?[] parameters, CancellationToken cancellationToken)
+        DataSession context, int position, object?[] parameters, CancellationToken cancellationToken)
     {
         var prepared = Clone(context, position).PrepareBuffered(cancellationToken: cancellationToken);
         return await prepared.ToListAsync(context, cancellationToken, parameters.Select(static value => (object)value!).ToArray()).ConfigureAwait(false);

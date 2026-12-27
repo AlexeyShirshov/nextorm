@@ -153,7 +153,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<TEntity, TJoinEntity> Join<TEntity, TJoinEntity>(this EntityBuilder<TEntity> builder, Expression<Func<EntityBuilder<TJoinEntity>>> source, Expression<Func<TEntity, TJoinEntity, bool>> joinCondition)
-        => builder.Join(builder.DataProvider.From(source), joinCondition);
+        => builder.Join(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>INNER JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="TEntity">The projection type of the receiver.</typeparam>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
@@ -168,7 +168,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.Join(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.Join(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="TEntity">The projection type of the receiver.</typeparam>
@@ -180,7 +180,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<TEntity, TJoinEntity> LeftJoin<TEntity, TJoinEntity>(this EntityBuilder<TEntity> builder, Expression<Func<EntityBuilder<TJoinEntity>>> source, Expression<Func<TEntity, TJoinEntity, bool>> joinCondition)
-        => builder.LeftJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.LeftJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="TEntity">The projection type of the receiver.</typeparam>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
@@ -195,7 +195,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.LeftJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.LeftJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="TEntity">The projection type of the receiver.</typeparam>
@@ -207,7 +207,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<TEntity, TJoinEntity> RightJoin<TEntity, TJoinEntity>(this EntityBuilder<TEntity> builder, Expression<Func<EntityBuilder<TJoinEntity>>> source, Expression<Func<TEntity, TJoinEntity, bool>> joinCondition)
-        => builder.RightJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.RightJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="TEntity">The projection type of the receiver.</typeparam>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
@@ -222,7 +222,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.RightJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.RightJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="TEntity">The projection type of the receiver.</typeparam>
@@ -234,7 +234,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<TEntity, TJoinEntity> FullJoin<TEntity, TJoinEntity>(this EntityBuilder<TEntity> builder, Expression<Func<EntityBuilder<TJoinEntity>>> source, Expression<Func<TEntity, TJoinEntity, bool>> joinCondition)
-        => builder.FullJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.FullJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="TEntity">The projection type of the receiver.</typeparam>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
@@ -249,7 +249,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.FullJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.FullJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>CROSS JOIN</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="TEntity">The projection type of the receiver.</typeparam>
@@ -262,7 +262,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<TEntity, TJoinEntity> CrossJoin<TEntity, TJoinEntity>(this EntityBuilder<TEntity> builder, Expression<Func<EntityBuilder<TJoinEntity>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossJoin(builder.DataProvider.From(source));
+        return builder.CrossJoin(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>CROSS APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="TEntity">The projection type of the receiver.</typeparam>
@@ -275,7 +275,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<TEntity, TJoinEntity> CrossApply<TEntity, TJoinEntity>(this EntityBuilder<TEntity> builder, Expression<Func<EntityBuilder<TJoinEntity>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossApply(builder.DataProvider.From(source));
+        return builder.CrossApply(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>OUTER APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="TEntity">The projection type of the receiver.</typeparam>
@@ -288,7 +288,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<TEntity, TJoinEntity> OuterApply<TEntity, TJoinEntity>(this EntityBuilder<TEntity> builder, Expression<Func<EntityBuilder<TJoinEntity>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.OuterApply(builder.DataProvider.From(source));
+        return builder.OuterApply(builder.DataSession.From(source));
     }
 
     // Non-generic named-table EntityBuilder keeps the existing TableAlias return convention.
@@ -302,7 +302,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<TableAlias, TJoinEntity> Join<TJoinEntity>(this EntityBuilder builder, Expression<Func<EntityBuilder<TJoinEntity>>> source, Expression<Func<TableAlias, TJoinEntity, bool>> joinCondition)
-        => builder.Join(builder.DataProvider.From(source), joinCondition);
+        => builder.Join(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>INNER JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
     /// <param name="builder">The builder whose join chain is extended.</param>
@@ -316,7 +316,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.Join(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.Join(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
@@ -327,7 +327,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<TableAlias, TJoinEntity> LeftJoin<TJoinEntity>(this EntityBuilder builder, Expression<Func<EntityBuilder<TJoinEntity>>> source, Expression<Func<TableAlias, TJoinEntity, bool>> joinCondition)
-        => builder.LeftJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.LeftJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
     /// <param name="builder">The builder whose join chain is extended.</param>
@@ -341,7 +341,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.LeftJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.LeftJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
@@ -352,7 +352,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<TableAlias, TJoinEntity> RightJoin<TJoinEntity>(this EntityBuilder builder, Expression<Func<EntityBuilder<TJoinEntity>>> source, Expression<Func<TableAlias, TJoinEntity, bool>> joinCondition)
-        => builder.RightJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.RightJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
     /// <param name="builder">The builder whose join chain is extended.</param>
@@ -366,7 +366,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.RightJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.RightJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
@@ -377,7 +377,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<TableAlias, TJoinEntity> FullJoin<TJoinEntity>(this EntityBuilder builder, Expression<Func<EntityBuilder<TJoinEntity>>> source, Expression<Func<TableAlias, TJoinEntity, bool>> joinCondition)
-        => builder.FullJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.FullJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
     /// <param name="builder">The builder whose join chain is extended.</param>
@@ -391,7 +391,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.FullJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.FullJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>CROSS JOIN</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
@@ -403,7 +403,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<TableAlias, TJoinEntity> CrossJoin<TJoinEntity>(this EntityBuilder builder, Expression<Func<EntityBuilder<TJoinEntity>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossJoin(builder.DataProvider.From(source));
+        return builder.CrossJoin(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>CROSS APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
@@ -415,7 +415,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<TableAlias, TJoinEntity> CrossApply<TJoinEntity>(this EntityBuilder builder, Expression<Func<EntityBuilder<TJoinEntity>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossApply(builder.DataProvider.From(source));
+        return builder.CrossApply(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>OUTER APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="TJoinEntity">The mapped row type the function returns.</typeparam>
@@ -427,7 +427,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<TableAlias, TJoinEntity> OuterApply<TJoinEntity>(this EntityBuilder builder, Expression<Func<EntityBuilder<TJoinEntity>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.OuterApply(builder.DataProvider.From(source));
+        return builder.OuterApply(builder.DataSession.From(source));
     }
 
     // JoinedEntityBuilder<T1..T2>: the projection arity is carried into the predicate type.
@@ -443,7 +443,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3> Join<T1, T2, T3>(this JoinedEntityBuilder<T1, T2> builder, Expression<Func<EntityBuilder<T3>>> source, Expression<Func<Projection<T1, T2>, T3, bool>> joinCondition)
-        => builder.Join(builder.DataProvider.From(source), joinCondition);
+        => builder.Join(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>INNER JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -459,7 +459,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.Join(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.Join(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -472,7 +472,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3> LeftJoin<T1, T2, T3>(this JoinedEntityBuilder<T1, T2> builder, Expression<Func<EntityBuilder<T3>>> source, Expression<Func<Projection<T1, T2>, T3, bool>> joinCondition)
-        => builder.LeftJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.LeftJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -488,7 +488,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.LeftJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.LeftJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -501,7 +501,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3> RightJoin<T1, T2, T3>(this JoinedEntityBuilder<T1, T2> builder, Expression<Func<EntityBuilder<T3>>> source, Expression<Func<Projection<T1, T2>, T3, bool>> joinCondition)
-        => builder.RightJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.RightJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -517,7 +517,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.RightJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.RightJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -530,7 +530,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3> FullJoin<T1, T2, T3>(this JoinedEntityBuilder<T1, T2> builder, Expression<Func<EntityBuilder<T3>>> source, Expression<Func<Projection<T1, T2>, T3, bool>> joinCondition)
-        => builder.FullJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.FullJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -546,7 +546,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.FullJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.FullJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>CROSS JOIN</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -560,7 +560,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3> CrossJoin<T1, T2, T3>(this JoinedEntityBuilder<T1, T2> builder, Expression<Func<EntityBuilder<T3>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossJoin(builder.DataProvider.From(source));
+        return builder.CrossJoin(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>CROSS APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -574,7 +574,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3> CrossApply<T1, T2, T3>(this JoinedEntityBuilder<T1, T2> builder, Expression<Func<EntityBuilder<T3>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossApply(builder.DataProvider.From(source));
+        return builder.CrossApply(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>OUTER APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -588,7 +588,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3> OuterApply<T1, T2, T3>(this JoinedEntityBuilder<T1, T2> builder, Expression<Func<EntityBuilder<T3>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.OuterApply(builder.DataProvider.From(source));
+        return builder.OuterApply(builder.DataSession.From(source));
     }
 
     // JoinedEntityBuilder<T1..T3>: the projection arity is carried into the predicate type.
@@ -605,7 +605,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4> Join<T1, T2, T3, T4>(this JoinedEntityBuilder<T1, T2, T3> builder, Expression<Func<EntityBuilder<T4>>> source, Expression<Func<Projection<T1, T2, T3>, T4, bool>> joinCondition)
-        => builder.Join(builder.DataProvider.From(source), joinCondition);
+        => builder.Join(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>INNER JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -622,7 +622,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.Join(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.Join(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -636,7 +636,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4> LeftJoin<T1, T2, T3, T4>(this JoinedEntityBuilder<T1, T2, T3> builder, Expression<Func<EntityBuilder<T4>>> source, Expression<Func<Projection<T1, T2, T3>, T4, bool>> joinCondition)
-        => builder.LeftJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.LeftJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -653,7 +653,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.LeftJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.LeftJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -667,7 +667,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4> RightJoin<T1, T2, T3, T4>(this JoinedEntityBuilder<T1, T2, T3> builder, Expression<Func<EntityBuilder<T4>>> source, Expression<Func<Projection<T1, T2, T3>, T4, bool>> joinCondition)
-        => builder.RightJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.RightJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -684,7 +684,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.RightJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.RightJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -698,7 +698,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4> FullJoin<T1, T2, T3, T4>(this JoinedEntityBuilder<T1, T2, T3> builder, Expression<Func<EntityBuilder<T4>>> source, Expression<Func<Projection<T1, T2, T3>, T4, bool>> joinCondition)
-        => builder.FullJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.FullJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -715,7 +715,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.FullJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.FullJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>CROSS JOIN</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -730,7 +730,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4> CrossJoin<T1, T2, T3, T4>(this JoinedEntityBuilder<T1, T2, T3> builder, Expression<Func<EntityBuilder<T4>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossJoin(builder.DataProvider.From(source));
+        return builder.CrossJoin(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>CROSS APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -745,7 +745,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4> CrossApply<T1, T2, T3, T4>(this JoinedEntityBuilder<T1, T2, T3> builder, Expression<Func<EntityBuilder<T4>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossApply(builder.DataProvider.From(source));
+        return builder.CrossApply(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>OUTER APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -760,7 +760,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4> OuterApply<T1, T2, T3, T4>(this JoinedEntityBuilder<T1, T2, T3> builder, Expression<Func<EntityBuilder<T4>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.OuterApply(builder.DataProvider.From(source));
+        return builder.OuterApply(builder.DataSession.From(source));
     }
 
     // JoinedEntityBuilder<T1..T4>: the projection arity is carried into the predicate type.
@@ -778,7 +778,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5> Join<T1, T2, T3, T4, T5>(this JoinedEntityBuilder<T1, T2, T3, T4> builder, Expression<Func<EntityBuilder<T5>>> source, Expression<Func<Projection<T1, T2, T3, T4>, T5, bool>> joinCondition)
-        => builder.Join(builder.DataProvider.From(source), joinCondition);
+        => builder.Join(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>INNER JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -796,7 +796,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.Join(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.Join(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -811,7 +811,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5> LeftJoin<T1, T2, T3, T4, T5>(this JoinedEntityBuilder<T1, T2, T3, T4> builder, Expression<Func<EntityBuilder<T5>>> source, Expression<Func<Projection<T1, T2, T3, T4>, T5, bool>> joinCondition)
-        => builder.LeftJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.LeftJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -829,7 +829,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.LeftJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.LeftJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -844,7 +844,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5> RightJoin<T1, T2, T3, T4, T5>(this JoinedEntityBuilder<T1, T2, T3, T4> builder, Expression<Func<EntityBuilder<T5>>> source, Expression<Func<Projection<T1, T2, T3, T4>, T5, bool>> joinCondition)
-        => builder.RightJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.RightJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -862,7 +862,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.RightJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.RightJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -877,7 +877,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5> FullJoin<T1, T2, T3, T4, T5>(this JoinedEntityBuilder<T1, T2, T3, T4> builder, Expression<Func<EntityBuilder<T5>>> source, Expression<Func<Projection<T1, T2, T3, T4>, T5, bool>> joinCondition)
-        => builder.FullJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.FullJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -895,7 +895,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.FullJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.FullJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>CROSS JOIN</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -911,7 +911,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5> CrossJoin<T1, T2, T3, T4, T5>(this JoinedEntityBuilder<T1, T2, T3, T4> builder, Expression<Func<EntityBuilder<T5>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossJoin(builder.DataProvider.From(source));
+        return builder.CrossJoin(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>CROSS APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -927,7 +927,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5> CrossApply<T1, T2, T3, T4, T5>(this JoinedEntityBuilder<T1, T2, T3, T4> builder, Expression<Func<EntityBuilder<T5>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossApply(builder.DataProvider.From(source));
+        return builder.CrossApply(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>OUTER APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -943,7 +943,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5> OuterApply<T1, T2, T3, T4, T5>(this JoinedEntityBuilder<T1, T2, T3, T4> builder, Expression<Func<EntityBuilder<T5>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.OuterApply(builder.DataProvider.From(source));
+        return builder.OuterApply(builder.DataSession.From(source));
     }
 
     // JoinedEntityBuilder<T1..T5>: the projection arity is carried into the predicate type.
@@ -962,7 +962,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> Join<T1, T2, T3, T4, T5, T6>(this JoinedEntityBuilder<T1, T2, T3, T4, T5> builder, Expression<Func<EntityBuilder<T6>>> source, Expression<Func<Projection<T1, T2, T3, T4, T5>, T6, bool>> joinCondition)
-        => builder.Join(builder.DataProvider.From(source), joinCondition);
+        => builder.Join(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>INNER JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -981,7 +981,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.Join(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.Join(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -997,7 +997,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> LeftJoin<T1, T2, T3, T4, T5, T6>(this JoinedEntityBuilder<T1, T2, T3, T4, T5> builder, Expression<Func<EntityBuilder<T6>>> source, Expression<Func<Projection<T1, T2, T3, T4, T5>, T6, bool>> joinCondition)
-        => builder.LeftJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.LeftJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -1016,7 +1016,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.LeftJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.LeftJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1032,7 +1032,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> RightJoin<T1, T2, T3, T4, T5, T6>(this JoinedEntityBuilder<T1, T2, T3, T4, T5> builder, Expression<Func<EntityBuilder<T6>>> source, Expression<Func<Projection<T1, T2, T3, T4, T5>, T6, bool>> joinCondition)
-        => builder.RightJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.RightJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -1051,7 +1051,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.RightJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.RightJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1067,7 +1067,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> FullJoin<T1, T2, T3, T4, T5, T6>(this JoinedEntityBuilder<T1, T2, T3, T4, T5> builder, Expression<Func<EntityBuilder<T6>>> source, Expression<Func<Projection<T1, T2, T3, T4, T5>, T6, bool>> joinCondition)
-        => builder.FullJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.FullJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -1086,7 +1086,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.FullJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.FullJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>CROSS JOIN</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1103,7 +1103,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> CrossJoin<T1, T2, T3, T4, T5, T6>(this JoinedEntityBuilder<T1, T2, T3, T4, T5> builder, Expression<Func<EntityBuilder<T6>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossJoin(builder.DataProvider.From(source));
+        return builder.CrossJoin(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>CROSS APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1120,7 +1120,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> CrossApply<T1, T2, T3, T4, T5, T6>(this JoinedEntityBuilder<T1, T2, T3, T4, T5> builder, Expression<Func<EntityBuilder<T6>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossApply(builder.DataProvider.From(source));
+        return builder.CrossApply(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>OUTER APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1137,7 +1137,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> OuterApply<T1, T2, T3, T4, T5, T6>(this JoinedEntityBuilder<T1, T2, T3, T4, T5> builder, Expression<Func<EntityBuilder<T6>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.OuterApply(builder.DataProvider.From(source));
+        return builder.OuterApply(builder.DataSession.From(source));
     }
 
     // JoinedEntityBuilder<T1..T6>: the projection arity is carried into the predicate type.
@@ -1157,7 +1157,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> Join<T1, T2, T3, T4, T5, T6, T7>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> builder, Expression<Func<EntityBuilder<T7>>> source, Expression<Func<Projection<T1, T2, T3, T4, T5, T6>, T7, bool>> joinCondition)
-        => builder.Join(builder.DataProvider.From(source), joinCondition);
+        => builder.Join(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>INNER JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -1177,7 +1177,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.Join(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.Join(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1194,7 +1194,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> LeftJoin<T1, T2, T3, T4, T5, T6, T7>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> builder, Expression<Func<EntityBuilder<T7>>> source, Expression<Func<Projection<T1, T2, T3, T4, T5, T6>, T7, bool>> joinCondition)
-        => builder.LeftJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.LeftJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -1214,7 +1214,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.LeftJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.LeftJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1231,7 +1231,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> RightJoin<T1, T2, T3, T4, T5, T6, T7>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> builder, Expression<Func<EntityBuilder<T7>>> source, Expression<Func<Projection<T1, T2, T3, T4, T5, T6>, T7, bool>> joinCondition)
-        => builder.RightJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.RightJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -1251,7 +1251,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.RightJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.RightJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1268,7 +1268,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> FullJoin<T1, T2, T3, T4, T5, T6, T7>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> builder, Expression<Func<EntityBuilder<T7>>> source, Expression<Func<Projection<T1, T2, T3, T4, T5, T6>, T7, bool>> joinCondition)
-        => builder.FullJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.FullJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -1288,7 +1288,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.FullJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.FullJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>CROSS JOIN</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1306,7 +1306,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> CrossJoin<T1, T2, T3, T4, T5, T6, T7>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> builder, Expression<Func<EntityBuilder<T7>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossJoin(builder.DataProvider.From(source));
+        return builder.CrossJoin(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>CROSS APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1324,7 +1324,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> CrossApply<T1, T2, T3, T4, T5, T6, T7>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> builder, Expression<Func<EntityBuilder<T7>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossApply(builder.DataProvider.From(source));
+        return builder.CrossApply(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>OUTER APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1342,7 +1342,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> OuterApply<T1, T2, T3, T4, T5, T6, T7>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6> builder, Expression<Func<EntityBuilder<T7>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.OuterApply(builder.DataProvider.From(source));
+        return builder.OuterApply(builder.DataSession.From(source));
     }
 
     // JoinedEntityBuilder<T1..T7>: the projection arity is carried into the predicate type.
@@ -1363,7 +1363,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7, T8> Join<T1, T2, T3, T4, T5, T6, T7, T8>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> builder, Expression<Func<EntityBuilder<T8>>> source, Expression<Func<Projection<T1, T2, T3, T4, T5, T6, T7>, T8, bool>> joinCondition)
-        => builder.Join(builder.DataProvider.From(source), joinCondition);
+        => builder.Join(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>INNER JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -1384,7 +1384,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.Join(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.Join(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1402,7 +1402,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7, T8> LeftJoin<T1, T2, T3, T4, T5, T6, T7, T8>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> builder, Expression<Func<EntityBuilder<T8>>> source, Expression<Func<Projection<T1, T2, T3, T4, T5, T6, T7>, T8, bool>> joinCondition)
-        => builder.LeftJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.LeftJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>LEFT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -1423,7 +1423,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.LeftJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.LeftJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1441,7 +1441,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7, T8> RightJoin<T1, T2, T3, T4, T5, T6, T7, T8>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> builder, Expression<Func<EntityBuilder<T8>>> source, Expression<Func<Projection<T1, T2, T3, T4, T5, T6, T7>, T8, bool>> joinCondition)
-        => builder.RightJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.RightJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>RIGHT JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -1462,7 +1462,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.RightJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.RightJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source supplied as an expression.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1480,7 +1480,7 @@ public static class TvfJoinSourceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="joinCondition"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The expression is not a direct runtime-factory call or lost its argument provenance.</exception>
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7, T8> FullJoin<T1, T2, T3, T4, T5, T6, T7, T8>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> builder, Expression<Func<EntityBuilder<T8>>> source, Expression<Func<Projection<T1, T2, T3, T4, T5, T6, T7>, T8, bool>> joinCondition)
-        => builder.FullJoin(builder.DataProvider.From(source), joinCondition);
+        => builder.FullJoin(builder.DataSession.From(source), joinCondition);
     /// <summary>Adds a <c>FULL JOIN</c> over a runtime table-valued-function source with per-join configuration.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
     /// <typeparam name="T2">A projection element type of the receiver.</typeparam>
@@ -1501,7 +1501,7 @@ public static class TvfJoinSourceExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        return builder.FullJoin(builder.DataProvider.From(source), joinCondition, configure);
+        return builder.FullJoin(builder.DataSession.From(source), joinCondition, configure);
     }
     /// <summary>Adds a <c>CROSS JOIN</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1520,7 +1520,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7, T8> CrossJoin<T1, T2, T3, T4, T5, T6, T7, T8>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> builder, Expression<Func<EntityBuilder<T8>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossJoin(builder.DataProvider.From(source));
+        return builder.CrossJoin(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>CROSS APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1539,7 +1539,7 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7, T8> CrossApply<T1, T2, T3, T4, T5, T6, T7, T8>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> builder, Expression<Func<EntityBuilder<T8>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.CrossApply(builder.DataProvider.From(source));
+        return builder.CrossApply(builder.DataSession.From(source));
     }
     /// <summary>Adds a <c>OUTER APPLY</c> over a runtime table-valued-function source supplied as an expression; there is no <c>ON</c> condition.</summary>
     /// <typeparam name="T1">A projection element type of the receiver.</typeparam>
@@ -1558,6 +1558,6 @@ public static class TvfJoinSourceExtensions
     public static JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7, T8> OuterApply<T1, T2, T3, T4, T5, T6, T7, T8>(this JoinedEntityBuilder<T1, T2, T3, T4, T5, T6, T7> builder, Expression<Func<EntityBuilder<T8>>> source)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.OuterApply(builder.DataProvider.From(source));
+        return builder.OuterApply(builder.DataSession.From(source));
     }
 }

@@ -40,15 +40,15 @@ public class SqliteBenchmarkAliasMixedPlan
     // simple_entity holds ids 1..10 in the shared benchmark database; keep the filtered row non-empty.
     private const int MaxFilterId = 10;
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly EntityBuilder<AliasBenchOrder> _orders;
     private readonly EntityBuilder<AliasBenchPerson> _people;
 
     public SqliteBenchmarkAliasMixedPlan()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         _orders = _db.From<AliasBenchOrder>();
@@ -67,10 +67,10 @@ public class SqliteBenchmarkAliasMixedPlan
     private static void VerifyIdenticalSql()
     {
         var recorder = new SqlRecordingInterceptor();
-        var probeBuilder = new DataContextBuilder();
+        var probeBuilder = new DataSessionBuilder();
         probeBuilder.UseSqliteSession(BenchDb.FilePath);
         probeBuilder.AddInterceptor(recorder);
-        var probe = (IDataContext)probeBuilder.CreateDataSession();
+        var probe = (IDataSession)probeBuilder.CreateDataSession();
         ((IConnectionManager)probe).EnsureConnectionOpen();
 
         try

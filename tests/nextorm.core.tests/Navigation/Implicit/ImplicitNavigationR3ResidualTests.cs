@@ -17,14 +17,14 @@ public class ImplicitNavigationR3ResidualTests
 {
     public ImplicitNavigationR3ResidualTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     // ---- D-R3-4: multi-hop reference presence ----------------------------------------------------
 
-    private static InMemoryDataContext CreateSelfReference()
+    private static InMemoryDataSession CreateSelfReference()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<R3Node>(b => b.HasOne(n => n.Parent, n => n.ParentId));
         ctx.From<R3Node>().WithData([
             new R3Node { Id = 1, ParentId = 0, Name = "root" },       // first hop absent (no id 0)
@@ -71,9 +71,9 @@ public class ImplicitNavigationR3ResidualTests
 
     // ---- D-R3-5: collection reached through a reference prefix -----------------------------------
 
-    private static InMemoryDataContext CreateReferenceToCollection()
+    private static InMemoryDataSession CreateReferenceToCollection()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<R3Parent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         ctx.From<R3Child>(b => b.HasOne(c => c.Parent, c => c.ParentId));
         ctx.From<R3Parent>().WithData([

@@ -16,15 +16,15 @@ public sealed class LibSqlExtensionsQueryComponentsTests : IDisposable
 {
     private static readonly object Gate = new();
     private static bool _seeded;
-    private readonly LibSqlDataContext _ctx;
+    private readonly LibSqlDataSession _ctx;
 
     public LibSqlExtensionsQueryComponentsTests()
     {
         var endpoint = Environment.GetEnvironmentVariable("NEXTORM_LIBSQL_DIRECT");
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(endpoint),
             "Set NEXTORM_LIBSQL_DIRECT to a dedicated, empty network sqld fixture.");
-        _ctx = new DataContextBuilder().UseLibSql(endpoint!).CreateDataContext() as LibSqlDataContext
-            ?? throw new InvalidOperationException("UseLibSql must create a LibSqlDataContext.");
+        _ctx = new DataSessionBuilder().UseLibSql(endpoint!).CreateDataSession() as LibSqlDataSession
+            ?? throw new InvalidOperationException("UseLibSql must create a LibSqlDataSession.");
         EnsureSeeded();
     }
 

@@ -306,10 +306,10 @@ var posts = ctx.From<Post>()
 single-query режиме:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSqlite(connection)
     .UseEagerLoadMode(EagerLoadMode.SingleQuery);
-using var ctx = builder.CreateDataContext();
+using var ctx = builder.CreateDataSession();
 
 var posts = ctx.From<Post>()
     .Select(p => new { p.Id, p.Comments })
@@ -431,7 +431,7 @@ a reference navigation requires at most one related row per parent.
 | `Distinct`, `Union`, `Except`, `Intersect` или соединение внутри цепочки слота | `p.Comments.Distinct()…` | белый список операторов слота |
 | явная группировка, скомпонованная с проекцией | `GroupBy` / `SelectGroup` (NextORM.Extensions) вместе со слотом | *"cannot be combined with grouping"* |
 | внешний терминал, отличный от `ToList`/`ToArray` | `.ToEnumerable()` на команде со слотом | *"supports only ToList() and ToArray()"* |
-| провайдер in-memory | любой слот над `InMemoryDataContext` | *"requires a SQL provider"* |
+| провайдер in-memory | любой слот над `InMemoryDataSession` | *"requires a SQL provider"* |
 | неподдерживаемая форма назначения | `HashSet<T>`, `object`, собственный коллекционный тип | список семи форм |
 | коллекционное выражение, не являющееся слотом | `p.Comments.ToHashSet()`, неподдерживаемый оператор по навигации | *"not a supported collection slot"* |
 | вложенный слот во встроенной дочерней форме | дочерний `new { … }` в прямой форме, несущий слот | *"nested slot must be declared inside an adapter Select(...)"* |

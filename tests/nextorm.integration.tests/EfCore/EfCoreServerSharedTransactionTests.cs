@@ -97,7 +97,7 @@ public sealed class EfCoreServerSharedTransactionTests
         using var next = db.CreateNextOrmContext();
 
         // No second connection is created: nextorm runs on the very DbConnection EF owns.
-        var nextormConnection = ((DataContext)next).GetConnection();
+        var nextormConnection = ((DataSession)next).GetConnection();
         ReferenceEquals(db.Database.GetDbConnection(), nextormConnection).Should().BeTrue();
     }
 
@@ -317,7 +317,7 @@ public sealed class EfCoreServerSharedTransactionTests
         db.SaveChanges();
 
         using var next = db.CreateNextOrmContext();
-        var connection = ((DataContext)next).GetConnection();
+        var connection = ((DataSession)next).GetConnection();
 
         // MySql.Data exposes no DbBatch: the batch path must go through the joined-command fallback.
         connection.CanCreateBatch.Should().BeFalse("batch path requires command-aware minting");

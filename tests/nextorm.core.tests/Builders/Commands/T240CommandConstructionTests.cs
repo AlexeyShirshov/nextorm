@@ -18,10 +18,10 @@ public class T240CommandConstructionTests
     private const string SqlServerPlaceholder =
         "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True";
 
-    private static SqlServerDataContext NewContext() => new(SqlServerPlaceholder, new DataContextBuilder());
+    private static SqlServerDataSession NewContext() => new(SqlServerPlaceholder, new DataSessionBuilder());
 
     /// <summary>Renders the generated SQL for a command without ever opening a connection.</summary>
-    private static string RenderSql<T>(IDataContext context, QueryCommand<T> command)
+    private static string RenderSql<T>(IDataSession context, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 

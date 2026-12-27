@@ -16,7 +16,7 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
     private readonly ReadOnlyMemory<string> _rawParameterNames;
     private readonly RenderedSqlPlanShape? _renderedShape;
     private QueryPlanEqualityComparer _comparer;
-    // QueryPlan is used as a dictionary key (DataContext.QueryPlanCache, InMemoryDataContext._cmdIdx).
+    // QueryPlan is used as a dictionary key (DataSession.QueryPlanCache, InMemoryDataSession._cmdIdx).
     // The hash is captured from the state at construction and then frozen: GetCacheVersion() swaps
     // QueryCommand/_comparer for an equal clone (see QueryCommand.CloneForCache), so plan identity —
     // and therefore the hash — must not change. Keeping it in a readonly field makes GetHashCode

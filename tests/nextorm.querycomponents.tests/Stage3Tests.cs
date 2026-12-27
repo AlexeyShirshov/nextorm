@@ -17,12 +17,12 @@ public class Stage3Tests
         public string? Name { get; set; }
     }
 
-    private static SqliteDataContext Ctx() => new("Data Source=:memory:", new DataContextBuilder());
+    private static SqliteDataSession Ctx() => new("Data Source=:memory:", new DataSessionBuilder());
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Prepare(ctx, cmd).SqlStmt!.Replace("\r\n", "\n");
 
     [Fact]
@@ -199,7 +199,7 @@ public class Stage3Tests
         using var cmd0 = conn.CreateCommand();
         cmd0.CommandText = "CREATE TABLE Entity (Id INTEGER PRIMARY KEY, Score INTEGER, Name TEXT);";
         cmd0.ExecuteNonQuery();
-        using var ctx = new SqliteDataContext(conn, new DataContextBuilder());
+        using var ctx = new SqliteDataSession(conn, new DataSessionBuilder());
         ctx.PurgeQueryCache();
 
         var b = ctx.From<Entity>().ExternalSelectWhereMin(x => x.Score);
@@ -221,7 +221,7 @@ public class Stage3Tests
         using var cmd0 = conn.CreateCommand();
         cmd0.CommandText = "CREATE TABLE Entity (Id INTEGER PRIMARY KEY, Score INTEGER, Name TEXT); INSERT INTO Entity (Id, Score, Name) VALUES (1,10,'a'),(2,20,'b'),(3,30,'c');";
         cmd0.ExecuteNonQuery();
-        using var ctx = new SqliteDataContext(conn, new DataContextBuilder());
+        using var ctx = new SqliteDataSession(conn, new DataSessionBuilder());
 
         int threshold = 0;
         var b = ctx.From<Entity>().Where(x => x.Score > threshold).ExternalSelectWhereMin(x => x.Score);
@@ -248,7 +248,7 @@ public class Stage3Tests
         using var cmd0 = conn.CreateCommand();
         cmd0.CommandText = "CREATE TABLE Entity (Id INTEGER PRIMARY KEY, Score INTEGER, Name TEXT); INSERT INTO Entity (Id, Score, Name) VALUES (1,10,'a'),(2,20,'b'),(3,30,'c');";
         cmd0.ExecuteNonQuery();
-        using var ctx = new SqliteDataContext(conn, new DataContextBuilder());
+        using var ctx = new SqliteDataSession(conn, new DataSessionBuilder());
         ctx.PurgeQueryCache();
 
         var b = ctx.From<Entity>().Where(x => x.Score > SqlFunctions.Parameter<int>(0)).ExternalSelectWhereMin(x => x.Score);
@@ -285,7 +285,7 @@ public class Stage3Tests
         using var cmd0 = conn.CreateCommand();
         cmd0.CommandText = "CREATE TABLE Entity (Id INTEGER PRIMARY KEY, Score INTEGER, Name TEXT); INSERT INTO Entity (Id, Score, Name) VALUES (1,10,'a'),(2,20,'b');";
         cmd0.ExecuteNonQuery();
-        using var ctx = new SqliteDataContext(conn, new DataContextBuilder());
+        using var ctx = new SqliteDataSession(conn, new DataSessionBuilder());
 
         var b = ctx.From<Entity>().ExternalSelectWhereMin(x => x.Score, x => new ResultDto { Id = x.Id, Name = x.Name });
         QueryCommand<ResultDto> cmd = b;
@@ -310,7 +310,7 @@ public class Stage3Tests
         using var cmd0 = conn.CreateCommand();
         cmd0.CommandText = "CREATE TABLE AliasEntity (Id INTEGER PRIMARY KEY, Score INTEGER, rn INTEGER, rank INTEGER, __nextorm_ext_rn INTEGER); INSERT INTO AliasEntity (Id, Score, rn, rank, __nextorm_ext_rn) VALUES (1,10,7,8,9);";
         cmd0.ExecuteNonQuery();
-        using var ctx = new SqliteDataContext(conn, new DataContextBuilder());
+        using var ctx = new SqliteDataSession(conn, new DataSessionBuilder());
 
         var b = ctx.From<AliasEntity>().ExternalSelectWhereMin(x => x.Score, x => new { x.Id, x.rn, x.rank, x.__nextorm_ext_rn });
         var sql = SqlOf(ctx, b);
@@ -322,7 +322,7 @@ public class Stage3Tests
     [Fact]
     public void C10_InMemory_ThrowsNotSupported()
     {
-        using var ctx = new NextORM.Core.InMemoryDataContext();
+        using var ctx = new NextORM.Core.InMemoryDataSession();
         var b = ctx.From<Entity>().ExternalSelectWhereMin(x => x.Score);
         Action act = () => _ = b.ToList();
         act.Should().Throw<NotSupportedException>();

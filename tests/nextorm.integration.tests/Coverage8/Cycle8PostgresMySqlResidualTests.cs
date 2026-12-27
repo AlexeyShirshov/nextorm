@@ -77,11 +77,11 @@ public sealed class Cycle8PostgresMySqlResidualTests : IDisposable
         """;
 
     private MySqlFixture? _mySqlFixture;
-    private IDataContext? _mySqlContext;
+    private IDataSession? _mySqlContext;
 
-    private IDataContext Context => _mySqlContext ??= PrepareMySql();
+    private IDataSession Context => _mySqlContext ??= PrepareMySql();
 
-    private IDataContext PrepareMySql()
+    private IDataSession PrepareMySql()
     {
         var fixture = _mySqlFixture ??= new MySqlFixture();
         var context = fixture.Context;
@@ -97,10 +97,10 @@ public sealed class Cycle8PostgresMySqlResidualTests : IDisposable
     {
         protected override ITestProvider Provider => MySqlTestProvider.Instance;
 
-        internal IDataContext Context => _sut.DataProvider;
+        internal IDataSession Context => _sut.DataSession;
     }
 
-    private static IDataContext CreatePostgresContext()
+    private static IDataSession CreatePostgresContext()
     {
         var provider = PostgresTestProvider.Instance;
         provider.IsAvailable.Should().BeTrue(
@@ -133,17 +133,17 @@ public sealed class Cycle8PostgresMySqlResidualTests : IDisposable
         yield return "insert into c8m_json (id, payload) values (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"arr\": [1, 2]}'), (2, '{\"a\": 5}')";
     }
 
-    private static void Execute(IDataContext context, string sql)
+    private static void Execute(IDataSession context, string sql)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
     private object? Scalar(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         return command.ExecuteScalar();

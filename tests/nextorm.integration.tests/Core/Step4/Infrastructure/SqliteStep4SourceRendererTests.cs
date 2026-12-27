@@ -7,7 +7,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Step 4, batch 3 — the FROM-source rendering surface of
-/// <c>src/nextorm.core/DataContext/Sql/SqlSourceRenderer.cs</c> on a live SQLite database: the untyped
+/// <c>src/nextorm.core/DataSession/Sql/SqlSourceRenderer.cs</c> on a live SQLite database: the untyped
 /// <c>From("table")</c> source (both the legacy <c>TableAlias</c> accessors and the
 /// <c>SqlFunctions.Column</c> by-name route), a derived source built from another query, a CTE read
 /// through a raw name, and the table-valued <c>json_each</c> source in its bare-column, transparent
@@ -29,14 +29,14 @@ public sealed class SqliteStep4SourceRendererTests : ProviderTestSuite
 
     public SqliteStep4SourceRendererTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>The legacy TableAlias accessors read an untyped source into an anonymous projection.</summary>
     [Fact]

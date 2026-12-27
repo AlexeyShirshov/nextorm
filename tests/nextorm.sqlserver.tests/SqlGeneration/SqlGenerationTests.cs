@@ -16,15 +16,15 @@ public class SqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         return (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd) => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd) => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
     // Original, un-normalised CommandText: the selector-vs-explicit parity assertions compare the raw
     // generated SQL byte for byte (AC2-5). Normalize/SqlOf stay for expectations that embed multi-line SQL.
-    private static string RawSqlOf<T>(IDataContext ctx, QueryCommand<T> cmd) => Prepare(ctx, cmd).DbCommand.CommandText;
+    private static string RawSqlOf<T>(IDataSession ctx, QueryCommand<T> cmd) => Prepare(ctx, cmd).DbCommand.CommandText;
 
     [Fact]
     public void QueryTag_ShouldRenderBlockCommentAfterSelect()
@@ -3203,7 +3203,7 @@ public class SqlGenerationTests
         act.Should().Throw<NotSupportedException>().WithMessage("*outer row*");
     }
 
-    private static string SqlOfCached<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOfCached<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None)).DbCommand.CommandText);
 
     [Fact]

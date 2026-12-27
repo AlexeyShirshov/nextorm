@@ -27,7 +27,7 @@ public sealed class SqliteExtremeRowPlanOwnershipTests
             seed.ExecuteNonQuery();
         }
 
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var rows = context.From<RankedProjectionRow>()
             .SelectWhereMax(row => (double)row.Score, ExtremeRowTies.All)
             .OrderBy(row => row.SortKey, OrderDirection.Asc, NullsPosition.Last)
@@ -67,7 +67,7 @@ public sealed class SqliteExtremeRowPlanOwnershipTests
         }
 
         var tap = new BindingTap();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(tap));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(tap));
         var owner = new RankOwner(direction);
         var query = ExtremeRowExtensions.SelectWhereMin(context.From<RankRow>().WithTag("normalized rank ownership"),
             row => row.Id * owner.Direction, row => row.Id);

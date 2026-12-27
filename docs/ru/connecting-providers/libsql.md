@@ -17,9 +17,9 @@
 
 ## Регистрация провайдера
 
-Установите `nextorm.libsql` и импортируйте `NextORM.LibSql`. `UseLibSql` настраивает `LibSqlDataContext` на базе ADO.NET-драйвера Turso. Вызов `UseSqlite` и аккаунт Turso Cloud не нужны. Для автономного файла SQLite без удалённого сервера используйте [провайдер SQLite](sqlite.md).
+Установите `nextorm.libsql` и импортируйте `NextORM.LibSql`. `UseLibSql` настраивает `LibSqlDataSession` на базе ADO.NET-драйвера Turso. Вызов `UseSqlite` и аккаунт Turso Cloud не нужны. Для автономного файла SQLite без удалённого сервера используйте [провайдер SQLite](sqlite.md).
 
-При [внедрении зависимостей](../getting-started/04-dependency-injection.md) зарегистрируйте `services.AddNextOrmContext(builder => builder.UseLibSql(connectionString))` и получите `IDataContext` из области видимости. Для вызовов `Sync` и `Push` приведите контекст к `LibSqlDataContext`.
+При [внедрении зависимостей](../getting-started/04-dependency-injection.md) зарегистрируйте `services.AddNextOrmContext(builder => builder.UseLibSql(connectionString))` и получите `IDataSession` из области видимости. Для вызовов `Sync` и `Push` приведите контекст к `LibSqlDataSession`.
 
 ## Прямой SQL к sqld
 
@@ -29,9 +29,9 @@
 using NextORM.Core;
 using NextORM.LibSql;
 
-await using var db = new DataContextBuilder()
+await using var db = new DataSessionBuilder()
     .UseLibSql("Data Source=http://127.0.0.1:8080")
-    .CreateDataContext();
+    .CreateDataSession();
 
 var value = db.FromSql("select @value as value", new { value = "connected" })
     .Select(row => row.GetString("value"))
@@ -50,9 +50,9 @@ using NextORM.LibSql;
 
 const string settings = "Data Source=http://127.0.0.1:8081;"
     + "Replica Path=./replica.db;Sync Interval=0";
-await using var replica = (LibSqlDataContext)new DataContextBuilder()
+await using var replica = (LibSqlDataSession)new DataSessionBuilder()
     .UseLibSql(settings)
-    .CreateDataContext();
+    .CreateDataSession();
 
 await replica.EnsureConnectionOpenAsync(default);
 await replica.Sync();
@@ -91,11 +91,11 @@ var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
 topology.AddShard("server-a", "Data Source=http://127.0.0.1:8080");
 topology.AddShard("server-b", "Data Source=http://127.0.0.1:8081");
 
-await using var db = new DataContextBuilder()
+await using var db = new DataSessionBuilder()
     .UseLibSql()
     .UseSharding(topology)
     .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=http://127.0.0.1:8080"))
-    .CreateDataContext();
+    .CreateDataSession();
 ```
 
 Перегрузка `UseLibSql()` без параметров создаёт контекст из одного только билдера. Зарегистрируйте топологию через `UseDataRouting` (или шарды — через `UseSharding`) и выберите топологию по умолчанию через `UseDefaultTopology` до создания контекста; команды, которые обслуживает топология по умолчанию, используют строку подключения её хоста. Перегрузка `UseLibSql(connectionString)` сохраняет прежнее поведение без маршрутизации для прямых контекстов и контекстов с репликой.
@@ -202,9 +202,9 @@ await using var db = new DataContextBuilder()
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-libsql"></a>[`DCX-001-LIBSQL`](#dcx-001-libsql) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-libsql"></a>[`DCX-002-LIBSQL`](#dcx-002-libsql) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-libsql"></a>[`DCX-003-LIBSQL`](#dcx-003-libsql) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-001-libsql"></a>[`DCX-001-LIBSQL`](#dcx-001-libsql) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-libsql"></a>[`DCX-002-LIBSQL`](#dcx-002-libsql) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-libsql"></a>[`DCX-003-LIBSQL`](#dcx-003-libsql) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 
 ### Сопоставление данных
 
@@ -269,7 +269,7 @@ await using var db = new DataContextBuilder()
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-libsql"></a>[`SPE-001-LIBSQL`](#spe-001-libsql) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-libsql"></a>[`SPE-001-LIBSQL`](#spe-001-libsql) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 | <a id="spe-002-libsql"></a>[`SPE-002-LIBSQL`](#spe-002-libsql) | [Провайдерный SQL-диалект `ISqlDialect`](../features/index.md#spe-002) | [Карта публичных хуков](../advanced/extensibility.md#карта-публичных-хуков) |
 | <a id="spe-003-libsql"></a>[`SPE-003-LIBSQL`](#spe-003-libsql) | [Структурное построение SQL-запроса (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Кто что реализует и кто это вызывает](../advanced/extensibility.md#кто-что-реализует-и-кто-это-вызывает) |
 

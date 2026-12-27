@@ -51,7 +51,7 @@ public interface IPairRow
     string? B { get; set; }
 }
 
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.ClickHouse.values<IPairRow>("(1, 'x'), (2, 'y')"))
     .Select(r => new { r.A, r.B })
     .ToList();
@@ -76,7 +76,7 @@ public interface IPairRow
 
 using var json = JsonDocument.Parse("""[{"a":1,"b":"x"},{"a":2,"b":"y"}]""");
 
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.Postgres.jsonb_to_recordset<IPairRow>(json))
     .Select(r => new { r.A, r.B })
     .ToList();
@@ -129,6 +129,6 @@ by this provider.` Тип строки без отображённых свой�
 
 ---
 
-Source: `src/nextorm.core/Expressions/Sources/TableFunctionSchema.cs`, `src/nextorm.core/DataContext/Sql/SqlSourceRenderer.cs` (`RenderResultSchema`), `src/nextorm.core/Query/SqlFunctions/SqlFunctions.ClickHouse.cs`, `src/nextorm.core/Query/SqlFunctions/SqlFunctions.Postgres.cs`;
+Source: `src/nextorm.core/Expressions/Sources/TableFunctionSchema.cs`, `src/nextorm.core/DataSession/Sql/SqlSourceRenderer.cs` (`RenderResultSchema`), `src/nextorm.core/Query/SqlFunctions/SqlFunctions.ClickHouse.cs`, `src/nextorm.core/Query/SqlFunctions/SqlFunctions.Postgres.cs`;
 диалекты провайдеров `src/nextorm.postgres/PostgresDialect.cs`, `src/nextorm.clickhouse/ClickHouseDialect.cs`;
 тесты: `tests/nextorm.<provider>.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.integration.tests/T320/T320ClickHouseTvfTests.cs`.

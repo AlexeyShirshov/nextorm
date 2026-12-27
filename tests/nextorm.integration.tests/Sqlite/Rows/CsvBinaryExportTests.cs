@@ -15,7 +15,7 @@ public sealed class CsvBinaryExportTests : ProviderTestSuite
     [InlineData(true)]
     public async Task WriteCsv_StoredBinary_ShouldPreserveChunksPaddingAndNulls(bool asynchronous)
     {
-        var db = _sut.DataProvider;
+        var db = _sut.DataSession;
         var token = TestContext.Current.CancellationToken;
         byte[] payload = new byte[25_001];
         for (var i = 0; i < payload.Length; i++)
@@ -66,7 +66,7 @@ public sealed class CsvBinaryExportTests : ProviderTestSuite
     public void WriteCsv_StoredBinary_ShouldQuoteDelimiterAndNullMarkerCollisions(
         char delimiter, string marker, string expected)
     {
-        var db = _sut.DataProvider;
+        var db = _sut.DataSession;
         using (db.ExecuteRaw("""
             create temporary table csv_binary_export_probe (Id integer, Payload blob);
             insert into csv_binary_export_probe values (1, X'F8'), (2, null);
@@ -99,7 +99,7 @@ public sealed class CsvBinaryExportTests : ProviderTestSuite
     [Fact]
     public void WriteCsv_WithTransform_ShouldEscapeBinaryValuesAndKeepSqlNullDistinct()
     {
-        var db = _sut.DataProvider;
+        var db = _sut.DataSession;
         using (db.ExecuteRaw("""
             create temporary table csv_binary_export_probe (Id integer, Payload blob);
             insert into csv_binary_export_probe values (1, X'F8'), (2, null), (3, X'01');

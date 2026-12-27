@@ -15,10 +15,10 @@ public abstract partial class CommonTestSuite
     {
         if (Provider.Name == "sqlserver")
         {
-            T232PivotFixture.AssertTypedOperatorsSupported(_sut.DataProvider);
+            T232PivotFixture.AssertTypedOperatorsSupported(_sut.DataSession);
             return;
         }
 
-        T232PivotFixture.AssertTypedOperatorsRejected(_sut.DataProvider, Provider.Name);
+        T232PivotFixture.AssertTypedOperatorsRejected(_sut.DataSession, Provider.Name);
     }
 }

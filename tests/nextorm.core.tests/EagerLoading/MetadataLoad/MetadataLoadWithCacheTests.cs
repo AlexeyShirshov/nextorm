@@ -21,7 +21,7 @@ namespace NextORM.Core.Tests;
 [Collection("Query cache controls")]
 public sealed class MetadataLoadWithCacheTests
 {
-    public MetadataLoadWithCacheTests() => DataContextCache.Clear();
+    public MetadataLoadWithCacheTests() => DataSessionCache.Clear();
 
     // ---------------------------------------------------------------------------------------------
     // Fixtures — a single-key 1:N pair (the explicit-key form can express exactly this relationship),
@@ -112,7 +112,7 @@ public sealed class MetadataLoadWithCacheTests
 
     /// <summary>Publishes the single-key mapping of <see cref="Order"/>/<see cref="OrderLine"/>.</summary>
     private static void PublishDeclaredOrder()
-        => DataContextCache.Metadata[typeof(Order)] = new EntityMetadataBuilder<Order>()
+        => DataSessionCache.Metadata[typeof(Order)] = new EntityMetadataBuilder<Order>()
             .HasMany(order => order.Lines, line => new { line.OrderId }, order => new { order.Id })
             .HasMany(order => order.AltLines, line => new { line.AltOrderId }, order => new { order.Id })
             .Build();
@@ -123,7 +123,7 @@ public sealed class MetadataLoadWithCacheTests
     /// two declarations differ in.
     /// </summary>
     private static void PublishTwoNavigationsOverOneKeyPair()
-        => DataContextCache.Metadata[typeof(Order)] = new EntityMetadataBuilder<Order>()
+        => DataSessionCache.Metadata[typeof(Order)] = new EntityMetadataBuilder<Order>()
             .HasMany(order => order.Lines, line => new { line.OrderId }, order => new { order.Id })
             .HasMany(order => order.AltLines, line => new { line.OrderId }, order => new { order.Id })
             .Build();
@@ -154,10 +154,10 @@ public sealed class MetadataLoadWithCacheTests
                 ledger => new { ledger.TenantId, ledger.Code });
         }
 
-        DataContextCache.Metadata[typeof(Ledger)] = builder.Build();
+        DataSessionCache.Metadata[typeof(Ledger)] = builder.Build();
     }
 
-    private static IPreparedQueryCommand<T> Prepare<T>(IDataContext context, QueryCommand<T> command)
+    private static IPreparedQueryCommand<T> Prepare<T>(IDataSession context, QueryCommand<T> command)
         => context.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: true, TestContext.Current.CancellationToken);
 
     private static string SqlOf<T>(IPreparedQueryCommand<T> prepared)
@@ -368,8 +368,8 @@ public sealed class MetadataLoadWithCacheTests
         using var splitDefault = new RootProjectionTests.TestContext();
         using var singleDefault = new RootProjectionTests.TestContext();
         // A context whose default differs must not adopt the other context's resolved strategy plan.
-        using var configured = new NextORM.Sqlite.SqliteDataContext(
-            "Data Source=:memory:", new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var configured = new NextORM.Sqlite.SqliteDataSession(
+            "Data Source=:memory:", new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
 
         var splitCommand = splitDefault.From<Order>().LoadWith(o => o.Lines).ToCommand();
         var split = Prepare(splitDefault, splitCommand);
@@ -382,7 +382,7 @@ public sealed class MetadataLoadWithCacheTests
     }
 
     /// <summary>
-    /// The metadata specification memoizes its child builder per <see cref="IDataContext"/> in a
+    /// The metadata specification memoizes its child builder per <see cref="IDataSession"/> in a
     /// <see cref="System.Runtime.CompilerServices.ConditionalWeakTable{TKey,TValue}"/>, so a spec shared
     /// between contexts resolves each context's own builder and retains none of them.
     /// </summary>
@@ -394,7 +394,7 @@ public sealed class MetadataLoadWithCacheTests
         using var second = CreateContext();
         var calls = 0;
 
-        EntityBuilder<Order> Build(IDataContext ctx) => ctx.From<Order>().LoadWith(
+        EntityBuilder<Order> Build(IDataSession ctx) => ctx.From<Order>().LoadWith(
             o => o.Lines,
             child => { calls++; return child.From<OrderLine>(); });
 

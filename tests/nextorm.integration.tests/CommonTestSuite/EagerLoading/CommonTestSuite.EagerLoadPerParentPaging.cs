@@ -16,7 +16,7 @@ public abstract partial class CommonTestSuite
     /// </summary>
     private (int Rich, int Few, int Empty) SeedPerParentPaging()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var rich = NextEagerId();
         var few = rich + 1;
         var empty = rich + 2;
@@ -40,7 +40,7 @@ public abstract partial class CommonTestSuite
     }
 
     private EntityBuilder<EagerParent> PerParentPagingParents(int rich, int few, int empty)
-        => _sut.DataProvider.From<EagerParent>().Where(p => p.Id == rich || p.Id == few || p.Id == empty);
+        => _sut.DataSession.From<EagerParent>().Where(p => p.Id == rich || p.Id == few || p.Id == empty);
 
     [Fact]
     [Trait("Feature", "D211")]
@@ -166,7 +166,7 @@ public abstract partial class CommonTestSuite
         var (rich, few, empty) = SeedPerParentPaging();
 
         var interceptor = new CountingQueryInterceptor();
-        var ctx = (DataContext)_sut.DataProvider;
+        var ctx = (DataSession)_sut.DataSession;
         ctx.AddInterceptor(interceptor);
 
         var parents = PerParentPagingParents(rich, few, empty)
@@ -187,7 +187,7 @@ public abstract partial class CommonTestSuite
         var (rich, few, empty) = SeedPerParentPaging();
 
         var interceptor = new CountingQueryInterceptor();
-        var ctx = (DataContext)_sut.DataProvider;
+        var ctx = (DataSession)_sut.DataSession;
         ctx.AddInterceptor(interceptor);
 
         var parents = PerParentPagingParents(rich, few, empty)
@@ -263,7 +263,7 @@ public abstract partial class CommonTestSuite
     /// </summary>
     private (int Base, int LinkShared, int LinkOther, int TenantOther) SeedPerParentComposite()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var b = NextEagerId();
         var tenantA = b;
         var tenantC = b + 1;
@@ -293,7 +293,7 @@ public abstract partial class CommonTestSuite
     }
 
     private EntityBuilder<EagerCompositeParent> PerParentCompositeParents(int b)
-        => _sut.DataProvider.From<EagerCompositeParent>().Where(p => p.RowId == b || p.RowId == b + 1 || p.RowId == b + 2);
+        => _sut.DataSession.From<EagerCompositeParent>().Where(p => p.RowId == b || p.RowId == b + 1 || p.RowId == b + 2);
 
     [Fact]
     [Trait("Feature", "D211")]

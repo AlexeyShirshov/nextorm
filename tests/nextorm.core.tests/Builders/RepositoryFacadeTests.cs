@@ -9,11 +9,11 @@ public sealed class RepositoryFacadeTests
     [Fact]
     public void FacadeReusesRepositoryButNotQueryOrMutationBuilders()
     {
-        using var provider = new InMemoryDataContext();
+        using var provider = new InMemoryDataSession();
         var facade = new ApplicationContext(provider);
 
-        facade.DataContext.Should().BeSameAs(provider);
-        facade.Rows.DataContext.Should().BeSameAs(provider);
+        facade.DataSession.Should().BeSameAs(provider);
+        facade.Rows.DataSession.Should().BeSameAs(provider);
         facade.Rows.Should().BeSameAs(facade.Rows);
         facade.Rows.Query().Should().NotBeSameAs(facade.Rows.Query());
         facade.Rows.MakeInsert().Should().NotBeSameAs(facade.Rows.MakeInsert());
@@ -24,7 +24,7 @@ public sealed class RepositoryFacadeTests
     [Fact]
     public async Task SelectProjectsRowsDirectlyFromTheRepository()
     {
-        using var provider = new InMemoryDataContext();
+        using var provider = new InMemoryDataSession();
         provider.Data[typeof(Row)] = new[] { new Row { Id = 3 }, new Row { Id = 1 } };
         var rows = new ApplicationContext(provider).Rows;
 
@@ -38,7 +38,7 @@ public sealed class RepositoryFacadeTests
     [Fact]
     public void QueryStartersComposeWithoutChangingTheRepositoryRoot()
     {
-        using var provider = new InMemoryDataContext();
+        using var provider = new InMemoryDataSession();
         provider.Data[typeof(Row)] = new[] { new Row { Id = 3 }, new Row { Id = 2 }, new Row { Id = 1 } };
         var rows = new ApplicationContext(provider).Rows;
 
@@ -54,7 +54,7 @@ public sealed class RepositoryFacadeTests
     [Fact]
     public async Task QueryTerminalsExecuteAgainstTheRepository()
     {
-        using var provider = new InMemoryDataContext();
+        using var provider = new InMemoryDataSession();
         provider.Data[typeof(Row)] = new[] { new Row { Id = 3 } };
         var rows = new ApplicationContext(provider).Rows;
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -67,7 +67,7 @@ public sealed class RepositoryFacadeTests
     [Fact]
     public async Task RepositoryAverageKeepsTheBuilderResultTypesAndNullSemantics()
     {
-        using var provider = new InMemoryDataContext();
+        using var provider = new InMemoryDataSession();
         provider.Data[typeof(Row)] = new[]
         {
             new Row { Id = 1, Price = 1m },
@@ -83,7 +83,7 @@ public sealed class RepositoryFacadeTests
         averagePrice.Should().Be(1.5m);
         averageScore.Should().Be(3.5f);
 
-        using var emptyProvider = new InMemoryDataContext();
+        using var emptyProvider = new InMemoryDataSession();
         emptyProvider.Data[typeof(Row)] = Array.Empty<Row>();
         var emptyRows = new ApplicationContext(emptyProvider).Rows;
         (await emptyRows.AvgAsync(row => row.Id, cancellationToken)).Should().BeNull();
@@ -93,7 +93,7 @@ public sealed class RepositoryFacadeTests
     public async Task AsyncStreamForwardsCancellationToTheProvider()
     {
         // Check forwarding on a fresh plan: the in-memory cache can reuse the first call's enumerator and token.
-        using var provider = new InMemoryDataContext { QueryCacheEnabled = false };
+        using var provider = new InMemoryDataSession { QueryCacheEnabled = false };
         provider.Data[typeof(Row)] = new[] { new Row { Id = 3 } };
         var rows = new ApplicationContext(provider).Rows;
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -111,7 +111,7 @@ public sealed class RepositoryFacadeTests
     [Fact]
     public void RepositoryJoinsUseTheMappedSources()
     {
-        using var provider = new InMemoryDataContext();
+        using var provider = new InMemoryDataSession();
         provider.Data[typeof(Row)] = new[] { new Row { Id = 3 }, new Row { Id = 2 } };
         provider.Data[typeof(RelatedRow)] = new[] { new RelatedRow { RowId = 3 } };
         var facade = new ApplicationContext(provider);
@@ -130,8 +130,8 @@ public sealed class RepositoryFacadeTests
     [Fact]
     public void FromAndJoinRejectDifferentProviderInstances()
     {
-        using var first = new InMemoryDataContext();
-        using var second = new InMemoryDataContext();
+        using var first = new InMemoryDataSession();
+        using var second = new InMemoryDataSession();
         var facade = new ApplicationContext(first);
         var foreign = new ApplicationContext(second);
 
@@ -151,7 +151,7 @@ public sealed class RepositoryFacadeTests
     [Fact]
     public void QueryDeleteRejectsMissingPredicateAndLimitAndExplicitZeroAcrossClone()
     {
-        using var provider = new InMemoryDataContext();
+        using var provider = new InMemoryDataSession();
         var rows = new ApplicationContext(provider).Rows;
 
         var missing = () => rows.Query().Delete();
@@ -161,7 +161,7 @@ public sealed class RepositoryFacadeTests
         zero.Should().Throw<InvalidOperationException>().WithMessage("*explicit zero limit*");
     }
 
-    private sealed class ApplicationContext(IDataContext provider) : RepositoryContext(provider)
+    private sealed class ApplicationContext(IDataSession dataSession) : RepositoryContext(dataSession)
     {
         public IRepository<Row> Rows => Repository<Row>();
         public IRepository<RelatedRow> RelatedRows => Repository<RelatedRow>();

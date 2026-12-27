@@ -65,10 +65,10 @@ internal static class MapperCache
 
     private static readonly SqlMappers _sql = new();
     private static readonly ConcurrentDictionary<RawMapperCacheKey, Delegate> _rawCache = new();
-    private static readonly ConditionalWeakTable<DataContext, SqlMappers> ContextSqlMappers = new();
-    private static readonly ConditionalWeakTable<DataContext, ConcurrentDictionary<RawMapperCacheKey, Delegate>> ContextRawMappers = new();
+    private static readonly ConditionalWeakTable<DataSession, SqlMappers> ContextSqlMappers = new();
+    private static readonly ConditionalWeakTable<DataSession, ConcurrentDictionary<RawMapperCacheKey, Delegate>> ContextRawMappers = new();
 
-    internal static SqlMappers ForColumns(SelectExpression[]? columns, DataContext? context)
+    internal static SqlMappers ForColumns(SelectExpression[]? columns, DataSession? context)
     {
         var scope = context is { UsesContextBoundColumnMapping: true }
             ? ContextSqlMappers.GetValue(context, static _ => new SqlMappers())
@@ -81,17 +81,17 @@ internal static class MapperCache
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool TryGetRaw(RawMapperCacheKey key, DataContext? context, out Delegate map)
+    public static bool TryGetRaw(RawMapperCacheKey key, DataSession? context, out Delegate map)
         => RawCacheFor(context).TryGetValue(key, out map!);
 
-    public static void AddRaw(RawMapperCacheKey key, Delegate map, DataContext? context)
+    public static void AddRaw(RawMapperCacheKey key, Delegate map, DataSession? context)
     {
         var cache = RawCacheFor(context);
         if (cache.Count < MaxRawEntries)
             cache.TryAdd(key, map);
     }
 
-    private static ConcurrentDictionary<RawMapperCacheKey, Delegate> RawCacheFor(DataContext? context)
+    private static ConcurrentDictionary<RawMapperCacheKey, Delegate> RawCacheFor(DataSession? context)
         => context is { UsesContextBoundColumnMapping: true }
             ? ContextRawMappers.GetValue(context, static _ => new())
             : _rawCache;

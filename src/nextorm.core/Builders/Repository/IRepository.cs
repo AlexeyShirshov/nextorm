@@ -12,10 +12,10 @@ namespace NextORM.Core;
 public interface IRepository<TEntity> : IQueryable<TEntity>
 {
     /// <summary>Gets the underlying provider context.</summary>
-    IDataContext DataContext { get; }
+    IDataSession DataSession { get; }
 
     /// <summary>Gets the provider session borrowed by the repository.</summary>
-    IDataSession Session => DataContext;
+    IDataSession Session => DataSession;
 
     /// <summary>Starts an independent query over the mapped entity.</summary>
     EntityBuilder<TEntity> Query();

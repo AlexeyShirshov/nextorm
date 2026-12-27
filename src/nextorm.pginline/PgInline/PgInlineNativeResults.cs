@@ -231,7 +231,7 @@ internal sealed class PgInlineBatchBuilder
     private readonly PgInlinePostgresExecutor _executor;
     private readonly PgInlineBatchMode _mode;
     private readonly List<PgInlineBatchStep> _steps = [];
-    private IDataContext? _context;
+    private IDataSession? _context;
     private bool _hasResult;
 
     internal PgInlineBatchBuilder(PgInlinePostgresExecutor executor, PgInlineBatchMode mode)
@@ -267,7 +267,7 @@ internal sealed class PgInlineBatchBuilder
     public PgInlineBatchBuilder Insert<TEntity>(InsertBuilder<TEntity> insert)
     {
         ArgumentNullException.ThrowIfNull(insert);
-        var context = insert.DataContext;
+        var context = insert.DataSession;
         var command = insert.BuildBatchCommand();
         var (sql, values) = _executor.PrepareFluentBatchMutation(context, command, "INSERT batch");
         AddStep(context, sql, values);
@@ -284,7 +284,7 @@ internal sealed class PgInlineBatchBuilder
     public PgInlineBatchBuilder Update<TEntity>(UpdateBuilder<TEntity> update)
     {
         ArgumentNullException.ThrowIfNull(update);
-        var context = update.DataContext;
+        var context = update.DataSession;
         var command = update.BuildBatchCommand();
         var (sql, values) = _executor.PrepareFluentBatchMutation(context, command, "UPDATE batch");
         AddStep(context, sql, values);
@@ -301,7 +301,7 @@ internal sealed class PgInlineBatchBuilder
     public PgInlineBatchBuilder Delete<TEntity>(DeleteBuilder<TEntity> delete)
     {
         ArgumentNullException.ThrowIfNull(delete);
-        var context = delete.DataContext;
+        var context = delete.DataSession;
         var command = delete.BuildBatchCommand();
         var (sql, values) = _executor.PrepareFluentBatchMutation(context, command, "DELETE batch");
         AddStep(context, sql, values);
@@ -319,7 +319,7 @@ internal sealed class PgInlineBatchBuilder
     /// <returns>The terminal whose <c>ToList</c>/<c>ToListAsync</c> executes the batch and materialises the query rows.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="context"/> or <paramref name="query"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">A result-bearing query was already added.</exception>
-    public PgInlineBatchQuery<TResult> Query<TResult>(IDataContext context, QueryCommand<TResult> query)
+    public PgInlineBatchQuery<TResult> Query<TResult>(IDataSession context, QueryCommand<TResult> query)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(query);
@@ -373,7 +373,7 @@ internal sealed class PgInlineBatchBuilder
 
     private global::PgInline.PgBatchCommand[] BuildCommands() => BuildCommands(_steps.ToArray());
 
-    private void AddStep(IDataContext? context, string sql, global::PgInline.PgParameter[] parameters)
+    private void AddStep(IDataSession? context, string sql, global::PgInline.PgParameter[] parameters)
     {
         if (_hasResult)
             throw new InvalidOperationException(

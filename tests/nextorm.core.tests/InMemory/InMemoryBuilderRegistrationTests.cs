@@ -4,9 +4,9 @@ using Microsoft.Extensions.Logging;
 namespace NextORM.Core.Tests;
 
 /// <summary>
-/// DCX-003-MEM: the in-memory context is registered on <see cref="DataContextBuilder"/>
-/// (<c>UseInMemoryContext</c>, assigning <see cref="DataContextBuilder.Factory"/>) and created
-/// through <see cref="DataContextBuilder.CreateDataContext"/>; builder-created contexts run
+/// DCX-003-MEM: the in-memory context is registered on <see cref="DataSessionBuilder"/>
+/// (<c>UseInMemoryContext</c>, assigning <see cref="DataSessionBuilder.SessionFactory"/>) and created
+/// through <see cref="DataSessionBuilder.CreateDataSession"/>; builder-created contexts run
 /// representative seeded queries, validation and disposal match direct construction, and every
 /// builder option category is applied or explicitly refused (never silently dropped).
 /// </summary>
@@ -29,7 +29,7 @@ public class InMemoryBuilderRegistrationTests
 
     private sealed class NoopEntityAccessPolicy : IEntityAccessPolicy
     {
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext) => false;
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession) => false;
     }
 
     private sealed class RecordingLoggerFactory : ILoggerFactory
@@ -65,21 +65,21 @@ public class InMemoryBuilderRegistrationTests
         }
     }
 
-    private static InMemoryDataContext CreateBuilderContext(Action<DataContextBuilder>? configure = null)
+    private static InMemoryDataSession CreateBuilderContext(Action<DataSessionBuilder>? configure = null)
     {
-        var builder = new DataContextBuilder().UseInMemoryContext();
+        var builder = new DataSessionBuilder().UseInMemoryContext();
         configure?.Invoke(builder);
-        return (InMemoryDataContext)builder.CreateDataContext();
+        return (InMemoryDataSession)builder.CreateDataSession();
     }
 
     [Fact]
     public void BuilderCreatesInMemoryContextThroughFactory_AndRunsRepresentativeSeededQuery()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseInMemoryContext().Should().BeSameAs(builder);
-        builder.Factory.Should().NotBeNull("UseInMemoryContext assigns the builder Factory (DCX-003-MEM)");
+        builder.SessionFactory.Should().NotBeNull("UseInMemoryContext assigns the builder Factory (DCX-003-MEM)");
 
-        using var context = (InMemoryDataContext)builder.CreateDataContext();
+        using var context = (InMemoryDataSession)builder.CreateDataSession();
         context.From<SimpleEntity>().WithData(new[]
         {
             new SimpleEntity { Id = 1 },
@@ -95,7 +95,7 @@ public class InMemoryBuilderRegistrationTests
     [Fact]
     public void UseInMemoryContext_NullBuilder_ThrowsLikeOtherRegistrations()
     {
-        var act = () => InMemoryDataContextBuilderExtensions.UseInMemoryContext(null!);
+        var act = () => InMemoryDataSessionBuilderExtensions.UseInMemoryContext(null!);
 
         act.Should().Throw<ArgumentNullException>().Which.ParamName.Should().Be("builder");
     }
@@ -103,7 +103,7 @@ public class InMemoryBuilderRegistrationTests
     [Fact]
     public void DirectConstruction_IsPreservedWithDefaults()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.Logger.Should().BeNull();
         context.CommandLogger.Should().BeNull();
         context.QueryCacheEnabled.Should().BeTrue();
@@ -123,7 +123,7 @@ public class InMemoryBuilderRegistrationTests
         context.QueryCacheEnabled.Should().BeFalse();
         context.Logger.Should().NotBeNull();
         context.CommandLogger.Should().NotBeNull();
-        loggerFactory.Categories.Should().Contain(c => c.Contains(nameof(InMemoryDataContext)));
+        loggerFactory.Categories.Should().Contain(c => c.Contains(nameof(InMemoryDataSession)));
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public class InMemoryBuilderRegistrationTests
     [InlineData("eager-load mode")]
     public void BuilderOptions_UnsupportedConfiguredOptions_AreRefusedAtCreation(string refusedOption)
     {
-        var builder = new DataContextBuilder().UseInMemoryContext();
+        var builder = new DataSessionBuilder().UseInMemoryContext();
         switch (refusedOption)
         {
             case "query interceptors":
@@ -182,7 +182,7 @@ public class InMemoryBuilderRegistrationTests
                 break;
         }
 
-        var act = () => builder.CreateDataContext();
+        var act = () => builder.CreateDataSession();
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage($"*in-memory*{refusedOption}*no configured option is silently ignored*");
@@ -193,7 +193,7 @@ public class InMemoryBuilderRegistrationTests
     {
         var events = new List<string>();
 
-        var direct = new InMemoryDataContext();
+        var direct = new InMemoryDataSession();
         direct.IsDisposed.Should().BeFalse();
         direct.Dispose();
         events.Add($"direct-sync:{direct.IsDisposed}");

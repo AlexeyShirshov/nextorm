@@ -46,9 +46,9 @@ public sealed class NestedEagerLoadingGraphContractTests
         public ICollection<SelfEntity> Children { get; set; } = new List<SelfEntity>();
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<RootEntity>().WithData(new[] { new RootEntity { Id = 1 }, new RootEntity { Id = 2 } });
         context.From<MiddleEntity>().WithData(new[] { new MiddleEntity { Id = 10, RootId = 1 }, new MiddleEntity { Id = 11, RootId = 2 } });
         context.From<LeafEntity>().WithData(new[] { new LeafEntity { Id = 100, MiddleId = 10 } });
@@ -57,7 +57,7 @@ public sealed class NestedEagerLoadingGraphContractTests
         return context;
     }
 
-    private static EntityBuilder<RootEntity> NestedBuilder(InMemoryDataContext context, EagerLoadMode mode = EagerLoadMode.Default)
+    private static EntityBuilder<RootEntity> NestedBuilder(InMemoryDataSession context, EagerLoadMode mode = EagerLoadMode.Default)
         => context.From<RootEntity>()
             .LoadWith(
                 r => r.Middles,
@@ -196,7 +196,7 @@ public sealed class NestedEagerLoadingGraphContractTests
     {
         using var context = CreateContext();
 
-        Func<IDataContext, EntityBuilder<SelfEntity>> factory = null!;
+        Func<IDataSession, EntityBuilder<SelfEntity>> factory = null!;
         factory = ctx => ctx.From<SelfEntity>().LoadWith(n => n.Children, factory, n => n.Id, n => n.ParentId);
 
         var builder = context.From<SelfEntity>().LoadWith(n => n.Children, factory, n => n.Id, n => n.ParentId);

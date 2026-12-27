@@ -127,7 +127,7 @@ internal sealed class PortableBulkInsertExecutor(IMutationExecutor mutation, Ent
     /// <returns>The active dialect, or <see langword="null"/> when the executor is not attached to a context.</returns>
     private ISqlDialect? ResolveDialect(BulkInsertCommand command)
     {
-        var dialect = (mutation as DataContext)?.Dialect;
+        var dialect = (mutation as DataSession)?.Dialect;
         if (dialect is not null)
         {
             _ = BulkInsertDestination.From(command.Options).ResolveQualification(dialect);
@@ -161,7 +161,7 @@ internal sealed class PortableBulkInsertExecutor(IMutationExecutor mutation, Ent
     /// <param name="command">The bulk-insert command.</param>
     private void ResolveAccessGrant(BulkInsertCommand command)
     {
-        if (mutation is not DataContext context)
+        if (mutation is not DataSession context)
             return;
 
         var requirements = EntityAccessRequirements.ForMutation(BuildBatch(command, [], returningColumns: null));

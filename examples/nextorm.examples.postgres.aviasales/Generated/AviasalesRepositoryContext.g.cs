@@ -163,8 +163,8 @@ public class Timetable
 public class AviasalesRepositoryContext(global::NextORM.Core.IDataSession session)
     : global::NextORM.Core.Repositories.RepositoryContext(session)
 #else
-public class AviasalesRepositoryContext(global::NextORM.Core.IDataContext dataContext)
-    : global::NextORM.Core.Repositories.RepositoryContext(dataContext)
+public class AviasalesRepositoryContext(global::NextORM.Core.IDataSession dataSession)
+    : global::NextORM.Core.Repositories.RepositoryContext(dataSession)
 #endif
 {
     public global::NextORM.Core.IRepository<AirplanesData> AirplanesData => Repository<AirplanesData>();

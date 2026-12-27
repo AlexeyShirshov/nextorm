@@ -74,7 +74,7 @@ public class WindowFunctionMarkerTests
         // The new overload is a call-shape alias for the single-element array form: the rendered SQL has
         // to be byte-identical both without a frame and with one. A single dialect is enough here; the
         // per-dialect SqlGenerationTests suites pin the remaining five.
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         var e = ctx.From<SimpleEntity>();
 
         var scalar = SqlOf(ctx, e.Select(x => new
@@ -123,7 +123,7 @@ public class WindowFunctionMarkerTests
         // yields zero partitions for a null/constant-null expression and for an empty array
         // (Visitors/WindowSql.cs:65-72), so the translator emits no `partition by`
         // (Visitors/WindowFunctionTranslator.cs:152-154). All four shapes must render identical SQL.
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         var e = ctx.From<SimpleEntity>();
 
         var scalar = SqlOf(ctx, e.Select(x => new
@@ -207,7 +207,7 @@ public class WindowFunctionMarkerTests
         method.GetParameters().Select(p => p.ParameterType).Should().Equal(expectedParameterTypes);
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd) =>
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd) =>
         ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText
             .Replace("\r\n", "\n");
@@ -246,7 +246,7 @@ public class WindowFunctionMarkerTests
     [Fact]
     public void Window_ShouldExposeDefinitionOnCommand()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
 
         var cmd = e.Window("w", partitionBy: [x => x.Id], orderBy: [e.Desc(x => x.Id)])
@@ -262,7 +262,7 @@ public class WindowFunctionMarkerTests
     [Fact]
     public void Window_DuplicateName_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
 
         var act = () => e.Window("w").Window("w");
@@ -273,7 +273,7 @@ public class WindowFunctionMarkerTests
     [Fact]
     public void Window_InvalidName_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
 
         var act = () => e.Window("1 bad");
@@ -284,7 +284,7 @@ public class WindowFunctionMarkerTests
     [Fact]
     public void Window_BeforeJoin_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
 
         var act = () => e.Window("w").Join(ctx.From<SimpleEntity>(), (a, b) => a.Id == b.Id);
@@ -295,7 +295,7 @@ public class WindowFunctionMarkerTests
     [Fact]
     public void Window_PlanEquality_ShouldCompareWindows()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
 
         var a = e.Window("w", partitionBy: [x => x.Id]).Select(x => new { x.Id });

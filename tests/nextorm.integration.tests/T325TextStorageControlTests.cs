@@ -88,7 +88,7 @@ public sealed class T325TextStorageControlTests
     {
         Assert.SkipUnless(MySqlContainer.IsAvailable, MySqlContainer.Failure ?? "MySQL is not available.");
 
-        using var context = new MySqlDataContext(MySqlContainer.ConnectionString, new DataContextBuilder());
+        using var context = new MySqlDataSession(MySqlContainer.ConnectionString, new DataSessionBuilder());
         RunArm("MySQL", context, jsonDeclaredColumnIsNative: true);
     }
 
@@ -97,11 +97,11 @@ public sealed class T325TextStorageControlTests
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        using var context = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        using var context = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         RunArm("MariaDB", context, jsonDeclaredColumnIsNative: false);
     }
 
-    private static void RunArm(string engine, DataContext context, bool jsonDeclaredColumnIsNative)
+    private static void RunArm(string engine, DataSession context, bool jsonDeclaredColumnIsNative)
     {
         var tap = new SqlTap();
         context.AddInterceptor(tap);
@@ -249,7 +249,7 @@ public sealed class T325TextStorageControlTests
         return result;
     }
 
-    private static string ReadCreateTable(DataContext context)
+    private static string ReadCreateTable(DataSession context)
     {
         using var command = context.CreateCommand($"show create table {Table}");
         using var reader = command.ExecuteReader();
@@ -257,7 +257,7 @@ public sealed class T325TextStorageControlTests
         return reader.GetString(1);
     }
 
-    private static Dictionary<string, string> ReadColumnTypes(DataContext context)
+    private static Dictionary<string, string> ReadColumnTypes(DataSession context)
     {
         using var command = context.CreateCommand(
             "select column_name, data_type from information_schema.columns "
@@ -269,20 +269,20 @@ public sealed class T325TextStorageControlTests
         return result;
     }
 
-    private static string Scalar(DataContext context, string sql)
+    private static string Scalar(DataSession context, string sql)
     {
         using var command = context.CreateCommand(sql);
         var value = command.ExecuteScalar();
         return Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
     }
 
-    private static int RowCount(DataContext context)
+    private static int RowCount(DataSession context)
     {
         using var command = context.CreateCommand($"select count(*) from {Table}");
         return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
-    private static void Execute(DataContext context, string sql)
+    private static void Execute(DataSession context, string sql)
     {
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);

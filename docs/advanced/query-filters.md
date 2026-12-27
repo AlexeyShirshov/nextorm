@@ -6,7 +6,7 @@
 
 ## Overview
 
-Global query filters attach a recurring predicate — soft-delete and multi-tenancy are the canonical cases — to the entity type instead of repeating it in every `Where`. A filter can read the executing [`IDataContext`](xref:NextORM.Core.IDataContext), so a tenant identifier or a soft-delete flag is resolved per query while the generated plan stays cached and shared across contexts.
+Global query filters attach a recurring predicate — soft-delete and multi-tenancy are the canonical cases — to the entity type instead of repeating it in every `Where`. A filter can read the executing [`IDataSession`](xref:NextORM.Core.IDataSession), so a tenant identifier or a soft-delete flag is resolved per query while the generated plan stays cached and shared across contexts.
 
 ## Declaring a filter
 
@@ -20,7 +20,7 @@ Declare the filter where the entity's mapping is configured with `From<T>`. The 
 ctx.From<Document>(m => m.HasQueryFilter(d => !d.IsDeleted));
 ```
 
-The context-aware overload receives the executing [`IDataContext`](xref:NextORM.Core.IDataContext) as a second parameter, so the filter can read per-context state:
+The context-aware overload receives the executing [`IDataSession`](xref:NextORM.Core.IDataSession) as a second parameter, so the filter can read per-context state:
 
 ```csharp
 ctx.From<Document>(m => m.HasQueryFilter((d, c) => d.TenantId == (int)c.Properties["tenant"]));
@@ -30,8 +30,8 @@ ctx.From<Document>(m => m.HasQueryFilter((d, c) => d.TenantId == (int)c.Properti
 
 ```csharp
 public EntityMetadataBuilder<T> HasQueryFilter(Expression<Func<T, bool>> filter);
-public EntityMetadataBuilder<T> HasQueryFilter(Expression<Func<T, IDataContext, bool>> filter);
-public EntityMetadataBuilder<T> HasQueryFilter(string filterKey, Expression<Func<T, IDataContext, bool>>? filter);
+public EntityMetadataBuilder<T> HasQueryFilter(Expression<Func<T, IDataSession, bool>> filter);
+public EntityMetadataBuilder<T> HasQueryFilter(string filterKey, Expression<Func<T, IDataSession, bool>>? filter);
 ```
 
 A repeated anonymous call adds another predicate; all anonymous filters declared for a type are combined with `and`.
@@ -95,7 +95,7 @@ public sealed class Document
     public int Id { get; set; }
     public int TenantId { get; set; }
 
-    public static Expression<Func<Document, IDataContext, bool>> ForTenant()
+    public static Expression<Func<Document, IDataSession, bool>> ForTenant()
         => (d, c) => d.TenantId == (int)c.Properties["tenant"];
 }
 ```
@@ -115,7 +115,7 @@ With a key, the same slot rules apply: repeating the key replaces the earlier fi
 ## Process-wide startup registration
 
 `EntityMetadataStartup` configures candidate mappings before their first publication, without a
-`DataContext` and without a `From<T>(cfg)` call. Register at application startup:
+`DataSession` and without a `From<T>(cfg)` call. Register at application startup:
 
 ```csharp
 EntityMetadataStartup.Register<Document>(mapping =>
@@ -134,10 +134,10 @@ registration, metadata resolution behaves exactly as before.
 
 ## Reading the executing context
 
-A filter whose lambda takes `IDataContext` reads the value from the context at execution time:
+A filter whose lambda takes `IDataSession` reads the value from the context at execution time:
 
 ```csharp
-public static Expression<Func<Document, IDataContext, bool>> ForTenant()
+public static Expression<Func<Document, IDataSession, bool>> ForTenant()
     => (d, c) => d.TenantId == (int)c.Properties["tenant"];
 ```
 
@@ -325,7 +325,7 @@ delete from documents where ((is_deleted) = 1 and tenant_id = @p0)
 
 ## INSERT and MERGE (validation)
 
-Neither an `INSERT` nor a `MERGE` injects a target filter through a source `FROM` — the target has no `FROM` — so a write is never silently restricted. A **full `MERGE`** (and the SQL Server key upsert, which renders as the same form) instead constrains the target atomically inside the statement, while an `ON CONFLICT` / `ON DUPLICATE KEY` / in-memory key upsert — which cannot carry the predicate — **refuses** (see [Write-target isolation](#write-target-isolation)). Independently, the values about to be written are validated against the target entity's active filters (minus the `IgnoreFilters` scope) **before** the statement runs; a violation raises [`QueryFilterException`](xref:NextORM.Core.QueryFilterException) (a [`DataContextException`](xref:NextORM.Core.DataContextException)).
+Neither an `INSERT` nor a `MERGE` injects a target filter through a source `FROM` — the target has no `FROM` — so a write is never silently restricted. A **full `MERGE`** (and the SQL Server key upsert, which renders as the same form) instead constrains the target atomically inside the statement, while an `ON CONFLICT` / `ON DUPLICATE KEY` / in-memory key upsert — which cannot carry the predicate — **refuses** (see [Write-target isolation](#write-target-isolation)). Independently, the values about to be written are validated against the target entity's active filters (minus the `IgnoreFilters` scope) **before** the statement runs; a violation raises [`QueryFilterException`](xref:NextORM.Core.QueryFilterException) (a [`DataSessionException`](xref:NextORM.Core.DataSessionException)).
 
 | Statement | What is validated |
 |---|---|
@@ -449,7 +449,7 @@ With **no filter** configured the write path is unchanged: no predicate is added
 
 ## Builder-function filters (`FilterFunc`)
 
-A filter can also be declared as a **builder function** instead of a predicate: a `Func<EntityBuilder<T>, IDataContext, EntityBuilder<T>>`. nextorm invokes it **once, while the query plan is built**, passing the live [`IDataContext`](xref:NextORM.Core.IDataContext); the function calls `Where` on the fresh builder and nextorm merges **only** that predicate into the main source `WHERE` or the join `ON`, exactly like a predicate filter.
+A filter can also be declared as a **builder function** instead of a predicate: a `Func<EntityBuilder<T>, IDataSession, EntityBuilder<T>>`. nextorm invokes it **once, while the query plan is built**, passing the live [`IDataSession`](xref:NextORM.Core.IDataSession); the function calls `Where` on the fresh builder and nextorm merges **only** that predicate into the main source `WHERE` or the join `ON`, exactly like a predicate filter.
 
 ```csharp
 ctx.From<Document>(m => m.HasQueryFilter(
@@ -460,7 +460,7 @@ ctx.From<Document>(m => m.HasQueryFilter(
     "tenant", (b, c) => b.Where(d => d.TenantId == (int)c.Properties["tenant"])));
 ```
 
-Read the value through the `IDataContext` **inside** the predicate — or use [`SqlFunctions.Parameter<T>(idx)`](xref:NextORM.Core.SqlFunctions.Parameter``1(System.Int32)) — so it stays a bound parameter and the generated SQL is shared across contexts, exactly as for a predicate filter. A chain of `Where` calls is allowed.
+Read the value through the `IDataSession` **inside** the predicate — or use [`SqlFunctions.Parameter<T>(idx)`](xref:NextORM.Core.SqlFunctions.Parameter``1(System.Int32)) — so it stays a bound parameter and the generated SQL is shared across contexts, exactly as for a predicate filter. A chain of `Where` calls is allowed.
 
 ### Attribute
 
@@ -473,7 +473,7 @@ public sealed class Document
     public int Id { get; set; }
     public int TenantId { get; set; }
 
-    public static Func<EntityBuilder<Document>, IDataContext, EntityBuilder<Document>> TenantFilter()
+    public static Func<EntityBuilder<Document>, IDataSession, EntityBuilder<Document>> TenantFilter()
         => (b, c) => b.Where(d => d.TenantId == (int)c.Properties["tenant"]);
 }
 ```
@@ -484,7 +484,7 @@ The function form takes part in `IgnoreFilters` exactly like a predicate filter:
 
 ### The function must not snapshot a runtime value
 
-The function runs **only when the plan is built**, so a runtime value must be read through the `IDataContext` **inside** the predicate. Capturing it into a local before the `Where` call is rejected with `NotSupportedException`: the value would be baked into the cached plan (and into the in-memory evaluation) and reused by every later execution and every other context, so a plan-cache hit would silently return the wrong rows.
+The function runs **only when the plan is built**, so a runtime value must be read through the `IDataSession` **inside** the predicate. Capturing it into a local before the `Where` call is rejected with `NotSupportedException`: the value would be baked into the cached plan (and into the in-memory evaluation) and reused by every later execution and every other context, so a plan-cache hit would silently return the wrong rows.
 
 ```csharp
 // Rejected: `tenant` is snapshotted before the Where call, so it would be frozen into the plan.
@@ -499,7 +499,7 @@ ctx.From<Document>(m => m.HasQueryFilter((b, c) =>
 
 - **Non-`Where` mutations.** Only the `Where` predicate is merged, so a function that changes anything else on the builder — source, join, select, group, ordering, paging, eager loading or filter scope — returns a different builder, or returns no `Where` / a `null` builder, is rejected with `NotSupportedException`. Express the filter with `Where` alone.
 - **Captured collections.** A predicate that closes over a collection — for example `ids.Contains(e.Id)` — captures it as a runtime value and is rejected with `NotSupportedException`. The function runs only at plan build, so the collection cannot stay a bound `IN` list; declare the filter as a predicate (`FilterLambda`) or use a `SqlFunctions.Parameter<T>(idx)` placeholder instead.
-- **Foreign captured context.** A predicate that closes over an `IDataContext` other than the one passed to the function is rejected with `NotSupportedException`: reading it on a shared plan would silently return the wrong context's values. Read the function's `IDataContext` parameter instead.
+- **Foreign captured context.** A predicate that closes over an `IDataSession` other than the one passed to the function is rejected with `NotSupportedException`: reading it on a shared plan would silently return the wrong context's values. Read the function's `IDataSession` parameter instead.
 - **`INSERT` / `MERGE` target validation.** A function filter is evaluated only while a query plan is built, so it cannot be validated against a written row; a write whose active **target** filter is declared as a function is rejected (fail-closed) unless the filter is disabled with `IgnoreFilters`. Declare the filter as a predicate (`FilterLambda`) when the write must be validated.
 - **Filter functions on unbound `FromSql` / raw sources** are not applied (the raw SQL is passed through as written; the same holds for predicate filters). Bind the source with [`BindEntity<TEntity>`](#filters-on-bound-raw-sources) to opt in.
 
@@ -509,10 +509,10 @@ The in-memory provider applies the same predicate to the registered sequence bef
 
 ## Filters on bound raw sources
 
-A [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object))/`From(string)` source has no mapped entity type, so nextorm cannot know which columns a filter reads. Call [`BindEntity<TEntity>`](xref:NextORM.Core.EntityBuilderExtensions.BindEntity``1(NextORM.Core.EntityBuilder{NextORM.Core.TableAlias},System.Collections.Generic.IReadOnlyCollection{System.String})) on the source to attach entity metadata and declare the columns the raw SQL exposes (predicates and other carried composition may precede it); nextorm then applies each active global filter to that source best-effort:
+A [`FromSql`](xref:NextORM.Core.DataSessionExtensions.FromSql(NextORM.Core.IDataSession,System.String,System.Object))/`From(string)` source has no mapped entity type, so nextorm cannot know which columns a filter reads. Call [`BindEntity<TEntity>`](xref:NextORM.Core.EntityBuilderExtensions.BindEntity``1(NextORM.Core.EntityBuilder{NextORM.Core.TableAlias},System.Collections.Generic.IReadOnlyCollection{System.String})) on the source to attach entity metadata and declare the columns the raw SQL exposes (predicates and other carried composition may precede it); nextorm then applies each active global filter to that source best-effort:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .FromSql("select id, tenant_id, is_deleted from documents")
     .BindEntity<Document>(["id", "tenant_id", "is_deleted"])
     .Where(t => t.Id > 10)
@@ -559,7 +559,7 @@ using var loggerFactory = LoggerFactory.Create(builder => builder
     .AddFilter("NextORM.QueryFilters", LogLevel.Warning)
     .AddConsole());
 
-var ctx = new SqliteDataContext(builder => builder.UseLoggerFactory(loggerFactory));
+var ctx = new SqliteDataSession(builder => builder.UseLoggerFactory(loggerFactory));
 ```
 
 Composition over the untyped source may precede `BindEntity`: predicates, sorting, grouping, paging, filter scope and source modifiers are carried onto the bound builder; a join, projection, eager load, query component, array join or named window still throws `InvalidOperationException`. Another source shape, or binding to `TableAlias`, throws `NotSupportedException`; a `null` source or column collection throws `ArgumentNullException`, and a `null`/blank entry throws `ArgumentException` (an empty collection is allowed, and the receiver is not mutated — a new typed builder is returned). `WithSql`, `PrepareFromSql` and `ExecuteRaw` are unchanged and do not take part, and the in-memory provider still rejects a raw source.
@@ -589,13 +589,13 @@ public interface IQueryFilterMetadata
 }
 ```
 
-`Key` is [`QueryFilters.AnonymousKey`](xref:NextORM.Core.QueryFilters.AnonymousKey) for an anonymous filter and the declared key for a named one. A predicate filter reports its predicate in `Lambda` and `null` in `Func`; a builder-function filter reports `null` in `Lambda` and the `Func<EntityBuilder<T>, IDataContext, EntityBuilder<T>>` declaration in `Func`. A filter that reports both non-null is rejected.
+`Key` is [`QueryFilters.AnonymousKey`](xref:NextORM.Core.QueryFilters.AnonymousKey) for an anonymous filter and the declared key for a named one. A predicate filter reports its predicate in `Lambda` and `null` in `Func`; a builder-function filter reports `null` in `Lambda` and the `Func<EntityBuilder<T>, IDataSession, EntityBuilder<T>>` declaration in `Func`. A filter that reports both non-null is rejected.
 
 `Func` has a default interface implementation returning `null`, so an external implementation that does not declare `Func` keeps compiling.
 
 ## Limitations
 
-- **Process-global, first-registration-wins.** Filters are registered **process-globally** and the first registration for an entity type wins (consistent with nextorm metadata): a later `From<T>(cfg)` / `HasQueryFilter` for the same type is ignored — filters are not scoped to a `DataContext`.
+- **Process-global, first-registration-wins.** Filters are registered **process-globally** and the first registration for an entity type wins (consistent with nextorm metadata): a later `From<T>(cfg)` / `HasQueryFilter` for the same type is ignored — filters are not scoped to a `DataSession`.
 - **Disable scope follows the entry builder.** The selective scope is carried by the builder that starts the query; calling `IgnoreFilters` on a builder that is then used as a join source is not propagated. Use one of the type/key overloads on the query's entry builder instead. Eagerly-loaded `LoadWith` children are the exception: they inherit the entry builder's scope by union at every nested level (see [Eager loading](../relationships/eager-loading.md)).
 - **Key-form mutations apply filters but do not expose `IgnoreFilters`.** `Update(entity)` and `Delete(entity)` honour the target filter, but their immediate terminal has no fluent `IgnoreFilters`; use the predicate form (`CreateUpdateBuilder<T>().Where(...)` / `CreateDeleteBuilder<T>().Where(...)`) when you need to disable a filter on a mutation.
-- **Plan lifetime.** A context value read by a filter is captured as a runtime parameter (plan-cache safe). The prepared plan retains the first `IDataContext` instance for its lifetime (bounded, one per plan shape).
+- **Plan lifetime.** A context value read by a filter is captured as a runtime parameter (plan-cache safe). The prepared plan retains the first `IDataSession` instance for its lifetime (bounded, one per plan shape).

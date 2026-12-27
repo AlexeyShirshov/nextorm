@@ -65,18 +65,18 @@ public sealed class MySqlTestProvider : ITestProvider
 
     public string SkipReason => MySqlContainer.Failure ?? "MySQL is not available.";
 
-    public IDataContext CreateContext() => CreateContext((Microsoft.Extensions.Logging.ILoggerFactory?)null);
+    public IDataSession CreateContext() => CreateContext((Microsoft.Extensions.Logging.ILoggerFactory?)null);
 
-    public IDataContext CreateContext(Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory)
+    public IDataSession CreateContext(Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         if (loggerFactory is not null)
             builder = builder.UseLoggerFactory(loggerFactory);
-        return new MySqlDataContext(MySqlContainer.ConnectionString, builder);
+        return new MySqlDataSession(MySqlContainer.ConnectionString, builder);
     }
 
-    public IDataContext CreateContext(DataContextBuilder builder)
-        => new MySqlDataContext(MySqlContainer.ConnectionString, builder);
+    public IDataSession CreateContext(DataSessionBuilder builder)
+        => new MySqlDataSession(MySqlContainer.ConnectionString, builder);
 
     public void EnsureSeeded()
     {
@@ -86,7 +86,7 @@ public sealed class MySqlTestProvider : ITestProvider
         {
             if (_seeded) return;
 
-            using var ctx = new MySqlDataContext(MySqlContainer.ConnectionString, new DataContextBuilder());
+            using var ctx = new MySqlDataSession(MySqlContainer.ConnectionString, new DataSessionBuilder());
             using var conn = ctx.GetConnection();
             conn.Open();
 

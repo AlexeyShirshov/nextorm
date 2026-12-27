@@ -62,9 +62,9 @@ internal static class T245ReconciliationProbe
             ? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(dbPath))).ToLowerInvariant()
             : "missing";
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(dbPath);
-        var context = (IDataContext)builder.CreateDataSession();
+        var context = (IDataSession)builder.CreateDataSession();
         var ctx = new TestDataRepository(context);
         ((IConnectionManager)context).EnsureConnectionOpen();
 
@@ -273,7 +273,7 @@ internal static class T245ReconciliationProbe
         for (var i = 0; i < BatchIterations; i++)
         {
             var prepared = isExcept ? except : intersect;
-            foreach (var row in await prepared.ToListAsync(ctx.DataContext)) _sink++;
+            foreach (var row in await prepared.ToListAsync(ctx.DataSession)) _sink++;
         }
     }
 

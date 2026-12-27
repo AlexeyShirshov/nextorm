@@ -43,7 +43,7 @@ public sealed class Order : IOrder
 Identity- и computed-колонки исключаются автоматически, поэтому указываются только записываемые.
 
 ```csharp
-using var ctx = new DataContextBuilder().UsePostgres(connectionString).CreateDataContext();
+using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
 
 var orders = new[]
 {

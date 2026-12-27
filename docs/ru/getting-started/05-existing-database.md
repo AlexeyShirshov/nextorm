@@ -1,9 +1,9 @@
 # Сгенерируйте модели из существующей базы данных
 
-Если у вас есть база SQLite, инструмент Nextorm может сгенерировать по её схеме классы C# и
-`RepositoryContext`. В этом примере вы создадите учебную базу и выполните запрос через
-сгенерированный контекст, не подключаясь к базе приложения. Инструмент читает схему и пишет
-файлы C#. Он не создаёт базу и не выполняет миграции.
+Если у вас есть существующая база данных, инструмент Nextorm может сгенерировать по её схеме
+классы C# и `RepositoryContext`. В этом примере используется учебная база SQLite: вы создадите
+её и выполните запрос через сгенерированный контекст, не подключаясь к базе приложения.
+Инструмент читает схему и пишет файлы C#. Он не создаёт базу и не выполняет миграции.
 
 ## Перед началом
 
@@ -77,9 +77,9 @@
    using var connection = new SqliteConnection(settings.ToString());
    connection.Open();
 
-   var builder = new DataContextBuilder().UseSqlite(connection);
-   using var dataContext = builder.CreateDataContext();
-   var shop = new ShopRepositoryContext(dataContext);
+   var builder = new DataSessionBuilder().UseSqlite(connection);
+   using var dataSession = builder.CreateDataSession();
+   var shop = new ShopRepositoryContext(dataSession);
    Console.WriteLine(await shop.Products.CountAsync(CancellationToken.None));
    ```
 
@@ -111,7 +111,7 @@
    public sealed class ShopMigrationsDesignTime : IMigrationDesignTimeFactory
    {
        public MigrationDesignTime CreateMigrationDesignTime() => new(
-           new DataContextBuilder().UseSqlite(),
+           new DataSessionBuilder().UseSqlite(),
            [typeof(Products)],
            new MigrationToolSettings(
                MigrationProviderKind.Sqlite, "migrations/sqlite", "snapshots/sqlite"));

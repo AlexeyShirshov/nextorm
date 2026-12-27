@@ -19,7 +19,7 @@ public sealed class EfStartupHookTests : IDisposable
     public EfStartupHookTests()
     {
         EntityMetadataStartup.ResetForTesting();
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed class EfStartupHookTests : IDisposable
         using var db = new StartupDbContext();
         NextOrmModelMapper.Register(db.Model);
 
-        var published = DataContextCache.Metadata[typeof(StartupDoc)];
+        var published = DataSessionCache.Metadata[typeof(StartupDoc)];
         published.TableName.Should().Be("startup_doc");
         published.Filters.Should().ContainSingle()
             .Which.Lambda!.ToString().Should().Contain("IsDeleted");
@@ -48,7 +48,7 @@ public sealed class EfStartupHookTests : IDisposable
     public void Dispose()
     {
         EntityMetadataStartup.ResetForTesting();
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     private sealed class StartupDoc

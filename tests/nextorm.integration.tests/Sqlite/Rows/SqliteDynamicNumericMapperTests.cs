@@ -20,17 +20,17 @@ namespace NextORM.Integration.Tests;
 public sealed class SqliteDynamicNumericMapperTests : IDisposable
 {
     private readonly string _databasePath;
-    private readonly SqliteDataContext _db;
+    private readonly SqliteDataSession _db;
 
     public SqliteDynamicNumericMapperTests()
     {
         _databasePath = Path.Combine(
             Path.GetTempPath(),
             $"nextorm.s2fix.dynamic.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
-        _db = new SqliteDataContext($"Data Source='{_databasePath}'", new DataContextBuilder());
+        _db = new SqliteDataSession($"Data Source='{_databasePath}'", new DataSessionBuilder());
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
-        using var command = ((DataContext)_db).GetConnection().CreateCommand();
+        using var command = ((DataSession)_db).GetConnection().CreateCommand();
         command.CommandText = """
             create table dyn_value (v);
             insert into dyn_value (v) values (1), (2.5);

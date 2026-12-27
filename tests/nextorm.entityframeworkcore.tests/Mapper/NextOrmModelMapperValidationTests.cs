@@ -27,7 +27,7 @@ public sealed class NextOrmModelMapperValidationTests : EfCoreMetadataCleanup
         var act = () => NextOrmModelMapper.Register(builder.FinalizeModel());
 
         act.Should().NotThrow();
-        var filter = DataContextCache.Metadata[typeof(FilteredRow)].Filters.Should().ContainSingle().Subject;
+        var filter = DataSessionCache.Metadata[typeof(FilteredRow)].Filters.Should().ContainSingle().Subject;
         filter.Key.Should().Be(QueryFilters.AnonymousKey);
         filter.Lambda.Should().NotBeNull();
     }

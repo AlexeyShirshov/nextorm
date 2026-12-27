@@ -72,11 +72,11 @@ public sealed class Cycle8SqlServerResidualTests : ProviderTestSuite
 
     protected override ITestProvider Provider => SqlServerTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

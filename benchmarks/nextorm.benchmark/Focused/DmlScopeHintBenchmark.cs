@@ -32,16 +32,16 @@ public class DmlScopeHintBenchmark
     private const string PostgresPlaceholder =
         "Host=localhost;Database=nextorm;Username=nextorm;Password=nextorm";
 
-    private readonly IDataContext _sqlServer;
-    private readonly IDataContext _postgres;
+    private readonly IDataSession _sqlServer;
+    private readonly IDataSession _postgres;
 
     // Consumed to keep the JIT from eliminating the (otherwise unused) work.
     private int _sink;
 
     public DmlScopeHintBenchmark()
     {
-        _sqlServer = new SqlServerDataSession(SqlServerPlaceholder, new DataContextBuilder());
-        _postgres = new PostgresDataSession(PostgresPlaceholder, new DataContextBuilder());
+        _sqlServer = new SqlServerDataSession(SqlServerPlaceholder, new DataSessionBuilder());
+        _postgres = new PostgresDataSession(PostgresPlaceholder, new DataSessionBuilder());
     }
 
     [Benchmark(Baseline = true)]

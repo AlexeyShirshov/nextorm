@@ -17,7 +17,7 @@ namespace NextORM.Core;
 /// closed interfaces and closed non-abstract classes and skips open generic types, abstract classes
 /// and unannotated types. Explicit types are included regardless of their annotations or assembly
 /// membership, but an open generic type cannot be initialized. Discovery reads assembly metadata only:
-/// it does not consult or populate <see cref="DataContextCache.Metadata"/> and never connects to a
+/// it does not consult or populate <see cref="DataSessionCache.Metadata"/> and never connects to a
 /// database.
 /// </para>
 /// <para>
@@ -173,7 +173,7 @@ public static class EntityMetadataModels
     /// </exception>
     /// <exception cref="ArgumentException">A model type is an open generic type.</exception>
     /// <exception cref="InvalidOperationException">Metadata for a selected type could not be initialized.</exception>
-    public static IReadOnlyDictionary<Type, IEntityMetadata> Initialize(IEnumerable<Type> models, DataContextBuilder options)
+    public static IReadOnlyDictionary<Type, IEntityMetadata> Initialize(IEnumerable<Type> models, DataSessionBuilder options)
     {
         ArgumentNullException.ThrowIfNull(options);
         return Initialize(models, options, variant: null);
@@ -188,7 +188,7 @@ public static class EntityMetadataModels
     /// <param name="options">The mapping options whose provider and variant resolver define resolution.</param>
     /// <param name="variant">
     /// The mapping variant to use for every model, or <see langword="null"/> to resolve each model
-    /// through <see cref="DataContextBuilder.EntityVariantResolver"/>.
+    /// through <see cref="DataSessionBuilder.EntityVariantResolver"/>.
     /// </param>
     /// <returns>The initialized metadata keyed by model type, in first-seen model order.</returns>
     /// <exception cref="ArgumentNullException">
@@ -199,7 +199,7 @@ public static class EntityMetadataModels
     /// <exception cref="InvalidOperationException">Metadata for a selected type could not be initialized.</exception>
     public static IReadOnlyDictionary<Type, IEntityMetadata> Initialize(
         IEnumerable<Type> models,
-        DataContextBuilder options,
+        DataSessionBuilder options,
         MappingVariant? variant)
     {
         ArgumentNullException.ThrowIfNull(models);
@@ -270,5 +270,5 @@ public static class EntityMetadataModels
     }
 
     private static IEntityMetadata ResolveDefaultCore<T>()
-        => DataContextExtensions.ResolveMetadata<T>(dataContext: null, configEntity: null);
+        => DataSessionExtensions.ResolveMetadata<T>(dataSession: null, configEntity: null);
 }

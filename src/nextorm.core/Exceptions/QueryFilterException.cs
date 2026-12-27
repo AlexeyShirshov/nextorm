@@ -10,14 +10,14 @@ namespace NextORM.Core;
 /// statement executes.
 /// </summary>
 /// <remarks>
-/// Derives from <see cref="DataContextException"/> so callers can catch a single library-wide base.
+/// Derives from <see cref="DataSessionException"/> so callers can catch a single library-wide base.
 /// Validation is best effort: an <c>INSERT ... SELECT</c>/query-sourced <c>MERGE</c> pre-check is a
 /// separate read, so a concurrent writer can still change the rows between the check and the write
 /// (a TOCTOU race). The exception is not thrown for a partial batch after earlier rows were already
 /// written; callers must not assume atomicity.
 /// </remarks>
 [Serializable]
-public class QueryFilterException : DataContextException
+public class QueryFilterException : DataSessionException
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="QueryFilterException"/> class.

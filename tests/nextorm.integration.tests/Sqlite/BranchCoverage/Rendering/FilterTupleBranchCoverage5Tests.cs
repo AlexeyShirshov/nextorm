@@ -9,7 +9,7 @@ namespace NextORM.Integration.Tests;
 /// QueryPreparer filter/projection/raw-shape branch coverage (cycle 5, cluster C3/D3) executed against a
 /// live SQLite file database. Every fact runs real queries over the class-owned <c>ft5_marker</c> /
 /// <c>ft5_line</c> tables (dropped, created and seeded by this class only) and asserts the returned
-/// rows; no <see cref="InMemoryDataContext"/>, no reflection and no global seed data.
+/// rows; no <see cref="InMemoryDataSession"/>, no reflection and no global seed data.
 ///
 /// <para>
 /// Targeted components of <c>src/nextorm.core/Query/Commands/QueryCommand.QueryPreparer.cs</c>:
@@ -120,20 +120,20 @@ public sealed class FilterTupleBranchCoverage5Tests : ProviderTestSuite
         }
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
 
     /// <summary>Prepares through the cached path (<c>storeInCache: true</c>), returning the plan holder.</summary>
     private IPreparedQueryCommand<TResult> Prepare<TResult>(QueryCommand<TResult> command)
-        => ((DataContext)Context).GetPreparedQueryCommand(
+        => ((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: true,

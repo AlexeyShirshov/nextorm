@@ -119,13 +119,13 @@ public sealed class Cycle7CompositionTests : ProviderTestSuite
             .HasMany(p => p.Notes, n => n.ParentId));
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
@@ -165,7 +165,7 @@ public sealed class Cycle7CompositionTests : ProviderTestSuite
 
     /// <summary>Asserts that the single-query fold rejects the composed child factory with the given shapes.</summary>
     private void AssertSingleQueryChildRejected(
-        Func<IDataContext, EntityBuilder<C7Child>> childQuery,
+        Func<IDataSession, EntityBuilder<C7Child>> childQuery,
         string shapes)
     {
         var rejected = () => Context.From<C7Parent>()

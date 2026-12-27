@@ -15,8 +15,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
 
         Execute(first, 1).Should().Equal(1);
         firstTap.LastParameters.Should().Equal((0, "Target", 1));
@@ -31,7 +31,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         DbPreparedQueryCommand<int> FindPlan()
             => QueryPlanStore.Values.OfType<DbPreparedQueryCommand<int>>().Should().ContainSingle(plan => plan.CommandText == sql).Which;
 
-        List<int> Execute(SqliteDataContext context, int target)
+        List<int> Execute(SqliteDataSession context, int target)
         {
             var parameters = new { Target = target };
             var query = context.From<BindingRow>().Select(row => row.Id);
@@ -47,7 +47,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         var sql = $"select Id from {TableName} where Id = @Target and Id <= @norm_p0";
         var tap = new BindingTap();
         using var connection = OpenSeededConnection();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(tap));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(tap));
         var query = context.From<BindingRow>().Select(row => row.Id);
         var token = TestContext.Current.CancellationToken;
 

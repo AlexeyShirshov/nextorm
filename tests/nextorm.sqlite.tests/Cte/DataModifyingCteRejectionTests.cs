@@ -85,7 +85,7 @@ public class DataModifyingCteRejectionTests
         using var ctx = SqliteTestContext.Create();
 
         // SQLite has no native multi-table DELETE, so the standalone join-returning terminal rejects it
-        // through DataContext.BuildReturningSql -> BuildDeleteJoinSql before returning any rows.
+        // through DataSession.BuildReturningSql -> BuildDeleteJoinSql before returning any rows.
         var act = () => ctx.From<IComplexEntity>()
             .Join(ctx.From<ISimpleEntity>(), (c, s) => c.Id == s.Id)
             .CreateDeleteJoinBuilder()

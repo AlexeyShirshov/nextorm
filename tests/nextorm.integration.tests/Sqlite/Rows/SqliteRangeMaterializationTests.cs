@@ -9,12 +9,12 @@ namespace NextORM.Integration.Tests;
 public sealed class SqliteRangeMaterializationTests : IDisposable
 {
     private readonly SqliteTestProvider.IsolatedSqliteDatabase _database = SqliteTestProvider.CreateIsolatedDatabase();
-    private readonly SqliteDataContext _db;
+    private readonly SqliteDataSession _db;
 
     public SqliteRangeMaterializationTests()
     {
-        _db = new SqliteDataContext(string.Format(SqliteTestProvider.ConnectionString, _database.DatabasePath),
-            new DataContextBuilder());
+        _db = new SqliteDataSession(string.Format(SqliteTestProvider.ConnectionString, _database.DatabasePath),
+            new DataSessionBuilder());
         using var setup = _db.ExecuteRaw("""
             create table range_materialization_probe (Id integer primary key, lower_bound integer, upper_bound integer);
             insert into range_materialization_probe values (1, 10, 20), (2, null, 10), (3, 20, null);

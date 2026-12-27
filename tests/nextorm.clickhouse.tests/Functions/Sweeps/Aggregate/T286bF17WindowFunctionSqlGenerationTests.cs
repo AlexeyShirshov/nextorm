@@ -20,10 +20,10 @@ public class T286bF17WindowFunctionSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
 
     [SqlTable("t286b_f17_entity")]
@@ -111,10 +111,10 @@ public class T286bF17WindowFunctionSqlGenerationTests
     [Fact]
     public void PostgresAndSqlServer_ShouldRejectTheCompletedWindowFunction()
     {
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         using (new AssertionScope())
         {
@@ -122,7 +122,7 @@ public class T286bF17WindowFunctionSqlGenerationTests
             AssertRejected(sqlServer);
         }
 
-        static void AssertRejected(IDataContext ctx)
+        static void AssertRejected(IDataSession ctx)
         {
             Action act = () => SqlOf(ctx, ctx.From<IT286bDerivativeEntity>().Select(x => new
             {

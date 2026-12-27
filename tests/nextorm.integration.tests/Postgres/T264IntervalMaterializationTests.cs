@@ -97,7 +97,7 @@ public sealed class T264IntervalMaterializationTests : ProviderTestSuite
             .Select(x => new { x.Id, V = SqlFunctions.Postgres.make_interval(0, 0, 0, 0, 0, 0.0) }).First();
         zero.V.Should().Be(TimeSpan.Zero);
 
-        var nullInterval = _sut.DataProvider.FromSql("select null::interval as v, 1 as k")
+        var nullInterval = _sut.DataSession.FromSql("select null::interval as v, 1 as k")
             .BindEntity<T264RawIntervalRow>(["v", "k"])
             .Select(x => new { x.V, x.K })
             .First();
@@ -173,14 +173,14 @@ public sealed class T264IntervalMaterializationTests : ProviderTestSuite
     [Fact]
     public void RawEntityAndTypedCsvUseIntervalValidation()
     {
-        var rawExact = _sut.DataProvider.FromSql("select make_interval(0, 0, 0, 1, 2, 3, 4) as v, 1 as k")
+        var rawExact = _sut.DataSession.FromSql("select make_interval(0, 0, 0, 1, 2, 3, 4) as v, 1 as k")
             .BindEntity<T264RawIntervalRow>(["v", "k"])
             .Select(x => new { x.V, x.K })
             .First();
         rawExact.V.Should().Be(TimeSpan.FromTicks(OneDayTwoHoursTicks));
 
         AssertMonthRejected(
-            () => _sut.DataProvider.FromSql("select make_interval(0, -1, 0, 0, 0, 0, 0) as v, 1 as k")
+            () => _sut.DataSession.FromSql("select make_interval(0, -1, 0, 0, 0, 0, 0) as v, 1 as k")
                 .BindEntity<T264RawIntervalRow>(["v", "k"])
                 .Select(x => new { x.V, x.K })
                 .First(),

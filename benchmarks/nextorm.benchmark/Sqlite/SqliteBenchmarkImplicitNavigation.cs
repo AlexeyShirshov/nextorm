@@ -29,7 +29,7 @@ public class SqliteBenchmarkImplicitNavigation
     private const int ParentCount = 200;
     private const int ChildCount = 1000;
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly string _path;
 
     public SqliteBenchmarkImplicitNavigation()
@@ -49,9 +49,9 @@ public class SqliteBenchmarkImplicitNavigation
             create.ExecuteNonQuery();
         }
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(_path);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         // Register both declared navigations, then seed. The mapping must exist before the first insert.

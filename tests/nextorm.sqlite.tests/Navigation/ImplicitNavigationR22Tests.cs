@@ -15,10 +15,10 @@ public class ImplicitNavigationR22Tests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb(string schema)
+    private static (SqliteDataSession Ctx, string Path) CreateDb(string schema)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-r22-nav-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -29,7 +29,7 @@ public class ImplicitNavigationR22Tests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
@@ -42,7 +42,7 @@ public class ImplicitNavigationR22Tests
         "insert into r22_mid (id, grand_id, name) values (10, 1, 'm10'), (11, 999, 'm11-dangling-grand');" +
         "insert into r22_child (id, mid_id, name) values (100, 10, 'c100'), (101, 11, 'c101'), (102, 999, 'c102-dangling-mid');";
 
-    private static (SqliteDataContext Ctx, string Path) CreateChain()
+    private static (SqliteDataSession Ctx, string Path) CreateChain()
     {
         var (ctx, path) = CreateDb(ChainSchema);
         ctx.From<R22Grand>();
@@ -55,7 +55,7 @@ public class ImplicitNavigationR22Tests
         "create table r22_node (id integer primary key, parent_id integer, name text);" +
         "insert into r22_node (id, parent_id, name) values (1, null, 'root'), (2, 1, 'mid'), (3, 2, 'leaf'), (4, 999, 'dangling');";
 
-    private static (SqliteDataContext Ctx, string Path) CreateSelf()
+    private static (SqliteDataSession Ctx, string Path) CreateSelf()
     {
         var (ctx, path) = CreateDb(SelfSchema);
         ctx.From<R22Node>(b => b.HasOne(n => n.Parent, n => n.ParentId));
@@ -68,7 +68,7 @@ public class ImplicitNavigationR22Tests
         "insert into r22_node (id, parent_id, name) values (1, null, 'left-node'), (2, null, 'right-node');" +
         "insert into r22_pair (id, left_id, right_id) values (1, 1, 2);";
 
-    private static (SqliteDataContext Ctx, string Path) CreateDual()
+    private static (SqliteDataSession Ctx, string Path) CreateDual()
     {
         var (ctx, path) = CreateDb(DualSchema);
         ctx.From<R22Node>(b => b.HasOne(n => n.Parent, n => n.ParentId));

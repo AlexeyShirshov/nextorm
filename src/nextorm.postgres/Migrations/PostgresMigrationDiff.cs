@@ -24,7 +24,7 @@ internal static class PostgresMigrationDiff
     /// <exception cref="JsonException">The previous snapshot is not valid JSON for this schema.</exception>
     /// <exception cref="ArgumentException">The previous snapshot exceeds the size limit.</exception>
     internal static (string Sql, string Snapshot)? Generate(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool requireEmptyTables = false,
+        DataSessionBuilder options, string previousSnapshot, Type[] models, bool requireEmptyTables = false,
         PostgresMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null, bool idempotent = false,
         PostgresMigrationIndex? index = null)
         => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables, foreignKey, mappingVariant, idempotent, index);
@@ -36,13 +36,13 @@ internal static class PostgresMigrationDiff
     /// <param name="mappingVariant">An explicit variant, or null to resolve each model as before.</param>
     /// <returns>Up SQL with a data-loss warning per removal and the complete target snapshot, or null for no change.</returns>
     internal static (string Sql, string Snapshot)? GenerateRemovals(
-        DataContextBuilder options, string previousSnapshot, Type[] models, MappingVariant? mappingVariant = null)
+        DataSessionBuilder options, string previousSnapshot, Type[] models, MappingVariant? mappingVariant = null)
         => GenerateCore(options, previousSnapshot, models, removalsOnly: true, mappingVariant: mappingVariant);
 
     internal const string BucketTemplate = "bucket_${BUCKET}";
 
     internal static (string GlobalSql, string BucketSql, string Snapshot) GenerateMixed(
-        DataContextBuilder options, string previousSnapshot, Type globalModel, Type bucketModel,
+        DataSessionBuilder options, string previousSnapshot, Type globalModel, Type bucketModel,
         MappingVariant bucketVariant, string bucketSchema)
     {
         var global = PostgresMigrationSchema.Project(globalModel, options);
@@ -59,7 +59,7 @@ internal static class PostgresMigrationDiff
     }
 
     private static (string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
+        DataSessionBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
         PostgresMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null, bool idempotent = false,
         PostgresMigrationIndex? index = null)
     {

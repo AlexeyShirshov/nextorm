@@ -554,7 +554,7 @@ public class T266BatchOutputCaptureTests
 
     // The two captures share the same predicate shape and the same captured member name ('min'); only
     // the per-step @b{i}_ prefix keeps the two bindings apart.
-    private static void CaptureThreshold(IDataContext ctx, BatchBuilder batch, int value, string name)
+    private static void CaptureThreshold(IDataSession ctx, BatchBuilder batch, int value, string name)
     {
         var min = value;
         batch.OutputIntoTableVariable(
@@ -600,7 +600,7 @@ public class T266BatchOutputCaptureTests
         }
     }
 
-    private static BatchBuilder CaptureInsert(IDataContext ctx, string name)
+    private static BatchBuilder CaptureInsert(IDataSession ctx, string name)
         => ctx.CreateBatchBuilder().OutputIntoTableVariable(
             ctx.CreateInsertBuilder<IInsertEntity>()
                 .Value(x => x.Name, "a")
@@ -610,7 +610,7 @@ public class T266BatchOutputCaptureTests
 
     // Renders the batch through the same executor the public ToSql() uses, so the parameter bindings of
     // every step can be inspected; the step list is internal state the test assembly can see.
-    private static BatchPlan RenderPlan(IDataContext ctx, BatchBuilder batch)
+    private static BatchPlan RenderPlan(IDataSession ctx, BatchBuilder batch)
         => ((IBatchExecutor)ctx).RenderBatch(StepsOf(batch));
 
     private static int StepCount(BatchBuilder batch) => StepsOf(batch).Count;

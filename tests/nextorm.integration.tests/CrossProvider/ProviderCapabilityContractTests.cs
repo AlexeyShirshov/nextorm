@@ -231,7 +231,7 @@ public sealed class ProviderCapabilityContractTests
 
         provider.SupportsSavepoints.Should().Be(pinned, "the harness flag is pinned per provider");
 
-        using var context = (DataContext)provider.CreateContext();
+        using var context = (DataSession)provider.CreateContext();
         context.Dialect.SupportsSavepoints.Should().Be(pinned,
             "the dialect capability the context injects must equal the harness flag");
         provider.SupportsSavepoints.Should().Be(context.Dialect.SupportsSavepoints);

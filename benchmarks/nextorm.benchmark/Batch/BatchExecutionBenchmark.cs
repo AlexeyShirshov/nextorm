@@ -8,7 +8,7 @@ using LinqToDB.Data;
 using LinqToDB.DataProvider;
 using Microsoft.EntityFrameworkCore;
 using NextORM.Core;
-using DataContext = NextORM.Core.DataContext;
+using DataSession = NextORM.Core.DataSession;
 
 namespace NextORM.Benchmark;
 
@@ -28,15 +28,15 @@ public abstract class BatchExecutionBenchmark
         """;
 
     private DbConnection _connection = null!;
-    private DataContext _cached = null!;
-    private DataContext _uncached = null!;
+    private DataSession _cached = null!;
+    private DataSession _uncached = null!;
     private PreparedBatch _prepared = null!;
     private DataConnection _linq2Db = null!;
     private BatchEfContext _efCore = null!;
     private int _lastId = 2;
 
     protected abstract DbConnection CreateConnection();
-    protected abstract DataContext CreateNextormContext(DbConnection connection, DataContextBuilder options);
+    protected abstract DataSession CreateNextormContext(DbConnection connection, DataSessionBuilder options);
     protected abstract IDataProvider GetLinq2DbProvider(DbConnection connection);
     protected abstract void ConfigureEfCore(DbContextOptionsBuilder options, DbConnection connection);
 
@@ -57,8 +57,8 @@ public abstract class BatchExecutionBenchmark
             seed.ExecuteNonQuery();
         }
 
-        _cached = CreateNextormContext(_connection, new DataContextBuilder().UseQueryCache(true));
-        _uncached = CreateNextormContext(_connection, new DataContextBuilder().UseQueryCache(false));
+        _cached = CreateNextormContext(_connection, new DataSessionBuilder().UseQueryCache(true));
+        _uncached = CreateNextormContext(_connection, new DataSessionBuilder().UseQueryCache(false));
         _prepared = _cached.CreateBatchBuilder()
             .AddQuery(_cached.From<BatchRow>()
                 .Where(row => row.Id == SqlFunctions.Parameter<int>(0)).Select(row => row.Value))
@@ -150,7 +150,7 @@ public abstract class BatchExecutionBenchmark
         return (results.Read<int>().Single(), results.Read<int>().Single());
     }
 
-    private (int First, int Second) ExecuteNextormBatch(DataContext context)
+    private (int First, int Second) ExecuteNextormBatch(DataSession context)
     {
         var (id, secondId) = NextKeys();
         var results = context.CreateBatchBuilder()
@@ -160,7 +160,7 @@ public abstract class BatchExecutionBenchmark
         return (results.Read<int>().Single(), results.Read<int>().Single());
     }
 
-    private static QueryCommand<int> NextormQuery(DataContext context, int key)
+    private static QueryCommand<int> NextormQuery(DataSession context, int key)
         => context.From<BatchRow>().Where(row => row.Id == key).Select(row => row.Value);
 
     private (int First, int Second) NextKeys()

@@ -20,7 +20,7 @@ public sealed class TimeOnlyMariaDbLiveTests : IDisposable
     private const string Refusal =
         "TimeOnly projection refused for MariaDB: TIME is a duration; use TimeSpan or an explicit value converter.";
 
-    private readonly MariaDbDataContext _ctx;
+    private readonly MariaDbDataSession _ctx;
     private readonly ITestOutputHelper _output;
 
     public TimeOnlyMariaDbLiveTests(ITestOutputHelper output)
@@ -30,7 +30,7 @@ public sealed class TimeOnlyMariaDbLiveTests : IDisposable
             "the MariaDB container must be reachable for the T340 reality probe: " +
             $"{MariaDbContainer.Failure ?? "unavailable without a reported reason"}");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
 
         using var version = _ctx.ExecuteRaw("select version() as version");
         var banner = version.Read<string>().Single();

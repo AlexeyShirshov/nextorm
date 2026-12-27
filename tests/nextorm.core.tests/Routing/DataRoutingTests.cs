@@ -107,7 +107,7 @@ public sealed class DataRoutingTests : IDisposable
             .Insert();
         inserted.Should().Be(1);
 
-        using var routed = new SqliteDataContext(new DataContextBuilder().UseDataRouting(routing => routing
+        using var routed = new SqliteDataSession(new DataSessionBuilder().UseDataRouting(routing => routing
             .UseDefaultTopology("main", RoutedConnectionString())
             .AddTopology(CrmTopology())));
         routed.From<CrmRow>().ToList().Should().ContainSingle(row => row.Name == "inserted");
@@ -141,7 +141,7 @@ public sealed class DataRoutingTests : IDisposable
     [Fact]
     public void DuplicateTopologyName_ShouldFail()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.AddTopology(CrmTopology());
 
         FluentActions.Invoking(() => builder.AddTopology(CrmTopology()))
@@ -161,9 +161,9 @@ public sealed class DataRoutingTests : IDisposable
         }
     }
 
-    private SqliteDataContext CreateContext(Action<DataRoutingBuilder> configure)
+    private SqliteDataSession CreateContext(Action<DataRoutingBuilder> configure)
     {
-        using (var context = new SqliteDataContext(DefaultConnectionString(), new DataContextBuilder()))
+        using (var context = new SqliteDataSession(DefaultConnectionString(), new DataSessionBuilder()))
         {
             context.EnsureConnectionOpen();
             foreach (var table in new[] { nameof(CrmRow), nameof(PlainRow) })
@@ -174,7 +174,7 @@ public sealed class DataRoutingTests : IDisposable
             }
         }
 
-        using (var routed = new SqliteDataContext(RoutedConnectionString(), new DataContextBuilder()))
+        using (var routed = new SqliteDataSession(RoutedConnectionString(), new DataSessionBuilder()))
         {
             routed.EnsureConnectionOpen();
             foreach (var table in new[] { nameof(CrmRow), nameof(NamespaceRow), nameof(AssemblyRow), nameof(CustomRow) })
@@ -187,12 +187,12 @@ public sealed class DataRoutingTests : IDisposable
 
         // A routed context is created from the builder alone: the default topology supplies its own
         // connection, and unrouted entities, raw SQL and transactions run there.
-        var contextBuilder = new DataContextBuilder().UseDataRouting(routing =>
+        var contextBuilder = new DataSessionBuilder().UseDataRouting(routing =>
         {
             routing.UseDefaultTopology("main", DefaultConnectionString());
             configure(routing);
         });
-        return new SqliteDataContext(contextBuilder);
+        return new SqliteDataSession(contextBuilder);
     }
 
     private FileTopology CrmTopology() => new(RoutedTopology, RoutedConnectionString());

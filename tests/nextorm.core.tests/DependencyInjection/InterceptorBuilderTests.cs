@@ -4,7 +4,7 @@ using NextORM.Core;
 namespace NextORM.Core.Tests;
 
 /// <summary>
-/// Pins the off-context contract of the <see cref="DataContextBuilder"/> interceptor registration:
+/// Pins the off-context contract of the <see cref="DataSessionBuilder"/> interceptor registration:
 /// the argument guards, the fluent chaining, the immediate type validation and the exact-key
 /// deduplication. Behaviour against a real provider is covered by the SQLite suite, since the
 /// in-memory context exposes no command lifecycle. DI-backed resolution is covered by
@@ -24,7 +24,7 @@ public class InterceptorBuilderTests
     [Fact]
     public void AddInterceptor_WithNullQueryInterceptor_Throws()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         var act = () => builder.AddInterceptor((IQueryInterceptor)null!);
 
@@ -34,7 +34,7 @@ public class InterceptorBuilderTests
     [Fact]
     public void AddInterceptor_WithNullConnectionInterceptor_Throws()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         var act = () => builder.AddInterceptor((IConnectionInterceptor)null!);
 
@@ -44,7 +44,7 @@ public class InterceptorBuilderTests
     [Fact]
     public void AddInterceptor_WithNullType_Throws()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         var act = () => builder.AddInterceptor((Type)null!);
 
@@ -54,7 +54,7 @@ public class InterceptorBuilderTests
     [Fact]
     public void AddInterceptor_ReturnsTheSameBuilder()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         builder.AddInterceptor(new NoopQueryInterceptor()).Should().BeSameAs(builder);
         builder.AddInterceptor(new NoopConnectionInterceptor()).Should().BeSameAs(builder);
@@ -65,7 +65,7 @@ public class InterceptorBuilderTests
     [Fact]
     public void AddInterceptor_WithTypeNotAssignableToAnInterceptorInterface_Throws()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         var act = () => builder.AddInterceptor(typeof(string));
 
@@ -77,7 +77,7 @@ public class InterceptorBuilderTests
     [Fact]
     public void AddInterceptor_WithOpenGenericType_Throws()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         var act = () => builder.AddInterceptor(typeof(List<>));
 
@@ -87,7 +87,7 @@ public class InterceptorBuilderTests
     [Fact]
     public void AddInterceptor_WithValueType_Throws()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         var act = () => builder.AddInterceptor(typeof(int));
 
@@ -97,7 +97,7 @@ public class InterceptorBuilderTests
     [Fact]
     public void AddInterceptor_InvalidType_LeavesRegistrationStateUnchanged()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         var retained = new NoopQueryInterceptor();
         builder.AddInterceptor(retained);
 
@@ -113,7 +113,7 @@ public class InterceptorBuilderTests
         var first = new NoopQueryInterceptor();
         var second = new NoopQueryInterceptor();
 
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .AddInterceptor(first)
             .AddInterceptor(second);
 
@@ -123,34 +123,34 @@ public class InterceptorBuilderTests
     [Fact]
     public void AddInterceptor_StandaloneTypeEntry_ThrowsAtCreation()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .AddInterceptor<NoopQueryInterceptor>();
-        builder.Factory = _ => new InMemoryDataContext();
+        builder.SessionFactory = _ => new InMemoryDataSession();
 
-        var act = () => builder.CreateDataContext();
+        var act = () => builder.CreateDataSession();
 
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*requires a DI-backed DataContextBuilder*");
+            .WithMessage("*requires a DI-backed DataSessionBuilder*");
     }
 
     [Fact]
     public void AddInterceptor_InterfaceServiceKey_IsAcceptedAtRegistration()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         var act = () => builder.AddInterceptor(typeof(IQueryInterceptor));
 
         act.Should().NotThrow();
     }
 
-    // Builder guards that live in the same mutation surface (DataContextBuilder) as the interceptor
-    // registrations. They are pinned here so the Stryker run over DI/DataContextBuilder.cs is fully
+    // Builder guards that live in the same mutation surface (DataSessionBuilder) as the interceptor
+    // registrations. They are pinned here so the Stryker run over DI/DataSessionBuilder.cs is fully
     // accounted for, not because they are part of the interceptor feature.
 
     [Fact]
     public void Constructor_WithNullServiceProvider_Throws()
     {
-        var act = () => new DataContextBuilder((IServiceProvider)null!);
+        var act = () => new DataSessionBuilder((IServiceProvider)null!);
 
         act.Should().Throw<ArgumentNullException>();
     }
@@ -158,7 +158,7 @@ public class InterceptorBuilderTests
     [Fact]
     public void UseLoggerFactory_WithNull_Throws()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         var act = () => builder.UseLoggerFactory(null!);
 
@@ -168,20 +168,20 @@ public class InterceptorBuilderTests
     [Fact]
     public void UseCommandTimeout_WithPositiveValue_IsApplied()
     {
-        new DataContextBuilder().UseCommandTimeout(7).CommandTimeout.Should().Be(7);
+        new DataSessionBuilder().UseCommandTimeout(7).CommandTimeout.Should().Be(7);
     }
 
     [Fact]
     public void UseCommandTimeout_WithNonPositiveValue_UsesProviderDefault()
     {
-        new DataContextBuilder().UseCommandTimeout(0).CommandTimeout.Should().BeNull();
-        new DataContextBuilder().UseCommandTimeout(-1).CommandTimeout.Should().BeNull();
+        new DataSessionBuilder().UseCommandTimeout(0).CommandTimeout.Should().BeNull();
+        new DataSessionBuilder().UseCommandTimeout(-1).CommandTimeout.Should().BeNull();
     }
 
     [Fact]
     public void UseEagerLoadMode_WithDefaultSentinel_ThrowsWithMessage()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         var act = () => builder.UseEagerLoadMode(EagerLoadMode.Default);
 
@@ -191,7 +191,7 @@ public class InterceptorBuilderTests
     [Fact]
     public void UseEagerLoadMode_WithUndefinedValue_ThrowsWithMessage()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         var act = () => builder.UseEagerLoadMode((EagerLoadMode)999);
 
@@ -199,25 +199,25 @@ public class InterceptorBuilderTests
     }
 
     [Fact]
-    public void CreateDataContext_WithoutFactory_Throws()
+    public void CreateDataSession_WithoutFactory_Throws()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
-        var act = () => builder.CreateDataContext();
+        var act = () => builder.CreateDataSession();
 
-        act.Should().Throw<InvalidOperationException>().WithMessage("*Context is not set*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Session is not set*");
     }
 
     [Fact]
     public void LogSensitiveData_TogglesTheFlag()
     {
-        new DataContextBuilder().LogSensitiveData(true).ShouldLogSensitiveData.Should().BeTrue();
+        new DataSessionBuilder().LogSensitiveData(true).ShouldLogSensitiveData.Should().BeTrue();
     }
 
     [Fact]
     public void UseUppercaseKeywords_And_UseMultilineBatchSql_ToggleTheFlags()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseUppercaseKeywords().KeywordCase.Should().Be(KeywordCase.Upper);
         builder.UseUppercaseKeywords(false).KeywordCase.Should().Be(KeywordCase.Lower);
         builder.UseMultilineBatchSql().MultilineBatchSql.Should().BeTrue();

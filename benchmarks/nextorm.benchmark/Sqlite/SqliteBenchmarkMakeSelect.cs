@@ -3,7 +3,7 @@ using NextORM.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using BenchmarkDotNet.Jobs;
 using NextORM.Core;
-using DataContext = NextORM.Core.DataContext;
+using DataSession = NextORM.Core.DataSession;
 
 namespace NextORM.Benchmark;
 
@@ -12,16 +12,16 @@ namespace NextORM.Benchmark;
 public class SqliteBenchmarkMakeSelect
 {
     private readonly TestDataRepository _ctx;
-    private readonly DataContext _provider;
+    private readonly DataSession _dataSession;
     private readonly QueryCommand _cmd;
 
     public SqliteBenchmarkMakeSelect()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _ctx = new TestDataRepository((IDataContext)builder.CreateDataSession());
+        _ctx = new TestDataRepository((IDataSession)builder.CreateDataSession());
 
-        _provider = (DataContext)_ctx.DataContext;
+        _dataSession = (DataSession)_ctx.DataSession;
 
         var p = 10;
         _cmd = _ctx.SimpleEntity.Where(it => it.Id == p).Select(entity => new { entity.Id });
@@ -35,7 +35,7 @@ public class SqliteBenchmarkMakeSelect
     //     cmd.PrepareCommand(CancellationToken.None);
     //     cmd.GetHashCode();
     //     cmd.Equals(cmd);
-    //     _provider.MakeSelect(cmd, true);
+    //     _dataSession.MakeSelect(cmd, true);
     // }
     // [Benchmark()]
     // public void MakeSelect()
@@ -43,7 +43,7 @@ public class SqliteBenchmarkMakeSelect
     //     var p = 10;
     //     var cmd = _ctx.SimpleEntity.Where(it => it.Id == p).Select(entity => new { entity.Id });
     //     cmd.PrepareCommand(CancellationToken.None);
-    //     _provider.MakeSelect(cmd, false);
+    //     _dataSession.MakeSelect(cmd, false);
     // }
     // [Benchmark()]
     // public void Lookup()

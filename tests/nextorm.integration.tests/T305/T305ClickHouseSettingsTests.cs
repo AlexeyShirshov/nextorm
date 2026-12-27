@@ -19,7 +19,7 @@ public sealed class T305ClickHouseSettingsTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private static string SessionConnectionString(string sessionId) =>
         ClickHouseContainer.ConnectionString + $";UseSession=true;SessionId={sessionId}";
@@ -45,7 +45,7 @@ public sealed class T305ClickHouseSettingsTests : ProviderTestSuite
     public void UseSessionNull_ShouldPreserveTheConfiguredSessionAndSeeItsTemporaryTable()
     {
         var sessionId = "t305-session-" + Guid.NewGuid().ToString("N");
-        using var ctx = new ClickHouseDataContext(SessionConnectionString(sessionId), new DataContextBuilder());
+        using var ctx = new ClickHouseDataSession(SessionConnectionString(sessionId), new DataSessionBuilder());
         Execute(ctx, "create temporary table t305_sess_rows (id Int32, name Nullable(String)) engine = Memory");
 
         var written = ctx.CreateBulkInsertBuilder<IT305BulkDest>(o => o
@@ -62,7 +62,7 @@ public sealed class T305ClickHouseSettingsTests : ProviderTestSuite
     public void UseSessionFalse_ShouldRequestASessionlessInsertAndRefuseATemporaryTarget()
     {
         var sessionId = "t305-sessionless-" + Guid.NewGuid().ToString("N");
-        using var ctx = new ClickHouseDataContext(SessionConnectionString(sessionId), new DataContextBuilder());
+        using var ctx = new ClickHouseDataSession(SessionConnectionString(sessionId), new DataSessionBuilder());
         T305Sql.Recreate(ctx, "t305_bulk_dest", "create table t305_bulk_dest (id Int32, name Nullable(String)) engine = MergeTree order by id");
 
         ctx.CreateBulkInsertBuilder<IT305BulkDest>(o => o
@@ -105,7 +105,7 @@ public sealed class T305ClickHouseSettingsTests : ProviderTestSuite
     public void ParallelismAboveOne_WithASession_ShouldBeRefusedBeforeTheSource()
     {
         var sessionId = "t305-parallel-" + Guid.NewGuid().ToString("N");
-        using var ctx = new ClickHouseDataContext(SessionConnectionString(sessionId), new DataContextBuilder());
+        using var ctx = new ClickHouseDataSession(SessionConnectionString(sessionId), new DataSessionBuilder());
         var source = T305Sql.Counting(T305Sql.DestRows(1, 2));
 
         var act = () => ctx.CreateBulkInsertBuilder<IT305BulkDest>(o => o
@@ -124,7 +124,7 @@ public sealed class T305ClickHouseSettingsTests : ProviderTestSuite
     public async Task CallerOwnedClient_ShouldNotBeDisposedByTheContext()
     {
         using var client = new ClickHouseClient(new ClickHouseClientSettings(ClickHouseContainer.ConnectionString));
-        var ctx = new ClickHouseDataContext(client, new DataContextBuilder());
+        var ctx = new ClickHouseDataSession(client, new DataSessionBuilder());
         T305Sql.Recreate(ctx, "t305_bulk_dest", "create table t305_bulk_dest (id Int32, name Nullable(String)) engine = MergeTree order by id");
 
         ctx.CreateBulkInsertBuilder<IT305BulkDest>().Values(T305Sql.DestRows(1, 2)).BulkInsert().Should().Be(2);
@@ -265,11 +265,11 @@ public sealed class T305ClickHouseSettingsTests : ProviderTestSuite
         }
     }
 
-    private static void Execute(IDataContext context, string sql)
+    private static void Execute(IDataSession context, string sql)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 }

@@ -29,7 +29,7 @@ public sealed class ClickHouseVectorEuclideanSelectorTests
         Vector Embedding { get; set; }
     }
 
-    private static string SqlOf<T>(IDataContext context, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession context, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
 

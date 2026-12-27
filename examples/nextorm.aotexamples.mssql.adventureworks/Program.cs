@@ -35,9 +35,9 @@ Console.WriteLine("[aot-mssql] using the provided connection string");
 #if NEXTORM_SOURCE_SESSION
 await using var ctx = new SqlServerDataSession(
 #else
-await using var ctx = new SqlServerDataContext(
+await using var ctx = new SqlServerDataSession(
 #endif
-    connectionString, new DataContextBuilder().UseCommandTimeout(CommandTimeoutSeconds));
+    connectionString, new DataSessionBuilder().UseCommandTimeout(CommandTimeoutSeconds));
 
 var queries = new (string Name, Func<CancellationToken, Task<object>> Run)[]
 {

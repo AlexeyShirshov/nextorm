@@ -9,9 +9,9 @@ public abstract partial class CommonTestSuite
 {
     [Fact]
     public Task D187_BoundedDeleteKeepsCompositeKeysAndRespectsCap() =>
-        RunD187BoundedDelete((DataContext)_sut.DataProvider, TestContext.Current.CancellationToken);
+        RunD187BoundedDelete((DataSession)_sut.DataSession, TestContext.Current.CancellationToken);
 
-    internal static async Task RunD187BoundedDelete(DataContext context, CancellationToken cancellation)
+    internal static async Task RunD187BoundedDelete(DataSession context, CancellationToken cancellation)
     {
         context.EnsureConnectionOpen();
 

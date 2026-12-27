@@ -30,7 +30,7 @@ public sealed class VariantTempViewSqliteTests(ITestOutputHelper output)
             }
             var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
             topology.AddShard("one", address);
-            var builder = new DataContextBuilder().UseSharding(topology)
+            var builder = new DataSessionBuilder().UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
             using var context = new ObservedContext(builder);
 
@@ -86,7 +86,7 @@ public sealed class VariantTempViewSqliteTests(ITestOutputHelper output)
 
     private sealed record Execution(DbConnection? Connection, string Kind, string Sql);
 
-    private sealed class ObservedContext(DataContextBuilder builder) : SqliteDataContext(builder)
+    private sealed class ObservedContext(DataSessionBuilder builder) : SqliteDataSession(builder)
     {
         public List<Execution> Calls { get; } = [];
         protected override DbConnection CreateDbConnection(string? connectionString) =>

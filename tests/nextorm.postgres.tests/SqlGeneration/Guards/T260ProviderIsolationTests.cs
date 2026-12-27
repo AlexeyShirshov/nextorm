@@ -30,10 +30,10 @@ public class T260ProviderIsolationTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static void AssertArrayFunctionsRejected(IDataContext ctx)
+    private static void AssertArrayFunctionsRejected(IDataSession ctx)
     {
         var reverse = () => SqlOf(ctx, ctx.From<IComplexEntity>().Select(_ => new { V = SqlFunctions.Postgres.array_reverse(Values) }));
         var sort = () => SqlOf(ctx, ctx.From<IComplexEntity>().Select(_ => new { V = SqlFunctions.Postgres.array_sort(Values) }));
@@ -51,18 +51,18 @@ public class T260ProviderIsolationTests
     [InlineData("mariadb", UuidV7Refusal)]
     public void AffectedFunctions_ShouldPreserveProviderContract(string provider, string expectedUuidMessage)
     {
-        using IDataContext ctx = provider switch
+        using IDataSession ctx = provider switch
         {
-            "sqlite" => new SqliteDataContext("Data Source=:memory:", new DataContextBuilder()),
-            "sqlserver" => new SqlServerDataContext(
+            "sqlite" => new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder()),
+            "sqlserver" => new SqlServerDataSession(
                 "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=true",
-                new DataContextBuilder()),
-            "mysql" => new MySqlDataContext(
+                new DataSessionBuilder()),
+            "mysql" => new MySqlDataSession(
                 "Server=localhost;Database=nextorm;User Id=root;Password=nextorm",
-                new DataContextBuilder()),
-            "mariadb" => new MariaDbDataContext(
+                new DataSessionBuilder()),
+            "mariadb" => new MariaDbDataSession(
                 "Server=localhost;Database=nextorm;User Id=root;Password=nextorm",
-                new DataContextBuilder()),
+                new DataSessionBuilder()),
             _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "unknown provider")
         };
 
@@ -78,9 +78,9 @@ public class T260ProviderIsolationTests
     [Fact]
     public void ClickHouse_ShouldKeepItsOwnArrayAndUuidSurface()
     {
-        using var ctx = new ClickHouseDataContext(
+        using var ctx = new ClickHouseDataSession(
             "Host=localhost;Port=8123;Database=nextorm;Username=default;Password=nextorm",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         SqlOf(ctx, ctx.From<IArrayEntity>().Select(x => new { V = SqlFunctions.ClickHouse.array_reverse(x.Tags) }))
             .Should().Contain("arrayReverse(tags)");
@@ -99,7 +99,7 @@ public class T260ProviderIsolationTests
     [Fact]
     public void InMemory_ShouldNotInheritThePostgresRefusal()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<IArrayEntity>().WithData([new ArrayEntityRow { Id = 1, Tags = ["b", "a"] }]);
 
         var reverse = () => ctx.From<IArrayEntity>()

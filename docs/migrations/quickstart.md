@@ -37,7 +37,7 @@ public sealed class Inventory
 public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
 {
     public MigrationDesignTime CreateMigrationDesignTime() => new(
-        new DataContextBuilder().UseSqlite(),
+        new DataSessionBuilder().UseSqlite(),
         MigrationModels.InitializeFromMetadata([typeof(Inventory).Assembly]),
         new MigrationToolSettings(MigrationProviderKind.Sqlite,
             "migrations/sqlite", "snapshots/sqlite"));

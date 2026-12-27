@@ -8,7 +8,7 @@ namespace NextORM.Integration.Tests;
 /// Serializes <see cref="ClickHouseExtendedFunctionTests"/> against every other integration
 /// collection: <c>ArrayRewind_ShouldKeepParameterProvenanceAcrossCachedExecutions</c> asserts
 /// prepared-command <em>identity</em> across three executions, while a concurrent
-/// <see cref="DataContext.PurgeQueryCache"/> anywhere in the process bumps the process-wide
+/// <see cref="DataSession.PurgeQueryCache"/> anywhere in the process bumps the process-wide
 /// <c>QueryPlanStore</c> generation and evicts every thread's thread-local plan dictionary. The
 /// second execution then legitimately re-prepares and returns a different
 /// <c>DbPreparedQueryCommand</c> — correct product behaviour, but not the identity the regression
@@ -175,7 +175,7 @@ public sealed class ClickHouseExtendedFunctionTests : ProviderTestSuite
     [Trait("Issue", "327")]
     public void ArrayRewind_ShouldKeepParameterProvenanceAcrossCachedExecutions()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         int? captured = null;
         int[] expectedValue = [1, 2, 2, 9];
         var query = _sut.ComplexEntity
@@ -188,7 +188,7 @@ public sealed class ClickHouseExtendedFunctionTests : ProviderTestSuite
         void Execute(string scenario, int? value, int expectedRowCount)
         {
             captured = value;
-            var invocation = ((DataContext)ctx).GetPreparedQueryCommand(
+            var invocation = ((DataSession)ctx).GetPreparedQueryCommand(
                 query,
                 createEnumerator: false,
                 storeInCache: true,

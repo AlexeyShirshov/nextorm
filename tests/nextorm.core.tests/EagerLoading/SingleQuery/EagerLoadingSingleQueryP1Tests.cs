@@ -136,9 +136,9 @@ public class EagerLoadingSingleQueryP1Tests
         public bool IsDeleted { get; set; }
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<P1Child>().WithData(new[]
         {
             new P1Child { Id = 10, ParentId = 1 },
@@ -164,9 +164,9 @@ public class EagerLoadingSingleQueryP1Tests
     /// anonymous filter, the parent only the named <c>soft</c> one, so a selective scope can be told
     /// apart from the all-or-nothing scope.
     /// </summary>
-    private static InMemoryDataContext CreateScopedContext()
+    private static InMemoryDataSession CreateScopedContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<FilteredP1ScopedChild>(b => b
                 .HasQueryFilter("soft", (e, _) => !e.IsDeleted)
                 .HasQueryFilter(e => e.Id != 11))
@@ -314,7 +314,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SingleQuery_KeylessParent_IsRejectedWithGuidance()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<KeylessChild>().WithData(new[]
         {
             new KeylessChild { Id = 1, Name = "a" },
@@ -334,7 +334,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SplitQuery_KeylessParent_StillWorks()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<KeylessChild>().WithData(new[]
         {
             new KeylessChild { Id = 1, Name = "a" },
@@ -354,7 +354,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SingleQuery_KeyWithoutEqualityOperator_IsRejected()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<NoEqChild>().WithData(new[]
         {
             new NoEqChild { Key = new NoEqKey { Value = 1 } },
@@ -373,7 +373,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SplitQuery_KeyWithoutEqualityOperator_StillWorks()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<NoEqChild>().WithData(new[]
         {
             new NoEqChild { Key = new NoEqKey { Value = 1 } },
@@ -392,7 +392,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SingleQuery_ParentIgnoreFilters_ShouldAlsoDisableChildGlobalFilters()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<FilteredP1Child>(b => b.HasQueryFilter(c => !c.IsDeleted)).WithData(new[]
         {
             new FilteredP1Child { Id = 10, ParentId = 1 },
@@ -421,7 +421,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SingleQuery_ChildIgnoreFilters_KeepsParentGlobalFilters()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<FilteredP1Child>(b => b.HasQueryFilter(c => !c.IsDeleted)).WithData(new[]
         {
             new FilteredP1Child { Id = 10, ParentId = 1 },
@@ -447,7 +447,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SingleQuery_ParentSelectiveIgnore_ShouldPreserveScopeOnChildJoinFlagFalse()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<FilteredP1ScopedChild>(b => b
                 .HasQueryFilter("soft", (e, _) => !e.IsDeleted)
                 .HasQueryFilter(e => e.Id != 11))
@@ -483,7 +483,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SingleQuery_ChildAllIgnore_ShouldDominateSelectiveParentScope()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<FilteredP1ScopedChild>(b => b
                 .HasQueryFilter("soft", (e, _) => !e.IsDeleted)
                 .HasQueryFilter(e => e.Id != 11))
@@ -516,7 +516,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SingleQuery_ChildSelectiveIgnoreByKey_ShouldApplyToChild()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<FilteredP1ScopedChild>(b => b
                 .HasQueryFilter("soft", (e, _) => !e.IsDeleted)
                 .HasQueryFilter(e => e.Id != 11))
@@ -549,7 +549,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SingleQuery_ChildSelectiveIgnoreByType_ShouldApplyToChild()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<FilteredP1ScopedChild>(b => b
                 .HasQueryFilter("soft", (e, _) => !e.IsDeleted)
                 .HasQueryFilter(e => e.Id != 11))
@@ -581,7 +581,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SplitQuery_ParentIgnoreFilters_ShouldAlsoDisableChildGlobalFilters()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<FilteredP1Child>(b => b.HasQueryFilter(c => !c.IsDeleted)).WithData(new[]
         {
             new FilteredP1Child { Id = 10, ParentId = 1 },
@@ -610,7 +610,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SplitQuery_ChildIgnoreFilters_KeepsParentGlobalFilters()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<FilteredP1Child>(b => b.HasQueryFilter(c => !c.IsDeleted)).WithData(new[]
         {
             new FilteredP1Child { Id = 10, ParentId = 1 },
@@ -724,7 +724,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SingleQuery_DuplicateParentKeys_GroupChildrenPerMaterializedParent()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<P1Child>().WithData(new[]
         {
             new P1Child { Id = 10, ParentId = 1 },
@@ -749,7 +749,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public async Task SplitQuery_CancelledBetweenChunks_StopsBeforeTheSecondChildQuery()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         var parentData = new List<P1Parent>();
         var childData = new List<P1Child>();
         for (var i = 1; i <= 1001; i++)
@@ -859,7 +859,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SingleQuery_RepeatedChildRows_AreDeduplicated()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<P1Child>().WithData(new[]
         {
             new P1Child { Id = 10, ParentId = 1 },
@@ -878,7 +878,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void JoinInto_KeylessParent_UsesReferenceFallback()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<KeylessChild>().WithData(new[]
         {
             new KeylessChild { Id = 1, Name = "a" },
@@ -897,7 +897,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SingleQuery_KeylessParent_EmptyResult_IsRejected()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<KeylessChild>().WithData(Array.Empty<KeylessChild>());
         context.From<KeylessParent>().WithData(Array.Empty<KeylessParent>());
 
@@ -913,7 +913,7 @@ public class EagerLoadingSingleQueryP1Tests
     [Fact]
     public void SingleQuery_ReferenceKeyWithoutEqualityOperator_IsRejected()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<NoEqRefChild>().WithData(new[] { new NoEqRefChild { Key = new NoEqRefKey { Value = 1 } } });
         context.From<NoEqRefParent>().WithData(new[] { new NoEqRefParent { Key = new NoEqRefKey { Value = 1 } } });
 
@@ -934,7 +934,7 @@ public class EagerLoadingSingleQueryP1Tests
     [InlineData(true, true, true)]
     public void SingleQuery_TwoSpecs_PerSideIgnoreFilters(bool parentIgnore, bool childIgnore, bool noteIgnore)
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<FilteredP1Child>(b => b.HasQueryFilter(c => !c.IsDeleted)).WithData(new[]
         {
             new FilteredP1Child { Id = 10, ParentId = 1 },

@@ -158,7 +158,7 @@ public sealed class T349MySqlFunctionMatrixTests
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
 
-        using var ctx = new MySqlDataContext(MySqlContainer.ConnectionString, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(MySqlContainer.ConnectionString, new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         ExecuteRaw(ctx, "drop temporary table if exists t349_temporal_probe");
         ExecuteRaw(ctx, "create temporary table t349_temporal_probe (id int not null primary key)");
@@ -232,7 +232,7 @@ public sealed class T349MySqlFunctionMatrixTests
     }
 
     private static string? Probe<T>(
-        MySqlDataContext ctx,
+        MySqlDataSession ctx,
         StreamWriter writer,
         string name,
         string oracleSql,
@@ -340,7 +340,7 @@ public sealed class T349MySqlFunctionMatrixTests
     }
 
     private static (string? FieldType, string? ClrType, object? Value) ObserveOracle(
-        MySqlDataContext ctx, string sql, Action<MySqlCommand> bind)
+        MySqlDataSession ctx, string sql, Action<MySqlCommand> bind)
     {
         using var command = (MySqlCommand)ctx.CreateCommand(sql);
         bind(command);
@@ -357,7 +357,7 @@ public sealed class T349MySqlFunctionMatrixTests
         return (fieldType, value?.GetType().FullName, value);
     }
 
-    private static void ExecuteRaw(MySqlDataContext ctx, string sql)
+    private static void ExecuteRaw(MySqlDataSession ctx, string sql)
     {
         using var command = ctx.CreateCommand(sql);
         command.ExecuteNonQuery();

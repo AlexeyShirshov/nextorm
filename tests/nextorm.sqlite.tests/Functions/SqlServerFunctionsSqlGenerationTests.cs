@@ -11,7 +11,7 @@ public class SqlServerFunctionsSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     [Fact]
@@ -175,7 +175,7 @@ public class SqlServerFunctionsSqlGenerationTests
         AssertUnsupported(ctx, e.Select(x => new { V = SqlFunctions.SqlServer.try_parse(x.String) }), "try_parse");
     }
 
-    private static void AssertUnsupported<T>(IDataContext ctx, QueryCommand<T> cmd, string name)
+    private static void AssertUnsupported<T>(IDataSession ctx, QueryCommand<T> cmd, string name)
     {
         var act = () => SqlOf(ctx, cmd);
         act.Should().Throw<NotSupportedException>().WithMessage($"*{name}*not supported*");

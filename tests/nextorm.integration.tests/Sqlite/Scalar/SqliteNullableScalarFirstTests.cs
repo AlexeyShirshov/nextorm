@@ -24,7 +24,7 @@ public sealed class SqliteNullableScalarFirstTests
         await using var setup = connection.CreateCommand();
         setup.CommandText = "create table nullable_scalar_first (Id integer primary key, Value integer null); insert into nullable_scalar_first values (1, 7), (2, null);";
         await setup.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
 
         var id = 1;
         var selected = context.From<Row>().Where(row => row.Id == id).Select(row => row.Value);

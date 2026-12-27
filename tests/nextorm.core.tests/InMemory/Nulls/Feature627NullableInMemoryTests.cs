@@ -22,7 +22,7 @@ public class Feature627NullableInMemoryTests
     [Fact]
     public void Qcc002Mem_NullableCoalesceFilter_SubstitutesTheFallbackForNullRows()
     {
-        _sut.DataProvider.From<NullableRow627>().WithData(new[]
+        _sut.DataSession.From<NullableRow627>().WithData(new[]
         {
             new NullableRow627 { Id = 1, Score = null, Label = null },
             new NullableRow627 { Id = 2, Score = 42, Label = "alpha" },
@@ -30,16 +30,16 @@ public class Feature627NullableInMemoryTests
             new NullableRow627 { Id = 4, Score = null, Label = "gamma" },
         });
 
-        var byLabel = _sut.DataProvider.From<NullableRow627>()
+        var byLabel = _sut.DataSession.From<NullableRow627>()
             .Where(row => (row.Label ?? "missing") == "missing")
             .Select(row => row.Id)
             .ToList();
-        var nullScores = _sut.DataProvider.From<NullableRow627>()
+        var nullScores = _sut.DataSession.From<NullableRow627>()
             .Where(row => (row.Score ?? 0) == 0)
             .OrderBy(row => row.Id)
             .Select(row => row.Id)
             .ToList();
-        var fallbackScores = _sut.DataProvider.From<NullableRow627>()
+        var fallbackScores = _sut.DataSession.From<NullableRow627>()
             .Where(row => (row.Score ?? 42) == 42)
             .OrderBy(row => row.Id)
             .Select(row => row.Id)

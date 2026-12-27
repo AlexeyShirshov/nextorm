@@ -48,7 +48,7 @@ public class D362CompositionTests
         public LambdaExpression GetShapeSelector(int index) => _key;
         public IQueryComponentDescriptor Prepare(IQueryComponentPrepareContext context)
         {
-            if (context.Command.DataContext is InMemoryDataContext)
+            if (context.Command.DataSession is InMemoryDataSession)
                 throw new NotSupportedException("in-memory");
             var keys = new[] { _key };
             var prep = new QueryPreparationContribution(keys, QueryPreparationHavingMode.Unchanged, null, null, false);
@@ -73,12 +73,12 @@ public class D362CompositionTests
         }
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => NextORM.Tests.PreparedPlanObservation.GetPlan(ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None));
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd) => Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd) => Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
 
     /// <summary>The single rendered GROUP BY line, or an empty string.</summary>
     private static string GroupByLine(string sql)
@@ -99,7 +99,7 @@ public class D362CompositionTests
     [Fact]
     public void SameSlot_Replacement_UsesTheSecondComponentsKeys()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
 
         var first = new OtherGroupingComponent((Expression<Func<E, int>>)(x => x.Group2));
@@ -118,7 +118,7 @@ public class D362CompositionTests
     [Fact]
     public void TwoGroupingOwners_Rejected_BothOrders_ConcreteException()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var key = (LambdaExpression)(Expression<Func<E, long>>)(x => x.Id);
         var packaged = new SelectGroupComponent<E>((Expression<Func<E, long>>)(x => x.Id));
@@ -140,7 +140,7 @@ public class D362CompositionTests
     [Fact]
     public void GroupingAndExclusiveRowSource_Rejected_BothOrders_ConcreteException()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var grouping = new SelectGroupComponent<E>((Expression<Func<E, long>>)(x => x.Id));
         var reshape = new ExtremeRowComponent<E>(ExtremeKind.Min, (LambdaExpression)(Expression<Func<E, int?>>)(x => x.Score), ExtremeRowTies.One, null);
@@ -169,7 +169,7 @@ public class D362CompositionTests
             seed.ExecuteNonQuery();
         }
 
-        using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+        using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
         var min = 5m;
 
         var cmd = ctx.From<FilteredE>()
@@ -200,7 +200,7 @@ public class D362CompositionTests
     [Fact]
     public void Distinct_UserAndRequired_SingleKeyword()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var sql = SqlOf(ctx, ctx.From<E>().Distinct().SelectGroup(x => new { V = 1 }));
 
         DistinctCount(sql).Should().Be(1);
@@ -209,7 +209,7 @@ public class D362CompositionTests
     [Fact]
     public void Distinct_RequiredOnly_SingleKeyword()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var sql = SqlOf(ctx, ctx.From<E>().SelectGroup(x => new { V = 1 }));
 
         DistinctCount(sql).Should().Be(1);
@@ -218,7 +218,7 @@ public class D362CompositionTests
     [Fact]
     public void Distinct_UserOnly_IsNeverRemoved()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var sql = SqlOf(ctx, ctx.From<E>().Distinct().SelectGroup(x => new { x.Category, Rows = SqlFunctions.Sql.count(x.Id) }));
 
         DistinctCount(sql).Should().Be(1);
@@ -232,7 +232,7 @@ public class D362CompositionTests
     [Fact]
     public void Having_WithSelectGroup_AppliedOnce()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var a = 5;
 
         var sql = SqlOf(ctx, ctx.From<E>()
@@ -247,7 +247,7 @@ public class D362CompositionTests
     [Fact]
     public void Having_WithSelectGroupHaving_BothPredicatesOnce()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var a = 5;
         var b = 10;
 
@@ -266,7 +266,7 @@ public class D362CompositionTests
     [Fact]
     public void GlobalAggregation_WithExistingHaving_OneHaving()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var a = 5;
 
         var sql = SqlOf(ctx, ctx.From<E>()
@@ -282,7 +282,7 @@ public class D362CompositionTests
     [Fact]
     public void ConstantProjection_WithExistingHaving_LoweredOnceWithOneDistinct()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var a = 5;
         var b = 10;
 
@@ -300,7 +300,7 @@ public class D362CompositionTests
     [Fact]
     public void PlainQuery_WithExistingHaving_StillDropped()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
         var sql = SqlOf(ctx, ctx.From<E>().Having(x => x.Id > 1).Select(x => new { x.Id }));
 

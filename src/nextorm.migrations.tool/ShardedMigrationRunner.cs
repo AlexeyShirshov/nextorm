@@ -321,7 +321,7 @@ internal static class ShardedMigrationRunner
 
     private static bool IsUnchangedMixedUpgrade(
         MigrationProviderKind provider,
-        DataContextBuilder options,
+        DataSessionBuilder options,
         int bucketId,
         string previousSnapshotPath,
         Type globalModel,
@@ -499,7 +499,7 @@ internal static class ShardedMigrationRunner
 
     private static (long Version, string Sql, string Snapshot)? GenerateVariant(
         MigrationProviderKind provider,
-        DataContextBuilder options,
+        DataSessionBuilder options,
         MappingVariant variant,
         string migrationDirectory,
         string snapshotDirectory,
@@ -523,7 +523,7 @@ internal static class ShardedMigrationRunner
 
     private static (long Version, string Sql, string Snapshot)? GenerateBucketInitial(
         MigrationProviderKind provider,
-        DataContextBuilder options,
+        DataSessionBuilder options,
         int bucketId,
         string migrationDirectory,
         string snapshotDirectory,
@@ -546,7 +546,7 @@ internal static class ShardedMigrationRunner
 
     private static (long Version, string GlobalSql, string BucketSql, string Snapshot) GenerateMixedUpgrade(
         MigrationProviderKind provider,
-        DataContextBuilder options,
+        DataSessionBuilder options,
         int bucketId,
         long previousVersion,
         string previousSnapshotPath,
@@ -570,7 +570,7 @@ internal static class ShardedMigrationRunner
 
     private static string GenerateSnapshotOnly(
         MigrationProviderKind provider,
-        DataContextBuilder options,
+        DataSessionBuilder options,
         string migrationDirectory,
         string snapshotDirectory,
         Type model) => provider switch
@@ -592,7 +592,7 @@ internal static class ShardedMigrationRunner
 
     private static (string FileName, string Snapshot) GenerateSnapshotOnlyForVariant(
         MigrationProviderKind provider,
-        DataContextBuilder options,
+        DataSessionBuilder options,
         MappingVariant variant,
         string migrationDirectory,
         string snapshotDirectory,

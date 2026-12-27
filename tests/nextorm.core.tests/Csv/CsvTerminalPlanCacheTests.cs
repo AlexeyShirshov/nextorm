@@ -84,7 +84,7 @@ public class CsvTerminalPlanCacheTests
         public bool IsDBNull(int i) => false;
     }
 
-    private static SqliteDataContext CreateDb(out string path)
+    private static SqliteDataSession CreateDb(out string path)
     {
         path = Path.Combine(Path.GetTempPath(), $"nextorm-csvcache-{Guid.NewGuid():N}.db");
         using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -107,12 +107,12 @@ public class CsvTerminalPlanCacheTests
             insert.ExecuteNonQuery();
         }
 
-        return new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        return new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
     }
 
     private static string Utf8(MemoryStream stream) => Encoding.UTF8.GetString(stream.ToArray());
 
-    private static string ReadRow(SqliteDataContext context, CsvStreamOptions options, int id)
+    private static string ReadRow(SqliteDataSession context, CsvStreamOptions options, int id)
     {
         using var destination = new MemoryStream();
         context.From<CsvCacheRow>().Where(row => row.Id == id).OrderBy(row => row.Id)
@@ -221,7 +221,7 @@ public class CsvTerminalPlanCacheTests
             ctx.TerminalPlanCacheForTesting.CompilationCount.Should().Be(1);
             ctx.TerminalPlanCacheForTesting.EntryCount.Should().Be(1);
 
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
             ReadRow(ctx, options, 2).Should().Contain("be,ta").And.NotContain("alpha");
             ctx.TerminalPlanCacheForTesting.CompilationCount.Should().Be(2, "a generation bump must recompile");
             ctx.TerminalPlanCacheForTesting.EntryCount.Should().Be(1);
@@ -269,37 +269,37 @@ public class CsvTerminalPlanCacheTests
         var columns = new[] { new SelectExpression(typeof(int)) { Index = 0, PropertyName = "Id" } };
         var schema = new FakeRecord(new[] { typeof(int) });
 
-        var baseline = CsvPlanCacheKey.Build(typeof(SqliteDataContext), columns, schema, false, new CsvStreamOptions());
+        var baseline = CsvPlanCacheKey.Build(typeof(SqliteDataSession), columns, schema, false, new CsvStreamOptions());
         baseline.Should().NotBeNull();
 
         // delimiter
-        CsvPlanCacheKey.Build(typeof(SqliteDataContext), columns, schema, false, new CsvStreamOptions { Delimiter = ';' })
+        CsvPlanCacheKey.Build(typeof(SqliteDataSession), columns, schema, false, new CsvStreamOptions { Delimiter = ';' })
             .Should().NotBe(baseline, "delimiter is part of the key");
         // null marker
-        CsvPlanCacheKey.Build(typeof(SqliteDataContext), columns, schema, false, new CsvStreamOptions { NullMarker = "NULL" })
+        CsvPlanCacheKey.Build(typeof(SqliteDataSession), columns, schema, false, new CsvStreamOptions { NullMarker = "NULL" })
             .Should().NotBe(baseline, "null marker is part of the key");
         // excel mode
-        CsvPlanCacheKey.Build(typeof(SqliteDataContext), columns, schema, false, new CsvStreamOptions { ExcelMode = true })
+        CsvPlanCacheKey.Build(typeof(SqliteDataSession), columns, schema, false, new CsvStreamOptions { ExcelMode = true })
             .Should().NotBe(baseline, "excel mode is part of the key");
         // include header
-        CsvPlanCacheKey.Build(typeof(SqliteDataContext), columns, schema, false, new CsvStreamOptions { IncludeHeader = false })
+        CsvPlanCacheKey.Build(typeof(SqliteDataSession), columns, schema, false, new CsvStreamOptions { IncludeHeader = false })
             .Should().NotBe(baseline, "header emission is part of the key");
         // sequential access
-        CsvPlanCacheKey.Build(typeof(SqliteDataContext), columns, schema, true, new CsvStreamOptions())
+        CsvPlanCacheKey.Build(typeof(SqliteDataSession), columns, schema, true, new CsvStreamOptions())
             .Should().NotBe(baseline, "sequential access is part of the key");
         // storage type
         var longSchema = new FakeRecord(new[] { typeof(long) });
-        CsvPlanCacheKey.Build(typeof(SqliteDataContext), columns, longSchema, false, new CsvStreamOptions())
+        CsvPlanCacheKey.Build(typeof(SqliteDataSession), columns, longSchema, false, new CsvStreamOptions())
             .Should().NotBe(baseline, "reader storage type is part of the key");
         // context type
         CsvPlanCacheKey.Build(typeof(object), columns, schema, false, new CsvStreamOptions())
             .Should().NotBe(baseline, "context type is part of the key");
         // projection signature (property name)
         var renamed = new[] { new SelectExpression(typeof(int)) { Index = 0, PropertyName = "Other" } };
-        CsvPlanCacheKey.Build(typeof(SqliteDataContext), renamed, schema, false, new CsvStreamOptions())
+        CsvPlanCacheKey.Build(typeof(SqliteDataSession), renamed, schema, false, new CsvStreamOptions())
             .Should().NotBe(baseline, "projection signature is part of the key");
         // ValueTransform bypasses
-        CsvPlanCacheKey.Build(typeof(SqliteDataContext), columns, schema, false, new CsvStreamOptions { ValueTransform = v => v?.ToString() })
+        CsvPlanCacheKey.Build(typeof(SqliteDataSession), columns, schema, false, new CsvStreamOptions { ValueTransform = v => v?.ToString() })
             .Should().BeNull("ValueTransform must bypass the cache");
     }
 
@@ -308,8 +308,8 @@ public class CsvTerminalPlanCacheTests
     {
         var columns = new[] { new SelectExpression(typeof(int)) { Index = 0, PropertyName = "Id" } };
         var schema = new FakeRecord(new[] { typeof(int) });
-        var a = CsvPlanCacheKey.Build(typeof(SqliteDataContext), columns, schema, false, new CsvStreamOptions());
-        var b = CsvPlanCacheKey.Build(typeof(SqliteDataContext), columns, schema, false, new CsvStreamOptions());
+        var a = CsvPlanCacheKey.Build(typeof(SqliteDataSession), columns, schema, false, new CsvStreamOptions());
+        var b = CsvPlanCacheKey.Build(typeof(SqliteDataSession), columns, schema, false, new CsvStreamOptions());
         a.Should().Be(b);
         a.Should().NotBeNull();
     }
@@ -398,10 +398,10 @@ public class CsvTerminalPlanCacheTests
 
             // Clear drops entries and forces a recompile.
             ctx.TerminalPlanCacheForTesting.EntryCount.Should().Be(2);
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
             using var afterClear = new MemoryStream();
             ctx.From<CsvCacheRow>().OrderBy(r => r.Id).WriteCsv(afterClear, new CsvStreamOptions { Delimiter = ',' }, CancellationToken.None);
-            ctx.TerminalPlanCacheForTesting.CompilationCount.Should().Be(3, "DataContextCache.Clear must invalidate and recompile");
+            ctx.TerminalPlanCacheForTesting.CompilationCount.Should().Be(3, "DataSessionCache.Clear must invalidate and recompile");
             ctx.TerminalPlanCacheForTesting.EntryCount.Should().Be(1);
         }
         finally

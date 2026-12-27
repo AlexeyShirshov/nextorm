@@ -93,7 +93,7 @@ public sealed class T320MySqlTvfTests(ITestOutputHelper output) : ProviderTestSu
     private static readonly object FixtureGate = new();
     private static string? _serverVersion;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>Creates the fixture once per process and returns the observed server version.</summary>
     private string EnsureFixture()
@@ -103,7 +103,7 @@ public sealed class T320MySqlTvfTests(ITestOutputHelper output) : ProviderTestSu
             if (_serverVersion is not null)
                 return _serverVersion;
 
-            var context = (DataContext)Context;
+            var context = (DataSession)Context;
             context.EnsureConnectionOpen();
             using (var command = context.CreateCommand(Ddl))
                 command.ExecuteNonQuery();
@@ -118,7 +118,7 @@ public sealed class T320MySqlTvfTests(ITestOutputHelper output) : ProviderTestSu
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static IPreparedQueryCommand<T> Prepare<T>(IDataContext context, QueryCommand<T> command, bool storeInCache)
+    private static IPreparedQueryCommand<T> Prepare<T>(IDataSession context, QueryCommand<T> command, bool storeInCache)
         => context.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None);
 
     private static List<string> ParametersOf<T>(IPreparedQueryCommand<T> prepared)

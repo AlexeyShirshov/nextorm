@@ -15,7 +15,7 @@ public sealed class SqlServerFeaturesTests : ProviderTestSuite
     [Fact]
     public void Pivot_ShouldReshape()
     {
-        var rows = _sut.DataProvider.From("pivot_entity")
+        var rows = _sut.DataSession.From("pivot_entity")
             .Pivot(PivotAggregate.Sum, e => e["q1"], e => e["id"], PivotValue.Create("1"), PivotValue.Create("2"))
             .Select(e => new { A = e.GetNullableDecimal("[1]"), B = e.GetNullableDecimal("[2]") })
             .ToList();
@@ -28,7 +28,7 @@ public sealed class SqlServerFeaturesTests : ProviderTestSuite
     [Fact]
     public void Unpivot_ShouldStackColumns()
     {
-        var rows = _sut.DataProvider.From("pivot_entity")
+        var rows = _sut.DataSession.From("pivot_entity")
             .Unpivot("val", "nm", UnpivotColumn.Create("q1"), UnpivotColumn.Create("q2"))
             .Select(e => new { Val = e["val"].AsInt, Nm = e["nm"].AsString })
             .ToList();
@@ -53,7 +53,7 @@ public sealed class SqlServerFeaturesTests : ProviderTestSuite
     [Fact]
     public void TableHint_ShouldExecute()
     {
-        var withTableHint = _sut.DataProvider.From<SimpleEntity>(o => o.WithTableHint("nolock"))
+        var withTableHint = _sut.DataSession.From<SimpleEntity>(o => o.WithTableHint("nolock"))
             .Select(x => x.Id)
             .ToList();
         withTableHint.Should().HaveCount(10);

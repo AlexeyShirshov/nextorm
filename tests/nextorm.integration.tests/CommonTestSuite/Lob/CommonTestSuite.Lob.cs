@@ -233,7 +233,7 @@ public abstract partial class CommonTestSuite
     {
         RemoveStreamingRows();
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using (ctx.ExecuteRaw(
             "insert into lob_entity (id, data, body) values (@id, @data, @body)",
             [
@@ -262,7 +262,7 @@ public abstract partial class CommonTestSuite
 
     private void RemoveStreamingRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using (ctx.ExecuteRaw($"delete from lob_entity where id in ({MultiRowLobIdA}, {MultiRowLobIdB}, {NullLobId})"))
         {
         }
@@ -1151,7 +1151,7 @@ public abstract partial class CommonTestSuite
         RequireLobStreaming();
 
         var interceptor = new CountingQueryInterceptor();
-        ((DataContext)_sut.DataProvider).AddInterceptor(interceptor);
+        ((DataSession)_sut.DataSession).AddInterceptor(interceptor);
 
         using (var stream = _sut.LobEntity.Where(it => it.Id == 1).Select(it => it.Data!).ToStream())
         {
@@ -1177,7 +1177,7 @@ public abstract partial class CommonTestSuite
         RequireLobStreaming();
 
         var interceptor = new CountingQueryInterceptor();
-        ((DataContext)_sut.DataProvider).AddInterceptor(interceptor);
+        ((DataSession)_sut.DataSession).AddInterceptor(interceptor);
 
         await using (var stream = await _sut.LobEntity
             .Where(it => it.Id == 1)
@@ -1209,7 +1209,7 @@ public abstract partial class CommonTestSuite
         RequireLobStreaming();
 
         var interceptor = new CountingQueryInterceptor();
-        ((DataContext)_sut.DataProvider).AddInterceptor(interceptor);
+        ((DataSession)_sut.DataSession).AddInterceptor(interceptor);
 
         var command = _sut.LobEntity
             .Where(it => it.Id == 1)

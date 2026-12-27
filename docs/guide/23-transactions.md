@@ -12,7 +12,7 @@
 ## Overview
 
 [`ITransactionManager`](xref:NextORM.Core.ITransactionManager) is the transaction role of
-[`DataContext`](xref:NextORM.Core.DataContext), alongside
+[`DataSession`](xref:NextORM.Core.DataSession), alongside
 [`IConnectionManager`](xref:NextORM.Core.IConnectionManager). Cast the context to this role to start a
 transaction or enlist in an existing one. The context then binds each command on its connection to the
 active transaction.
@@ -22,7 +22,7 @@ active transaction.
 Cast the context to the role and use the ADO.NET-style `BeginTransaction*` methods; commit or roll back with the returned [`DbTransaction`](https://learn.microsoft.com/dotnet/api/system.data.common.dbtransaction):
 
 ```csharp
-using var ctx = new PostgresDataContext(connectionString, new DataContextBuilder());
+using var ctx = new PostgresDataSession(connectionString, new DataSessionBuilder());
 var transactions = (ITransactionManager)ctx;
 
 await using var tx = await transactions.BeginTransactionAsync();
@@ -41,7 +41,7 @@ await using var efTx = await db.Database.BeginTransactionAsync();
 db.Orders.Add(new Order { Id = 42, Total = 10m });
 await db.SaveChangesAsync();                                   // EF writes (uncommitted)
 
-using var next = new PostgresDataContext(db.Database.GetDbConnection(), new DataContextBuilder());
+using var next = new PostgresDataSession(db.Database.GetDbConnection(), new DataSessionBuilder());
 ((ITransactionManager)next).UseTransaction(efTx.GetDbTransaction());
 
 var row = next.From<IOrder>().Where(x => x.Id == 42).FirstOrDefault(); // sees EF's uncommitted row

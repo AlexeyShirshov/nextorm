@@ -210,11 +210,11 @@ public sealed class TopologyRoutingTests : IDisposable
     [Fact]
     public void RoutedContextWithAConnectionString_ShouldFail()
     {
-        var builder = new DataContextBuilder().UseDataRouting(routing => routing
+        var builder = new DataSessionBuilder().UseDataRouting(routing => routing
             .UseDefaultTopology(DefaultTopology, PoolConnectionString("a"))
             .AddTopology(new RoundRobinTopology(PoolTopology, PoolConnectionString("a"), PoolConnectionString("b"))));
 
-        FluentActions.Invoking(() => new SqliteDataContext(PoolConnectionString("a"), builder))
+        FluentActions.Invoking(() => new SqliteDataSession(PoolConnectionString("a"), builder))
             .Should().Throw<InvalidOperationException>()
             .WithMessage("*created from the builder alone*");
     }
@@ -222,10 +222,10 @@ public sealed class TopologyRoutingTests : IDisposable
     [Fact]
     public void RoutedContextWithoutADefaultTopology_ShouldFail()
     {
-        var builder = new DataContextBuilder().UseDataRouting(routing => routing
+        var builder = new DataSessionBuilder().UseDataRouting(routing => routing
             .AddTopology(new RoundRobinTopology(PoolTopology, PoolConnectionString("a"), PoolConnectionString("b"))));
 
-        FluentActions.Invoking(() => new SqliteDataContext(builder))
+        FluentActions.Invoking(() => new SqliteDataSession(builder))
             .Should().Throw<InvalidOperationException>()
             .WithMessage("*no default topology is set*");
     }
@@ -243,11 +243,11 @@ public sealed class TopologyRoutingTests : IDisposable
     [Fact]
     public void DefaultTopologyRegisteredByName_ShouldServeUnroutedCommands()
     {
-        var builder = new DataContextBuilder().UseDataRouting(routing => routing
+        var builder = new DataSessionBuilder().UseDataRouting(routing => routing
             .AddTopology(new RoundRobinTopology(DefaultTopology, PoolConnectionString("a")))
             .UseDefaultTopology(DefaultTopology));
 
-        using var context = new SqliteDataContext(builder);
+        using var context = new SqliteDataSession(builder);
 
         context.From<PlainRow>().Single().Name.Should().Be("home");
     }
@@ -331,26 +331,26 @@ public sealed class TopologyRoutingTests : IDisposable
         }
     }
 
-    private SqliteDataContext CreateContext(Action<DataRoutingBuilder> configure)
+    private SqliteDataSession CreateContext(Action<DataRoutingBuilder> configure)
     {
-        var builder = new DataContextBuilder().UseDataRouting(routing =>
+        var builder = new DataSessionBuilder().UseDataRouting(routing =>
         {
             routing.UseDefaultTopology(DefaultTopology, PoolConnectionString("a"));
             configure(routing);
         });
-        return new SqliteDataContext(builder);
+        return new SqliteDataSession(builder);
     }
 
     private void Seed(string connectionString, string sql)
     {
-        using var context = new SqliteDataContext(connectionString, new DataContextBuilder());
+        using var context = new SqliteDataSession(connectionString, new DataSessionBuilder());
         context.EnsureConnectionOpen();
         context.CreateCommand(sql).ExecuteNonQuery();
     }
 
     private List<string> ReadNames(string connectionString)
     {
-        using var context = new SqliteDataContext(connectionString, new DataContextBuilder());
+        using var context = new SqliteDataSession(connectionString, new DataSessionBuilder());
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand($"SELECT Name FROM {nameof(PoolRow)}");
         using var reader = command.ExecuteReader();

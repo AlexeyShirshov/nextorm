@@ -12,7 +12,7 @@
 ## Обзор
 
 [`ITransactionManager`](xref:NextORM.Core.ITransactionManager) — роль транзакций
-в [`DataContext`](xref:NextORM.Core.DataContext), наряду с
+в [`DataSession`](xref:NextORM.Core.DataSession), наряду с
 [`IConnectionManager`](xref:NextORM.Core.IConnectionManager). Приведите контекст к этой роли, чтобы
 начать транзакцию или встроиться в существующую. После этого контекст привязывает каждую свою команду на
 соединении к активной транзакции.
@@ -22,7 +22,7 @@
 Приведите контекст к роли и используйте методы `BeginTransaction*` в стиле ADO.NET; фиксируйте или откатывайте полученной [`DbTransaction`](https://learn.microsoft.com/dotnet/api/system.data.common.dbtransaction):
 
 ```csharp
-using var ctx = new PostgresDataContext(connectionString, new DataContextBuilder());
+using var ctx = new PostgresDataSession(connectionString, new DataSessionBuilder());
 var transactions = (ITransactionManager)ctx;
 
 await using var tx = await transactions.BeginTransactionAsync();
@@ -41,7 +41,7 @@ await using var efTx = await db.Database.BeginTransactionAsync();
 db.Orders.Add(new Order { Id = 42, Total = 10m });
 await db.SaveChangesAsync();                                   // EF пишет (не закоммичено)
 
-using var next = new PostgresDataContext(db.Database.GetDbConnection(), new DataContextBuilder());
+using var next = new PostgresDataSession(db.Database.GetDbConnection(), new DataSessionBuilder());
 ((ITransactionManager)next).UseTransaction(efTx.GetDbTransaction());
 
 var row = next.From<IOrder>().Where(x => x.Id == 42).FirstOrDefault(); // видит незакоммиченную строку EF

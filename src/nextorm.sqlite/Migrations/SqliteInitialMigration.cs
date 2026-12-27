@@ -14,14 +14,14 @@ public static class SqliteInitialMigration
     /// <param name="options">The mapping options used by the application.</param>
     /// <returns>The editable goose SQL and a deterministic JSON snapshot of the target table.</returns>
     /// <exception cref="NotSupportedException">The mapping cannot be represented by this Initial generator.</exception>
-    public static (string Sql, string Snapshot) Generate<TEntity>(DataContextBuilder options)
+    public static (string Sql, string Snapshot) Generate<TEntity>(DataSessionBuilder options)
     {
         var table = Project(typeof(TEntity), options);
         var sql = $"-- +goose Up\n{CreateTable(table)}\n\n-- +goose Down\nDROP TABLE {Qualify(table.Table)};\n";
         return (sql, JsonSerializer.Serialize(table) + "\n");
     }
 
-    internal static MigrationTable Project(Type type, DataContextBuilder options, MappingVariant? mappingVariant = null)
+    internal static MigrationTable Project(Type type, DataSessionBuilder options, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (mappingVariant is null && options.EntityVariantResolver is IShardRouter router && router.IsSharded(type))

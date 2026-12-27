@@ -16,7 +16,7 @@ public class T332StringFormatInvariantProviderTests
     private const string RejectionMessage =
         "string.Format is only supported with CultureInfo.InvariantCulture; the current/other cultures have no portable SQL form.";
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     [Fact]

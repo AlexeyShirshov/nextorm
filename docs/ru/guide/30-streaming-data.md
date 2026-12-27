@@ -143,9 +143,9 @@ await ctx.From<Order>()
 ```csharp
 app.MapGet("/orders", async (HttpContext http, DateTime from, decimal minTotal, CancellationToken ct) =>
 {
-    using var ctx = new DataContextBuilder()
+    using var ctx = new DataSessionBuilder()
         .UsePostgres(connectionString)
-        .CreateDataContext();
+        .CreateDataSession();
 
     http.Response.ContentType = "application/x-ndjson; charset=utf-8";
 
@@ -398,7 +398,7 @@ public static Task WriteCsvAsync<TEntity>(this EntityBuilder<TEntity> builder, S
 ### Использование
 
 ```csharp
-using var ctx = new DataContextBuilder().UsePostgres(connectionString).CreateDataContext();
+using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
 
 // Поверхность QueryCommand<TResult>: проецируйте колонки, которые нужны в файле.
 await using var file = File.Create("orders.csv");
@@ -509,9 +509,9 @@ ctx.From<Order>()
 // Minimal API: стримим запрос прямо в тело ответа.
 app.MapGet("/orders.csv", async (HttpContext http, CancellationToken ct) =>
 {
-    using var ctx = new DataContextBuilder()
+    using var ctx = new DataSessionBuilder()
         .UsePostgres(connectionString)
-        .CreateDataContext();
+        .CreateDataSession();
 
     http.Response.ContentType = "text/csv; charset=utf-8";
     http.Response.Headers.ContentDisposition = "attachment; filename=orders.csv";
@@ -532,7 +532,7 @@ await ctx.From<Order>().WriteCsvAsync(file);
 ### Владение, отмена и ошибки
 
 * **Владение потоком.** Терминал никогда не закрывает `destination` — ни при успехе, ни при отмене, ни при ошибке. Освобождайте поток сами, если открывали его.
-* **Владение reader'ом/командой.** Терминал открывает per-call команду и reader и освобождает оба при возврате (или исключении); [`DataContext`](xref:NextORM.Core.DataContext) остаётся живым и пригодным.
+* **Владение reader'ом/командой.** Терминал открывает per-call команду и reader и освобождает оба при возврате (или исключении); [`DataSession`](xref:NextORM.Core.DataSession) остаётся живым и пригодным.
 * **Отмена.** Токен учитывается при чтении строк и, на асинхронном пути, при записи в destination; для chunked `byte[]`-поля он проверяется между чтениями `GetBytes` и передаётся в каждую запись в приёмник, поэтому отмена наблюдается с гранулярностью чанка, а не в середине блокирующего чтения провайдера. Отменённый экспорт бросает `OperationCanceledException`, не закрывая поток назначения.
 * **Ошибки записи.** Исключение из потока назначения (оборванный сокет, заполненный диск) пробрасывается после освобождения reader'а и команды; поток назначения по-прежнему остаётся открытым.
 

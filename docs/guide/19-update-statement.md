@@ -1,10 +1,10 @@
 # Data modification (UPDATE)
 
 > Use `UPDATE` when you want to choose which columns and rows to change. The
-> [`CreateUpdateBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateUpdateBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+> [`CreateUpdateBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateUpdateBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 > form sets columns with `Set` and can filter rows with `Where`; the context
 > extension
-> [`Update<TEntity>(entity)`](xref:NextORM.Core.DataContextExtensions.Update``1(NextORM.Core.IDataContext,``0))
+> [`Update<TEntity>(entity)`](xref:NextORM.Core.DataSessionExtensions.Update``1(NextORM.Core.IDataSession,``0))
 > updates the row identified by the entity's declared key. nextorm does not
 > track changes or provide `SaveChanges`: each terminal issues one command.
 
@@ -12,7 +12,7 @@
 
 ## Updating rows by predicate
 
-[`CreateUpdateBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateUpdateBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+[`CreateUpdateBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateUpdateBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 returns a [`UpdateBuilder<TEntity>`](xref:NextORM.Core.UpdateBuilder`1). Add one `Set` per written column, then
 `Where`, and finish with `Update()`/`UpdateAsync()` to get the affected-row count:
 
@@ -193,7 +193,7 @@ public sealed class UpdateImages
 
 ## Updating from a join
 
-[`CreateUpdateJoinBuilder()`](xref:NextORM.Core.DataContextExtensions.CreateUpdateJoinBuilder``2(NextORM.Core.JoinedEntityBuilder{``0,``1}))
+[`CreateUpdateJoinBuilder()`](xref:NextORM.Core.DataSessionExtensions.CreateUpdateJoinBuilder``2(NextORM.Core.JoinedEntityBuilder{``0,``1}))
 on a joined query builds a multi-table `UPDATE` whose target is the **first** table of the join and whose
 `SET` values may read any joined table:
 
@@ -294,8 +294,8 @@ On PostgreSQL a row-returning `UPDATE` can be the body of a data-modifying CTE: 
 `With(name, update)` and read the updated rows typed through `From(name)`:
 
 ```csharp
-var updated = dataContext
-    .With("upd", dataContext.CreateUpdateBuilder<IOrder>()
+var updated = dataSession
+    .With("upd", dataSession.CreateUpdateBuilder<IOrder>()
         .Set(x => x.Total, 0)
         .Where(x => x.CustomerId == 7)
         .Returning(x => new { x.Id, x.Total }))

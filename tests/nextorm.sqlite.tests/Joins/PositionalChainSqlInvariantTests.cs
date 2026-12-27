@@ -57,7 +57,7 @@ public class PositionalChainSqlInvariantTests
     /// Raw, un-normalised <c>CommandText</c>: the corpus is compared byte-for-byte, so aliases and
     /// ordinals must survive exactly as the renderer produced them.
     /// </summary>
-    private static string RawSqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string RawSqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText;
 

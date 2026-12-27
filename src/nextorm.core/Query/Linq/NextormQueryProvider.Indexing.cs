@@ -223,7 +223,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static QueryCommand<TResult> EmptyProjection<TSource, TResult>(QueryCommand<TSource> source)
     {
-        var context = source.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var context = source.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
         return context.From(source).Where(static _ => false)
             .Select(Expression.Lambda<Func<TSource, TResult>>(Expression.Default(typeof(TResult)),
                 Expression.Parameter(typeof(TSource), "x")));
@@ -231,7 +231,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static QueryCommand<TResult> EmptyRows<TSource, TResult>(QueryCommand<TSource> source)
     {
-        var context = source.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var context = source.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
         var empty = context.From(source).Where(static _ => false).Select(static x => x);
         return (QueryCommand<TResult>)(object)empty;
     }

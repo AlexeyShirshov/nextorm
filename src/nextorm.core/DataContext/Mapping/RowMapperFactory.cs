@@ -12,7 +12,7 @@ namespace NextORM.Core;
 /// <summary>
 /// Produces the compiled row mapper for a prepared command: builds the expression tree (via
 /// <see cref="RowMaterializerBuilder"/>), compiles it and caches it by SQL text. Extracted from
-/// <see cref="DataContext"/> (see docs/specs/design/solid-review.md, F1) because the work is provider-agnostic — the only
+/// <see cref="DataSession"/> (see docs/specs/design/solid-review.md, F1) because the work is provider-agnostic — the only
 /// provider-specific part is how a column is read, and that is supplied as the <c>mapColumn</c>
 /// delegate instead of an abstraction (there is no second consumer that would need one).
 /// </summary>
@@ -254,7 +254,7 @@ internal static class RowMapperFactory
         bool streaming = false)
     {
         var key = BuildKey(queryCommand, typeof(TResult), sql, providerType, streaming);
-        var cache = MapperCache.ForColumns(queryCommand.SelectList, mapColumn.Target as DataContext);
+        var cache = MapperCache.ForColumns(queryCommand.SelectList, mapColumn.Target as DataSession);
         if (cache.TryGet(key, out var cached))
             return (Func<IDataRecord, TResult>)cached;
 
@@ -288,7 +288,7 @@ internal static class RowMapperFactory
         bool streaming = false)
     {
         var key = BuildKey(queryCommand, resultType, sql, providerType, streaming, boxed: true);
-        var cache = MapperCache.ForColumns(queryCommand.SelectList, mapColumn.Target as DataContext);
+        var cache = MapperCache.ForColumns(queryCommand.SelectList, mapColumn.Target as DataSession);
         if (cache.TryGet(key, out var cached))
             return (Func<IDataRecord, object?>)cached;
 
@@ -317,7 +317,7 @@ internal static class RowMapperFactory
         bool oneColumn,
         Func<SelectExpression, Expression, Expression> mapColumn)
     {
-        var context = mapColumn.Target as DataContext;
+        var context = mapColumn.Target as DataSession;
         var key = new MapperCacheKey(providerType, typeof(TResult), sql, MapperColumnShape.Create(selectList), oneColumn, Streaming: false,
             Dialect: PlanDialectIdentity.For(context), Mapping: PlanMappingIdentity.For(context));
         var cache = MapperCache.ForColumns(selectList, context);
@@ -365,7 +365,7 @@ internal static class RowMapperFactory
         string? recordSignature = null)
     {
         var key = new RawMapperCacheKey(providerType, resultType, oneColumn, columns, namingConventionType, recordKind, recordSignature);
-        var context = mapColumn.Target as DataContext;
+        var context = mapColumn.Target as DataSession;
         if (MapperCache.TryGetRaw(key, context, out var cached))
             return (Func<IDataRecord, TResult>)cached;
 
@@ -543,7 +543,7 @@ internal static class RowMapperFactory
         // A compile-time materializer for this shape wins over building and compiling a tree. The
         // one-column scalar path is left alone: its accessor carries provider-specific widening that
         // a generated factory would have to duplicate first.
-        if (!oneColumn && mapColumn.Target is not DataContext { UsesContextBoundColumnMapping: true }
+        if (!oneColumn && mapColumn.Target is not DataSession { UsesContextBoundColumnMapping: true }
             && RowMaterializerRegistry.TryCreate(resultType, selectList, out var provided)
             && provided is Func<IDataRecord, TResult> materializer)
         {

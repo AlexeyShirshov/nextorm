@@ -11,7 +11,7 @@ namespace NextORM.Integration.Tests;
 /// #623 live lane for <c>PIN-001-MARIADB</c>: the EF Core bridge
 /// (<c>CreateNextOrmContext</c>) over a live MariaDB server.
 /// The bridge resolves the Pomelo/MySql EF providers to a MySQL nextorm context
-/// (<c>EntityFrameworkCoreExtensions</c>: there is no <c>MariaDbDataContext</c>
+/// (<c>EntityFrameworkCoreExtensions</c>: there is no <c>MariaDbDataSession</c>
 /// branch in src, and the supported-providers message names Pomelo for
 /// "MySQL and MariaDB"); the MariaDB server speaks the MySQL wire protocol, so
 /// this fact asserts the bridge's observable contract — borrowed EF connection,
@@ -41,7 +41,7 @@ public sealed class MariaDbEfBridge623Tests
         using var next = db.CreateNextOrmContext();
 
         // No second connection: nextorm runs on the very DbConnection EF owns.
-        ((DataContext)next).GetConnection().Should().BeSameAs(db.Database.GetDbConnection());
+        ((DataSession)next).GetConnection().Should().BeSameAs(db.Database.GetDbConnection());
 
         // The enlisted transaction is EF's very DbTransaction, not a nextorm-started one.
         var efDbTransaction = db.Database.CurrentTransaction!.GetDbTransaction();

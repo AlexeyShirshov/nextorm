@@ -61,10 +61,10 @@ public sealed class ServerDataSessionTests
     {
         Assert.SkipUnless(ClickHouseContainer.IsAvailable, ClickHouseContainer.Failure ?? "ClickHouse is unavailable");
         var connectionString = ClickHouseContainer.ConnectionString;
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         await using var connection = new ClickHouseConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        using var legacy = new ClickHouseDataContext(connection: connection, optionsBuilder: options);
+        using var legacy = new ClickHouseDataSession(connection: connection, optionsBuilder: options);
         var legacyFailure = FluentActions.Invoking(() => ((ITransactionManager)legacy).BeginTransaction())
             .Should().Throw<NotSupportedException>().Which;
         using var client = new ClickHouseClient(new ClickHouseClientSettings(connectionString));
@@ -113,8 +113,8 @@ public sealed class ServerDataSessionTests
     }
 
     private static async Task ExerciseTransactional(
-        DbConnection connection, Func<DataContext> owned, Func<DbConnection, DataContext> borrowed,
-        Func<DataContext> routed, string versionSql, string engine, string createSql, string table)
+        DbConnection connection, Func<DataSession> owned, Func<DbConnection, DataSession> borrowed,
+        Func<DataSession> routed, string versionSql, string engine, string createSql, string table)
     {
         await using var callerOwned = connection;
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -168,20 +168,20 @@ public sealed class ServerDataSessionTests
         }
     }
 
-    private static async Task ExerciseOwned(DataContext provider, bool asynchronous)
+    private static async Task ExerciseOwned(DataSession context, bool asynchronous)
     {
-        var connection = provider.GetConnection();
+        var connection = context.GetConnection();
         var disposed = false;
         connection.Disposed += (_, _) => disposed = true;
         try
         {
-            CheckRoute(provider);
-            provider.GetConnection().Should().BeSameAs(connection);
+            CheckRoute(context);
+            context.GetConnection().Should().BeSameAs(connection);
             disposed.Should().BeFalse();
         }
         finally
         {
-            await Release(provider, asynchronous);
+            await Release(context, asynchronous);
         }
         if (!disposed)
         {
@@ -192,22 +192,22 @@ public sealed class ServerDataSessionTests
         }
     }
 
-    private static DataContextBuilder Route(string connectionString) => new DataContextBuilder().UseDataRouting(
+    private static DataSessionBuilder Route(string connectionString) => new DataSessionBuilder().UseDataRouting(
         builder => builder.UseDefaultTopology("main", connectionString));
 
-    private static void CheckRoute(DataContext provider)
+    private static void CheckRoute(DataSession context)
     {
-        IDataSession session = provider;
+        IDataSession session = context;
         var repository = new SessionFacade<Row>(session);
         repository.Session.Should().BeSameAs(session);
         repository.Rows.Session.Should().BeSameAs(session);
-        Convert.ToInt32(Scalar(provider, "select 42")).Should().Be(42);
+        Convert.ToInt32(Scalar(context, "select 42")).Should().Be(42);
     }
 
-    private static object? Scalar(DataContext provider, string sql)
+    private static object? Scalar(DataSession context, string sql)
     {
-        provider.EnsureConnectionOpen();
-        using var command = provider.CreateCommand(sql);
+        context.EnsureConnectionOpen();
+        using var command = context.CreateCommand(sql);
         return command.ExecuteScalar();
     }
 

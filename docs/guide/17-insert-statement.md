@@ -1,6 +1,6 @@
 # Data modification (INSERT)
 
-> Use [`CreateInsertBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateInsertBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) to insert one row, a batch, or rows selected by a query. Choose the terminal for the result you need: an affected-row count, a generated key, or the inserted rows.
+> Use [`CreateInsertBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateInsertBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) to insert one row, a batch, or rows selected by a query. Choose the terminal for the result you need: an affected-row count, a generated key, or the inserted rows.
 
 **Prerequisites:** [Querying and projections](../engine/index.md) · [Entities and metadata](../getting-started/03-entities-and-metadata.md) · [Provider overview](../connecting-providers/overview.md)
 
@@ -19,7 +19,7 @@ columns to write, then execute the command. The active dialect renders the state
 every value, as it does for a query:
 
 ```csharp
-using var ctx = new DataContextBuilder().UsePostgres(connectionString).CreateDataContext();
+using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
 
 var affected = ctx.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Id, 1)
@@ -376,8 +376,8 @@ mutation and returns a
 Read the returned rows with `From(name)` (typed):
 
 ```csharp
-var rows = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var rows = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.Id, x.Total }))
     .From("ins")
@@ -399,11 +399,11 @@ order and page — and the projection may rename them (`Returning(x => new { x.T
 accompanying read CTE as a regular [`TableAlias`](xref:NextORM.Core.TableAlias) source:
 
 ```csharp
-var rows = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var rows = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.Id }))
-    .With("src", dataContext.From<IOrder>().Select(x => new { x.Total }))
+    .With("src", dataSession.From<IOrder>().Select(x => new { x.Total }))
     .FromTable("src")
     .Select(t => new { total = t["Total"].AsInt })
     .ToList();
@@ -426,11 +426,11 @@ The body may be a `VALUES` insert or an `INSERT ... SELECT` (`Values(source, map
 the data-modifying CTE **after** the read CTEs collected so far, so its body may read them:
 
 ```csharp
-var scope = dataContext.With("src",
-    dataContext.From<ICustomer>().Where(c => c.Active).Select(c => new { c.Id }));
+var scope = dataSession.With("src",
+    dataSession.From<ICustomer>().Where(c => c.Active).Select(c => new { c.Id }));
 
 var rows = scope
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Values(scope.From("src"), a => new { CustomerId = a.GetInt32("Id") })
         .Returning(x => new { x.Id }))
     .From("ins")
@@ -451,13 +451,13 @@ A data-modifying CTE can also feed a main `INSERT ... SELECT`: the `WITH` is hoi
 (PostgreSQL requires the data-modifying statement at the top level):
 
 ```csharp
-var source = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var source = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.CustomerId }))
     .From("ins");
 
-dataContext.CreateInsertBuilder<IOrder>()
+dataSession.CreateInsertBuilder<IOrder>()
     .Values(source, r => new { r.CustomerId })
     .Insert();
 ```
@@ -493,6 +493,7 @@ The provider's native form is used:
 | Provider | Column selector / key | Identity function |
 |---|---|---|
 | SQLite | `INSERT ... RETURNING id` | `SELECT last_insert_rowid()` |
+| libSQL | `INSERT ... RETURNING id` | `SELECT last_insert_rowid()` |
 | PostgreSQL | `INSERT ... RETURNING id` | `SELECT lastval()` |
 | SQL Server | `OUTPUT inserted.id` | `SELECT SCOPE_IDENTITY()` (same batch as the insert) |
 | MySQL / MariaDB | `SELECT LAST_INSERT_ID()` fallback | `SELECT LAST_INSERT_ID()` |
@@ -571,6 +572,7 @@ var rows = ctx.CreateInsertBuilder<Order>()
 | Provider | Form | Support |
 |---|---|---|
 | SQLite | `INSERT ... RETURNING <cols>` (3.35.0+) | yes |
+| libSQL | `INSERT ... RETURNING <cols>` | yes |
 | PostgreSQL | `INSERT ... RETURNING <cols>` | yes |
 | SQL Server | `INSERT ... OUTPUT inserted.<cols>` (placed between the column list and `VALUES`) | yes |
 | MySQL | — | `NotSupportedException` |
@@ -828,6 +830,7 @@ var sql = ctx.CreateInsertBuilder<ISimpleEntity>().Value(x => x.Name, "a").ToSql
 | Provider | `INSERT ... VALUES` | Generated key | Returns rows | Notes |
 |---|---|---|---|---|
 | SQLite | yes | `RETURNING` (also `last_insert_rowid()`) | yes | |
+| libSQL | yes | `RETURNING` (also `last_insert_rowid()`) | yes | |
 | PostgreSQL | yes | `RETURNING` | yes | |
 | SQL Server | yes | `OUTPUT inserted.<col>` | yes | |
 | MySQL | yes | `LAST_INSERT_ID()` | — | no `RETURNING` |

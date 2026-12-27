@@ -87,7 +87,7 @@ public sealed class SingleFeatureBuilderTests : ProviderTestSuite
     [Fact]
     public void CteOnlyQuery_ShouldExecute()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var cte = ctx.From<IComplexEntity>().Select(x => new { x.Id }).AsCte("only_cte");
 
         ctx.From(cte).Select(x => x.Id).ToList().Should().HaveCount(3);
@@ -121,7 +121,7 @@ public sealed class SingleFeatureBuilderTests : ProviderTestSuite
     [Fact]
     public void ValuesForms_EmptyInput_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         ctx.CreateInsertBuilder<SfbRows>()
             .Values(new[] { new SfbRows { Id = 10, Name = "live" } })
@@ -165,7 +165,7 @@ public sealed class SingleFeatureBuilderTests : ProviderTestSuite
     [Fact]
     public void ColumnSequenceValues_ShouldValidateColumnsAndCounts()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         ctx.CreateInsertBuilder<SfbRows>()
             .Values(x => x.Id, new[] { 10, 11 })
@@ -191,7 +191,7 @@ public sealed class SingleFeatureBuilderTests : ProviderTestSuite
     [Fact]
     public void ValueFormMixing_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         ctx.CreateInsertBuilder<SfbRows>().Value(x => x.Name, "live").Insert().Should().Be(1);
 
@@ -219,9 +219,9 @@ public sealed class SingleFeatureBuilderTests : ProviderTestSuite
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)_sut.DataProvider;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)_sut.DataSession;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }

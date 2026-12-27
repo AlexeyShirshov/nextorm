@@ -10,7 +10,7 @@ public class TableGuardSweepTests
     [SqlTable("t")]
     public sealed class E { public int Id { get; set; } }
 
-    private static IDataContext Ctx() => new InMemoryDataContext();
+    private static IDataSession Ctx() => new InMemoryDataSession();
 
     private static void ExpectGuard(Action act, string? table)
     {
@@ -24,7 +24,7 @@ public class TableGuardSweepTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void DataContextExtensions_From_BothOverloads_Guard(string? table)
+    public void DataSessionExtensions_From_BothOverloads_Guard(string? table)
     {
         var ctx = Ctx();
         ExpectGuard(() => ctx.From(table!), table);
@@ -60,25 +60,25 @@ public class TableGuardSweepTests
         ExpectGuard(() => b.OuterApply(table!), table);
     }
 
-    private static JoinedEntityBuilder<TableAlias, TableAlias> BuildArity2(IDataContext ctx)
+    private static JoinedEntityBuilder<TableAlias, TableAlias> BuildArity2(IDataSession ctx)
         => ctx.From("a").Join("b", (t1, t2) => true);
 
-    private static JoinedEntityBuilder<TableAlias, TableAlias, TableAlias> BuildArity3(IDataContext ctx)
+    private static JoinedEntityBuilder<TableAlias, TableAlias, TableAlias> BuildArity3(IDataSession ctx)
         => BuildArity2(ctx).Join("c", (p, t) => true);
 
-    private static JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias> BuildArity4(IDataContext ctx)
+    private static JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias> BuildArity4(IDataSession ctx)
         => BuildArity3(ctx).Join("d", (p, t) => true);
 
-    private static JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> BuildArity5(IDataContext ctx)
+    private static JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> BuildArity5(IDataSession ctx)
         => BuildArity4(ctx).Join("e", (p, t) => true);
 
-    private static JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> BuildArity6(IDataContext ctx)
+    private static JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> BuildArity6(IDataSession ctx)
         => BuildArity5(ctx).Join("f", (p, t) => true);
 
-    private static JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> BuildArity7(IDataContext ctx)
+    private static JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> BuildArity7(IDataSession ctx)
         => BuildArity6(ctx).Join("g", (p, t) => true);
 
-    private static JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> BuildArity8(IDataContext ctx)
+    private static JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> BuildArity8(IDataSession ctx)
         => BuildArity7(ctx).Join("h", (p, t) => true);
 
     [Theory]
@@ -177,7 +177,7 @@ public class TableGuardSweepTests
     }
 
     [Fact]
-    public void DataContextExtensions_From_OptionsCallback_InvokedOnce_OnValidName()
+    public void DataSessionExtensions_From_OptionsCallback_InvokedOnce_OnValidName()
     {
         var ctx = Ctx();
         int count = 0;
@@ -220,7 +220,7 @@ public class TableGuardSweepTests
     public void Ac5_DeferredNull_Preserved()
     {
         var ctx = Ctx();
-        // EntityBuilder(IDataContext) leaves _table null legitimately
+        // EntityBuilder(IDataSession) leaves _table null legitimately
         var b = new EntityBuilder<E>(ctx);
         b.Should().NotBeNull();
         // CloneImp on a null-table builder must not throw

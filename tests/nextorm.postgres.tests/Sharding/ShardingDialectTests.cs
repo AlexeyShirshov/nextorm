@@ -24,7 +24,7 @@ public sealed class ShardingDialectTests
     {
         var topology = CreateTopology();
         var (tenant, bucket) = FindTenant(topology, "east");
-        using var context = CreateContext(provider, new DataContextBuilder().UseSharding(topology));
+        using var context = CreateContext(provider, new DataSessionBuilder().UseSharding(topology));
 
         var sql = PrepareSelect(context, tenant);
 
@@ -41,7 +41,7 @@ public sealed class ShardingDialectTests
     {
         var topology = CreateTopology();
         var (tenant, bucket) = FindTenant(topology, "west");
-        using var context = CreateContext(provider, new DataContextBuilder().UseSharding(topology));
+        using var context = CreateContext(provider, new DataSessionBuilder().UseSharding(topology));
 
         var sql = PrepareSelect(context, context.From<ShardedRow>().WithShardKey(tenant).Select(row => row.Id));
 
@@ -56,7 +56,7 @@ public sealed class ShardingDialectTests
     [InlineData("clickhouse")]
     public void UnroutedSelect_ShouldFailBeforeSqlOnEveryDialect(string provider)
     {
-        using var context = CreateContext(provider, new DataContextBuilder().UseSharding(CreateTopology()));
+        using var context = CreateContext(provider, new DataSessionBuilder().UseSharding(CreateTopology()));
 
         FluentActions.Invoking(() => PrepareSelect(context, context.From<ShardedRow>().Where(row => row.Id > 1).Select(row => row.Id)))
             .Should().Throw<InvalidOperationException>().WithMessage("*sharded*");
@@ -72,7 +72,7 @@ public sealed class ShardingDialectTests
     {
         var topology = CreateTopology();
         var (tenant, bucket) = FindTenant(topology, "east");
-        using var context = CreateContext(provider, new DataContextBuilder().UseSharding(topology));
+        using var context = CreateContext(provider, new DataSessionBuilder().UseSharding(topology));
 
         var sql = context.CreateInsertBuilder<ShardedRow>()
             .Values(new ShardedRow { Id = 1, Tenant = tenant, Name = "row" })
@@ -104,17 +104,17 @@ public sealed class ShardingDialectTests
         throw new InvalidOperationException($"No tenant mapped to shard '{desiredShard}'.");
     }
 
-    private static string PrepareSelect(DataContext context, string tenant)
+    private static string PrepareSelect(DataSession context, string tenant)
         => PrepareSelect(context, context.From<ShardedRow>().Where(row => row.Tenant == tenant).Select(row => row.Id));
 
-    private static string PrepareSelect(DataContext context, QueryCommand<int> query)
+    private static string PrepareSelect(DataSession context, QueryCommand<int> query)
     {
         var prepared = BoundQueryInvocation<int>.GetPlan(context.GetPreparedQueryCommand(
             query, false, true, CancellationToken.None))!;
         return prepared.DbCommand.CommandText;
     }
 
-    private static DataContext CreateContext(string provider, DataContextBuilder builder)
+    private static DataSession CreateContext(string provider, DataSessionBuilder builder)
     {
         // A routed context is created from the builder alone: its own connection is the default
         // topology's host.
@@ -122,11 +122,11 @@ public sealed class ShardingDialectTests
 
         return provider switch
         {
-            "sqlite" => new SqliteDataContext(routed),
-            "postgres" => new PostgresDataContext(routed),
-            "sqlserver" => new SqlServerDataContext(routed),
-            "mysql" => new MySqlDataContext(routed),
-            "clickhouse" => new ClickHouseDataContext(routed),
+            "sqlite" => new SqliteDataSession(routed),
+            "postgres" => new PostgresDataSession(routed),
+            "sqlserver" => new SqlServerDataSession(routed),
+            "mysql" => new MySqlDataSession(routed),
+            "clickhouse" => new ClickHouseDataSession(routed),
             _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, null),
         };
     }

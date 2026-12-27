@@ -5,7 +5,7 @@ namespace NextORM.Postgres;
 
 /// <summary>
 /// ADO.NET transaction over one native PgInline transaction on the engine session owned by a
-/// <see cref="PgInlineDataContext"/>. Produced by <see cref="PgInlineDbConnection"/> when the
+/// <see cref="PgInlineDataSession"/>. Produced by <see cref="PgInlineDbConnection"/> when the
 /// context transaction manager begins a transaction; savepoints are issued by the context as
 /// ordinary commands enlisted in this transaction.
 /// </summary>

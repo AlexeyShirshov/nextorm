@@ -13,7 +13,7 @@ public class EntitySelectListBuilderCancellationTests
 {
     public EntitySelectListBuilderCancellationTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     private static IEntityMetadata Metadata() => new EntityMetadataBuilder<T207Entity>().Build();

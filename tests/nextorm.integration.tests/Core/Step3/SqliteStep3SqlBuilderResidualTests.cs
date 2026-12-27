@@ -8,7 +8,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Step 3, batch 2 — the residual <c>SqlBuilder</c> arms that batch 1 left unproven on live SQLite
-/// (<c>src/nextorm.core/DataContext/Sql/SqlBuilder.cs</c>): <c>IsColumnlessProjection</c> (the empty
+/// (<c>src/nextorm.core/DataSession/Sql/SqlBuilder.cs</c>): <c>IsColumnlessProjection</c> (the empty
 /// select-list fail-closed guard for a column-less construction / member-init / whole-source
 /// projection), <c>WalkOrderByParameters</c> (the parameter pass of per-parent paging reached only
 /// through <c>Prepare()</c> on a single-query eager load, with and without an explicit NULL placement)
@@ -33,14 +33,14 @@ public sealed class SqliteStep3SqlBuilderResidualTests : ProviderTestSuite
 
     public SqliteStep3SqlBuilderResidualTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>A zero-argument construction declares no output column, so the renderer fails closed.</summary>
     [Fact]

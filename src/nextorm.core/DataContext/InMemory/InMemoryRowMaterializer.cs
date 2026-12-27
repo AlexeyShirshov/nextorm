@@ -6,24 +6,24 @@ namespace NextORM.Core;
 /// <summary>
 /// Row-materializer axis of the in-memory provider: builds (and caches) the <c>TEntity -&gt; TResult</c>
 /// delegate for a prepared command, either by reusing a scalar projection or by composing the
-/// select list through <see cref="RowMaterializerBuilder"/> and <see cref="InMemoryDataContext.MapColumn"/>.
+/// select list through <see cref="RowMaterializerBuilder"/> and <see cref="InMemoryDataSession.MapColumn"/>.
 /// <para>
 /// The compiled delegate is cached in the caller-owned per-instance dictionary (the context's
-/// <c>_expCache</c>), so this type is stateless and shares nothing process-wide. <see cref="InMemoryDataContext.GetMap{TResult,TEntity}"/>
+/// <c>_expCache</c>), so this type is stateless and shares nothing process-wide. <see cref="InMemoryDataSession.GetMap{TResult,TEntity}"/>
 /// stays on the context (public API) and delegates here. Body is moved verbatim from
-/// <see cref="InMemoryDataContext"/> (F13 follow-up).
+/// <see cref="InMemoryDataSession"/> (F13 follow-up).
 /// </para>
 /// </summary>
 internal static class InMemoryRowMaterializer
 {
-    public static Func<Func<TEntity, TResult>> GetMap<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, IDictionary<ExpressionKey, Delegate> expCache)
+    public static Func<Func<TEntity, TResult>> GetMap<TResult, TEntity>(InMemoryDataSession context, QueryCommand<TResult> queryCommand, IDictionary<ExpressionKey, Delegate> expCache)
     {
 #if DEBUG
         if (!queryCommand.IsPrepared)
             throw new InvalidOperationException("Command not prepared");
 #endif
         // var key = new ExpressionKey(_exp);
-        // if (!(_dataProvider as SqlDataProvider).MapCache.TryGetValue(key, out var del))
+        // if (!(_dataSession as SqlDataProvider).MapCache.TryGetValue(key, out var del))
         // {
         //     if (Logger?.IsEnabled(LogLevel.Information) ?? false) Logger.LogInformation("Map delegate cache miss for: {exp}", _exp);
         var resultType = queryCommand.BoxedResultType ?? typeof(TResult);
@@ -116,7 +116,7 @@ internal static class InMemoryRowMaterializer
             return (Func<TEntity, TResult>)d;
         };
 
-        //         (_dataProvider as SqlDataProvider).MapCache[key] = del;
+        //         (_dataSession as SqlDataProvider).MapCache[key] = del;
         //     }
     }
 

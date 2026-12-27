@@ -23,10 +23,10 @@ public sealed class DependencyInjectionTests
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        var first = scope.ServiceProvider.GetRequiredService<IDataContext>();
-        var second = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var first = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        var second = scope.ServiceProvider.GetRequiredService<IDataSession>();
 
-        first.Should().BeOfType<LibSqlDataContext>();
+        first.Should().BeOfType<LibSqlDataSession>();
         first.Should().BeSameAs(second, "the context is scoped, so one scope reuses one instance");
     }
 
@@ -39,7 +39,7 @@ public sealed class DependencyInjectionTests
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredKeyedService<IDataContext>("libsql")
-            .Should().BeOfType<LibSqlDataContext>();
+        scope.ServiceProvider.GetRequiredKeyedService<IDataSession>("libsql")
+            .Should().BeOfType<LibSqlDataSession>();
     }
 }

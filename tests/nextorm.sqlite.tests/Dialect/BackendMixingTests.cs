@@ -14,7 +14,7 @@ public class BackendMixingTests
     [Fact]
     public void InMemoryCommand_OnSqlContext_ShouldThrowArgumentException()
     {
-        using var inMemory = new InMemoryDataContext();
+        using var inMemory = new InMemoryDataSession();
         var command = inMemory.From<ISimpleEntity>().Select(x => x.Id);
         var prepared = inMemory.GetPreparedQueryCommand(command, false, true, CancellationToken.None);
 
@@ -32,7 +32,7 @@ public class BackendMixingTests
         var command = sqlite.From<ISimpleEntity>().Select(x => x.Id);
         var prepared = sqlite.GetPreparedQueryCommand(command, false, true, CancellationToken.None);
 
-        using var inMemory = new InMemoryDataContext();
+        using var inMemory = new InMemoryDataSession();
 
         var act = () => inMemory.ToList(prepared, ReadOnlySpan<object?>.Empty);
 

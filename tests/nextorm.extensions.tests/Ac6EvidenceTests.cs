@@ -55,7 +55,7 @@ public sealed class Ac6EvidenceTests
             ddl.CommandText = "CREATE TABLE Row (Id INTEGER PRIMARY KEY, Int INTEGER NULL, String TEXT NULL); INSERT INTO Row VALUES (1,1,'a'),(2,1,'a'),(3,2,'b'),(4,NULL,NULL),(5,3,'c');";
             ddl.ExecuteNonQuery();
         }
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         context.PurgeQueryCache();
 
         var all = new[]
@@ -159,7 +159,7 @@ public sealed class Ac6EvidenceTests
         using var plainConnection = new SqliteConnection("Data Source=:memory:");
         plainConnection.Open();
         using (var ddl = plainConnection.CreateCommand()) { ddl.CommandText = "CREATE TABLE Row (Id INTEGER PRIMARY KEY, Int INTEGER NULL, String TEXT NULL); INSERT INTO Row VALUES (1,1,'a'),(2,1,'a'),(3,2,'b'),(4,NULL,NULL),(5,3,'c');"; ddl.ExecuteNonQuery(); }
-        using var plainContext = new SqliteDataContext(plainConnection, new DataContextBuilder());
+        using var plainContext = new SqliteDataSession(plainConnection, new DataSessionBuilder());
         plainContext.PurgeQueryCache();
         var plainControl = Control(plainContext);
         var controlIds = Ids(context, control); var plainIds = Ids(plainContext, plainControl);
@@ -197,7 +197,7 @@ public sealed class Ac6EvidenceTests
         summaries.Count.Should().Be(23);
     }
 
-    private static IPreparedQueryCommand<Row> Prepared(SqliteDataContext context, Scenario s, bool ex, out BuildCounter? counter, out QueryCommand<Row> source)
+    private static IPreparedQueryCommand<Row> Prepared(SqliteDataSession context, Scenario s, bool ex, out BuildCounter? counter, out QueryCommand<Row> source)
     {
         var builder = context.From<Row>();
         Expression<Func<Row, object?>>? group = s.Grouped ? x => x.String : null;
@@ -232,22 +232,22 @@ public sealed class Ac6EvidenceTests
     }
     // Structural no-component proof: public From<TEntity>().Where(...) creates an ordinary query;
     // unlike EntityBuilder.WithComponent(...), this chain attaches no query component.
-    private static IPreparedQueryCommand<Row> Control(SqliteDataContext c)
+    private static IPreparedQueryCommand<Row> Control(SqliteDataSession c)
         => c.GetPreparedQueryCommand((QueryCommand<Row>)c.From<Row>().Where(x => x.Id > 0), false, true, CancellationToken.None);
-    private static void Execute(SqliteDataContext c, IPreparedQueryCommand<Row> p) => _ = c.ToList(p, default);
-    private static long TimeBlock(SqliteDataContext c, IPreparedQueryCommand<Row> p, int count)
+    private static void Execute(SqliteDataSession c, IPreparedQueryCommand<Row> p) => _ = c.ToList(p, default);
+    private static long TimeBlock(SqliteDataSession c, IPreparedQueryCommand<Row> p, int count)
     {
         var start = Stopwatch.GetTimestamp();
         for (var i = 0; i < count; i++) Execute(c, p);
         return Stopwatch.GetTimestamp() - start;
     }
-    private static double Allocations(SqliteDataContext c, IPreparedQueryCommand<Row> p, int count)
+    private static double Allocations(SqliteDataSession c, IPreparedQueryCommand<Row> p, int count)
     {
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < count; i++) Execute(c, p);
         return (GC.GetAllocatedBytesForCurrentThread() - before) / (double)count;
     }
-    private static Summary MeasurePair(SqliteDataContext c, string name, IPreparedQueryCommand<Row> legacy, IPreparedQueryCommand<Row> ex, int pairs, int k, Random random, List<Sample> samples)
+    private static Summary MeasurePair(SqliteDataSession c, string name, IPreparedQueryCommand<Row> legacy, IPreparedQueryCommand<Row> ex, int pairs, int k, Random random, List<Sample> samples)
     {
         var ratios = new double[pairs];
         for (var i = 0; i < pairs; i++)
@@ -262,14 +262,14 @@ public sealed class Ac6EvidenceTests
         var (low, high) = Bootstrap(ratios, random);
         return new Summary(name, ratios.Average(), low, high, allocEx, allocLegacy, "unverified-control");
     }
-    private static Summary MeasureCrossContext(SqliteDataContext aContext, SqliteDataContext bContext, string name, IPreparedQueryCommand<Row> a, IPreparedQueryCommand<Row> b, int pairs, int k, Random random, List<Sample> samples)
+    private static Summary MeasureCrossContext(SqliteDataSession aContext, SqliteDataSession bContext, string name, IPreparedQueryCommand<Row> a, IPreparedQueryCommand<Row> b, int pairs, int k, Random random, List<Sample> samples)
     {
         var ratios = new double[pairs];
         for (var i = 0; i < pairs; i++) { var ta = TimeBlock(aContext, a, k); var tb = TimeBlock(bContext, b, k); ratios[i] = (double)tb / ta; samples.Add(new Sample(name, i, ratios[i])); }
         var allocA = Allocations(aContext, a, k); var allocB = Allocations(bContext, b, k); var (low, high) = Bootstrap(ratios, random);
         return new Summary(name, ratios.Average(), low, high, allocB, allocA, "unverified");
     }
-    private static long[] Ids(SqliteDataContext c, IPreparedQueryCommand<Row> prepared) => c.ToList(prepared, default).Select(r => r.Id).ToArray();
+    private static long[] Ids(SqliteDataSession c, IPreparedQueryCommand<Row> prepared) => c.ToList(prepared, default).Select(r => r.Id).ToArray();
     private static string FormatRows(long[] ids) => $"count={ids.Length}, ordered_id_hash={Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(",", ids))))}";
     private static double ToMicroseconds(long ticks) => ticks * 1_000_000d / Stopwatch.Frequency;
     private static (double Low, double High) Bootstrap(double[] values, Random random)

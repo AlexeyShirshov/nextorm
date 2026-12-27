@@ -32,7 +32,7 @@ public sealed class SqliteStep4EfQueryFilterTests
             using var db = new Ef4ContextA(Options<Ef4ContextA>(path));
             NextOrmModelMapper.Register(db.Model);
 
-            var filters = DataContextCache.Metadata[typeof(Ef4RowA)].Filters;
+            var filters = DataSessionCache.Metadata[typeof(Ef4RowA)].Filters;
             filters.Should().ContainSingle();
 
             using var next = NextContext(path);
@@ -118,8 +118,8 @@ public sealed class SqliteStep4EfQueryFilterTests
             .UseSqlite($"Data Source='{path ?? NewPath()}';Pooling=False")
             .Options;
 
-    private static SqliteDataContext NextContext(string path)
-        => new($"Data Source='{path}';Pooling=False", new DataContextBuilder());
+    private static SqliteDataSession NextContext(string path)
+        => new($"Data Source='{path}';Pooling=False", new DataSessionBuilder());
 
     private static void CreateDatabase(string path, params string[] statements)
     {

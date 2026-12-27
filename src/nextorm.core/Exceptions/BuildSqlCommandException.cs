@@ -6,10 +6,10 @@ namespace NextORM.Core;
 /// Thrown when the SQL text for a command cannot be generated.
 /// </summary>
 /// <remarks>
-/// Derives from <see cref="DataContextException"/> so callers can catch a single library-wide base.
+/// Derives from <see cref="DataSessionException"/> so callers can catch a single library-wide base.
 /// </remarks>
 [Serializable]
-public class BuildSqlCommandException : DataContextException
+public class BuildSqlCommandException : DataSessionException
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="BuildSqlCommandException"/> class.

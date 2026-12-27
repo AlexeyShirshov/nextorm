@@ -36,7 +36,7 @@
 Чтобы пронумеровать строки внутри секции, передайте ключ секции и ключ сортировки в `.Over(...)`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -101,7 +101,7 @@ select id, row_number() over (partition by nullableint order by id) as 'rn'
 [`WindowOrder`](xref:NextORM.Core.WindowOrder):
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -120,7 +120,7 @@ select id, rank() over (order by id) as 'r', dense_rank() over (order by id) as 
 используйте перегрузку `WindowOrder[]`; секции передаются через перегрузку с массивом:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -141,7 +141,7 @@ select id, row_number() over (partition by nullableint order by id desc) as 'r'
 совпадает с формой с массивом из одного элемента выше:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -168,7 +168,7 @@ select id, row_number() over (partition by nullableint order by id desc) as 'r',
 изменений:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -195,7 +195,7 @@ frame-варианты вычисляются внутри упорядочен�
 ```csharp
 var startingFrame = WindowFrame.Rows(WindowFrameBound.CurrentRow, WindowFrameBound.Following(1));
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -217,7 +217,7 @@ select id,
 ## Оконные агрегаты
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -239,7 +239,7 @@ select id, sum(id) over (partition by nullableint) as 'total', count(*) over (pa
 Поэтому накопительное среднее никогда не теряет дробную часть:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Select(e => new
     {
         e.Id,
@@ -288,7 +288,7 @@ select id, avg(id) over (order by id rows between unbounded preceding and curren
 Агрегат с накопительной рамкой и скользящее окно:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -326,7 +326,7 @@ select id, sum(id) over (order by id rows between unbounded preceding and curren
 `Over("name")`; ключи `ORDER BY` строятся хелперами `Asc`/`Desc` у builder'а.
 
 ```csharp
-var e = dataContext.From<IComplexEntity>();
+var e = dataSession.From<IComplexEntity>();
 
 var rows = e
     .Window("w", partitionBy: [x => x.Int], orderBy: [e.Asc(x => x.Id)])
@@ -363,7 +363,7 @@ var named = e.Window("w", orderBy: [e.Asc(x => x.Id)]).Select(x =>
     SqlFunctions.Sql.lag(x.Int).RespectNulls().Over("w"));
 ```
 
-Укажите версию сервера при настройке `PostgresDataContext`, например
+Укажите версию сервера при настройке `PostgresDataSession`, например
 `new Version(19, 0)` для PostgreSQL 19.0. Явные модификаторы отклоняются для
 старых версий PostgreSQL, без указанной версии и у других провайдеров.
 
@@ -412,6 +412,7 @@ MySQL, SQLite и ClickHouse отклоняют оконную форму чер�
 | Провайдер | Поведение |
 |---|---|
 | SQLite | Полная поддержка `OVER`, именованные окна, `GROUPS` и `EXCLUDE`; псевдонимы столбцов в одинарных кавычках (`as 'rn'`). |
+| libSQL | Полная поддержка `OVER`, именованные окна, `GROUPS` и `EXCLUDE`; псевдонимы столбцов в одинарных кавычках (`as 'rn'`). |
 | SQL Server | Полная поддержка `OVER`; нет именованных окон, `GROUPS`, `EXCLUDE` и `nth_value`; псевдонимы в квадратных скобках (`as [rn]`). |
 | PostgreSQL | Полная поддержка `OVER`, именованные окна, `GROUPS` (11+) и `EXCLUDE`; псевдонимы в двойных кавычках (`as "rn"`). |
 | MySQL | Поддержка `OVER` и именованных окон; нет `GROUPS`, нет `EXCLUDE`; псевдонимы столбцов в обратных кавычках (`` as `rn` ``). |

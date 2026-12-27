@@ -27,13 +27,13 @@ public class JoinIntoManyToManySqlGenerationTests
         return Regex.Replace(s, @"\s+", " ").Trim().ToLowerInvariant();
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Canon(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static string SqlOf(IDataContext ctx, QueryCommand cmd)
-        => Canon(((DbPreparedQueryCommand<object?>)((DataContext)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
+    private static string SqlOf(IDataSession ctx, QueryCommand cmd)
+        => Canon(((DbPreparedQueryCommand<object?>)((DataSession)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static EntityBuilder<JoinIntoManyParent> Parents(IDataContext ctx)
+    private static EntityBuilder<JoinIntoManyParent> Parents(IDataSession ctx)
     {
         return ctx.From<JoinIntoManyParent>(b => b.HasManyThrough<JoinIntoManyChild, JoinIntoManyLink, int, int>(
             p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId));

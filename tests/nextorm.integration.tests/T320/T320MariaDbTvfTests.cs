@@ -96,7 +96,7 @@ public sealed class T320MariaDbTvfTests : IDisposable
     private static readonly object FixtureGate = new();
     private static string? _serverVersion;
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
     private readonly ITestOutputHelper _output;
 
     public T320MariaDbTvfTests(ITestOutputHelper output)
@@ -104,7 +104,7 @@ public sealed class T320MariaDbTvfTests : IDisposable
         _output = output;
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         EnsureFixture();
     }
 
@@ -112,7 +112,7 @@ public sealed class T320MariaDbTvfTests : IDisposable
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static IPreparedQueryCommand<T> Prepare<T>(IDataContext context, QueryCommand<T> command, bool storeInCache)
+    private static IPreparedQueryCommand<T> Prepare<T>(IDataSession context, QueryCommand<T> command, bool storeInCache)
         => context.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None);
 
     private static List<string> ParametersOf<T>(IPreparedQueryCommand<T> prepared)
@@ -126,7 +126,7 @@ public sealed class T320MariaDbTvfTests : IDisposable
             if (_serverVersion is not null)
                 return _serverVersion;
 
-            var context = (DataContext)_ctx;
+            var context = (DataSession)_ctx;
             context.EnsureConnectionOpen();
             using (var command = context.CreateCommand(Ddl))
                 command.ExecuteNonQuery();

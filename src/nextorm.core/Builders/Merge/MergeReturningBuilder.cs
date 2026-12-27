@@ -35,7 +35,7 @@ public sealed class MergeReturningBuilder<TEntity, TResult> : IOutputIntoMutatio
     }
 
     /// <summary>The context the merge executes on.</summary>
-    internal IDataContext DataContext => _merge.DataContext;
+    internal IDataSession DataSession => _merge.DataSession;
 
     /// <summary>
     /// The selector that defines the returned columns, or <see langword="null"/> when none was captured.
@@ -89,7 +89,7 @@ public sealed class MergeReturningBuilder<TEntity, TResult> : IOutputIntoMutatio
         return new OutputIntoClause(targetTable, _returningColumns);
     }
 
-    IDataContext IOutputIntoMutation.DataContext => DataContext;
+    IDataSession IOutputIntoMutation.DataSession => DataSession;
 
     MutationCommand IOutputIntoMutation.BuildOutputIntoCommand(OutputIntoClause outputInto)
         => BuildStandaloneOutput(outputInto, returnsOutput: false);
@@ -146,10 +146,10 @@ public sealed class MergeReturningBuilder<TEntity, TResult> : IOutputIntoMutatio
     /// <exception cref="NotSupportedException">The context is not database-backed (for example the in-memory provider), or the provider cannot return merged rows.</exception>
     public string ToSql()
     {
-        if (_merge.DataContext is IMutationExecutor executor)
+        if (_merge.DataSession is IMutationExecutor executor)
             return executor.Render(BuildCommand());
 
-        throw new NotSupportedException($"{_merge.DataContext.GetType().Name} cannot render SQL or return merged rows: it is not a database-backed context.");
+        throw new NotSupportedException($"{_merge.DataSession.GetType().Name} cannot render SQL or return merged rows: it is not a database-backed context.");
     }
 
     private MergeCommand BuildCommand() => _standaloneOutput is null
@@ -175,10 +175,10 @@ public sealed class MergeReturningBuilder<TEntity, TResult> : IOutputIntoMutatio
 
     private IMutationExecutor RequireExecutor()
     {
-        if (_merge.DataContext is IMutationExecutor executor)
+        if (_merge.DataSession is IMutationExecutor executor)
             return executor;
 
         throw new NotSupportedException(
-            $"{_merge.DataContext.GetType().Name} does not support returning merged rows. Use a database-backed context with OUTPUT/RETURNING (SQL Server or PostgreSQL).");
+            $"{_merge.DataSession.GetType().Name} does not support returning merged rows. Use a database-backed context with OUTPUT/RETURNING (SQL Server or PostgreSQL).");
     }
 }

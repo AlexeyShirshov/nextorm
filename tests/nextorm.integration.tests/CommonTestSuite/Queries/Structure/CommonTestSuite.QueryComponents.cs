@@ -12,7 +12,7 @@ public sealed class ExtremaProjectionDto
 
 public abstract partial class CommonTestSuite
 {
-    private EntityBuilder<ExtremaEntity> ExternalExtrema => _sut.DataProvider.From<ExtremaEntity>();
+    private EntityBuilder<ExtremaEntity> ExternalExtrema => _sut.DataSession.From<ExtremaEntity>();
 
     private static void AssertIds(IEnumerable<ExtremaEntity> rows, params int[] ids)
         => rows.Select(e => e.Id).OrderBy(id => id).Should().Equal(ids);
@@ -116,27 +116,27 @@ public abstract partial class CommonTestSuite
             .Where(e => e.Score > threshold)
             .ExternalSelectWhereMin(e => e.Score);
 
-        var first = _sut.DataProvider.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
-        _sut.DataProvider.ToList(first).Should().ContainSingle(e => e.Score == 4);
+        var first = _sut.DataSession.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
+        _sut.DataSession.ToList(first).Should().ContainSingle(e => e.Score == 4);
 
         threshold = 8;
-        var second = _sut.DataProvider.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
-        _sut.DataProvider.ToList(second).Should().ContainSingle(e => e.Score == 9);
+        var second = _sut.DataSession.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
+        _sut.DataSession.ToList(second).Should().ContainSingle(e => e.Score == 9);
 
         var positional = (QueryCommand<ExtremaEntity>)ExternalExtrema
             .Where(e => e.Score > SqlFunctions.Parameter<int>(0))
             .ExternalSelectWhereMin(e => e.Score);
-        var prepared = _sut.DataProvider.GetPreparedQueryCommand(positional, false, true, CancellationToken.None);
-        ((DataContext)_sut.DataProvider).ToList(prepared, new object[] { 3 })
+        var prepared = _sut.DataSession.GetPreparedQueryCommand(positional, false, true, CancellationToken.None);
+        ((DataSession)_sut.DataSession).ToList(prepared, new object[] { 3 })
             .Should().ContainSingle(e => e.Score == 4);
-        ((DataContext)_sut.DataProvider).ToList(prepared, new object[] { 8 })
+        ((DataSession)_sut.DataSession).ToList(prepared, new object[] { 8 })
             .Should().ContainSingle(e => e.Score == 9);
     }
 
     [Fact]
     public void QueryComponents_NoComponents_Control_ShouldNotUseRankArtefacts()
     {
-        var prepared = (DbPreparedQueryCommand<ExtremaEntity>)_sut.DataProvider.GetPreparedQueryCommand(
+        var prepared = (DbPreparedQueryCommand<ExtremaEntity>)_sut.DataSession.GetPreparedQueryCommand(
             (QueryCommand<ExtremaEntity>)ExternalExtrema.Where(e => e.Category == "a"),
             false,
             true,
@@ -145,7 +145,7 @@ public abstract partial class CommonTestSuite
 
         sql.Should().NotContainEquivalentOf("row_number");
         sql.Should().NotContainEquivalentOf("__nextorm_ext_rn");
-        var rows = _sut.DataProvider.ToList(prepared);
+        var rows = _sut.DataSession.ToList(prepared);
         rows.Should().NotBeEmpty();
     }
 }

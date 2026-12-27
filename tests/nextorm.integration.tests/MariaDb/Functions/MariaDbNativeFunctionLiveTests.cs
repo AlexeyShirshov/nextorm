@@ -44,13 +44,13 @@ namespace NextORM.Integration.Tests;
 /// </summary>
 public sealed class MariaDbNativeFunctionLiveTests : IDisposable
 {
-    private readonly MariaDbDataContext? _ctx;
+    private readonly MariaDbDataSession? _ctx;
 
     public MariaDbNativeFunctionLiveTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Execute("drop temporary table if exists mdfn_probe");
         Execute("create temporary table mdfn_probe (id int not null primary key)");
         Execute("insert into mdfn_probe (id) values (1)");
@@ -205,7 +205,7 @@ public sealed class MariaDbNativeFunctionLiveTests : IDisposable
         MariaDbDialect.Instance.MySqlFunctions!.Supports(name)
             .Should().BeFalse($"{name} is absent from MariaDB 11.4 and only exists from 13.1, per the MariaDB docs");
 
-        Func<MariaDbDataContext, object?> call = name switch
+        Func<MariaDbDataSession, object?> call = name switch
         {
             "xxh3" => c => Project<ulong?>(c, x => SqlFunctions.MySql.xxh3("abc")),
             "xxh32" => c => Project<long?>(c, x => SqlFunctions.MySql.xxh32("abc")),
@@ -229,7 +229,7 @@ public sealed class MariaDbNativeFunctionLiveTests : IDisposable
     [InlineData("to_number")]
     public void GatedNames_ShouldRefuseUnversionedAndReachTheServerOnA12_3Context(string name)
     {
-        Func<MariaDbDataContext, object?> translate = name switch
+        Func<MariaDbDataSession, object?> translate = name switch
         {
             "months_between" => c => Project<double?>(c,
                 x => SqlFunctions.MySql.months_between(new DateTime(2020, 1, 1), new DateTime(2020, 2, 1))),
@@ -244,8 +244,8 @@ public sealed class MariaDbNativeFunctionLiveTests : IDisposable
             .Should().Throw<NotSupportedException>()
             .WithMessage($"*The {name} function is not supported by this provider.*");
 
-        using var versioned = new MariaDbDataContext(
-            MariaDbContainer.ConnectionString, new DataContextBuilder(), new Version(12, 3));
+        using var versioned = new MariaDbDataSession(
+            MariaDbContainer.ConnectionString, new DataSessionBuilder(), new Version(12, 3));
 
         // The versioned context owns its own connection, so the probe table must be prepared on that
         // connection: without it a "table does not exist" error would masquerade as "function absent".
@@ -329,9 +329,9 @@ public sealed class MariaDbNativeFunctionLiveTests : IDisposable
     }
 
     /// <summary>Creates the class probe table on <paramref name="ctx"/>'s own connection.</summary>
-    private static void EnsureProbe(MariaDbDataContext ctx)
+    private static void EnsureProbe(MariaDbDataSession ctx)
     {
-        var context = (DataContext)ctx;
+        var context = (DataSession)ctx;
         context.EnsureConnectionOpen();
 
         foreach (var sql in new[]
@@ -348,18 +348,18 @@ public sealed class MariaDbNativeFunctionLiveTests : IDisposable
 
     private object? Vendor(string sql)
     {
-        using var command = ((DataContext)_ctx!).CreateCommand(sql);
+        using var command = ((DataSession)_ctx!).CreateCommand(sql);
         var value = command.ExecuteScalar();
         return value is DBNull ? null : value;
     }
 
     private static T Project<T>(
-        MariaDbDataContext ctx, System.Linq.Expressions.Expression<Func<MdfnProbe, T>> projection) =>
+        MariaDbDataSession ctx, System.Linq.Expressions.Expression<Func<MdfnProbe, T>> projection) =>
         ctx.From<MdfnProbe>().Where(x => x.Id == 1).Select(projection).ToList()[0]!;
 
     private void Execute(string sql)
     {
-        var context = (DataContext)_ctx!;
+        var context = (DataSession)_ctx!;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -499,7 +499,7 @@ public sealed class MariaDbNativeFunctionLiveTests : IDisposable
             c => Project(c, x => SqlFunctions.MySql.previous_value_for("mdfn_seq")), typeof(long),
             c =>
             {
-                using var advance = ((DataContext)c).CreateCommand("select nextval(mdfn_seq)");
+                using var advance = ((DataSession)c).CreateCommand("select nextval(mdfn_seq)");
                 advance.ExecuteScalar();
             })
     ];
@@ -535,14 +535,14 @@ public sealed class MariaDbNativeFunctionLiveTests : IDisposable
     internal sealed record NativeCase(
         string Id,
         string Sql,
-        Func<MariaDbDataContext, object?> Translated,
+        Func<MariaDbDataSession, object?> Translated,
         Type? ExpectedType,
-        Action<MariaDbDataContext>? Setup = null);
+        Action<MariaDbDataSession>? Setup = null);
 
     /// <summary>A name MariaDB has no spelling for and the production projection of it.</summary>
     /// <param name="Id">The vendor name lower-cased.</param>
     /// <param name="Translated">The projection the capability gate must refuse.</param>
-    internal sealed record RefusalCase(string Id, Func<MariaDbDataContext, object?> Translated);
+    internal sealed record RefusalCase(string Id, Func<MariaDbDataSession, object?> Translated);
 
     /// <summary>The one-row source every projection reads from.</summary>
     [SqlTable("mdfn_probe")]

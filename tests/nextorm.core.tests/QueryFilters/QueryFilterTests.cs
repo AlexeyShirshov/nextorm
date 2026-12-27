@@ -6,7 +6,7 @@ namespace NextORM.Core.Tests;
 
 /// <summary>
 /// Focal coverage for global query filters (#67) on the in-memory provider: the fluent and attribute
-/// declarations, the per-context predicate reading <see cref="IDataContext.Properties"/>, joins,
+/// declarations, the per-context predicate reading <see cref="IDataSession.Properties"/>, joins,
 /// <c>IgnoreFilters</c>, the no-filter fast path and the plan-key shape shared between two contexts.
 /// </summary>
 [Collection("Query cache controls")]
@@ -342,20 +342,20 @@ public class QueryFilterTests
         => b.HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey])
             .HasQueryFilter(e => !e.IsDeleted);
 
-    private static InMemoryDataContext InsertSelectContext(params InsertSelectSourceEntity[] sourceRows)
+    private static InMemoryDataSession InsertSelectContext(params InsertSelectSourceEntity[] sourceRows)
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
         ctx.From<InsertSelectSourceEntity>().WithData(sourceRows);
         return ctx;
     }
 
-    private static Expression<Func<TenantEntity, IDataContext, bool>> TenantFilter()
+    private static Expression<Func<TenantEntity, IDataSession, bool>> TenantFilter()
         => (e, ctx) => e.TenantId == (int)ctx.Properties[TenantKey];
 
-    private static InMemoryDataContext TenantContext(int tenant, params TenantEntity[] rows)
+    private static InMemoryDataSession TenantContext(int tenant, params TenantEntity[] rows)
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = tenant;
         ctx.From<TenantEntity>(b => b.HasQueryFilter(TenantFilter())).WithData(rows);
         return ctx;
@@ -397,7 +397,7 @@ public class QueryFilterTests
     [Fact]
     public void FluentOneArgFilter_ShouldApplyWithoutExplicitWhere()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<FluentFilteredEntity>(b => b.HasQueryFilter(e => !e.IsDeleted)).WithData(
         [
             new FluentFilteredEntity { Id = 1 },
@@ -412,7 +412,7 @@ public class QueryFilterTests
     [Fact]
     public void AttributeFilter_ShouldApply()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<AttributedEntity>().WithData(
         [
             new AttributedEntity { Id = 1 },
@@ -427,7 +427,7 @@ public class QueryFilterTests
     [Fact]
     public void Filter_ShouldApplyToJoinedEntity()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
         ctx.From<JoinRightEntity>(b => b.HasQueryFilter((e, c) => e.TenantId == (int)c.Properties[TenantKey]))
             .WithData(
@@ -449,7 +449,7 @@ public class QueryFilterTests
     [Fact]
     public void IgnoreFilters_ShouldDisableFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<IgnoredFilterEntity>(b => b.HasQueryFilter(e => !e.IsDeleted)).WithData(
         [
             new IgnoredFilterEntity { Id = 1 },
@@ -466,7 +466,7 @@ public class QueryFilterTests
     [Fact]
     public void EntityWithoutFilter_ShouldBeUnchanged()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<PlainEntity>().WithData(
         [
             new PlainEntity { Id = 1 },
@@ -481,7 +481,7 @@ public class QueryFilterTests
     [Fact]
     public void SecondRegistration_ShouldBeIgnored_FirstFilterWins()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<FirstWinsEntity>(b => b.HasQueryFilter(e => !e.IsDeleted)).WithData(
         [
             new FirstWinsEntity { Id = 1 },
@@ -495,7 +495,7 @@ public class QueryFilterTests
         rows.Should().Equal(1);
     }
 
-    private static void ConfigureSelectiveKeyed(InMemoryDataContext ctx)
+    private static void ConfigureSelectiveKeyed(InMemoryDataSession ctx)
         => ctx.From<SelectiveKeyedEntity>(b => b
                 .HasQueryFilter(e => e.Id < 100)
                 .HasQueryFilter("soft", (e, _) => !e.IsDeleted))
@@ -509,7 +509,7 @@ public class QueryFilterTests
     [Fact]
     public void SelectiveIgnore_ByKey_ShouldDisableOnlyNamedFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         var onlyAnonymous = ctx.From<SelectiveKeyedEntity>().IgnoreFilters(["soft"]).Select(x => x.Id).ToList();
@@ -524,7 +524,7 @@ public class QueryFilterTests
     [Fact]
     public void IgnoredCountThenNormalRestoresScope()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         // Warm the filtered count plan (anonymous Id<100 AND named soft-delete).
@@ -556,7 +556,7 @@ public class QueryFilterTests
     [Fact]
     public void IgnoredAllThenNormalRestoresScope()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         ctx.From<SelectiveKeyedEntity>().Count().Should().Be(1);
@@ -581,7 +581,7 @@ public class QueryFilterTests
     [Fact]
     public void SelectiveIgnore_ByType_ShouldDisableOnlyThatEntityTypesFilters()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<SelectiveTypeRightEntity>(b => b.HasQueryFilter(e => e.Id > 1)).WithData(
         [
             new SelectiveTypeRightEntity { Id = 1 },
@@ -610,7 +610,7 @@ public class QueryFilterTests
     [Fact]
     public void SelectiveIgnore_ByKeyAndType_ShouldTargetIntersection()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<SelectiveIntersectionA>(b => b.HasQueryFilter("soft", (e, _) => !e.IsDeleted)).WithData(
         [
             new SelectiveIntersectionA { Id = 1 },
@@ -638,7 +638,7 @@ public class QueryFilterTests
     [Fact]
     public void SelectiveIgnore_EmptyScope_ShouldDisableNothing()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<SelectiveEmptyScopeEntity>(b => b.HasQueryFilter(e => !e.IsDeleted)).WithData(
         [
             new SelectiveEmptyScopeEntity { Id = 1 },
@@ -660,7 +660,7 @@ public class QueryFilterTests
     [Fact]
     public void SelectiveIgnore_OrderAndDuplicates_ShouldAccumulate()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<SelectiveOrderEntity>(b => b
                 .HasQueryFilter("lower", (e, _) => e.Id > 1)
                 .HasQueryFilter("upper", (e, _) => e.Id < 100))
@@ -685,7 +685,7 @@ public class QueryFilterTests
     [Fact]
     public void SelectiveIgnore_AttributeOnBaseType_ShouldApplyToDerived()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<SelectiveDerivedEntity>().WithData(
         [
             new SelectiveDerivedEntity { Id = 1 },
@@ -702,7 +702,7 @@ public class QueryFilterTests
     [Fact]
     public void SelectiveIgnore_KeyedNullLambda_ShouldRemoveNamedSlot()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<SelectiveNullRemoveEntity>(b => b
                 .HasQueryFilter("soft", (e, _) => !e.IsDeleted)
                 .HasQueryFilter("soft", null))
@@ -720,7 +720,7 @@ public class QueryFilterTests
     [Fact]
     public void KeyedFilter_RepeatedKey_ShouldReplaceEarlierFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<SelectiveReplaceEntity>(b => b
                 .HasQueryFilter("k", (e, _) => e.Id == 1)
                 .HasQueryFilter("k", (e, _) => e.Id == 2))
@@ -736,9 +736,9 @@ public class QueryFilterTests
         rows.Should().Equal(2);
     }
 
-    private static InMemoryDataContext PlanScopeContext(params SelectivePlanEntity[] rows)
+    private static InMemoryDataSession PlanScopeContext(params SelectivePlanEntity[] rows)
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<SelectivePlanEntity>(b => b
                 .HasQueryFilter("lower", (e, _) => e.Id > 1)
                 .HasQueryFilter("upper", (e, _) => e.Id < 100))
@@ -801,7 +801,7 @@ public class QueryFilterTests
     [Fact]
     public void SelectiveIgnore_TypeAndKey_ShouldUnionNotIntersect()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
         ctx.From<SelectiveUnionRightEntity>(b => b
                 .HasQueryFilter("soft", (e, c) => e.TenantId == (int)c.Properties[TenantKey]))
@@ -835,7 +835,7 @@ public class QueryFilterTests
     [Fact]
     public void SelectiveIgnore_AllDominatesAnySelectiveScope()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         var selectiveThenAll = ctx.From<SelectiveKeyedEntity>().IgnoreFilters(["soft"]).IgnoreFilters().Select(x => x.Id);
@@ -849,7 +849,7 @@ public class QueryFilterTests
     [Fact]
     public void SelectiveIgnore_EmptyAfterSelective_ShouldBeNoOp()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         var command = ctx.From<SelectiveKeyedEntity>()
@@ -866,7 +866,7 @@ public class QueryFilterTests
     [Fact]
     public void RepeatedTerminalBuilds_ShouldNotAccumulateScope()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         var builder = ctx.From<SelectiveKeyedEntity>().IgnoreFilters(["soft"]);
@@ -891,7 +891,7 @@ public class QueryFilterTests
     [Fact]
     public void CommandIgnoreFiltersGetter_ShouldReportAnyDisabledFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         ctx.From<SelectiveKeyedEntity>().Select(x => x.Id).IgnoreFilters.Should().BeFalse();
@@ -910,7 +910,7 @@ public class QueryFilterTests
     [Fact]
     public void ReusedCommand_ScopeChange_ShouldInvalidatePreparationAndChangeResult()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         var command = ctx.From<SelectiveKeyedEntity>().Select(x => x.Id);
@@ -936,7 +936,7 @@ public class QueryFilterTests
     [Fact]
     public void DuplicateKey_AttributeOnDerivedType_ShouldOverrideBase()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<PriorityDerivedEntity>().WithData(
         [
             new PriorityDerivedEntity { Id = 1, IsDeleted = true },
@@ -952,7 +952,7 @@ public class QueryFilterTests
     [Fact]
     public void DuplicateKey_OnSameType_ShouldThrowMetadataException()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<DeclarationOrderEntity>();
 
@@ -965,7 +965,7 @@ public class QueryFilterTests
     [Fact]
     public void DuplicateAnonymousAttributes_ShouldBothApply()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<DuplicateAnonymousAttributeEntity>().WithData(
         [
             new DuplicateAnonymousAttributeEntity { Id = 1 },
@@ -980,7 +980,7 @@ public class QueryFilterTests
     [Fact]
     public void WhitespaceFilterKey_ShouldBeTreatedAsAnonymous()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<WhitespaceKeyEntity>(b => b.HasQueryFilter("   ", (e, _) => !e.IsDeleted)).WithData(
         [
             new WhitespaceKeyEntity { Id = 1 },
@@ -1004,7 +1004,7 @@ public class QueryFilterTests
     [Fact]
     public void DmlDelete_KeyForm_ShouldCarryTargetFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         var command = ctx.CreateDeleteBuilder<SelectiveKeyedEntity>().BuildKeyCommand(new SelectiveKeyedEntity { Id = 2 });
@@ -1022,7 +1022,7 @@ public class QueryFilterTests
     [Fact]
     public void DmlDelete_KeyForm_IgnoreByKey_ShouldRemoveOnlyNamedFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         var command = ctx.CreateDeleteBuilder<SelectiveKeyedEntity>()
@@ -1038,7 +1038,7 @@ public class QueryFilterTests
     [Fact]
     public void DmlDelete_KeyForm_IgnoreAll_ShouldDisableEveryFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         var command = ctx.CreateDeleteBuilder<SelectiveKeyedEntity>()
@@ -1053,7 +1053,7 @@ public class QueryFilterTests
     [Fact]
     public void DmlUpdate_KeyForm_ShouldCarryTargetFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         var command = ctx.CreateUpdateBuilder<SelectiveKeyedEntity>().BuildEntityCommand(new SelectiveKeyedEntity { Id = 2 });
@@ -1069,7 +1069,7 @@ public class QueryFilterTests
     [Fact]
     public void DmlUpdate_KeyForm_WithUserWhere_ShouldCarryKeyWhereAndFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         var command = ctx.CreateUpdateBuilder<SelectiveKeyedEntity>()
@@ -1087,7 +1087,7 @@ public class QueryFilterTests
     [Fact]
     public void DmlIgnoreFilters_TwiceCalled_ShouldAccumulate()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureSelectiveKeyed(ctx);
 
         var command = ctx.CreateDeleteBuilder<SelectiveKeyedEntity>()
@@ -1107,18 +1107,18 @@ public class QueryFilterTests
     // --- validation ran (and passed) before the executor was requested.
 
     [Fact]
-    public void QueryFilterException_ShouldDeriveFromDataContextException()
+    public void QueryFilterException_ShouldDeriveFromDataSessionException()
     {
         var exception = new QueryFilterException("filter violated");
 
-        exception.Should().BeAssignableTo<DataContextException>();
+        exception.Should().BeAssignableTo<DataSessionException>();
         exception.Message.Should().Be("filter violated");
     }
 
     [Fact]
     public void Insert_Entity_SatisfiesFilter_ShouldReachExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<InsertValidatedEntity>(ConfigureInsertValidated).Values(new InsertValidatedEntity { Id = 1, TenantId = 1 }).Insert();
@@ -1129,7 +1129,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_Entity_ViolatesFilter_ShouldThrowBeforeExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<InsertValidatedEntity>(ConfigureInsertValidated).Values(new InsertValidatedEntity { Id = 1, TenantId = 2 }).Insert();
@@ -1140,7 +1140,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_Entity_IgnoreFilters_ShouldSkipValidation()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<InsertValidatedEntity>(ConfigureInsertValidated)
@@ -1154,7 +1154,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_Entity_IgnoreByKey_ShouldSkipOnlyNamedFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         // Two active filters: the keyed tenant filter and the anonymous soft-delete filter. Ignoring only
@@ -1171,7 +1171,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_Entity_IgnoreByKey_SatisfiedOtherFilter_ShouldSkipNamedFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<InsertMultiFilterEntity>(ConfigureInsertMultiFilter)
@@ -1186,7 +1186,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_ViolatesFilter_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<InsertValidatedEntity>(ConfigureInsertValidated).Value(x => x.TenantId, 2).Insert();
@@ -1197,7 +1197,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_UnwrittenFilterColumn_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<InsertValidatedEntity>(ConfigureInsertValidated).Value(x => x.Id, 5).Insert();
@@ -1212,7 +1212,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_AnonymousOmittedColumn_ShouldNameAnonymousFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<InsertSoftDeleteEntity>(b => b.HasQueryFilter(e => !e.IsDeleted))
             .Value(x => x.Id, 1)
@@ -1227,7 +1227,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_WrittenNullForValueTypeMember_ShouldThrowQueryFilterException()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<InsertValidatedEntity>(ConfigureInsertValidated)
@@ -1243,7 +1243,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_FilterReadsField_ShouldThrowFailClosed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<InsertFieldFilterEntity>(b => b.HasQueryFilter(e => !e.Deleted))
             .Value(x => x.Id, 1)
@@ -1257,7 +1257,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_FilterCallsInstanceMethod_ShouldThrowFailClosed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<InsertMethodFilterEntity>(b => b.HasQueryFilter(e => e.IsActive()))
             .Value(x => x.Id, 1)
@@ -1271,7 +1271,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_WrittenFilterColumn_SatisfyingFilter_ShouldReachExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<InsertValidatedEntity>(ConfigureInsertValidated)
@@ -1285,7 +1285,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_FilterPropertyDeclaredOnInterface_ShouldReachExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         // The filter lambda reads TenantId through the interface while the written column is the
         // concrete property. A value that satisfies the filter must not be rejected fail-closed just
@@ -1301,7 +1301,7 @@ public class QueryFilterTests
     [Fact]
     public void InsertBuilder_BaseDeclaredMember_SelectorResolvesMappedColumn()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         // Id/TenantId are declared on the base type but the mapped metadata holds them reflected on the
         // derived type; a selector typed as the derived entity yields the base declaration, so a
@@ -1317,7 +1317,7 @@ public class QueryFilterTests
     [Fact]
     public void InsertBuilder_NewHiddenMember_SelectorResolvesDerivedColumn()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<HiddenIdentityDerivedEntity>()
             .Value(x => x.TenantId, 1)
@@ -1329,7 +1329,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_BaseDeclaredFilterMember_SatisfyingValue_ShouldReachExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<DerivedBaseDeclaredFilteredEntity>(ConfigureBaseDeclaredFiltered)
@@ -1342,7 +1342,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_BaseDeclaredFilterMember_ViolatingValue_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<DerivedBaseDeclaredFilteredEntity>(ConfigureBaseDeclaredFiltered)
@@ -1355,7 +1355,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_EntityRow_BaseDeclaredFilterMember_SatisfyingValue_ShouldReachExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<DerivedBaseDeclaredFilteredEntity>(ConfigureBaseDeclaredFiltered)
@@ -1368,7 +1368,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_HiddenFilterMember_SatisfyingValue_ShouldReachExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<HiddenFilteredDerivedEntity>()
             .Value(x => x.TenantId, 1)
@@ -1380,7 +1380,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_HiddenFilterMember_ViolatingValue_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<HiddenFilteredDerivedEntity>()
             .Value(x => x.TenantId, 2)
@@ -1392,7 +1392,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_EntityRow_HiddenFilterMember_SatisfyingValue_ShouldReachExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         // The inherited filter reads the base declaration while the object initializer writes the
         // hiding derived property; the entity-row path must resolve the read to the mapped column
@@ -1407,7 +1407,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_EntityRow_HiddenFilterMember_ViolatingValue_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<HiddenFilteredDerivedEntity>()
             .Values(new HiddenFilteredDerivedEntity { Id = 1, TenantId = 2 })
@@ -1419,7 +1419,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_EntityRow_InterfaceFilterMember_SatisfyingValue_ShouldReachExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<InterfaceFilteredEntity>()
             .Values(new InterfaceFilteredEntity { Id = 1, TenantId = 1 })
@@ -1431,7 +1431,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_ExplicitInterfaceFilterMember_SatisfyingValue_ShouldReachExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<ExplicitInterfaceFilteredEntity>()
             .Value(x => x.TenantId, 1)
@@ -1443,7 +1443,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_ExplicitInterfaceFilterMember_ViolatingValue_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<ExplicitInterfaceFilteredEntity>()
             .Value(x => x.TenantId, 2)
@@ -1455,7 +1455,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_ColumnValue_UnwrittenFilterColumn_IgnoreFilters_ShouldReachExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<InsertValidatedEntity>(ConfigureInsertValidated)
@@ -1469,7 +1469,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_Batch_OneRowViolates_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<InsertValidatedEntity>(ConfigureInsertValidated).Values(
@@ -1484,7 +1484,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_SoftDeleteFilter_Violates_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<InsertSoftDeleteEntity>(b => b.HasQueryFilter(e => !e.IsDeleted))
             .Values(new InsertSoftDeleteEntity { Id = 1, IsDeleted = true })
@@ -1593,7 +1593,7 @@ public class QueryFilterTests
     [Fact]
     public void BulkInsert_ViolatesFilter_ShouldThrowBeforeExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateBulkInsertBuilder<InsertValidatedEntity>(ConfigureInsertValidated).Values(
@@ -1608,7 +1608,7 @@ public class QueryFilterTests
     [Fact]
     public void Merge_ActiveFilter_ShouldRefuseBeforeReadingOrWriting()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
         var rows = new List<InsertValidatedEntity>();
         ctx.Data[typeof(InsertValidatedEntity)] = rows;
@@ -1629,7 +1629,7 @@ public class QueryFilterTests
     [Fact]
     public void Merge_IgnoreFilters_ShouldSkipValidation()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
         var rows = new List<InsertValidatedEntity>();
         ctx.Data[typeof(InsertValidatedEntity)] = rows;
@@ -1647,7 +1647,7 @@ public class QueryFilterTests
     }
 
     // --- PR4: the builder-function (FilterFunc) form. The function is invoked once at plan build with
-    // --- the live IDataContext; only the Where predicate it appends is merged, and context reads stay
+    // --- the live IDataSession; only the Where predicate it appends is merged, and context reads stay
     // --- bound parameters so the plan key does not change with the value. A function that returns null,
     // --- changes state other than Where, or snapshots a runtime value is rejected with
     // --- NotSupportedException, and a write target with a function filter is rejected fail-closed.
@@ -1664,7 +1664,7 @@ public class QueryFilterTests
         public int Id { get; set; }
         public int TenantId { get; set; }
 
-        public static Func<EntityBuilder<FuncAttributeFilteredEntity>, IDataContext, EntityBuilder<FuncAttributeFilteredEntity>> TenantFunc
+        public static Func<EntityBuilder<FuncAttributeFilteredEntity>, IDataSession, EntityBuilder<FuncAttributeFilteredEntity>> TenantFunc
             => (b, c) => b.Where(e => e.TenantId == (int)c.Properties[TenantKey]);
     }
 
@@ -1724,7 +1724,7 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_ContextValue_ShouldFilterRows()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
         ctx.From<FuncFilterTenantEntity>(ConfigureFuncTenant).WithData(
         [
@@ -1740,7 +1740,7 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_AttributeDeclared_ShouldFilterRows()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
         ctx.From<FuncAttributeFilteredEntity>().WithData(
         [
@@ -1753,7 +1753,7 @@ public class QueryFilterTests
         rows.Should().Equal(1);
     }
 
-    private static void ConfigureFuncKeyed(InMemoryDataContext ctx)
+    private static void ConfigureFuncKeyed(InMemoryDataSession ctx)
         => ctx.From<FuncKeyedEntity>(b => b
                 .HasQueryFilter((eb, _) => eb.Where(e => e.Id < 100))
                 .HasQueryFilter("soft", (eb, _) => eb.Where(e => !e.IsDeleted)))
@@ -1767,7 +1767,7 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_Keyed_SelectiveIgnore_ShouldDisableOnlyNamedFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureFuncKeyed(ctx);
 
         var withoutSoft = ctx.From<FuncKeyedEntity>().IgnoreFilters(["soft"]).Select(x => x.Id).ToList();
@@ -1780,7 +1780,7 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_Keyed_IgnoreAll_ShouldDisableEveryFilter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureFuncKeyed(ctx);
 
         var rows = ctx.From<FuncKeyedEntity>().IgnoreFilters().Select(x => x.Id).ToList();
@@ -1791,7 +1791,7 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_Keyed_SelectiveIgnore_ShouldAccumulate()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ConfigureFuncKeyed(ctx);
 
         var rows = ctx.From<FuncKeyedEntity>()
@@ -1806,10 +1806,10 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_Metadata_ShouldExposeFuncAndNullLambda()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<FuncMetadataEntity>(b => b.HasQueryFilter((eb, _) => eb.Where(e => e.Id > 0)));
 
-        var filters = DataContextCache.Metadata[typeof(FuncMetadataEntity)].Filters;
+        var filters = DataSessionCache.Metadata[typeof(FuncMetadataEntity)].Filters;
 
         filters.Should().ContainSingle();
         filters[0].Lambda.Should().BeNull("a builder-function filter has no predicate lambda");
@@ -1819,9 +1819,9 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_ReturningNull_ShouldThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<FuncNullEntity>(b => b.HasQueryFilter(
-            (Func<EntityBuilder<FuncNullEntity>, IDataContext, EntityBuilder<FuncNullEntity>>)((_, _) => null!)));
+            (Func<EntityBuilder<FuncNullEntity>, IDataSession, EntityBuilder<FuncNullEntity>>)((_, _) => null!)));
 
         var act = () => ctx.From<FuncNullEntity>().Select(x => x.Id).ToList();
 
@@ -1831,7 +1831,7 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_ChangingNonWhereState_ShouldThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<FuncMutateEntity>(b => b.HasQueryFilter((eb, _) => eb.Where(e => e.Id > 0).Distinct()));
 
         var act = () => ctx.From<FuncMutateEntity>().Select(x => x.Id).ToList();
@@ -1842,7 +1842,7 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_CapturingLocal_ShouldThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var threshold = 5;
         ctx.From<FuncCaptureEntity>(b => b.HasQueryFilter((eb, _) => eb.Where(e => e.Id > threshold)));
 
@@ -1854,7 +1854,7 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_ParameterPlaceholder_ShouldFilterInMemory()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<FuncParameterEntity>(b => b.HasQueryFilter((eb, _) => eb.Where(e => e.TenantId == SqlFunctions.Parameter<int>(0))))
             .WithData(
             [
@@ -1870,7 +1870,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_TargetFuncFilter_ShouldThrowQueryFilterFailClosed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<FuncWriteTargetEntity>(ConfigureFuncWriteTarget)
@@ -1884,7 +1884,7 @@ public class QueryFilterTests
     [Fact]
     public void Insert_TargetFuncFilter_IgnoreFilters_ShouldReachExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateInsertBuilder<FuncWriteTargetEntity>(ConfigureFuncWriteTarget)
@@ -1899,7 +1899,7 @@ public class QueryFilterTests
     [Fact]
     public void Merge_TargetFuncFilter_ShouldRefuseNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
 
         var act = () => ctx.CreateMergeBuilder<FuncWriteTargetEntity>(ConfigureFuncWriteTarget)
@@ -1918,7 +1918,7 @@ public class QueryFilterTests
     [Fact]
     public void Update_KeyForm_FuncFilter_ShouldCarryTargetPredicate()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
         ctx.From<FuncWriteTargetEntity>(ConfigureFuncWriteTarget);
 
@@ -1932,7 +1932,7 @@ public class QueryFilterTests
     [Fact]
     public void Delete_KeyForm_FuncFilter_ShouldCarryTargetPredicate()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
         ctx.From<FuncWriteTargetEntity>(ConfigureFuncWriteTarget);
 
@@ -1947,7 +1947,7 @@ public class QueryFilterTests
     [Fact]
     public void InsertSelect_SourceFuncFilter_ShouldFilterTheSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
         ctx.From<FuncInsertSourceEntity>(ConfigureFuncInsertSource).WithData(
         [
@@ -1962,7 +1962,7 @@ public class QueryFilterTests
         source.PreparedCondition!.ToString().Should().Contain("TenantId");
     }
 
-    // --- D6 review fixes on the builder-function form: the predicate is bound to the IDataContext the
+    // --- D6 review fixes on the builder-function form: the predicate is bound to the IDataSession the
     // --- function receives (a captured foreign context is rejected), a non-Where mutation applied in
     // --- place before a Where clone is detected, a metadata implementation declaring both forms is
     // --- rejected, and a captured collection stays rejected.
@@ -1979,7 +1979,7 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_TwoContexts_DifferentTenant_ShouldReadPassedContextAndSharePlan()
     {
-        using var ctx1 = new InMemoryDataContext();
+        using var ctx1 = new InMemoryDataSession();
         ctx1.Properties[TenantKey] = 1;
         ctx1.From<FuncTwoContextEntity>(ConfigureFuncTwoContext).WithData(
         [
@@ -1987,7 +1987,7 @@ public class QueryFilterTests
             new FuncTwoContextEntity { Id = 20, TenantId = 2 },
         ]);
 
-        using var ctx2 = new InMemoryDataContext();
+        using var ctx2 = new InMemoryDataSession();
         ctx2.Properties[TenantKey] = 2;
         ctx2.From<FuncTwoContextEntity>(ConfigureFuncTwoContext).WithData(
         [
@@ -2016,9 +2016,9 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_CapturingForeignContext_ShouldThrowNotSupported()
     {
-        using var executing = new InMemoryDataContext();
+        using var executing = new InMemoryDataSession();
         executing.Properties[TenantKey] = 1;
-        using var foreign = new InMemoryDataContext();
+        using var foreign = new InMemoryDataSession();
         foreign.Properties[TenantKey] = 2;
 
         executing.From<FuncForeignContextEntity>(b => b.HasQueryFilter(
@@ -2027,7 +2027,7 @@ public class QueryFilterTests
         var act = () => executing.From<FuncForeignContextEntity>().Select(x => x.Id).ToList();
 
         act.Should().Throw<NotSupportedException>()
-            .WithMessage("*different IDataContext*", "the closure captured a context other than the one passed to the function");
+            .WithMessage("*different IDataSession*", "the closure captured a context other than the one passed to the function");
     }
 
     public sealed class FuncInPlaceMutationEntity
@@ -2038,7 +2038,7 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_MutatingNonWhereStateInPlace_ShouldThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<FuncInPlaceMutationEntity>(b => b.HasQueryFilter((eb, _) =>
         {
             // The mutation is applied to the input builder, then Where clones it, so comparing the
@@ -2062,7 +2062,7 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_CapturingCollection_ShouldThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var ids = new List<int> { 1, 2 };
         ctx.From<FuncCollectionCaptureEntity>(b => b.HasQueryFilter((eb, _) => eb.Where(e => ids.Contains(e.Id))));
 
@@ -2080,14 +2080,14 @@ public class QueryFilterTests
     [Fact]
     public void FuncFilter_MetadataDeclaringBothLambdaAndFunc_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<FuncBothFormsEntity>(b => b.HasQueryFilter(e => e.Id > 0));
-        var inner = DataContextCache.Metadata[typeof(FuncBothFormsEntity)];
+        var inner = DataSessionCache.Metadata[typeof(FuncBothFormsEntity)];
         var lambda = inner.Filters[0].Lambda!;
-        Func<EntityBuilder<FuncBothFormsEntity>, IDataContext, EntityBuilder<FuncBothFormsEntity>> func
+        Func<EntityBuilder<FuncBothFormsEntity>, IDataSession, EntityBuilder<FuncBothFormsEntity>> func
             = (eb, _) => eb.Where(e => e.Id < 100);
 
-        DataContextCache.Metadata[typeof(FuncBothFormsEntity)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(FuncBothFormsEntity)] = new EntityMetadata(
             inner.TableName,
             inner.Properties,
             filters: [new QueryFilterMetadata("both", lambda, func)]);

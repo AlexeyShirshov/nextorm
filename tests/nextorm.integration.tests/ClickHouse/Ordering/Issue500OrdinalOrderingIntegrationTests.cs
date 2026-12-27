@@ -13,9 +13,9 @@ public sealed class Issue500OrdinalOrderingClickHouseIntegrationTests : Provider
 
     [Fact]
     public void I500_ClickHouse_OrdinalOrdering_PrimaryKey_BothModes_LiveByRows()
-        => Issue500OrdinalOrderingFixture.PrimaryKeyBothModes(_sut.DataProvider);
+        => Issue500OrdinalOrderingFixture.PrimaryKeyBothModes(_sut.DataSession);
 
     [Fact]
     public void I500_ClickHouse_OrdinalOrdering_SubsequentKey_BothModes_LiveByRows()
-        => Issue500OrdinalOrderingFixture.SubsequentKeyBothModes(_sut.DataProvider);
+        => Issue500OrdinalOrderingFixture.SubsequentKeyBothModes(_sut.DataSession);
 }

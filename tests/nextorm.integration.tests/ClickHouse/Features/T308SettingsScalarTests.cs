@@ -27,11 +27,11 @@ public sealed class T308SettingsScalarTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -39,7 +39,7 @@ public sealed class T308SettingsScalarTests : ProviderTestSuite
 
     private object? ExecuteScalar(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         return command.ExecuteScalar();
@@ -56,7 +56,7 @@ public sealed class T308SettingsScalarTests : ProviderTestSuite
     private void DropMarker() => Execute("drop table if exists t308_settings_scalar");
 
     /// <summary>Diagnostic only: the prepared SQL of an equivalent command shape (never asserted).</summary>
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, TestContext.Current.CancellationToken))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 

@@ -17,7 +17,7 @@ namespace NextORM.Core;
 /// columns <c>ParentKey</c>, <c>ChildKey</c> and <c>Occurrence</c>; composite keys use the
 /// arity-general flat carrier from <see cref="CompositeJunctionLinkFactory"/>. The scalar type and mapping
 /// are cached per key-type pair; composite carriers and their metadata are cached per component-type shape.
-/// Their mappings are (re)published into <see cref="DataContextCache.Metadata"/> when needed. The derived
+/// Their mappings are (re)published into <see cref="DataSessionCache.Metadata"/> when needed. The derived
 /// junction <c>FROM</c> source assigns a <c>row_number()</c> occurrence partitioned by the junction's
 /// parent and child foreign-key components.
 /// </remarks>
@@ -63,7 +63,7 @@ internal static class JunctionLinkSourceFactory
 
     /// <summary>
     /// Returns the keyless mapping of the closed <see cref="JoinIntoLink{TParentKey,TChildKey}"/> type,
-    /// building it on first use and (re)publishing it into <see cref="DataContextCache.Metadata"/> so the
+    /// building it on first use and (re)publishing it into <see cref="DataSessionCache.Metadata"/> so the
     /// projection expander resolves it.
     /// </summary>
     /// <param name="parentKeyType">The CLR type of the parent-side key / junction parent foreign key.</param>
@@ -86,12 +86,12 @@ internal static class JunctionLinkSourceFactory
         // Republish when the process-wide cache was cleared (or never had the entry): the cached
         // instance is reused, only the registration is redone. The check and the write run under the
         // shared registration gate, so a concurrent bridged import for the same key cannot be lost.
-        if (!DataContextCache.Metadata.TryGetValue(linkType, out var registered) || !ReferenceEquals(registered, metadata))
+        if (!DataSessionCache.Metadata.TryGetValue(linkType, out var registered) || !ReferenceEquals(registered, metadata))
         {
-            lock (DataContextCache.MetadataRegistrationGate)
+            lock (DataSessionCache.MetadataRegistrationGate)
             {
-                if (!DataContextCache.Metadata.TryGetValue(linkType, out registered) || !ReferenceEquals(registered, metadata))
-                    DataContextCache.Metadata[linkType] = metadata;
+                if (!DataSessionCache.Metadata.TryGetValue(linkType, out registered) || !ReferenceEquals(registered, metadata))
+                    DataSessionCache.Metadata[linkType] = metadata;
             }
         }
 
@@ -139,7 +139,7 @@ internal static class JunctionLinkSourceFactory
     /// foreign keys)</c> link source for a composite junction, projected onto the flat arity-general
     /// carrier (one scalar member per component plus occurrence).
     /// </summary>
-    private static FromExpression BuildCompositeSource(IDataContext dataContext, RelationshipJunctionMetadata junction)
+    private static FromExpression BuildCompositeSource(IDataSession dataSession, RelationshipJunctionMetadata junction)
     {
         var parentForeignKeys = junction.JunctionParentForeignKey.Select(static p => p.PropertyInfo).ToArray();
         var childForeignKeys = junction.JunctionChildForeignKey.Select(static p => p.PropertyInfo).ToArray();
@@ -195,7 +195,7 @@ internal static class JunctionLinkSourceFactory
             body,
             junctionParameter);
 
-        var command = dataContext.CreateCommand(carrier.LinkType, new QueryDefinition
+        var command = dataSession.CreateCommand(carrier.LinkType, new QueryDefinition
         {
             Exp = selector,
             SrcType = junctionType,
@@ -213,13 +213,13 @@ internal static class JunctionLinkSourceFactory
     /// use the flat arity-general carrier. The outer pair command expands the link item from its registered
     /// metadata like any other entity item.
     /// </summary>
-    /// <param name="dataContext">The context that executes the outer command (and the derived one).</param>
+    /// <param name="dataSession">The context that executes the outer command (and the derived one).</param>
     /// <param name="relationship">The many-to-many relationship carrying the junction metadata.</param>
     /// <returns>The derived-table source of the link join.</returns>
     /// <exception cref="NotSupportedException">The relationship carries no junction metadata.</exception>
-    internal static FromExpression BuildSource(IDataContext dataContext, IRelationshipMetadata relationship)
+    internal static FromExpression BuildSource(IDataSession dataSession, IRelationshipMetadata relationship)
     {
-        ArgumentNullException.ThrowIfNull(dataContext);
+        ArgumentNullException.ThrowIfNull(dataSession);
         ArgumentNullException.ThrowIfNull(relationship);
 
         var junction = relationship.Junction
@@ -230,7 +230,7 @@ internal static class JunctionLinkSourceFactory
         // same derived row_number() link source over the flat, arity-general composite carrier (one scalar
         // member per component plus occurrence); a scalar junction keeps the two-member JoinIntoLink shape.
         if (junction.JunctionParentForeignKey.Count != 1 || junction.JunctionChildForeignKey.Count != 1)
-            return BuildCompositeSource(dataContext, junction);
+            return BuildCompositeSource(dataSession, junction);
 
         var junctionType = junction.JunctionType;
         var parentForeignKey = junction.JunctionParentForeignKey[0].PropertyInfo;
@@ -274,7 +274,7 @@ internal static class JunctionLinkSourceFactory
 
         var junctionSource = ResolveJunctionSource(junctionType);
 
-        var command = dataContext.CreateCommand(linkType, new QueryDefinition
+        var command = dataSession.CreateCommand(linkType, new QueryDefinition
         {
             Exp = selector,
             SrcType = junctionType,
@@ -293,7 +293,7 @@ internal static class JunctionLinkSourceFactory
     /// <summary>
     /// Resolves the <c>FROM</c> source of the junction table. The relationship resolver maps the
     /// junction through its auto-build path, which keeps the result in the separate TVP cache, so the
-    /// mapping is republished into <see cref="DataContextCache.Metadata"/> (the cache the SQL builder
+    /// mapping is republished into <see cref="DataSessionCache.Metadata"/> (the cache the SQL builder
     /// reads for the derived command's columns) when it is not there yet. A configured junction mapping
     /// already present always wins; this makes a many-to-many <c>JoinInto</c> work without a separate
     /// explicit <c>From&lt;TJunction&gt;()</c> registration.
@@ -302,28 +302,28 @@ internal static class JunctionLinkSourceFactory
     /// <returns>The junction <c>FROM</c> source, mapped to its table when one is known.</returns>
     private static FromExpression ResolveJunctionSource(Type junctionType)
     {
-        if (!DataContextCache.Metadata.TryGetValue(junctionType, out var metadata) || string.IsNullOrEmpty(metadata.TableName))
+        if (!DataSessionCache.Metadata.TryGetValue(junctionType, out var metadata) || string.IsNullOrEmpty(metadata.TableName))
         {
-            metadata = DataContextExtensions.ResolveMetadata(null, junctionType);
+            metadata = DataSessionExtensions.ResolveMetadata(null, junctionType);
 
-            lock (DataContextCache.MetadataRegistrationGate)
+            lock (DataSessionCache.MetadataRegistrationGate)
             {
                 // Revalidate under the shared registration gate: a concurrent writer (including the EF
                 // Core bridge) may have published a non-empty mapping while the auto mapping was built.
                 // A published entry wins and is not marked auto, so a later configured registration
                 // still rebuilds it.
-                if (DataContextCache.Metadata.TryGetValue(junctionType, out var current) && !string.IsNullOrEmpty(current.TableName))
+                if (DataSessionCache.Metadata.TryGetValue(junctionType, out var current) && !string.IsNullOrEmpty(current.TableName))
                 {
                     metadata = current;
                 }
                 else
                 {
-                    DataContextCache.Metadata[junctionType] = metadata;
+                    DataSessionCache.Metadata[junctionType] = metadata;
 
                     // The entry came from the auto path (a configured non-empty mapping would have
                     // been found above); mark it so a later From<TJunction>(cfg) can rebuild it from
                     // the configuration.
-                    DataContextCache.AutoPublishedJunctionMetadata[junctionType] = 0;
+                    DataSessionCache.AutoPublishedJunctionMetadata[junctionType] = 0;
                 }
             }
         }
@@ -335,7 +335,7 @@ internal static class JunctionLinkSourceFactory
 
     /// <summary>
     /// Re-publishes the auto-built mapping of a junction entity before the outer pair command is
-    /// prepared, so a <see cref="DataContextCache.Clear"/> between declaration and execution cannot
+    /// prepared, so a <see cref="DataSessionCache.Clear"/> between declaration and execution cannot
     /// leave the derived link subquery without its junction metadata. Mirrors
     /// <see cref="EnsureRegistered"/> for the junction type (which the link is derived from).
     /// </summary>
@@ -348,7 +348,7 @@ internal static class JunctionLinkSourceFactory
 
     /// <summary>
     /// Re-publishes the keyless mapping of a synthetic link item type before the outer pair command is
-    /// prepared, so a <see cref="DataContextCache.Clear"/> between declaration and execution cannot leave
+    /// prepared, so a <see cref="DataSessionCache.Clear"/> between declaration and execution cannot leave
     /// the link unregistered. Non-link item types are ignored.
     /// </summary>
     /// <param name="itemType">A projection item type of the pair command.</param>

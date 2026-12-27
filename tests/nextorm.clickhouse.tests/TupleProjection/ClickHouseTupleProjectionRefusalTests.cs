@@ -19,14 +19,14 @@ public sealed class ClickHouseTupleProjectionRefusalTests
     [InlineData(typeof(ValueTuple<long, long>))]
     [InlineData(typeof(ValueTuple<string, int>[]))]
     public void ShouldRefuseDriverTuple_WithoutDynamicCode_RefusesTheTupleShape(Type propertyType)
-        => ClickHouseDataContext.ShouldRefuseDriverTuple(propertyType, dynamicCodeSupported: false)
+        => ClickHouseDataSession.ShouldRefuseDriverTuple(propertyType, dynamicCodeSupported: false)
             .Should().BeTrue("the driver's run-time tuple construction is unavailable in a trimmed/native image");
 
     [Theory]
     [InlineData(typeof(Tuple<double, double>))]
     [InlineData(typeof(Tuple<byte, double>[]))]
     public void ShouldRefuseDriverTuple_WithDynamicCode_KeepsTheShape(Type propertyType)
-        => ClickHouseDataContext.ShouldRefuseDriverTuple(propertyType, dynamicCodeSupported: true)
+        => ClickHouseDataSession.ShouldRefuseDriverTuple(propertyType, dynamicCodeSupported: true)
             .Should().BeFalse("JIT keeps the tuple constructor and the projection works");
 
     [Theory]
@@ -35,7 +35,7 @@ public sealed class ClickHouseTupleProjectionRefusalTests
     [InlineData(typeof(Dictionary<string, string>))]
     [InlineData(typeof(List<Tuple<double, double>>))]
     public void ShouldRefuseDriverTuple_ForNonTupleShapes_IsFalse(Type propertyType)
-        => ClickHouseDataContext.ShouldRefuseDriverTuple(propertyType, dynamicCodeSupported: false)
+        => ClickHouseDataSession.ShouldRefuseDriverTuple(propertyType, dynamicCodeSupported: false)
             .Should().BeFalse();
 
     [Fact]
@@ -43,7 +43,7 @@ public sealed class ClickHouseTupleProjectionRefusalTests
     {
         var column = new SelectExpression(typeof(Tuple<byte, double>[])) { PropertyName = "RetentionMatrix" };
 
-        FluentActions.Invoking(() => ClickHouseDataContext.ThrowIfDriverTuple(column, column.PropertyType, dynamicCodeSupported: false))
+        FluentActions.Invoking(() => ClickHouseDataSession.ThrowIfDriverTuple(column, column.PropertyType, dynamicCodeSupported: false))
             .Should().Throw<NotSupportedException>()
             .Which.Message.Should()
             .Contain("RetentionMatrix")
@@ -57,7 +57,7 @@ public sealed class ClickHouseTupleProjectionRefusalTests
     {
         var column = new SelectExpression(typeof(Tuple<byte, double>[])) { PropertyName = "RetentionMatrix" };
 
-        FluentActions.Invoking(() => ClickHouseDataContext.ThrowIfDriverTuple(column, column.PropertyType, dynamicCodeSupported: true))
+        FluentActions.Invoking(() => ClickHouseDataSession.ThrowIfDriverTuple(column, column.PropertyType, dynamicCodeSupported: true))
             .Should().NotThrow("JIT keeps the tuple constructor and the column is readable");
     }
 }

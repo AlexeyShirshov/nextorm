@@ -3,7 +3,7 @@ namespace NextORM.Core;
 /// <summary>
 /// Executes a prepared query command and materializes its result.
 /// The convenience overloads (parameterless <c>ToList</c>, <c>Any</c>, cancellation-only
-/// variants) live in <see cref="DataContextExtensions"/>.
+/// variants) live in <see cref="DataSessionExtensions"/>.
 /// </summary>
 public interface IQueryExecutor
 {

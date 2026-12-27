@@ -49,11 +49,11 @@
 ## Union и UnionAll
 
 ```csharp
-var distinct = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .Union(dataContext.From<ISimpleEntity>().Select(it => it.Id));
+var distinct = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .Union(dataSession.From<ISimpleEntity>().Select(it => it.Id));
 
-var all = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .UnionAll(dataContext.From<ISimpleEntity>().Select(it => it.Id));
+var all = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .UnionAll(dataSession.From<ISimpleEntity>().Select(it => it.Id));
 ```
 
 ```sql
@@ -78,12 +78,12 @@ select id
 пары — 13:
 
 ```csharp
-var distinctCount = dataContext.From(
-    dataContext.From<ISimpleEntity>().Select(it => it.Id)
+var distinctCount = dataSession.From(
+    dataSession.From<ISimpleEntity>().Select(it => it.Id)
         .Union<IComplexEntity>(it => (int)it.Id)).Count(); // 10
 
-var allCount = dataContext.From(
-    dataContext.From<ISimpleEntity>().Select(it => it.Id)
+var allCount = dataSession.From(
+    dataSession.From<ISimpleEntity>().Select(it => it.Id)
         .UnionAll<IComplexEntity>(it => (int)it.Id)).Count(); // 13
 ```
 
@@ -93,11 +93,11 @@ var allCount = dataContext.From(
 есть только слева.
 
 ```csharp
-var common = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .Intersect(dataContext.From<ISimpleEntity>().Select(it => it.Id));
+var common = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .Intersect(dataSession.From<ISimpleEntity>().Select(it => it.Id));
 
-var onlyLeft = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .Except(dataContext.From<ISimpleEntity>().Select(it => it.Id));
+var onlyLeft = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .Except(dataSession.From<ISimpleEntity>().Select(it => it.Id));
 ```
 
 ```sql
@@ -123,11 +123,11 @@ select id
 
 ```csharp
 // (simple EXCEPT complex) INTERSECT simple = {4..10} INTERSECT {1..10} = {4..10}.
-var cmd = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .Except(dataContext.From<IComplexEntity>().Select(it => (int)it.Id))
-    .Intersect(dataContext.From<ISimpleEntity>().Select(it => it.Id));
+var cmd = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .Except(dataSession.From<IComplexEntity>().Select(it => (int)it.Id))
+    .Intersect(dataSession.From<ISimpleEntity>().Select(it => it.Id));
 
-var count = dataContext.From(cmd).Count(); // 7
+var count = dataSession.From(cmd).Count(); // 7
 ```
 
 ## IntersectAll и ExceptAll
@@ -137,10 +137,10 @@ var count = dataContext.From(cmd).Count(); // 7
 обе операции по буферизованным источникам.
 
 ```csharp
-var cmd = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .IntersectAll(dataContext.From<IComplexEntity>().Select(it => (int)it.Id));
+var cmd = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .IntersectAll(dataSession.From<IComplexEntity>().Select(it => (int)it.Id));
 
-dataContext.From(cmd).Count();
+dataSession.From(cmd).Count();
 ```
 
 ```sql
@@ -153,10 +153,10 @@ select id
 ```
 
 ```csharp
-var cmd = dataContext.From<ISimpleEntity>().Select(it => it.Id)
-    .ExceptAll(dataContext.From<IComplexEntity>().Select(it => (int)it.Id));
+var cmd = dataSession.From<ISimpleEntity>().Select(it => it.Id)
+    .ExceptAll(dataSession.From<IComplexEntity>().Select(it => (int)it.Id));
 
-dataContext.From(cmd).Count();
+dataSession.From(cmd).Count();
 ```
 
 Если диалект не поддерживает операцию, подготовка запроса выбрасывает `NotSupportedException`. В
@@ -169,8 +169,8 @@ dataContext.From(cmd).Count();
 `ExceptBy` отображаются на них:
 
 ```csharp
-var cmd = dataContext.From<IComplexEntity>()
-    .UnionBy(dataContext.From<IComplexEntity>().Where(it => it.Id >= 2), it => it.Int);
+var cmd = dataSession.From<IComplexEntity>()
+    .UnionBy(dataSession.From<IComplexEntity>().Where(it => it.Id >= 2), it => it.Int);
 ```
 
 * `UnionBy(other, keySelector)` оставляет по одной строке на ключ; побеждает первое вхождение,
@@ -195,22 +195,22 @@ LINQ-перегрузки со компаратором (`UnionBy(..., comparer)
 ## Запрос результата операции над множествами
 
 Операция над множествами возвращает запрос. Чтобы продолжить работу с результатом, передайте его в
-[`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)):
+[`From`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)):
 
 ```csharp
-var cmd = dataContext.From<IComplexEntity>().Select(it => it.Int)
+var cmd = dataSession.From<IComplexEntity>().Select(it => it.Int)
     .Distinct()
-    .Union(dataContext.From<IComplexEntity>().Select(it => it.Int));
+    .Union(dataSession.From<IComplexEntity>().Select(it => it.Int));
 
-var count = dataContext.From(cmd).Count(); // 2
+var count = dataSession.From(cmd).Count(); // 2
 ```
 
 Результат, типизированный как сущность, можно проецировать таким же образом:
 
 ```csharp
-var count = dataContext.From(
-    dataContext.From<ISimpleEntity>().Select(it => new { it.Id })
-        .Union(dataContext.From<IComplexEntity>().Select(it => new { it.Id })))
+var count = dataSession.From(
+    dataSession.From<ISimpleEntity>().Select(it => new { it.Id })
+        .Union(dataSession.From<IComplexEntity>().Select(it => new { it.Id })))
     .Count();
 ```
 
@@ -220,10 +220,10 @@ var count = dataContext.From(
 объекты. `UnionAll` при этом сохраняет дубликаты:
 
 ```csharp
-var left = dataContext.From<ISimpleEntity>().Where(it => it.Id <= 2).Select(it => it.Id);
-var right = dataContext.From<ISimpleEntity>().Where(it => it.Id >= 2 && it.Id <= 3).Select(it => it.Id);
+var left = dataSession.From<ISimpleEntity>().Where(it => it.Id <= 2).Select(it => it.Id);
+var right = dataSession.From<ISimpleEntity>().Where(it => it.Id >= 2 && it.Id <= 3).Select(it => it.Id);
 
-var rows = dataContext.From(left.UnionAll(right)).ToList(); // 1, 2, 2, 3
+var rows = dataSession.From(left.UnionAll(right)).ToList(); // 1, 2, 2, 3
 ```
 
 Результат не зависит от состояния общего кэша списка выборки для этого типа: пуст ли он или заполнен

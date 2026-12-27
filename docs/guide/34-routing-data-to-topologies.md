@@ -21,7 +21,7 @@ health and load are the topology's own business.
 Register the topologies and the rules on the context builder:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseDataRouting(routing => routing
         .UseDefaultTopology("main", "Host=app-1;Database=app")
         .AddTopology(new RoundRobinTopology(
@@ -30,14 +30,14 @@ var builder = new DataContextBuilder()
             "Host=reports-2;Database=warehouse"))
         .RouteNamespace("MyApp.Reports", "reports"));
 
-using var context = new PostgresDataContext(builder);
+using var context = new PostgresDataSession(builder);
 ```
 
 A routed context is created from the builder alone. Its own connection — the one that unsharded
 entities, raw SQL and the context transaction use — is the **default topology's** host, and a single
 connection string is the simplest topology. Passing a connection string to the context constructor as
 well is rejected: there would be two answers to "where do commands without a rule run". The
-`DataContextBuilder` chain follows the same rule: `UsePostgres(connectionString)` (or
+`DataSessionBuilder` chain follows the same rule: `UsePostgres(connectionString)` (or
 `UseSqlite(filepath)`, …) is the unrouted form, and the parameterless `UsePostgres()` creates the context
 from the builder alone.
 
@@ -161,7 +161,7 @@ that routes elsewhere fails with an explicit error instead of writing outside th
 ### Start a transaction on a routed host
 
 To transact on a routed host, start the transaction through `IRoutedTransactionManager` (the extension
-methods are on `DataContext`, so the cast is not needed in the common case):
+methods are on `DataSession`, so the cast is not needed in the common case):
 
 ```csharp
 using var transaction = context.BeginTransaction(new RouteTarget("reports"));

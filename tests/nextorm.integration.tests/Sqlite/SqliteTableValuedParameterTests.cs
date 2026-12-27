@@ -25,7 +25,7 @@ public sealed class SqliteTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_InsertSelectEntity_ShouldPersistRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "tvp_" + Guid.NewGuid().ToString("N");
         var baseId = Random.Shared.Next(10_000_000, int.MaxValue / 2);
 
@@ -63,7 +63,7 @@ public sealed class SqliteTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public async Task ExecuteRawAsync_TableParameter_ScalarInClause_ShouldFilter()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         await using var result = await ctx.ExecuteRawAsync(
             "select id from simple_entity where id in (select value from json_each(@ids)) order by id",
@@ -80,7 +80,7 @@ public sealed class SqliteTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_EmptyScalarSet_ShouldMatchNothing()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select id from simple_entity where id in (select value from json_each(@ids))",
@@ -92,7 +92,7 @@ public sealed class SqliteTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_EmptyEntitySet_ShouldMatchNothing()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select json_extract(value, '$.Id') as Id from json_each(@rows)",

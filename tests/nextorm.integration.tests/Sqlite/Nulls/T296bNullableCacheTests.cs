@@ -10,7 +10,7 @@ namespace NextORM.Integration.Tests;
 /// <summary>
 /// Serializes <see cref="T296bNullableCacheTests"/> against every other integration collection: its
 /// ten facts assert prepared-command <em>identity</em> across executions, while a concurrent
-/// <see cref="DataContext.PurgeQueryCache"/> anywhere in the process bumps the process-wide
+/// <see cref="DataSession.PurgeQueryCache"/> anywhere in the process bumps the process-wide
 /// plan-store generation and evicts every thread's thread-local plan dictionary. The next "cache hit"
 /// then legitimately re-prepares and returns a different <c>DbPreparedQueryCommand</c> — correct
 /// product behaviour, but not the identity these regression tests are about, so the class must not
@@ -57,7 +57,7 @@ public sealed class T296bNullableCacheTests : IDisposable
         """;
 
     private readonly string _databasePath;
-    private readonly SqliteDataContext _ctx;
+    private readonly SqliteDataSession _ctx;
 
     public T296bNullableCacheTests()
     {
@@ -70,7 +70,7 @@ public sealed class T296bNullableCacheTests : IDisposable
     // may keep the handle, and an ignored delete failure would be an unobservable empty catch.
     public void Dispose() => _ctx.Dispose();
 
-    private SqliteDataContext CreateContext() => new($"Data Source='{_databasePath}'", new DataContextBuilder());
+    private SqliteDataSession CreateContext() => new($"Data Source='{_databasePath}'", new DataSessionBuilder());
 
     private void ExecuteRaw(string sql)
     {
@@ -79,7 +79,7 @@ public sealed class T296bNullableCacheTests : IDisposable
         command.ExecuteNonQuery();
     }
 
-    private static IPreparedQueryCommand<TResult> Prepare<TResult>(DataContext context, QueryCommand<TResult> command)
+    private static IPreparedQueryCommand<TResult> Prepare<TResult>(DataSession context, QueryCommand<TResult> command)
         => context.GetPreparedQueryCommand(
             command, createEnumerator: false, storeInCache: true, CancellationToken.None);
 
@@ -199,14 +199,14 @@ public sealed class T296bNullableCacheTests : IDisposable
         }
     }
 
-    private static (string Sql, long[] Ids) ColdWhere(DataContext context, int? captured)
+    private static (string Sql, long[] Ids) ColdWhere(DataSession context, int? captured)
     {
         var prepared = Prepare(context, context.From<T296bCacheRow>().Where(x => x.N == captured).OrderBy(x => x.Id).Select(x => x.Id));
         var ids = context.ToList(prepared).ToArray();
         return (prepared.PlanOf().CommandText, ids);
     }
 
-    private static (string Sql, long[] Ids) ColdCorrelated(DataContext context, int? captured)
+    private static (string Sql, long[] Ids) ColdCorrelated(DataSession context, int? captured)
     {
         var parents = context.From<T296bCacheParent>();
         var children = context.From<T296bCacheChild>();
@@ -221,7 +221,7 @@ public sealed class T296bNullableCacheTests : IDisposable
         return (prepared.PlanOf().CommandText, ids);
     }
 
-    private static (string Sql, (long Id, bool Match)[] Rows) ColdSelect(DataContext context, int? captured)
+    private static (string Sql, (long Id, bool Match)[] Rows) ColdSelect(DataSession context, int? captured)
     {
         var prepared = Prepare(
             context,
@@ -233,7 +233,7 @@ public sealed class T296bNullableCacheTests : IDisposable
         return (prepared.PlanOf().CommandText, rows);
     }
 
-    private static (string Sql, string[] Pairs) ColdJoin(DataContext context, int? captured)
+    private static (string Sql, string[] Pairs) ColdJoin(DataSession context, int? captured)
     {
         var parents = context.From<T296bCacheParent>();
         var children = context.From<T296bCacheChild>();
@@ -301,7 +301,7 @@ public sealed class T296bNullableCacheTests : IDisposable
         nullFirstSql.Should().Contain("is null", "the null-first shape keeps the approved total comparison");
     }
 
-    private static IPreparedQueryCommand<long> ColdWherePlan(DataContext context, int? captured)
+    private static IPreparedQueryCommand<long> ColdWherePlan(DataSession context, int? captured)
     {
         var prepared = Prepare(
             context,

@@ -54,7 +54,7 @@ public static class ClickHouseQueries
                     h.URL.Contains("/product/"), h.URL.Contains("/cart"), h.URL.Contains("/checkout/success"))
             });
 
-        var rows = await ctx.DataContext.From(perUser)
+        var rows = await ctx.DataSession.From(perUser)
             .OrderBy(p => p.Level)
             .SelectGroup(p => new { p.Level, ConversionCount = SqlFunctions.Sql.count() })
             .ToListAsync(ct);
@@ -85,7 +85,7 @@ public static class ClickHouseQueries
             .AsCte("first_visits");
 
         // CTE cohort_sizes: how many users start in each cohort week.
-        var cohortSizes = ctx.DataContext.From(firstVisits)
+        var cohortSizes = ctx.DataSession.From(firstVisits)
             .SelectGroup(f => new CohortSizeRow
             {
                 CohortWeek = f.cohort_week,
@@ -114,7 +114,7 @@ public static class ClickHouseQueries
             })
             .AsCte("weekly");
 
-        var rows = await ctx.DataContext.From(weekly).WithAlias(Alias.Week)
+        var rows = await ctx.DataSession.From(weekly).WithAlias(Alias.Week)
             .Join(cohortSizes, (w, cs) => w.Week.CohortWeek == cs.CohortWeek, Alias.Cohort)
             .Where(p => p.Week.WeekNumber <= 4)
             .OrderByDescending(p => p.Week.CohortWeek)
@@ -161,7 +161,7 @@ public static class ClickHouseQueries
             .AsCte("sessions");
 
         // CTE session_flags.
-        var flags = ctx.DataContext.From(sessions)
+        var flags = ctx.DataSession.From(sessions)
             .Select(s => new
             {
                 s.UserID,
@@ -178,7 +178,7 @@ public static class ClickHouseQueries
             .AsCte("session_flags");
 
         // CTE session_counts.
-        var counts = ctx.DataContext.From(flags)
+        var counts = ctx.DataSession.From(flags)
             .SelectGroup(f => new
             {
                 f.UserID,
@@ -187,11 +187,11 @@ public static class ClickHouseQueries
             })
             .AsCte("session_counts");
 
-        var threshold = await ctx.DataContext.From(counts)
+        var threshold = await ctx.DataSession.From(counts)
             .Select(c => SqlFunctions.ClickHouse.quantile(0.99, c.hits_in_session))
             .FirstAsync(ct);
 
-        var rows = await ctx.DataContext.From(counts)
+        var rows = await ctx.DataSession.From(counts)
             .Where(c => c.hits_in_session > threshold)
             .OrderByDescending(c => c.hits_in_session)
             .Limit(100)
@@ -298,7 +298,7 @@ public static class ClickHouseQueries
                     .Over(partitionBy: () => h.UserID, orderBy: () => h.EventTime)
             });
 
-        var flags = ctx.DataContext.From(hits)
+        var flags = ctx.DataSession.From(hits)
             .Select(h => new
             {
                 h.UserId,
@@ -308,10 +308,10 @@ public static class ClickHouseQueries
                     .Over(partitionBy: () => h.UserId, orderBy: () => h.EventTime, frame: WindowFrame.RowsUnboundedPrecedingToCurrentRow)
             });
 
-        var sessions = ctx.DataContext.From(flags)
+        var sessions = ctx.DataSession.From(flags)
             .SelectGroup(f => new { f.UserId, f.SessionId, Hits = SqlFunctions.Sql.count() });
 
-        var rows = await ctx.DataContext.From(sessions)
+        var rows = await ctx.DataSession.From(sessions)
             .OrderBy(s => SqlFunctions.ClickHouse.multi_if(
                         SqlFunctions.ClickHouse.when(s.Hits == 1, "01: single"),
                         SqlFunctions.ClickHouse.when(s.Hits <= 3, "02: 2-3"),
@@ -346,7 +346,7 @@ public static class ClickHouseQueries
                 Users = SqlFunctions.ClickHouse.uniq_exact(h.UserID)
             });
 
-        var rows = await ctx.DataContext.From(daily)
+        var rows = await ctx.DataSession.From(daily)
             .OrderBy(d => d.EventDate)
             .Select(d => new
             {

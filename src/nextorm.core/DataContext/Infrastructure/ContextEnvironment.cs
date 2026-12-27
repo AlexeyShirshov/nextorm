@@ -4,7 +4,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Implementation of <see cref="IContextEnvironment"/> shared by the SQL contexts and
-/// <see cref="InMemoryDataContext"/>. Owns the ambient state — loggers, mapping mode and the user-owned
+/// <see cref="InMemoryDataSession"/>. Owns the ambient state — loggers, mapping mode and the user-owned
 /// property bag — so that a context is left with its lifecycle and provider hooks instead of also
 /// constructing and holding this configuration.
 /// </summary>

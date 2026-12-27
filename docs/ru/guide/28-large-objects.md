@@ -47,7 +47,7 @@ public static Task<TextReader> ToTextReaderAsync(this QueryCommand<string> comma
 ## Использование
 
 ```csharp
-using var ctx = new DataContextBuilder().UsePostgres(connectionString).CreateDataContext();
+using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
 
 // BLOB
 await using var stream = ctx.From<BinaryEntity>()
@@ -143,7 +143,7 @@ await foreach (var row in ctx.From("documents")
 
 ### In-memory
 
-У [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) нет `DbDataReader`, поэтому скалярные LOB-терминалы не открывают провайдерский reader. Они выполняют запрос к in-memory источнику как обычно и оборачивают единственное спроецированное значение в обычный BCL-объект, принадлежащий вызывающему: `ToStream`/`ToStreamAsync` возвращают `MemoryStream` над `byte[]`, а `ToTextReader`/`ToTextReaderAsync` — `StringReader` над `string`. Проекция по-прежнему обязана быть ровно одной колонкой `byte[]`/`string`.
+У [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) нет `DbDataReader`, поэтому скалярные LOB-терминалы не открывают провайдерский reader. Они выполняют запрос к in-memory источнику как обычно и оборачивают единственное спроецированное значение в обычный BCL-объект, принадлежащий вызывающему: `ToStream`/`ToStreamAsync` возвращают `MemoryStream` над `byte[]`, а `ToTextReader`/`ToTextReaderAsync` — `StringReader` над `string`. Проекция по-прежнему обязана быть ровно одной колонкой `byte[]`/`string`.
 
 Читается только первая строка. Пустой результат и `NULL` в первом значении оба возвращают `Stream.Null`/`TextReader.Null` — скалярный API in-memory не различает «нет строки» и «строка с `NULL` LOB». На контексте нечего освобождать, и контексту не нужно оставаться живым, пока читается возвращённый объект: это обычный `MemoryStream`/`StringReader`, который не владеет ни reader'ом, ни командой. Поскольку значение уже материализовано, выигрыша O(буфера) в памяти нет — всё значение и так находится в managed-памяти.
 
@@ -199,7 +199,7 @@ while (reader.Read())
 
 ## Владение и освобождение
 
-Возвращённый `Stream`/`TextReader` **владеет** нижележащим `DbDataReader` и per-call `DbCommand`. Освобождение потока (предпочтительно через `await using` на асинхронном пути) освобождает и то и другое и возвращает соединение в пул; сам [`DataContext`](xref:NextORM.Core.DataContext) при этом **не** закрывается и может обслуживать дальнейшие запросы. Контекст должен оставаться живым, пока поток читается: открытие терминала на уже освобождённом контексте бросает `ObjectDisposedException`.
+Возвращённый `Stream`/`TextReader` **владеет** нижележащим `DbDataReader` и per-call `DbCommand`. Освобождение потока (предпочтительно через `await using` на асинхронном пути) освобождает и то и другое и возвращает соединение в пул; сам [`DataSession`](xref:NextORM.Core.DataSession) при этом **не** закрывается и может обслуживать дальнейшие запросы. Контекст должен оставаться живым, пока поток читается: открытие терминала на уже освобождённом контексте бросает `ObjectDisposedException`.
 
 На провайдере in-memory ничего из этого не действует: возвращённый `MemoryStream`/`StringReader` не владеет ни reader'ом, ни командой, поэтому его освобождение ничего не освобождает на контексте, и контексту не нужно оставаться живым, пока объект читается (открытие самого терминала на уже освобождённом контексте по-прежнему бросает `ObjectDisposedException`).
 
@@ -228,6 +228,6 @@ while (reader.Read())
 
 ---
 
-Источник: `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs`, `src/nextorm.core/DataContext/Results/CommandReaderOwner.cs`,
-`src/nextorm.core/DataContext/Lob/LobDataReader.cs`,
+Источник: `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs`, `src/nextorm.core/DataSession/Results/CommandReaderOwner.cs`,
+`src/nextorm.core/DataSession/Lob/LobDataReader.cs`,
 `tests/nextorm.integration.tests/CommonTestSuite/Lob/CommonTestSuite.Lob.cs` и тесты SQL-генерации/диалектов для `SupportsSequentialAccess`.

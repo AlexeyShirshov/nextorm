@@ -10,7 +10,7 @@ public sealed class SqliteAdditiveMigrationTests
     [Fact]
     public void Initial_snapshot_supports_additions_then_noop()
     {
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var initial = SqliteInitialMigration.Generate<Before>(options);
         SqliteAdditiveMigration.Generate(options, initial.Snapshot, typeof(Before)).Should().BeNull();
         var result = SqliteAdditiveMigration.Generate(options, initial.Snapshot, typeof(After), typeof(NewTable))!.Value;
@@ -24,7 +24,7 @@ public sealed class SqliteAdditiveMigrationTests
     [Fact]
     public void Required_addition_is_rejected_without_fabricating_a_default()
     {
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var snapshot = SqliteInitialMigration.Generate<Before>(options).Snapshot;
         FluentActions.Invoking(() => SqliteAdditiveMigration.Generate(options, snapshot, typeof(Required)))
             .Should().Throw<NotSupportedException>().WithMessage("*nullable non-key column*inventory.required_value*");

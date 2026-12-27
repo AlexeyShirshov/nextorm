@@ -32,9 +32,9 @@ internal static class Issue500OrdinalOrderingFixture
 {
     internal const string Table = "i500_ordinal_live";
 
-    internal static void Reset(IDataContext ctx)
+    internal static void Reset(IDataSession ctx)
     {
-        var dialect = ((DataContext)ctx).Dialect;
+        var dialect = ((DataSession)ctx).Dialect;
 
         Exec(ctx, $"drop table if exists {Table}");
         Exec(ctx, $"create table {Table} (" +
@@ -46,10 +46,10 @@ internal static class Issue500OrdinalOrderingFixture
                   "(1, 'g', 'a'), (2, 'g', 'B'), (3, 'g', 'C')");
     }
 
-    internal static void Cleanup(IDataContext ctx) => Exec(ctx, $"drop table if exists {Table}");
+    internal static void Cleanup(IDataSession ctx) => Exec(ctx, $"drop table if exists {Table}");
 
     /// <summary>Both explicit modes on the primary sort key, asserted by row id.</summary>
-    internal static void PrimaryKeyBothModes(IDataContext ctx)
+    internal static void PrimaryKeyBothModes(IDataSession ctx)
     {
         Reset(ctx);
         try
@@ -68,7 +68,7 @@ internal static class Issue500OrdinalOrderingFixture
     }
 
     /// <summary>Both explicit modes on the subsequent (ThenBy) sort key, asserted by row id.</summary>
-    internal static void SubsequentKeyBothModes(IDataContext ctx)
+    internal static void SubsequentKeyBothModes(IDataSession ctx)
     {
         Reset(ctx);
         try
@@ -105,11 +105,11 @@ internal static class Issue500OrdinalOrderingFixture
     private static string EngineSuffix(ISqlDialect dialect) =>
         dialect.GetType().Name == "ClickHouseDialect" ? " engine = Memory" : string.Empty;
 
-    private static void Exec(IDataContext ctx, string sql)
+    private static void Exec(IDataSession ctx, string sql)
     {
-        var dataContext = (DataContext)ctx;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)ctx;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 }

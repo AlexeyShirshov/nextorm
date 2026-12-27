@@ -20,7 +20,7 @@ public sealed class PostgresPlanAdviceLiveTests(ITestOutputHelper output)
         using var connection = new NpgsqlConnection(options.ConnectionString);
         connection.Open();
         connection.PostgreSqlVersion.Major.Should().Be(19);
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
 
         Execute($"LOAD '{module.Replace("'", "''", StringComparison.Ordinal)}'");
         Execute("CREATE TEMP TABLE c05_advice_probe (id integer PRIMARY KEY)");

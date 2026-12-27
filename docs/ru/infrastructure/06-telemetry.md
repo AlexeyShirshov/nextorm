@@ -10,7 +10,7 @@
 
 ## Метрики SQL-команд
 
-Зарегистрируйте [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor) через `DataContextBuilder.AddInterceptor` для всех контекстов этого построителя или через `DataContext.AddInterceptor` для одного контекста. Записывайте метрики в `System.Diagnostics.Metrics.Meter` вашего приложения из обратных вызовов:
+Зарегистрируйте [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor) через `DataSessionBuilder.AddInterceptor` для всех контекстов этого построителя или через `DataSession.AddInterceptor` для одного контекста. Записывайте метрики в `System.Diagnostics.Metrics.Meter` вашего приложения из обратных вызовов:
 
 * В `CommandExecuting` считайте попытки выполнения, включая повторное использование кэшированной команды. `CommandInitialized` отслеживает создание команды и не вызывается при её переиспользовании.
 * В `CommandExecuted` записывайте переданное значение `elapsed` в гистограмму длительности.

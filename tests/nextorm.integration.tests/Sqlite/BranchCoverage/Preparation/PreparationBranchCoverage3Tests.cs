@@ -76,18 +76,18 @@ public sealed class PreparationBranchCoverage3Tests : ProviderTestSuite
 
     public PreparationBranchCoverage3Tests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>Prepares through the cached path (<c>storeInCache: true</c>), returning the plan holder.</summary>
     private IPreparedQueryCommand<TResult> Prepare<TResult>(QueryCommand<TResult> command)
-        => ((DataContext)Context).GetPreparedQueryCommand(
+        => ((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: true,
@@ -603,14 +603,14 @@ public sealed class PreparationBranchCoverage3Tests : ProviderTestSuite
             .Select(x => x.Id);
 
         var uncachedCommand = UncachedQuery();
-        var firstPass = ((DataContext)Context).GetPreparedQueryCommand(
+        var firstPass = ((DataSession)Context).GetPreparedQueryCommand(
             uncachedCommand,
             createEnumerator: false,
             storeInCache: false,
             CancellationToken.None);
         Rows(firstPass).Should().Equal(6, 7);
 
-        var secondPass = ((DataContext)Context).GetPreparedQueryCommand(
+        var secondPass = ((DataSession)Context).GetPreparedQueryCommand(
             uncachedCommand,
             createEnumerator: false,
             storeInCache: true,

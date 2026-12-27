@@ -77,12 +77,12 @@ public class TableValuedParameterTests
         public decimal? Amount { get; set; }
     }
 
-    private sealed class ExposedContext : ClickHouseDataContext
+    private sealed class ExposedContext : ClickHouseDataSession
     {
         public ExposedContext()
             : base(
                 "Host=localhost;Port=8123;Username=default;Password=nextorm;Database=nextorm",
-                new DataContextBuilder())
+                new DataSessionBuilder())
         {
         }
 

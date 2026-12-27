@@ -10,7 +10,7 @@ public sealed class MariaDbBoundedDeleteTests
     public async Task D187_BoundedDeleteKeepsCompositeKeysAndRespectsCap()
     {
         MariaDbContainer.IsAvailable.Should().BeTrue(MariaDbContainer.Failure ?? "MariaDB is required");
-        await using var context = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        await using var context = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         await CommonTestSuite.RunD187BoundedDelete(context, TestContext.Current.CancellationToken);
     }
 }

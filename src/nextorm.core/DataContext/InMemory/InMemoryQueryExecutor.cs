@@ -6,8 +6,8 @@ namespace NextORM.Core;
 /// Execution axis of the in-memory context: terminal operators and row readers over an
 /// <see cref="InMemoryPreparedQueryCommand{TResult}"/>. The collaborator is self-contained — the
 /// enumerator factory is carried by the prepared command itself — which lets
-/// <see cref="InMemoryDataContext"/> stay a thin facade here, symmetrically with
-/// <see cref="DataContext"/> and its <see cref="QueryExecutor"/> (F13).
+/// <see cref="InMemoryDataSession"/> stay a thin facade here, symmetrically with
+/// <see cref="DataSession"/> and its <see cref="QueryExecutor"/> (F13).
 /// <para>
 /// The bodies are deliberately <b>not</b> shared with <see cref="QueryExecutor"/>: the in-memory
 /// path has no <c>DbCommand</c>/<c>DbDataReader</c> and applies <c>Paging.Offset</c>/<c>Limit</c>

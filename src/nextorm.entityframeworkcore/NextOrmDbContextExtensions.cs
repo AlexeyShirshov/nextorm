@@ -7,11 +7,11 @@ namespace NextORM.EntityFrameworkCore;
 
 /// <summary>
 /// Registers the EF Core-to-nextorm bridge on <see cref="DbContextOptionsBuilder"/> and resolves a
-/// nextorm <see cref="IDataContext"/> from a <see cref="DbContext"/> or the DI container.
+/// nextorm <see cref="IDataSession"/> from a <see cref="DbContext"/> or the DI container.
 /// </summary>
 /// <remarks>
 /// The bridge never owns the EF connection or transaction: it borrows both and leaves EF in control, so
-/// disposing an <see cref="IDataContext"/> resolved through these methods does not close or dispose the
+/// disposing an <see cref="IDataSession"/> resolved through these methods does not close or dispose the
 /// <see cref="DbContext"/>.
 /// </remarks>
 public static class NextOrmDbContextExtensions
@@ -24,7 +24,7 @@ public static class NextOrmDbContextExtensions
     /// <param name="configure">Optional nextorm configuration applied after the provider is selected.</param>
     /// <returns>The same <paramref name="optionsBuilder"/> for chaining.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="optionsBuilder"/> is <see langword="null"/>.</exception>
-    public static DbContextOptionsBuilder UseNextOrm(this DbContextOptionsBuilder optionsBuilder, Action<DataContextBuilder>? configure = null)
+    public static DbContextOptionsBuilder UseNextOrm(this DbContextOptionsBuilder optionsBuilder, Action<DataSessionBuilder>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(optionsBuilder);
 
@@ -42,7 +42,7 @@ public static class NextOrmDbContextExtensions
     /// <param name="configure">Optional nextorm configuration applied after the provider is selected.</param>
     /// <returns>The same <paramref name="optionsBuilder"/> for chaining.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="optionsBuilder"/> is <see langword="null"/>.</exception>
-    public static DbContextOptionsBuilder<TContext> UseNextOrm<TContext>(this DbContextOptionsBuilder<TContext> optionsBuilder, Action<DataContextBuilder>? configure = null)
+    public static DbContextOptionsBuilder<TContext> UseNextOrm<TContext>(this DbContextOptionsBuilder<TContext> optionsBuilder, Action<DataSessionBuilder>? configure = null)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(optionsBuilder);
@@ -51,18 +51,18 @@ public static class NextOrmDbContextExtensions
     }
 
     /// <summary>
-    /// Creates a nextorm <see cref="IDataContext"/> over <paramref name="dbContext"/>'s
+    /// Creates a nextorm <see cref="IDataSession"/> over <paramref name="dbContext"/>'s
     /// connection, current transaction and model, applying the configuration stored by
     /// <see cref="UseNextOrm"/> when the context's options carry it.
     /// </summary>
     /// <param name="dbContext">The EF Core context whose connection, model and current transaction are reused.</param>
     /// <returns>
-    /// An <see cref="IDataContext"/> that executes on the EF connection and inside EF's current
+    /// An <see cref="IDataSession"/> that executes on the EF connection and inside EF's current
     /// transaction when one is active.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="dbContext"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">The EF provider reported by <c>ProviderName</c> is not one of the supported providers.</exception>
-    public static IDataContext GetNextOrmContext(this DbContext dbContext)
+    public static IDataSession GetNextOrmContext(this DbContext dbContext)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
 
@@ -72,7 +72,7 @@ public static class NextOrmDbContextExtensions
     }
 
     /// <summary>
-    /// Registers a scoped <see cref="IDataContext"/> that is built from the scope's
+    /// Registers a scoped <see cref="IDataSession"/> that is built from the scope's
     /// <typeparamref name="TDbContext"/> via <see cref="GetNextOrmContext"/>.
     /// </summary>
     /// <typeparam name="TDbContext">The EF Core context type already registered in the container.</typeparam>
@@ -82,12 +82,12 @@ public static class NextOrmDbContextExtensions
     /// </param>
     /// <returns>The same <paramref name="services"/> for chaining.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
-    public static IServiceCollection AddNextOrmFromDbContext<TDbContext>(this IServiceCollection services, Action<DataContextBuilder>? configure = null)
+    public static IServiceCollection AddNextOrmFromDbContext<TDbContext>(this IServiceCollection services, Action<DataSessionBuilder>? configure = null)
         where TDbContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddScoped<IDataContext>(serviceProvider =>
+        services.AddScoped<IDataSession>(serviceProvider =>
         {
             var dbContext = serviceProvider.GetRequiredService<TDbContext>();
             var stored = EntityFrameworkCoreExtensions.FindConfiguredDelegate(dbContext);

@@ -47,11 +47,11 @@ internal sealed partial class NextormQueryProvider<TEntity>
             ?? throw new NotSupportedException("NextORM LINQ joins require two native NextORM queries.");
         var right = rightProvider.TranslateOperand<TRight>(call.Arguments[1], out var rightEmpty);
 
-        if (joinType != JoinType.Inner && _source.DataProvider is InMemoryDataContext)
+        if (joinType != JoinType.Inner && _source.DataSession is InMemoryDataSession)
         {
             var outer = TranslateCollectionSource<TLeft>(leftExpression, out _);
             var inner = ToCollectionSource(right, rightEmpty);
-            EnsureJoinContext(outer.DataProvider, inner.DataProvider);
+            EnsureJoinContext(outer.DataSession, inner.DataSession);
             isEmpty = false;
             return joinType == JoinType.Left
                 ? InMemoryLeftJoin(outer, inner, leftKey, rightKey, selector)
@@ -70,12 +70,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
             if (!leftEmpty && (!command.Paging.IsEmpty || command.Sorting is { Length: > 0 }))
                 throw new NotSupportedException("NextORM LINQ requires an unordered, unpaged projected left join source.");
 
-            var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+            var context = command.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
             left = context.From(leftEmpty ? ExportEmpty(command) : command);
         }
 
         isEmpty = (joinType != JoinType.Right && leftEmpty) || (joinType != JoinType.Left && rightEmpty);
-        EnsureJoinContext(left.DataProvider, right.DataContext);
+        EnsureJoinContext(left.DataSession, right.DataSession);
         if (!left.Paging.IsEmpty)
             throw new NotSupportedException("NextORM LINQ cannot join a paged left source.");
 
@@ -84,7 +84,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return ProjectJoin(left.JoinCore(rightEmpty ? ExportEmpty(right) : right, joinType, condition), selector, joinType);
     }
 
-    private static void EnsureJoinContext(IDataContext? left, IDataContext? right)
+    private static void EnsureJoinContext(IDataSession? left, IDataSession? right)
     {
         if (!ReferenceEquals(left, right))
             throw new NotSupportedException("NextORM LINQ join operands must use the same data context.");

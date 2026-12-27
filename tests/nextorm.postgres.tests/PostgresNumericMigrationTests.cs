@@ -16,7 +16,7 @@ public sealed class PostgresNumericMigrationTests
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
             var initial = PostgresMigrationHistory.Generate(
-                new DataContextBuilder(), sql, snapshots, false, typeof(Amounts))!.Value;
+                new DataSessionBuilder(), sql, snapshots, false, typeof(Amounts))!.Value;
             initial.Sql.Should().Contain("\"amount\" numeric(12,2) NOT NULL")
                 .And.Contain("\"plain\" numeric NOT NULL")
                 .And.NotContain("DEFAULT");

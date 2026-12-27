@@ -10,7 +10,7 @@ public sealed class PostgresStep2UnitA2Tests : ProviderTestSuite
 {
     protected override ITestProvider Provider => PostgresTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     [Fact]
     public void ScalarStringAndMathFunctions_ShouldCompute()

@@ -9,7 +9,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>A context declared for SQL Server 2019 (major 15), used to prove the percentile floor on a real 16 engine.</summary>
 internal sealed class T348V15LiveContext(string connectionString)
-    : SqlServerDataContext(new Version(15, 0), connectionString);
+    : SqlServerDataSession(new Version(15, 0), connectionString);
 
 /// <summary>
 /// The 2022 arm is deliberately its own xunit collection: it runs as a separate serial invocation so
@@ -361,17 +361,17 @@ public sealed class T348SqlServer2022FunctionsTests : IDisposable
             $"T348LIVE-2022 grouping_refusals=2 executions_before_control=0 executions_total={counter.Executions} outcome=ok");
     }
 
-    private static void ShouldRefuse<T>(IDataContext ctx, QueryCommand<T> command, string message)
+    private static void ShouldRefuse<T>(IDataSession ctx, QueryCommand<T> command, string message)
     {
-        var act = () => ((DataContext)ctx).GetPreparedQueryCommand(
+        var act = () => ((DataSession)ctx).GetPreparedQueryCommand(
             command, createEnumerator: false, storeInCache: false, CancellationToken.None);
 
         act.Should().Throw<NotSupportedException>().WithMessage(message);
     }
 
-    private static void ShouldGroupingRefuse<T>(IDataContext ctx, QueryCommand<T> command, string message)
+    private static void ShouldGroupingRefuse<T>(IDataSession ctx, QueryCommand<T> command, string message)
     {
-        var act = () => ((DataContext)ctx).GetPreparedQueryCommand(
+        var act = () => ((DataSession)ctx).GetPreparedQueryCommand(
             command, createEnumerator: false, storeInCache: false, CancellationToken.None);
 
         act.Should().Throw<BuildSqlCommandException>().WithMessage(message);

@@ -9,7 +9,7 @@ public sealed class PostgresTvfShortcutTests
     [Fact]
     public void Unnest_BindsRuntimeArrayAndComposes()
     {
-        using var context = new PostgresDataContext(PostgresContainer.ConnectionString, new DataContextBuilder());
+        using var context = new PostgresDataSession(PostgresContainer.ConnectionString, new DataSessionBuilder());
         long[] values = [1, 2, 3];
 
         var named = context.FromUnnest(() => SqlFunctions.Parameter<long[]>(0))
@@ -25,7 +25,7 @@ public sealed class PostgresTvfShortcutTests
     [Fact]
     public void GenerateSeries_BindsCapturedValuesInOrder()
     {
-        using var context = new PostgresDataContext(PostgresContainer.ConnectionString, new DataContextBuilder());
+        using var context = new PostgresDataSession(PostgresContainer.ConnectionString, new DataSessionBuilder());
         long start = 2, stop = 8, step = 3;
 
         var named = context.FromGenerateSeries(() => start, () => stop, () => step)

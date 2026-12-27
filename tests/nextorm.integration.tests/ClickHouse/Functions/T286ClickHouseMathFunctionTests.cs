@@ -42,7 +42,7 @@ public sealed class T286ClickHouseMathFunctionTests : ProviderTestSuite
 
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 

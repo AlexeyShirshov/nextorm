@@ -337,7 +337,7 @@ public sealed class FromExpressionPlanEqualityComparer : IEqualityComparer<FromE
     }
 
     private static IEntityMetadata? EffectiveMetadata(Type entityType)
-        => DataContextCache.Metadata.TryGetValue(entityType, out var metadata) ? metadata : null;
+        => DataSessionCache.Metadata.TryGetValue(entityType, out var metadata) ? metadata : null;
 
     private static void AddBindingHash(ref System.HashCode hash, FromExpression.EntityBinding? binding)
     {

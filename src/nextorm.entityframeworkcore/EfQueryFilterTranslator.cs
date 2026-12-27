@@ -11,7 +11,7 @@ namespace NextORM.EntityFrameworkCore;
 /// <summary>
 /// Translates the EF Core 10 query filters declared on an entity type (named/keyed and anonymous) into
 /// nextorm's global-filter pipeline. The result is a two-parameter
-/// <c>Expression&lt;Func&lt;TEntity, IDataContext, bool&gt;&gt;</c> whose context parameter is resolved
+/// <c>Expression&lt;Func&lt;TEntity, IDataSession, bool&gt;&gt;</c> whose context parameter is resolved
 /// against the live owning <see cref="DbContext"/> through <see cref="EfCoreFilterBinding.GetOwner"/>.
 /// </summary>
 /// <remarks>
@@ -122,7 +122,7 @@ internal static class EfQueryFilterTranslator
             body = new EntityParameterAdapter(sourceParameter, entityParameter).Visit(expression.Body);
         }
 
-        var contextParameter = Expression.Parameter(typeof(IDataContext), "context");
+        var contextParameter = Expression.Parameter(typeof(IDataSession), "context");
         body = new OwnerRewriter(contextParameter, entityParameter).Visit(body)
             ?? throw new NotSupportedException(
                 $"The EF Core query filter '{key}' on '{entityClrType.Name}' has a null body.");
@@ -131,7 +131,7 @@ internal static class EfQueryFilterTranslator
             throw new NotSupportedException(
                 $"The EF Core query filter '{key}' on '{entityClrType.Name}' does not return bool ('{body.Type.Name}' instead).");
 
-        var delegateType = typeof(Func<,,>).MakeGenericType(entityClrType, typeof(IDataContext), typeof(bool));
+        var delegateType = typeof(Func<,,>).MakeGenericType(entityClrType, typeof(IDataSession), typeof(bool));
         var lambda = Expression.Lambda(delegateType, body, entityParameter, contextParameter);
 
         return new EfQueryFilterMetadata(key, lambda);
@@ -324,7 +324,7 @@ internal static class ContextProvenanceVisitor
 
 /// <summary>
 /// An <see cref="IQueryFilterMetadata"/> imported from an EF Core model: a named or anonymous key and a
-/// two-parameter <c>(entity, IDataContext)</c> predicate. The builder-function form is never used.
+/// two-parameter <c>(entity, IDataSession)</c> predicate. The builder-function form is never used.
 /// </summary>
 internal sealed class EfQueryFilterMetadata(string key, LambdaExpression lambda) : IQueryFilterMetadata
 {

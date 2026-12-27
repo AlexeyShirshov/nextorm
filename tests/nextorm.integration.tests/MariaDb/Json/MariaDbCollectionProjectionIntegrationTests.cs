@@ -38,19 +38,19 @@ public sealed class MariaDbCollectionProjectionIntegrationTests : IDisposable
     /// </summary>
     private const int Paged = 9708;
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public MariaDbCollectionProjectionIntegrationTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
     public void Dispose() => _ctx.Dispose();
 
-    private EntityBuilder<Mdb353Parent> Parents(IDataContext ctx) => ctx.From<Mdb353Parent>(cfg => cfg
+    private EntityBuilder<Mdb353Parent> Parents(IDataSession ctx) => ctx.From<Mdb353Parent>(cfg => cfg
         .HasMany(p => p.Items, i => i.ParentId)
         .HasManyThrough<Mdb353Tag, Mdb353Link, int, int>(p => p.Tags, p => p.Id, l => l.ParentId, t => t.Id, l => l.ChildId)
         .HasOneToOne(p => p.Profile, p => p.Id, pr => pr.ParentId));
@@ -68,7 +68,7 @@ public sealed class MariaDbCollectionProjectionIntegrationTests : IDisposable
     private JoinIntoQueryCountingInterceptor Count()
     {
         var counter = new JoinIntoQueryCountingInterceptor();
-        ((DataContext)_ctx).AddInterceptor(counter);
+        ((DataSession)_ctx).AddInterceptor(counter);
         return counter;
     }
 
@@ -119,12 +119,12 @@ public sealed class MariaDbCollectionProjectionIntegrationTests : IDisposable
     [Fact]
     public void CollectionProjectionLive_Depth2_Adapter_Single()
     {
-        using var single = new MariaDbDataContext(
+        using var single = new MariaDbDataSession(
             MariaDbContainer.ConnectionString,
-            new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+            new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterSingle(single);
         var counter = new JoinIntoQueryCountingInterceptor();
-        ((DataContext)single).AddInterceptor(counter);
+        ((DataSession)single).AddInterceptor(counter);
 
         var page = 1;
         var command = single.From<Mdb353Parent>()
@@ -163,12 +163,12 @@ public sealed class MariaDbCollectionProjectionIntegrationTests : IDisposable
     [Fact]
     public void CollectionProjectionLive_Depth1_Direct_Single()
     {
-        using var single = new MariaDbDataContext(
+        using var single = new MariaDbDataSession(
             MariaDbContainer.ConnectionString,
-            new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+            new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterSingle(single);
         var counter = new JoinIntoQueryCountingInterceptor();
-        ((DataContext)single).AddInterceptor(counter);
+        ((DataSession)single).AddInterceptor(counter);
 
         var rows = single.From<Mdb353Parent>()
             .Where(p => p.Id == Rich || p.Id == Empty)
@@ -232,12 +232,12 @@ public sealed class MariaDbCollectionProjectionIntegrationTests : IDisposable
     [Fact]
     public void CollectionProjectionLive_NestedManyToMany_Single()
     {
-        using var single = new MariaDbDataContext(
+        using var single = new MariaDbDataSession(
             MariaDbContainer.ConnectionString,
-            new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+            new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterSingle(single);
         var counter = new JoinIntoQueryCountingInterceptor();
-        ((DataContext)single).AddInterceptor(counter);
+        ((DataSession)single).AddInterceptor(counter);
 
         var rows = single.From<Mdb353Parent>()
             .Where(p => p.Id == Rich)
@@ -359,12 +359,12 @@ public sealed class MariaDbCollectionProjectionIntegrationTests : IDisposable
     [Fact]
     public void CollectionProjectionLive_Depth3_Single()
     {
-        using var single = new MariaDbDataContext(
+        using var single = new MariaDbDataSession(
             MariaDbContainer.ConnectionString,
-            new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+            new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterSingle(single);
         var counter = new JoinIntoQueryCountingInterceptor();
-        ((DataContext)single).AddInterceptor(counter);
+        ((DataSession)single).AddInterceptor(counter);
 
         var rows = single.From<Mdb353Parent>()
             .Where(p => p.Id == Rich)
@@ -428,12 +428,12 @@ public sealed class MariaDbCollectionProjectionIntegrationTests : IDisposable
     [Fact]
     public void CollectionProjectionLive_ManyToManyWithLimit_Single()
     {
-        using var single = new MariaDbDataContext(
+        using var single = new MariaDbDataSession(
             MariaDbContainer.ConnectionString,
-            new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+            new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterSingle(single);
         var counter = new JoinIntoQueryCountingInterceptor();
-        ((DataContext)single).AddInterceptor(counter);
+        ((DataSession)single).AddInterceptor(counter);
 
         var rows = single.From<Mdb353Parent>()
             .Where(p => p.Id == Empty || p.Id == Profile || p.Id == Paged)
@@ -476,12 +476,12 @@ public sealed class MariaDbCollectionProjectionIntegrationTests : IDisposable
     [Fact]
     public void CollectionProjectionLive_LoadWithManyToManyPage_Single()
     {
-        using var single = new MariaDbDataContext(
+        using var single = new MariaDbDataSession(
             MariaDbContainer.ConnectionString,
-            new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+            new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterSingle(single);
         var counter = new JoinIntoQueryCountingInterceptor();
-        ((DataContext)single).AddInterceptor(counter);
+        ((DataSession)single).AddInterceptor(counter);
 
         var parents = single.From<Mdb353Parent>()
             .Where(p => p.Id == Empty || p.Id == Profile || p.Id == Paged)
@@ -580,9 +580,9 @@ public sealed class MariaDbCollectionProjectionIntegrationTests : IDisposable
     [Fact]
     public void CollectionProjectionLive_CardinalityAndEmptyVersusNull()
     {
-        using var single = new MariaDbDataContext(
+        using var single = new MariaDbDataSession(
             MariaDbContainer.ConnectionString,
-            new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+            new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterSingle(single);
 
         // A reference-only projection is not a carrier (the implicit-navigation path owns it), so the
@@ -658,7 +658,7 @@ public sealed class MariaDbCollectionProjectionIntegrationTests : IDisposable
         counter.Executing.Should().Be(4);
     }
 
-    private void RegisterSingle(IDataContext ctx)
+    private void RegisterSingle(IDataSession ctx)
     {
         _ = ctx.From<Mdb353Item>(cfg => cfg
             .HasMany(i => i.Notes, n => n.ItemId)
@@ -743,8 +743,8 @@ public sealed class MariaDbCollectionProjectionIntegrationTests : IDisposable
 
     private void Execute(string sql)
     {
-        ((DataContext)_ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)_ctx).CreateCommand(sql);
+        ((DataSession)_ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)_ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 

@@ -7,9 +7,9 @@ namespace NextORM.Benchmark;
 /// pure-LINQ and nextorm in-memory benchmarks. <see cref="SimpleEntity.Id"/> is configured with
 /// <c>ValueGeneratedNever</c> so that the full 0..N-1 id range (including 0) can be seeded.
 /// </summary>
-internal sealed class EFInMemoryDataContext : DbContext
+internal sealed class EFInMemoryDataSession : DbContext
 {
-    public EFInMemoryDataContext(DbContextOptions<EFInMemoryDataContext> options) : base(options)
+    public EFInMemoryDataSession(DbContextOptions<EFInMemoryDataSession> options) : base(options)
     {
     }
 
@@ -27,14 +27,14 @@ internal static class EfInMemory
     /// Builds an isolated EF Core InMemory store seeded with <paramref name="rowCount"/> rows with
     /// sequential ids (0..rowCount-1), mirroring the nextorm/pure-LINQ fixtures.
     /// </summary>
-    public static EFInMemoryDataContext Create(int rowCount)
+    public static EFInMemoryDataSession Create(int rowCount)
     {
-        var options = new DbContextOptionsBuilder<EFInMemoryDataContext>()
+        var options = new DbContextOptionsBuilder<EFInMemoryDataSession>()
             .UseInMemoryDatabase($"nextorm-bench-{Guid.NewGuid():N}")
             .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)
             .Options;
 
-        var ctx = new EFInMemoryDataContext(options);
+        var ctx = new EFInMemoryDataSession(options);
 
         var data = new List<SimpleEntity>(rowCount);
         for (var i = 0; i < rowCount; i++)

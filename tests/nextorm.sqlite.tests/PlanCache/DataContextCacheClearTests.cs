@@ -6,18 +6,18 @@ using NextORM.Sqlite;
 namespace NextORM.Sqlite.Tests;
 
 /// <summary>
-/// Serializes the tests that clear the process-wide <see cref="DataContextCache"/> with the rest of
+/// Serializes the tests that clear the process-wide <see cref="DataSessionCache"/> with the rest of
 /// the suite.
 /// </summary>
-[CollectionDefinition("DataContextCache clear", DisableParallelization = true)]
-public sealed class DataContextCacheClearCollection;
+[CollectionDefinition("DataSessionCache clear", DisableParallelization = true)]
+public sealed class DataSessionCacheClearCollection;
 
 /// <summary>
-/// Verifies that <see cref="DataContextCache.Clear"/> invalidates the thread-local plan cache, so a
+/// Verifies that <see cref="DataSessionCache.Clear"/> invalidates the thread-local plan cache, so a
 /// later prepared query rebuilds instead of returning the stale cached plan.
 /// </summary>
-[Collection("DataContextCache clear")]
-public class DataContextCacheClearTests
+[Collection("DataSessionCache clear")]
+public class DataSessionCacheClearTests
 {
     [Fact]
     public void Clear_Should_Invalidate_Implicit_Plan_Cache()
@@ -34,7 +34,7 @@ public class DataContextCacheClearTests
 
         try
         {
-            using var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+            using var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
             ctx.PurgeQueryCache();
 
             var command = ctx.From<ISimpleEntity>().Select(x => x.Id);
@@ -42,7 +42,7 @@ public class DataContextCacheClearTests
             var second = ctx.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: true, TestContext.Current.CancellationToken);
             second.Should().BeSameAs(first);
 
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
 
             var third = ctx.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: true, TestContext.Current.CancellationToken);
             third.Should().NotBeSameAs(first);
@@ -73,7 +73,7 @@ public class DataContextCacheClearTests
 
         try
         {
-            using var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+            using var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
             ctx.PurgeQueryCache();
 
             var threshold = 0;
@@ -83,7 +83,7 @@ public class DataContextCacheClearTests
             first.Values.Should().Equal(0);
             ctx.ToList(first).Should().Equal(42);
 
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
 
             threshold = 100;
             var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(

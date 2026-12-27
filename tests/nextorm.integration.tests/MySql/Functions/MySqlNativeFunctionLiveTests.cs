@@ -46,7 +46,7 @@ public sealed class MySqlNativeFunctionLiveTests : ProviderTestSuite
 
     private static readonly TimeSpan OneHour = TimeSpan.FromHours(1);
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     protected override ITestProvider Provider => MySqlTestProvider.Instance;
 
@@ -270,7 +270,7 @@ public sealed class MySqlNativeFunctionLiveTests : ProviderTestSuite
     [InlineData("DATETIME")]
     public void GetFormat_ShouldRenderEveryKindKeyword(string keyword)
     {
-        Func<IDataContext, object?> projection = keyword switch
+        Func<IDataSession, object?> projection = keyword switch
         {
             "TIME" => c => Project(c, x => SqlFunctions.MySql.get_format(MySqlFormatKind.Time, "USA")),
             "DATETIME" => c => Project(c, x => SqlFunctions.MySql.get_format(MySqlFormatKind.DateTime, "ISO")),
@@ -412,25 +412,25 @@ public sealed class MySqlNativeFunctionLiveTests : ProviderTestSuite
 
     private object? Vendor(string sql)
     {
-        using var command = ((DataContext)Context).CreateCommand(sql);
+        using var command = ((DataSession)Context).CreateCommand(sql);
         var value = command.ExecuteScalar();
         return value is DBNull ? null : value;
     }
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
     /// <summary>Evaluates one scalar projection over the probe row.</summary>
-    private static T? Project<T>(IDataContext ctx, System.Linq.Expressions.Expression<Func<MfnProbe, T?>> projection) =>
+    private static T? Project<T>(IDataSession ctx, System.Linq.Expressions.Expression<Func<MfnProbe, T?>> projection) =>
         ctx.From<MfnProbe>().Where(x => x.Id == 1).Select(projection).ToList()[0];
 
     /// <summary>Evaluates one aggregate projection over both probe rows.</summary>
-    private static T? Aggregate<T>(IDataContext ctx, System.Linq.Expressions.Expression<Func<MfnProbe, T?>> projection) =>
+    private static T? Aggregate<T>(IDataSession ctx, System.Linq.Expressions.Expression<Func<MfnProbe, T?>> projection) =>
         ctx.From<MfnProbe>().Select(projection).ToList()[0];
 
     /// <summary>Value equality: NULL only equals NULL, blobs compare by content, numbers by value.</summary>
@@ -723,7 +723,7 @@ public sealed class MySqlNativeFunctionLiveTests : ProviderTestSuite
     internal sealed record NativeCase(
         string Id,
         string Sql,
-        Func<IDataContext, object?> Translated,
+        Func<IDataSession, object?> Translated,
         Type? ExpectedType);
 
     /// <summary>The two-row probe table every projection reads from.</summary>

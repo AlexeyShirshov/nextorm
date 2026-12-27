@@ -36,9 +36,9 @@ public sealed class NestedEagerLoadingCharacterizationTests
         public int MiddleId { get; set; }
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<RootEntity>().WithData(new[]
         {
             new RootEntity { Id = 1 },
@@ -60,7 +60,7 @@ public sealed class NestedEagerLoadingCharacterizationTests
         return context;
     }
 
-    private static void Observe(string label, InMemoryDataContext context, IReadOnlyList<RootEntity> roots, int nestedFactoryCalls)
+    private static void Observe(string label, InMemoryDataSession context, IReadOnlyList<RootEntity> roots, int nestedFactoryCalls)
     {
         var middles = roots.SelectMany(r => r.Middles).Select(m => m.Id).ToArray();
         var leaves = roots.SelectMany(r => r.Middles).SelectMany(m => m.Leaves).Select(l => l.Id).ToArray();

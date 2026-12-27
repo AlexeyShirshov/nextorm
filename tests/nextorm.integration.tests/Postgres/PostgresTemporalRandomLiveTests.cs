@@ -56,7 +56,7 @@ public sealed class PostgresTemporalRandomLiveTests
     }
 
     private sealed class Pg19Context(NpgsqlConnection connection)
-        : PostgresDataContext(connection, new DataContextBuilder(), new Version(19, 0));
+        : PostgresDataSession(connection, new DataSessionBuilder(), new Version(19, 0));
 
     [SqlTable("pg19_temporal_random_probe")]
     public sealed class ProbeRow

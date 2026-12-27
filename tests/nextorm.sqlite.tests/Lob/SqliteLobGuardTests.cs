@@ -19,7 +19,7 @@ public class SqliteLobGuardTests
     private const string ExpectedRawMessage =
         "SQLite LOB streaming with raw SQL (WithSql) is not supported because a rowid locator cannot be added safely.";
 
-    private static (DataContext Context, string Path) CreateDb()
+    private static (DataSession Context, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-lob-guard-{Guid.NewGuid():N}.db");
         using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -32,10 +32,10 @@ public class SqliteLobGuardTests
             command.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), path);
     }
 
-    private static void WithDb(Action<DataContext> test)
+    private static void WithDb(Action<DataSession> test)
     {
         var (ctx, path) = CreateDb();
         try

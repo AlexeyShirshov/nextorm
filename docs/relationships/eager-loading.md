@@ -53,7 +53,7 @@ trip. Nested graphs work in both modes where the provider can express them (see
 ```csharp
 public EntityBuilder<TEntity> LoadWith<TChild, TKey>(
     Expression<Func<TEntity, ICollection<TChild>>> collection,
-    Func<IDataContext, EntityBuilder<TChild>> childQuery,
+    Func<IDataSession, EntityBuilder<TChild>> childQuery,
     Expression<Func<TEntity, TKey>> parentKey,
     Expression<Func<TChild, TKey>> childKey,
     EagerLoadMode mode = EagerLoadMode.Default)
@@ -63,7 +63,7 @@ public EntityBuilder<TEntity> LoadWith<TChild, TKey>(
 - `collection` — the parent-side [`ICollection<TChild>`](xref:System.Collections.Generic.ICollection`1) member to fill.
 - `childQuery` — builds the child query from the data context that owns the parent query.
 - `parentKey` / `childKey` — the selectors paired to decide which children belong to which parent.
-- `mode` — the whole-builder eager-load mode (see [Mode selection](#mode-selection)); `EagerLoadMode.Default` inherits the builder's current choice, which falls back to the context-wide default (`DataContextBuilder.UseEagerLoadMode`, `SplitQuery` unless configured).
+- `mode` — the whole-builder eager-load mode (see [Mode selection](#mode-selection)); `EagerLoadMode.Default` inherits the builder's current choice, which falls back to the context-wide default (`DataSessionBuilder.UseEagerLoadMode`, `SplitQuery` unless configured).
 - `TKey` must be a non-nullable type (`where TKey : notnull`), for example `int` or `string`. A null key value observed at runtime is skipped and never matches.
 
 `LoadWith` returns a **copy** of the builder carrying the declaration, so the original builder is unchanged and several loads can be chained:
@@ -81,7 +81,7 @@ public EntityBuilder<TEntity> LoadWith<TChild>(
 
 public EntityBuilder<TEntity> LoadWith<TChild>(
     Expression<Func<TEntity, ICollection<TChild>>> collection,
-    Func<IDataContext, EntityBuilder<TChild>> childQuery,
+    Func<IDataSession, EntityBuilder<TChild>> childQuery,
     EagerLoadMode mode = EagerLoadMode.Default);
 
 public EntityBuilder<TEntity> LoadWith<TChild>(
@@ -90,7 +90,7 @@ public EntityBuilder<TEntity> LoadWith<TChild>(
 
 public EntityBuilder<TEntity> LoadWith<TChild>(
     Expression<Func<TEntity, TChild?>> reference,
-    Func<IDataContext, EntityBuilder<TChild>> childQuery,
+    Func<IDataSession, EntityBuilder<TChild>> childQuery,
     EagerLoadMode mode = EagerLoadMode.Default) where TChild : class;
 ```
 
@@ -161,17 +161,17 @@ The mode is resolved when `LoadWith` runs; the load specification is otherwise u
 
 ### Context-wide default
 
-[`DataContextBuilder.UseEagerLoadMode(EagerLoadMode)`](xref:NextORM.Core.DataContextBuilder.UseEagerLoadMode(NextORM.Core.EagerLoadMode)) configures a context-wide default for `LoadWith` collections whose query declares no explicit mode. It defaults to `EagerLoadMode.SplitQuery`, which works as follows:
+[`DataSessionBuilder.UseEagerLoadMode(EagerLoadMode)`](xref:NextORM.Core.DataSessionBuilder.UseEagerLoadMode(NextORM.Core.EagerLoadMode)) configures a context-wide default for `LoadWith` collections whose query declares no explicit mode. It defaults to `EagerLoadMode.SplitQuery`, which works as follows:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSqlite(connection)
     .UseEagerLoadMode(EagerLoadMode.SingleQuery);
-using var dataContext = builder.CreateDataContext();
+using var dataSession = builder.CreateDataSession();
 ```
 
 - The default must be one of the four concrete strategies — `SplitQuery`, `SingleQuery`, `Correlated` or `Auto`. `EagerLoadMode.Default` is rejected with [`ArgumentOutOfRangeException`](xref:System.ArgumentOutOfRangeException): it is an inheritance sentinel, not a context setting, and it must not be applied recursively.
-- Configuring a context never changes a static/global value; each context carries its own setting, exposed read-only as `EagerLoadMode` on [`IDataContext`](xref:NextORM.Core.IDataContext) / [`DataContext`](xref:NextORM.Core.DataContext).
+- Configuring a context never changes a static/global value; each context carries its own setting, exposed read-only as `EagerLoadMode` on [`IDataSession`](xref:NextORM.Core.IDataSession) / [`DataSession`](xref:NextORM.Core.DataSession).
 - The default is resolved once, before any SQL is generated, and the resolved value is folded into the plan-cache key, so two queries that resolve to different strategies never share a cached plan.
 
 ### Precedence

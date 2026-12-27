@@ -11,11 +11,11 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static EntityBuilder<T>? TryDerivePreservingOrder<T>(QueryCommand<T> input, out Sorting[]? outputSorting)
     {
-        var context = input.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var context = input.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
         outputSorting = null;
         // The in-memory derived enumerator consumes its input in sequence order. SQL must order
         // the outer SELECT explicitly, even if the inner ordering already selected a page.
-        if (context is InMemoryDataContext || input.Sorting is not { Length: > 0 } sorting)
+        if (context is InMemoryDataSession || input.Sorting is not { Length: > 0 } sorting)
             return context.From(input);
 
         outputSorting = TryBindDerivedSorting(input, sorting);
@@ -42,7 +42,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static QueryCommand<T> WithoutPresentationOrder<T>(QueryCommand<T> input)
     {
-        if (input.DataContext is not InMemoryDataContext && input.Sorting is { Length: > 0 }
+        if (input.DataSession is not InMemoryDataSession && input.Sorting is { Length: > 0 }
             && input.Paging.IsEmpty && input.DistinctOn is null && input.LimitBy is null)
         {
             // An unpaged ORDER BY does not choose rows and SQL Server disallows it in a derived
@@ -166,7 +166,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static bool IsMappedProjection(LambdaExpression? projection)
         => projection?.Body is NewExpression or MemberInitExpression
-            && DataContextCache.Metadata.TryGetValue(projection.Body.Type, out _);
+            && DataSessionCache.Metadata.TryGetValue(projection.Body.Type, out _);
 
     private static bool IsKeyOverProjectedIdentity(LambdaExpression projection, LambdaExpression key)
     {
@@ -249,12 +249,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
         projection?.Body is MemberExpression { Expression: ParameterExpression input } member
         && member.Type == typeof(T)
         && typeof(IProjection).IsAssignableFrom(input.Type)
-        && DataContextCache.Metadata.TryGetValue(typeof(T), out var metadata)
+        && DataSessionCache.Metadata.TryGetValue(typeof(T), out var metadata)
         && metadata.Properties.Count > 0;
 
     private static QueryCommand<TResult> WrapResult<TResult>(QueryCommand<TResult> input)
     {
-        var context = input.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var context = input.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
         return ReadDerived(context.From(input), input);
     }
 
@@ -330,7 +330,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var source = input.Page(0, 0);
         source.Paging = default;
         source.SetSorting(null);
-        var context = source.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var context = source.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
         return ReadDerived(context.From(source).Where(static _ => false), source);
     }
 

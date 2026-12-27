@@ -23,13 +23,13 @@ namespace NextORM.Benchmark;
 [Config(typeof(NextormConfig))]
 public class T460ColdPathBenchmark
 {
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _repo;
     private IPreparedQueryCommand<int>? _hitSink;
 
     public T460ColdPathBenchmark()
     {
-        _db = new SqliteDataSession("Data Source=:memory:", new DataContextBuilder());
+        _db = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         _repo = new TestDataRepository(_db);
 
         // Fail loudly on a broken harness, outside the measured path: every cold arm must prepare,

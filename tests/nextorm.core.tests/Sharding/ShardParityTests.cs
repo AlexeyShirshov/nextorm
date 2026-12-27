@@ -9,11 +9,11 @@ public sealed class ShardParityTests
     [Fact]
     public void UnshardedEntity_ShouldKeepSqlAndParameterNamesWithUseSharding()
     {
-        var plain = CreateContext(new DataContextBuilder());
+        var plain = CreateContext(new DataSessionBuilder());
         var topology = new ShardTopology(4096);
         topology.AddShard("east", "Server=east");
         topology.AddShard("west", "Server=west");
-        var sharded = CreateContext(new DataContextBuilder().UseSharding(topology));
+        var sharded = CreateContext(new DataSessionBuilder().UseSharding(topology));
         using (plain)
         using (sharded)
         {
@@ -29,10 +29,10 @@ public sealed class ShardParityTests
         }
     }
 
-    private static SqliteDataContext CreateContext(DataContextBuilder builder)
+    private static SqliteDataSession CreateContext(DataSessionBuilder builder)
         => new(builder.UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:")));
 
-    private static (string Sql, string[] ParameterNames) Prepare(SqliteDataContext context)
+    private static (string Sql, string[] ParameterNames) Prepare(SqliteDataSession context)
     {
         var minimum = 5;
         var query = context.From<UnshardedRow>().Where(row => row.Id > minimum).Select(row => row.Id);

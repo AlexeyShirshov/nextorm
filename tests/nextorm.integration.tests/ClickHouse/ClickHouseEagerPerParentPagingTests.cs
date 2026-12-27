@@ -20,7 +20,7 @@ public sealed class ClickHouseEagerPerParentPagingTests : ProviderTestSuite
 
     private (int Rich, int Few, int Empty) Seed()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var rich = NextBase();
         var few = rich + 1;
         var empty = rich + 2;
@@ -44,7 +44,7 @@ public sealed class ClickHouseEagerPerParentPagingTests : ProviderTestSuite
     }
 
     private EntityBuilder<EagerParent> Parents(int rich, int few, int empty)
-        => _sut.DataProvider.From<EagerParent>().Where(p => p.Id == rich || p.Id == few || p.Id == empty);
+        => _sut.DataSession.From<EagerParent>().Where(p => p.Id == rich || p.Id == few || p.Id == empty);
 
     [Fact]
     [Trait("Feature", "D211")]
@@ -102,7 +102,7 @@ public sealed class ClickHouseEagerPerParentPagingTests : ProviderTestSuite
     [Trait("Feature", "D211")]
     public void ClickHouse_CompositeKey_Split_Take_PartitionsByBothComponents()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var b = NextBase();
         var tenantA = b;
         var tenantC = b + 1;
@@ -124,7 +124,7 @@ public sealed class ClickHouseEagerPerParentPagingTests : ProviderTestSuite
             new EagerCompositeChild { Id = b + 305, Tenant = tenantC, ParentId = linkShared, SortKey = 6 },
         ]).Insert();
 
-        var parents = _sut.DataProvider.From<EagerCompositeParent>()
+        var parents = _sut.DataSession.From<EagerCompositeParent>()
             .Where(p => p.RowId == b || p.RowId == b + 1 || p.RowId == b + 2)
             .LoadWith(
                 p => p.Children,
@@ -151,7 +151,7 @@ public sealed class ClickHouseEagerPerParentPagingTests : ProviderTestSuite
 
     private (int Rich, int Few, int Empty) SeedNested()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var rich = NextNestedBase();
         var few = rich + 1;
         var empty = rich + 2;
@@ -175,7 +175,7 @@ public sealed class ClickHouseEagerPerParentPagingTests : ProviderTestSuite
     }
 
     private void SeedNestedGrandChildren(int baseId)
-        => _sut.DataProvider.CreateInsertBuilder<EagerGrandChild>().Values([
+        => _sut.DataSession.CreateInsertBuilder<EagerGrandChild>().Values([
             new EagerGrandChild { Id = baseId + 200, ChildId = baseId + 100, Name = "n1" },
             new EagerGrandChild { Id = baseId + 201, ChildId = baseId + 100, Name = "n2" },
             new EagerGrandChild { Id = baseId + 202, ChildId = baseId + 110, Name = "n3" },

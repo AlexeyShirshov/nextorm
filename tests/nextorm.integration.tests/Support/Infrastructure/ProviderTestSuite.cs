@@ -5,13 +5,13 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Base class for every integration test class. Creates (and finally disposes) a provider
-/// specific <see cref="IDataContext"/> lazily, so an unavailable database is handled before any
+/// specific <see cref="IDataSession"/> lazily, so an unavailable database is handled before any
 /// provider-specific work happens.
 /// </summary>
 public abstract class ProviderTestSuite : IDisposable
 {
     private TestDataRepository? _repository;
-    private IDataContext? _context;
+    private IDataSession? _context;
 
     protected ProviderTestSuite()
     {

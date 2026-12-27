@@ -12,7 +12,7 @@ namespace NextORM.Benchmark;
 public class SqliteBenchmarkCachedPlan
 {
     const int Iterations = 100;
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _repo;
     private readonly IPreparedBufferedQueryCommand<int> _prepared;
     private readonly QueryCommand<int> _rePrepareCmd;
@@ -20,9 +20,9 @@ public class SqliteBenchmarkCachedPlan
     public SqliteBenchmarkCachedPlan()
     {
         var filepath = BenchDb.FilePath;
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(filepath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _repo = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 

@@ -9,7 +9,7 @@ public sealed class SqliteRemovalMigrationTests
     [Fact]
     public void Removals_are_explicit_and_warn_for_each_dropped_object()
     {
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var initial = SqliteInitialMigration.Generate<SqliteAdditiveMigrationTests.Before>(options);
         var prior = SqliteAdditiveMigration.Generate(options, initial.Snapshot,
             typeof(SqliteAdditiveMigrationTests.After), typeof(SqliteAdditiveMigrationTests.NewTable))!.Value;

@@ -26,7 +26,7 @@ public sealed class PostgresVariantRawParameterTests
             CREATE TEMP TABLE "Raw649Audit" ("Value" integer);
             """;
         setup.ExecuteNonQuery();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder().UseQuotedIdentifiers(true));
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder().UseQuotedIdentifiers(true));
 
         var result = context.CreateBatchBuilder()
             .CreateTempTable("work", context.From<Raw649Seed>().Select(row => row))

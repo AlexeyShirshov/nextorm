@@ -13,8 +13,8 @@ The order table stores a customer ID. Match it to the customer's ID, then select
 side:
 
 ```csharp
-var rows = await dataContext.From<IOrder>()
-    .Join(dataContext.From<ICustomer>(),
+var rows = await dataSession.From<IOrder>()
+    .Join(dataSession.From<ICustomer>(),
         (order, customer) => order.CustomerId == customer.Id)
     .OrderBy(pair => pair.Item1.Id)
     .Select(pair => new
@@ -51,7 +51,7 @@ The right-hand side can be:
 
 * another typed entity, `EntityBuilder<TJoinEntity>`;
 * a `QueryCommand<TJoinEntity>` — a subquery that is rendered as a derived table;
-* a raw table, [`EntityBuilder`](xref:NextORM.Core.EntityBuilder) created through [`From`](xref:NextORM.Core.DataContext.From(System.String)), whose columns are read through
+* a raw table, [`EntityBuilder`](xref:NextORM.Core.EntityBuilder) created through [`From`](xref:NextORM.Core.DataSession.From(System.String)), whose columns are read through
   the [`TableAlias`](xref:NextORM.Core.TableAlias) indexer (`t["id"]`).
 * a mapped entity named by its type, without passing a source builder — see [Source-less (type-only) joins](#source-less-type-only-joins);
 
@@ -67,8 +67,8 @@ integration-test fixture data. For information about mapping your own entities, 
 ## Inner join
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var rows = await dataSession.From<ISimpleEntity>()
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
 ```
@@ -95,8 +95,8 @@ Output:
 A `WHERE` after the join is applied to the accumulated projection and can reference either side:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var rows = await dataSession.From<ISimpleEntity>()
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Where(p => p.Item2.Boolean ?? false)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
@@ -106,9 +106,9 @@ A [`Where`](xref:NextORM.Core.EntityBuilder`1.Where(System.Linq.Expressions.Expr
 but differ for outer joins:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
+var rows = await dataSession.From<ISimpleEntity>()
     .Where(it => it.Id > 2)
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Where(p => p.Item2.RequiredString == "34mfs")
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
@@ -128,9 +128,9 @@ The pre-join filter is pushed into the left source as a derived table (`select i
 left source, so every row of the joined table survives,
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
+var rows = await dataSession.From<ISimpleEntity>()
     .Where(it => it.Id > 2)
-    .RightJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+    .RightJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
 ```
@@ -147,8 +147,8 @@ whereas after the join the same predicate is emitted in the outer `where` and dr
 had preserved:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .RightJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var rows = await dataSession.From<ISimpleEntity>()
+    .RightJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Where(p => p.Item1.Id > 2)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
@@ -169,8 +169,8 @@ nothing in `Item1`/`Item2` says which side is the "order" and which the "custome
 by projecting into a named type right after the join and threading that type through the rest of the query:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var rows = await dataSession.From<ISimpleEntity>()
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => new { Order = p.Item1.Id, Customer = p.Item2.RequiredString })
     .ToListAsync();
 ```
@@ -187,8 +187,8 @@ columns and materializes the entity — or `null` on the missing outer-join side
 from the same side without materializing the entity, list each of them explicitly.
 
 ```csharp
-var children = await dataContext.From<ISimpleEntity>()
-    .LeftJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var children = await dataSession.From<ISimpleEntity>()
+    .LeftJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => p.Item2)
     .ToListAsync();
 ```
@@ -216,9 +216,9 @@ typed property:
 ```csharp
 using NextORM.Generated.MyAssembly; // Alias lives in NextORM.Generated.<your assembly name>
 
-var people = dataContext.From<Person>(b => b.Table("person"));
+var people = dataSession.From<Person>(b => b.Table("person"));
 
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
     .Join<Person>(people, (o, buyer) => o.BuyerId == buyer.Id, Alias.Buyer)
     .Join<Person>(people, (o, approver) => o.Item1.ApproverId == approver.Id, Alias.Approver)
     .Select(p => new { Buyer = p.Buyer.Id, Approver = p.Approver.Id })
@@ -257,9 +257,9 @@ surface, so the single-query relationship loader never takes an `Alias.<Name>` a
 conditionless three take only the source and the marker:
 
 ```csharp
-var people = dataContext.From<Person>(b => b.Table("person"));
+var people = dataSession.From<Person>(b => b.Table("person"));
 
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
     .CrossJoin(people, Alias.Person)
     .Select(p => p.Person.Id)
     .ToListAsync();
@@ -275,7 +275,7 @@ Within one chain the generated projection retains the positional `ItemN` members
 ones, and the two address the same slots; mixing is free in both directions and may alternate:
 
 ```csharp
-var chained = dataContext.From<Order>(b => b.Table("orders"))
+var chained = dataSession.From<Order>(b => b.Table("orders"))
     .Join<Person>(people, (o, p) => o.BuyerId == p.Id, Alias.Buyer)      // slot 2, named
     .Join(people, (p, x) => p.Item2.Id == x.Id)                          // slot 3, positional
     .Join<Person>(people, (p, a) => p.Item3.Id == a.Id, Alias.Approver); // slot 4, named
@@ -296,14 +296,14 @@ not a compile-time rejection.
 
 The generated alias overloads also accept a typed CTE descriptor directly — a [`Cte<T>`](xref:NextORM.Core.Cte`1) in place of
 the [`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1) source. The joined type is inferred from the descriptor, so the explicit
-`<T>` type argument and the conversion (`dataContext.From(cte)`) can both be omitted:
+`<T>` type argument and the conversion (`dataSession.From(cte)`) can both be omitted:
 
 ```csharp
-var peopleCte = dataContext.From<Person>(b => b.Table("person"))
+var peopleCte = dataSession.From<Person>(b => b.Table("person"))
     .ToCommand()
     .AsCte("people_cte");
 
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
     .Join(peopleCte, (o, p) => o.BuyerId == p.Id, Alias.Buyer)
     .Select(p => new { OrderId = p.Item1.Id, BuyerId = p.Buyer.Id, BuyerName = p.Buyer.Name })
     .ToListAsync();
@@ -349,7 +349,7 @@ source is created from the receiver's own data context, so the call is a conditi
 with an optional join-options callback after the marker:
 
 ```csharp
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
     .Join<Person>((o, p) => o.BuyerId == p.Id, Alias.Buyer)            // slot 2, options omitted
     .Join<Person>((p, a) => p.Item2.Id == a.Id, Alias.Approver)        // slot 3, options omitted
     .Select(p => new { Buyer = p.Buyer.Id, Approver = p.Approver.Id })
@@ -396,7 +396,7 @@ mapped entity keeps reading its physical table. `Where`, `OrderBy`, `GroupBy`, `
 applied before `.WithAlias` are carried onto the root projection.
 
 ```csharp
-var rooted = dataContext.From<Order>(b => b.Table("orders")).WithAlias(Alias.Order); // slot 1
+var rooted = dataSession.From<Order>(b => b.Table("orders")).WithAlias(Alias.Order); // slot 1
 
 var rows = await rooted
     .Join<Person>(people, (o, p) => o.Order.BuyerId == p.Id, Alias.Buyer)
@@ -422,8 +422,8 @@ and the in-memory provider throws `NotSupportedException`.
 match; [`RightJoin`](xref:NextORM.Core.EntityBuilder`1.RightJoin``1(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``0,System.Boolean}},System.Action{NextORM.Core.JoinOptions})) and [`FullJoin`](xref:NextORM.Core.EntityBuilder`1.FullJoin``1(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``0,System.Boolean}},System.Action{NextORM.Core.JoinOptions})) behave symmetrically.
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
-    .LeftJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var rows = dataSession.From<ISimpleEntity>()
+    .LeftJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => new { LeftId = p.Item1.Id, RightString = p.Item2.RequiredString })
     .ToList();
 ```
@@ -437,13 +437,13 @@ select t1.id as 'LeftId', t2.requiredstring as 'RightString'
 [`RightJoin`](xref:NextORM.Core.EntityBuilder`1.RightJoin``1(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``0,System.Boolean}},System.Action{NextORM.Core.JoinOptions})) and [`FullJoin`](xref:NextORM.Core.EntityBuilder`1.FullJoin``1(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``0,System.Boolean}},System.Action{NextORM.Core.JoinOptions})) are emitted with the same shape:
 
 ```csharp
-var right = dataContext.From<IComplexEntity>()
-    .RightJoin(dataContext.From<ISimpleEntity>(), (c, s) => c.Id == s.Id)
+var right = dataSession.From<IComplexEntity>()
+    .RightJoin(dataSession.From<ISimpleEntity>(), (c, s) => c.Id == s.Id)
     .Select(p => new { LeftString = p.Item1.RequiredString, RightId = p.Item2.Id })
     .ToList();
 
-var full = dataContext.From<ISimpleEntity>()
-    .FullJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var full = dataSession.From<ISimpleEntity>()
+    .FullJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => new { LeftId = p.Item1.Id, RightString = p.Item2.RequiredString })
     .ToList();
 ```
@@ -455,7 +455,7 @@ The MongoDB, Valkey Search, OData, and CSV/XLSX providers do not support `Join`.
 ## Source-less (type-only) joins
 
 The four conditional operators have a source-less form that resolves the joined entity through the same
-data context. Instead of passing `dataContext.From<TJoinEntity>()`, name the joined type as the generic
+data context. Instead of passing `dataSession.From<TJoinEntity>()`, name the joined type as the generic
 argument and pass only the condition. These type-only conditional joins keep the
 `ArgumentNullException.ThrowIfNull` guard, so a `null` predicate is rejected with `ArgumentNullException`
 as soon as the builder call is made. The source-explicit overloads
@@ -465,7 +465,7 @@ they pass the predicate through to the join core — and the string-table source
 no `ON` clause. A type-only join is written without a source argument:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToList();
@@ -474,14 +474,14 @@ var rows = dataContext.From<ISimpleEntity>()
 `Join<TJoinEntity>`, `LeftJoin<TJoinEntity>`, `RightJoin<TJoinEntity>` and `FullJoin<TJoinEntity>` take
 the same `predicate` and optional `options` as their source-explicit counterparts and forward them
 unchanged (the `options` callback is invoked once per call). For a **non-null** predicate the
-type-only call is equivalent to the explicit `dataContext.From<TJoinEntity>()` form: the joined source is
+type-only call is equivalent to the explicit `dataSession.From<TJoinEntity>()` form: the joined source is
 resolved in the same context (configured mapping first, then convention/metadata) and produces the same
 SQL, AST and rows. A `null` predicate is the one deliberate difference (see below).
 
 The source-less form is available on every receiver arity, so a chain can be built entirely by type:
 
 ```csharp
-var sql = dataContext.From<ISimpleEntity>()
+var sql = dataSession.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)
     .Join<ISimpleEntity>((p, s) => p.Item2.Id == s.Id)
     .Join<IComplexEntity>((p, c) => p.Item3.Id == c.Id)
@@ -499,7 +499,7 @@ var sql = dataContext.From<ISimpleEntity>()
   or type the lambda.
 * **`null` condition.** The type-only conditional joins keep their `ThrowIfNull` guard, so a `null`
   predicate throws `ArgumentNullException` (see above). `null`-predicate acceptance applies to the
-  explicit-source form (`Join(dataContext.From("table"), null)`) and to the string-table source-less
+  explicit-source form (`Join(dataSession.From("table"), null)`) and to the string-table source-less
   forms (`Join/LeftJoin/RightJoin/FullJoin(string table, predicate, options)`), where a `null`
   predicate renders no `ON` clause.
 * **`null` / empty / whitespace table name.** A `null`, empty, or whitespace-only table name passed
@@ -537,7 +537,7 @@ the optional join options after it — on every one of those receivers; see
 [`CrossJoin`](xref:NextORM.Core.EntityBuilder`1.CrossJoin``1(NextORM.Core.EntityBuilder{``0},System.Action{NextORM.Core.JoinOptions})) takes no condition and produces the Cartesian product:
 
 ```csharp
-var count = dataContext.From<ISimpleEntity>().CrossJoin(dataContext.From<IComplexEntity>()).Count();
+var count = dataSession.From<ISimpleEntity>().CrossJoin(dataSession.From<IComplexEntity>()).Count();
 ```
 
 ```sql
@@ -558,17 +558,17 @@ Output:
 levels:
 
 ```csharp
-var byType = dataContext.From<ISimpleEntity>()
+var byType = dataSession.From<ISimpleEntity>()
     .CrossJoin<IComplexEntity>()
     .Count();
 
-var byTable = dataContext.From<ISimpleEntity>()
+var byTable = dataSession.From<ISimpleEntity>()
     .CrossJoin("complex_entity")
     .Count();
 ```
 
 Both forms accept an optional `Action<JoinOptions>` and produce the same SQL as the explicit
-`dataContext.From<IComplexEntity>()` / `dataContext.From("complex_entity")` form. `CrossApply` and
+`dataSession.From<IComplexEntity>()` / `dataSession.From("complex_entity")` form. `CrossApply` and
 `OuterApply` follow the same pattern (see [APPLY and LATERAL](#apply-and-lateral)).
 
 ## APPLY and LATERAL
@@ -591,8 +591,8 @@ SQLite and ClickHouse report the same capability as `false`, and the in-memory p
 `APPLY` at all.
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .CrossApply(dataContext.From<IComplexEntity>())
+var rows = await dataSession.From<ISimpleEntity>()
+    .CrossApply(dataSession.From<IComplexEntity>())
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
 ```
@@ -614,12 +614,12 @@ select t1.id, t2.somestring
 name, on both builder levels (the right side becomes `TJoinEntity` or `TableAlias`):
 
 ```csharp
-var byType = dataContext.From<ISimpleEntity>()
+var byType = dataSession.From<ISimpleEntity>()
     .CrossApply<IComplexEntity>()
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToList();
 
-var byTable = dataContext.From<ISimpleEntity>()
+var byTable = dataSession.From<ISimpleEntity>()
     .OuterApply("complex_entity")
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToList();
@@ -633,11 +633,11 @@ a raw `TableAlias` source keeps the same column-read semantics as the explicit f
 An `OUTER APPLY` over a derived table:
 
 ```csharp
-var subQuery = dataContext.From<IComplexEntity>()
+var subQuery = dataSession.From<IComplexEntity>()
     .Where(c => c.Id > 1)
     .Select(c => new { c.Id, c.RequiredString });
 
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .OuterApply(subQuery)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToList();
@@ -663,8 +663,8 @@ receives that row. [`CrossApply`](xref:NextORM.Core.EntityBuilder`1.CrossApply``
 entity).
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .CrossApply(s => dataContext.From<IComplexEntity>()
+var rows = await dataSession.From<ISimpleEntity>()
+    .CrossApply(s => dataSession.From<IComplexEntity>()
         .Where(c => c.Id == s.Id)
         .Select(c => new { c.Id, c.RequiredString }))
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
@@ -706,9 +706,9 @@ The applied source is the **next slot** of the same flat projection — never ne
 item — so with two joined sources the result reads `p.Item1`, `p.Item2`, `p.Item3`:
 
 ```csharp
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
-    .Join(dataContext.From<Person>(b => b.Table("person")), (o, buyer) => o.BuyerId == buyer.Id)
-    .CrossApply((Projection<Order, Person> p) => dataContext.From<OrderLine>(b => b.Table("order_lines"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
+    .Join(dataSession.From<Person>(b => b.Table("person")), (o, buyer) => o.BuyerId == buyer.Id)
+    .CrossApply((Projection<Order, Person> p) => dataSession.From<OrderLine>(b => b.Table("order_lines"))
         .Where(l => l.OrderId == p.Item1.Id && l.CreatedBy == p.Item2.Id)
         .Select(l => new { l.Id, l.Total }))
     .Select(p => new { OrderId = p.Item1.Id, Buyer = p.Item2.Name, Total = p.Item3.Total })
@@ -737,9 +737,9 @@ no matching line disappears. [`OuterApply`](xref:NextORM.Core.EntityBuilder`1.Ou
 come back as SQL `NULL`, and a whole-entity applied projection materialises as `null`:
 
 ```csharp
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
-    .Join(dataContext.From<Person>(b => b.Table("person")), (o, buyer) => o.BuyerId == buyer.Id)
-    .OuterApply((Projection<Order, Person> p) => dataContext.From<OrderLine>(b => b.Table("order_lines"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
+    .Join(dataSession.From<Person>(b => b.Table("person")), (o, buyer) => o.BuyerId == buyer.Id)
+    .OuterApply((Projection<Order, Person> p) => dataSession.From<OrderLine>(b => b.Table("order_lines"))
         .Where(l => l.OrderId == p.Item1.Id))
     .Select(p => new { OrderId = p.Item1.Id, Line = p.Item3 })
     .ToListAsync(); // an order without lines is kept, with Line == null
@@ -764,9 +764,9 @@ occurrence and `p.Item1` the base one. A named slot addresses the same occurrenc
 `p.Item2`), and the generated alias APPLY adds one flat slot that keeps both identities:
 
 ```csharp
-var people = dataContext.From<Person>(b => b.Table("person"));
+var people = dataSession.From<Person>(b => b.Table("person"));
 
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
     .WithAlias(Alias.Order)
     .Join<Person>(people, (o, buyer) => o.Order.BuyerId == buyer.Id, Alias.Buyer)
     .OuterApply(p => people.Where(x => x.Id == p.Order.ApproverId), Alias.Approver)
@@ -779,8 +779,8 @@ factory call is the applied source, an outer member in its argument stays a colu
 names (`p.Item1` is this command's `FROM`), and the applied row becomes the next flat slot:
 
 ```csharp
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
-    .Join(dataContext.From<Person>(b => b.Table("person")), (o, buyer) => o.BuyerId == buyer.Id)
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
+    .Join(dataSession.From<Person>(b => b.Table("person")), (o, buyer) => o.BuyerId == buyer.Id)
     .CrossApply((Projection<Order, Person> p) => Tvf.ById(p.Item1.Id))
     .Select(p => new { OrderId = p.Item1.Id, Buyer = p.Item2.Name, Line = p.Item3.Id })
     .ToListAsync();
@@ -797,7 +797,7 @@ a derived query for that shape:
 joined.CrossApply((Projection<Order, Person> p) => Tvf.ById(p.Item1.Id).Where(r => r.Id > 0));
 
 // supported: a derived query carrying the correlation and the extra operators
-joined.CrossApply((Projection<Order, Person> p) => dataContext.From<OrderLine>(b => b.Table("order_lines"))
+joined.CrossApply((Projection<Order, Person> p) => dataSession.From<OrderLine>(b => b.Table("order_lines"))
     .Where(l => l.OrderId == p.Item1.Id && l.Total > 0)
     .Select(l => new { l.Id, l.Total }));
 ```
@@ -814,7 +814,7 @@ The applied source can be a runtime table-valued-function factory (see
 the function's arguments keep their expressions and an outer-row member stays a column reference.
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .CrossApply(s => Tvf.ById(s.Id))
     .Select(p => new { p.Item1.Id, p.Item2.Value })
     .ToList();
@@ -836,7 +836,7 @@ select t1.id, t3.value
 An uncorrelated function is passed with an empty parameter list and applied once:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .CrossApply(() => Tvf.AllRows())
     .Select(p => new { p.Item1.Id, p.Item2.Value })
     .ToList();
@@ -873,11 +873,11 @@ is exposed under the projected name (`requiredstring as 'String'`) and is refere
 exposed name (`t1.'String'`), not by the physical column name.
 
 ```csharp
-var subQuery = dataContext.From<IComplexEntity>()
+var subQuery = dataSession.From<IComplexEntity>()
     .Where(it => it.Id == 3)
     .Select(it => new { it.Id, it.RequiredString, it.Boolean });
 
-var rows = await dataContext.From<ISimpleEntity>()
+var rows = await dataSession.From<ISimpleEntity>()
     .Join(subQuery, (s, c) => s.Id == c.Id)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
@@ -892,7 +892,7 @@ select t1.id, t2.requiredstring
 
 A typed CTE is **not** a subquery: pass a [`Cte<T>`](xref:NextORM.Core.Cte`1) straight to the same seven operators and it
 is joined by name — no derived `(select ...)` wrapper — exactly as if you had converted it with
-`dataContext.From(cte)` first. See
+`dataSession.From(cte)` first. See
 [Joining a typed CTE directly](10-cte.md#joining-a-typed-cte-directly).
 
 ## Joining a derived query as the primary source
@@ -900,12 +900,12 @@ is joined by name — no derived `(select ...)` wrapper — exactly as if you ha
 A `QueryCommand<T>` can also be the **primary** `FROM` source, with the joined table written second:
 
 ```csharp
-var derived = dataContext.From<IComplexEntity>()
+var derived = dataSession.From<IComplexEntity>()
     .Where(c => c.Id > 0)
     .Select(c => new { c.Id, c.RequiredString });
 
-var rows = await dataContext.From(derived)
-    .Join(dataContext.From<ISimpleEntity>(), (d, s) => d.Id == s.Id)
+var rows = await dataSession.From(derived)
+    .Join(dataSession.From<ISimpleEntity>(), (d, s) => d.Id == s.Id)
     .Select(p => new { p.Item1.Id, SId = p.Item2.Id })
     .ToListAsync();
 ```
@@ -928,13 +928,13 @@ and those members can be referenced by the follow-up `Where`/`Join`. Every sourc
 positionally (`t1`, `t2`, ...), so the outer join never reuses an alias from inside the derived query:
 
 ```csharp
-var derived = dataContext.From<ISimpleEntity>()
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var derived = dataSession.From<ISimpleEntity>()
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => new { OrderId = p.Item1.Id, CustomerName = p.Item2.RequiredString });
 
-var rows = await dataContext.From(derived)
+var rows = await dataSession.From(derived)
     .Where(d => d.CustomerName != null)
-    .Join(dataContext.From<IComplexEntity>(), (d, c2) => d.OrderId == c2.Id)
+    .Join(dataSession.From<IComplexEntity>(), (d, c2) => d.OrderId == c2.Id)
     .Select(p => new { p.Item1.OrderId, p.Item1.CustomerName, Third = p.Item2.RequiredString })
     .ToListAsync();
 ```
@@ -953,15 +953,15 @@ select t3.OrderId, t3.CustomerName, t4.requiredstring as 'Third'
 left and right sides can be mixed freely with typed entities:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From("simple_entity")
-    .Join(dataContext.From("complex_entity"), (s, c) => s["id"] == c["id"])
+    .Join(dataSession.From("complex_entity"), (s, c) => s["id"] == c["id"])
     .Select(p => new { Id = p.Item1["id"].AsInt, Str = p.Item2["someString"].AsString })
     .ToList();
 
-var mixed = dataContext
+var mixed = dataSession
     .From("simple_entity")
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s["id"].AsInt == c.Id)
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s["id"].AsInt == c.Id)
     .Select(p => new { Id = p.Item1["id"].AsInt, Str = p.Item2.String })
     .ToList();
 ```
@@ -980,12 +980,12 @@ side becomes a `TableAlias`, read through the indexer exactly as in the explicit
 levels (arity 1 and chained):
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Join("complex_entity", (s, c) => s.Id == c["id"].AsInt)
     .Select(p => new { p.Item1.Id, Str = p.Item2["someString"].AsString })
     .ToList();
 
-var chained = dataContext.From("simple_entity")
+var chained = dataSession.From("simple_entity")
     .Join("complex_entity", (s, c) => s["id"] == c["id"])
     .CrossJoin("other_table")
     .Select(p => new { Id = p.Item1["id"].AsInt, Str = p.Item2["someString"].AsString });
@@ -1004,7 +1004,7 @@ Each chained call adds one table; the joined entity is named by type (`Join<T>`,
 condition receives the projection accumulated so far and the new entity:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)          // JoinedEntityBuilder<SimpleEntity, ComplexEntity>
     .Join<ISimpleEntity>((p, s) => p.Item2.Id == s.Id)     // JoinedEntityBuilder<...>
     .Join<IComplexEntity>((p, c) => p.Item3.Id == c.Id)    // JoinedEntityBuilder<...>
@@ -1024,7 +1024,7 @@ The same pattern extends the arity up to `JoinedEntityBuilder<T1..T8>` (eight ta
 the projection exposes `Item1`..[`Item8`](xref:NextORM.Core.Projection`8.Item8):
 
 ```csharp
-var sql = dataContext.From<ISimpleEntity>()
+var sql = dataSession.From<ISimpleEntity>()
     .Join<ISimpleEntity>((a, b) => a.Id == b.Id)
     .Join<ISimpleEntity>((p, c) => p.Item2.Id == c.Id)
     .Join<ISimpleEntity>((p, c) => p.Item3.Id == c.Id)
@@ -1061,10 +1061,10 @@ flat typed chain still stops at eight slots — no further join case is *declare
 table, so a later `Join` starts from the named members instead of `p.Item1`, `p.Item2`, …:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var rows = dataSession.From<ISimpleEntity>()
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .As(p => new { OrderId = p.Item1.Id, CustomerName = p.Item2.String })
-    .Join(dataContext.From<IComplexEntity>(), (d, c2) => d.OrderId == c2.Id)
+    .Join(dataSession.From<IComplexEntity>(), (d, c2) => d.OrderId == c2.Id)
     .Select(p => new { p.Item1.OrderId, p.Item1.CustomerName, Third = p.Item2.Id })
     .ToList();
 ```
@@ -1096,8 +1096,8 @@ including on an implicit plan-cache hit:
 for (var i = 1; i <= 3; i++)
 {
     var id = i;
-    var rows = dataContext.From<ISimpleEntity>()
-        .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+    var rows = dataSession.From<ISimpleEntity>()
+        .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
         .Where(p => p.Item2.Id == id)
         .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
         .ToList();
@@ -1111,8 +1111,8 @@ ClickHouse adds two join modifiers that the other dialects do not have: a **stri
 trailing `Action<JoinOptions>` lambda, with [`JoinOptions.WithStrictness`](xref:NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.WithStrictness(NextORM.Core.JoinOptions,NextORM.Core.JoinStrictness)) and [`JoinOptions.Global`](xref:NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.Global(NextORM.Core.JoinOptions)):
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
-    .LeftJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id,
+var rows = dataSession.From<ISimpleEntity>()
+    .LeftJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id,
         j => j.WithStrictness(JoinStrictness.Any))
     .Select(p => new { p.Item1.Id, p.Item2.String })
     .ToList();
@@ -1132,8 +1132,8 @@ equi-join column plus a final inequality. [`JoinOptions.Global`](xref:NextORM.Cl
 (`global left any join`):
 
 ```csharp
-var global = dataContext.From<ISimpleEntity>()
-    .LeftJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id,
+var global = dataSession.From<ISimpleEntity>()
+    .LeftJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id,
         j => j.Global().WithStrictness(JoinStrictness.Any));
 ```
 
@@ -1156,8 +1156,8 @@ in-memory context reject them with `NotSupportedException`.
 the join contributes, so they get dedicated builders instead of the `j => j.WithStrictness(...)` option:
 
 ```csharp
-var ids = dataContext.From<ISimpleEntity>()
-    .SemiJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var ids = dataSession.From<ISimpleEntity>()
+    .SemiJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(s => s.Id)
     .ToList();
 ```
@@ -1201,6 +1201,7 @@ See [Routing data to topologies](34-routing-data-to-topologies.md) and
 | Provider | Positional SQL table aliases | Derived-table alias | Outer joins | APPLY / LATERAL |
 |---|---|---|---|---|
 | SQLite | `as 't1'` | always emitted (optional in SQLite itself) | left/right/full supported | not supported (`NotSupportedException`) |
+| libSQL | `as 't1'` | always emitted (optional in libSQL itself) | left/right/full supported | not supported (`NotSupportedException`) |
 | SQL Server | `as [t1]` | required | left/right/full supported | `CROSS APPLY` / `OUTER APPLY` |
 | PostgreSQL | `as "t1"` | required | left/right/full supported | `CROSS JOIN LATERAL` / `LEFT JOIN LATERAL ... ON true` (plain tables: `CROSS JOIN` / `LEFT JOIN ... ON true`) |
 | MySQL 8.0.14+ | `as \`t1\`` | required | left/right supported (no full) | `CROSS JOIN LATERAL` / `LEFT JOIN LATERAL ... ON true` (plain tables: `CROSS JOIN` / `LEFT JOIN ... ON true`) |

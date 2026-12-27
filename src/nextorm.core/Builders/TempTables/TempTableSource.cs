@@ -4,7 +4,7 @@ namespace NextORM.Core;
 /// A lazy temporary-table materialisation: the query whose rows fill the table plus the statement
 /// options. Created by <see cref="TempTableExtensions.AsTempTable{TResult}(QueryCommand{TResult}, CreateTableOptions?)"/>;
 /// nothing is executed until a query reads the source through
-/// <see cref="DataContextExtensions.From{TResult}(IDataContext, TempTableSource{TResult})"/>.
+/// <see cref="DataSessionExtensions.From{TResult}(IDataSession, TempTableSource{TResult})"/>.
 /// <para>
 /// Reading it runs one batch — <c>DROP TABLE IF EXISTS</c>, <c>CREATE TEMPORARY TABLE ... AS SELECT</c>
 /// and the read — on a single session, so the table is always freshly materialised and never depends on

@@ -16,7 +16,7 @@ public static class SqliteMigrationHistory
     /// <param name="models">The full target set of ordinary, non-sharded models.</param>
     /// <returns>The next version, SQL and snapshot; null when no changes are needed.</returns>
     public static (long Version, string Sql, string Snapshot)? Generate(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
         => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, false, models, null);
 
     /// <summary>Generates the next migration for one explicitly selected mapping variant.</summary>
@@ -30,7 +30,7 @@ public static class SqliteMigrationHistory
     /// <param name="models">The full target set for this history.</param>
     /// <returns>The next version, SQL and snapshot, or null if unchanged.</returns>
     public static (long Version, string Sql, string Snapshot)? GenerateForVariant(
-        DataContextBuilder options, MappingVariant mappingVariant, string migrationDirectory,
+        DataSessionBuilder options, MappingVariant mappingVariant, string migrationDirectory,
         string snapshotDirectory, bool removeObjects, params Type[] models)
         => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, false, models, null, mappingVariant);
 
@@ -45,7 +45,7 @@ public static class SqliteMigrationHistory
     /// <param name="model">The single bucket-local model.</param>
     /// <returns>The shared Initial or null if unchanged.</returns>
     public static (long Version, string Sql, string Snapshot)? GenerateBucketInitial(
-        DataContextBuilder options, int bucketId, string migrationDirectory, string snapshotDirectory, Type model)
+        DataSessionBuilder options, int bucketId, string migrationDirectory, string snapshotDirectory, Type model)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(bucketId);
         ArgumentNullException.ThrowIfNull(model);
@@ -66,7 +66,7 @@ public static class SqliteMigrationHistory
     /// <param name="bucketModel">The bucket-local model.</param>
     /// <returns>The next version, two goose Up scripts and one shared target snapshot.</returns>
     public static (long Version, string GlobalSql, string BucketSql, string Snapshot) GenerateMixedBucketUpgrade(
-        DataContextBuilder options, int bucketId, long previousVersion, string previousSnapshotPath,
+        DataSessionBuilder options, int bucketId, long previousVersion, string previousSnapshotPath,
         Type globalModel, Type bucketModel)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -82,7 +82,7 @@ public static class SqliteMigrationHistory
         return (packed.Version, packed.Sql, bucketSql, packed.Snapshot);
     }
 
-    private static void RequireTableSuffixPlacement(DataContextBuilder options)
+    private static void RequireTableSuffixPlacement(DataSessionBuilder options)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.ShardTopology is { PlacementMode: BucketPlacementMode.SchemaPerBucket })
@@ -92,13 +92,13 @@ public static class SqliteMigrationHistory
     /// <summary>Generates additive migrations when affected tables will remain empty through application.</summary>
     /// <remarks>Pause writes and verify emptiness before applying; required additions have no backfill.</remarks>
     public static (long Version, string Sql, string Snapshot)? GenerateForEmptyTables(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
         => GenerateCore(options, migrationDirectory, snapshotDirectory, false, true, models, null);
 
     /// <summary>Opts in to one named single-column foreign key when generating SQLite Initial.</summary>
     /// <remarks>An existing managed key is retained. Adding a key after Initial requires a manual migration.</remarks>
     public static (long Version, string Sql, string Snapshot)? GenerateWithForeignKey(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory,
         SqliteMigrationForeignKey foreignKey, params Type[] models)
     {
         ArgumentNullException.ThrowIfNull(foreignKey);
@@ -118,7 +118,7 @@ public static class SqliteMigrationHistory
     /// <exception cref="InvalidOperationException">The target is missing, ambiguous, already snapshotted, or baseline history is not empty.</exception>
     /// <exception cref="NotSupportedException">The mapping cannot be represented by the SQLite migration projection.</exception>
     public static (string FileName, string Snapshot) GenerateSnapshotOnly(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
         => GenerateSnapshotOnlyCore(options, migrationDirectory, snapshotDirectory, null, null, models);
 
     /// <summary>Computes the snapshot-only artifact for one explicit existing SQL version without writing files.</summary>
@@ -133,7 +133,7 @@ public static class SqliteMigrationHistory
     /// <exception cref="InvalidOperationException">The requested SQL is missing or already has a snapshot.</exception>
     /// <exception cref="NotSupportedException">The mapping cannot be represented by the SQLite migration projection.</exception>
     public static (string FileName, string Snapshot) GenerateSnapshotOnly(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, long version, params Type[] models)
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, long version, params Type[] models)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
         return GenerateSnapshotOnlyCore(options, migrationDirectory, snapshotDirectory, version, null, models);
@@ -150,7 +150,7 @@ public static class SqliteMigrationHistory
     /// <exception cref="InvalidOperationException">The target is missing, ambiguous, already snapshotted, or baseline history is not empty.</exception>
     /// <exception cref="NotSupportedException">The mapping cannot be represented by the SQLite migration projection.</exception>
     public static (string FileName, string Snapshot) GenerateSnapshotOnlyForVariant(
-        DataContextBuilder options, MappingVariant mappingVariant, string migrationDirectory,
+        DataSessionBuilder options, MappingVariant mappingVariant, string migrationDirectory,
         string snapshotDirectory, params Type[] models)
         => GenerateSnapshotOnlyCore(options, migrationDirectory, snapshotDirectory, null, mappingVariant, models);
 
@@ -165,7 +165,7 @@ public static class SqliteMigrationHistory
     /// <exception cref="InvalidOperationException">The target is missing, ambiguous, already snapshotted, or baseline history is not empty.</exception>
     /// <exception cref="NotSupportedException">The foreign key or mapping is invalid for the target schema.</exception>
     public static (string FileName, string Snapshot) GenerateSnapshotOnlyWithForeignKey(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory,
         SqliteMigrationForeignKey foreignKey, params Type[] models)
     {
         ArgumentNullException.ThrowIfNull(foreignKey);
@@ -173,7 +173,7 @@ public static class SqliteMigrationHistory
     }
 
     private static (long Version, string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects,
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects,
         bool requireEmptyTables, Type[] models, SqliteMigrationForeignKey? foreignKey,
         MappingVariant? mappingVariant = null, bool bucketInitial = false)
     {
@@ -272,7 +272,7 @@ public static class SqliteMigrationHistory
     }
 
     private static (string FileName, string Snapshot) GenerateSnapshotOnlyCore(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, long? requestedVersion,
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, long? requestedVersion,
         MappingVariant? mappingVariant, Type[] models, SqliteMigrationForeignKey? requestedKey = null)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -390,7 +390,7 @@ public static class SqliteMigrationHistory
     }
 
     private static string BuildSnapshot(
-        DataContextBuilder options, Type[] models, MappingVariant? mappingVariant,
+        DataSessionBuilder options, Type[] models, MappingVariant? mappingVariant,
         string? previousSnapshotPath, SqliteMigrationForeignKey? requestedKey)
     {
         var tables = models.Select(model => SqliteInitialMigration.Project(model, options, mappingVariant))

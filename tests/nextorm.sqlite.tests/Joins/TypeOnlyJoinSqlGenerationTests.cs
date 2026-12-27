@@ -67,7 +67,7 @@ public class TypeOnlyJoinSqlGenerationTests
         public int Broken { get; set; }
     }
 
-    private static IDataContext Create() => SqliteTestContext.Create();
+    private static IDataSession Create() => SqliteTestContext.Create();
 
     // ---------- declared capability outcomes for this provider ----------
     // The expected result of every (operator, form) pair is declared here from the provider's
@@ -86,10 +86,10 @@ public class TypeOnlyJoinSqlGenerationTests
     private const string? CrossJoinHintRefusal = JoinHintRefusal;
     private const string? CrossApplyHintRefusal = JoinHintRefusal;
     private const string? OuterApplyHintRefusal = JoinHintRefusal;
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
-    private static (string? Sql, Exception? Error) TrySql<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static (string? Sql, Exception? Error) TrySql<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         try
         {
@@ -101,7 +101,7 @@ public class TypeOnlyJoinSqlGenerationTests
         }
     }
 
-    private static (string Name, object? Value)[] ParamsOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static (string Name, object? Value)[] ParamsOf<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
         return prepared.DbCommand.Parameters.Cast<DbParameter>().Select(p => (p.ParameterName, p.Value)).ToArray();
@@ -112,7 +112,7 @@ public class TypeOnlyJoinSqlGenerationTests
     // byte-for-byte. Otherwise both forms must throw NotSupportedException carrying exactly the
     // documented capability marker. There is deliberately no fallback that compares arbitrary
     // exceptions, so an unrelated error can never satisfy the assertion.
-    private static void AssertSameSql<T>(IDataContext ctx, QueryCommand<T> explicitQuery, QueryCommand<T> typeOnlyQuery, string? expectedRefusal = null)
+    private static void AssertSameSql<T>(IDataSession ctx, QueryCommand<T> explicitQuery, QueryCommand<T> typeOnlyQuery, string? expectedRefusal = null)
     {
         var e = TrySql(ctx, explicitQuery);
         var t = TrySql(ctx, typeOnlyQuery);
@@ -138,7 +138,7 @@ public class TypeOnlyJoinSqlGenerationTests
 
     // Builds the query expression (stage i) and compiles its SQL (stage ii) separately, so the failing
     // stage is observable instead of being merged into a single try.
-    private static (Stage Stage, Exception? Error, string? Sql) TryPipeline<T>(IDataContext ctx, Func<QueryCommand<T>> build)
+    private static (Stage Stage, Exception? Error, string? Sql) TryPipeline<T>(IDataSession ctx, Func<QueryCommand<T>> build)
     {
         QueryCommand<T> cmd;
         try

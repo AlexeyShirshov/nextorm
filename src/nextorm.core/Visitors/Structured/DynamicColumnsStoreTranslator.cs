@@ -130,7 +130,7 @@ internal static class DynamicColumnsStoreTranslator
             return false;
 
         var type = source.Type;
-        if (!DataContextCache.Metadata.TryGetValue(type, out var found) || found.DynamicColumnsStore is null)
+        if (!DataSessionCache.Metadata.TryGetValue(type, out var found) || found.DynamicColumnsStore is null)
             return false;
 
         var storeInfo = found.DynamicColumnsStore.PropertyInfo;

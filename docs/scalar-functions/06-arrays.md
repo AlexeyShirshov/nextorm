@@ -15,12 +15,12 @@ or as the right-hand side of a comparison:
 ```csharp
 var ids = new long[] { 1, 2, 3 };
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.any(e.Id, ids))     // (id = any(@p0))
     .Select(e => new { e.Id })
     .ToList();
 
-var same = dataContext.From<IComplexEntity>()
+var same = dataSession.From<IComplexEntity>()
     .Where(e => e.Id == SqlFunctions.Postgres.any(ids))   // id = any(@p0)
     .Select(e => new { e.Id })
     .ToList();
@@ -35,7 +35,7 @@ A runtime array parameter uses the same [`Parameter`](xref:NextORM.Core.SqlFunct
 the query is prepared:
 
 ```csharp
-var prepared = dataContext.From<IComplexEntity>()
+var prepared = dataSession.From<IComplexEntity>()
     .Where(e => e.Id == SqlFunctions.Postgres.any(SqlFunctions.Parameter<long[]>(0)))
     .Select(e => new { e.Id })
     .PrepareBuffered();
@@ -54,7 +54,7 @@ Use `SqlFunctions.Postgres.array_element` to project one scalar without fetching
 For a mapped `Tensor.Data` column of type `float[,]`, the following query returns a `float?`:
 
 ```csharp
-var elements = dataContext.From<Tensor>()
+var elements = dataSession.From<Tensor>()
     .Select(t => SqlFunctions.Postgres.array_element(t.Data, 2, 3))
     .ToList();
 ```
@@ -112,7 +112,7 @@ and isn't available on other providers.
 > the row reader materialises an `Array(T)` result as a CLR `T[]`.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.array_length(SqlFunctions.Parameter<long[]>(0), 1) == 3)
     .Select(e => new { N = SqlFunctions.Postgres.cardinality(SqlFunctions.Parameter<long[]>(1)) })
     .ToList();
@@ -171,7 +171,7 @@ Measured behaviour on PostgreSQL 17.11:
   `generate_subscripts(SqlFunctions.Parameter<long[]>(0), 1)`.
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.Postgres.unnest_with_ordinality(SqlFunctions.Parameter<long[]>(0)))
     .Select(r => new { r.Value, r.Ordinality })
     .ToList(new long[] { 10, 20 });
@@ -305,7 +305,7 @@ result column.
 > `SqlFunctions.ClickHouse.array_except` is retained for API compatibility. An undeclared context —
 > the pinned 25.8 baseline — has no native `arrayExcept` (it exists only from ClickHouse 25.9), so the
 > call is refused with `NotSupportedException` at translation time instead of being emitted as SQL.
-> A context that declares 25.9 or later through the versioned `ClickHouseDataContext` constructor
+> A context that declares 25.9 or later through the versioned `ClickHouseDataSession` constructor
 > renders the native `arrayExcept(...)` for the two-array form only (the native function takes exactly
 > two arrays; any other arity is refused before SQL); a declared older version still refuses, naming the required
 > `25.9` and the declared version. See
@@ -415,13 +415,13 @@ that can be projected directly or used inside another array function, and the `c
 `StringSplitOptions` other than `None` throw `NotSupportedException`:
 
 ```csharp
-var parts = dataContext.From<IComplexEntity>()
+var parts = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.ClickHouse.length(e.String!.Split(',')))
     .First();
 ```
 
 ```csharp
-var tags = dataContext.From<IArrayEntity>()
+var tags = dataSession.From<IArrayEntity>()
     .Where(e => e.Id == 1)
     .Select(e => new { e.Id, Tag = SqlFunctions.ClickHouse.array_join(e.Tags) })
     .ToList();
@@ -438,7 +438,7 @@ not bound to a CLR member, so use the scalar `array_join` above when the value m
 filtered.
 
 ```csharp
-var ids = dataContext.From<IArrayEntity>()
+var ids = dataSession.From<IArrayEntity>()
     .LeftArrayJoin(e => e.Tags)
     .Select(e => e.Id)
     .ToList();
@@ -456,7 +456,7 @@ expanded element (`p.Element`) can be referenced. The clause expression is alias
 translates to that alias:
 
 ```csharp
-var rows = dataContext.From<IArrayEntity>()
+var rows = dataSession.From<IArrayEntity>()
     .ArrayJoinElement(e => e.Tags)
     .Where(p => p.Element == "b")
     .Select(p => new { p.Item1.Id, Tag = p.Element })

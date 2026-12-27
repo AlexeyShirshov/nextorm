@@ -27,7 +27,7 @@ public class PreparedCommandConcurrencyTests
     {
         // Preparation needs the dialect only: no connection is opened, and the prepared command keeps
         // no reference to this context (it holds the immutable factory and the compiled mapper).
-        using var preparingContext = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var preparingContext = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var command = preparingContext.From<ConcurrentRow>()
             .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
             .Select(x => x.Id);
@@ -42,12 +42,12 @@ public class PreparedCommandConcurrencyTests
         {
             using var firstConnection = PreparedCommandHarness.OpenProbe(path);
             using var secondConnection = PreparedCommandHarness.OpenProbe(path);
-            using var firstContext = new SqliteDataContext(firstConnection, new DataContextBuilder());
-            using var secondContext = new SqliteDataContext(secondConnection, new DataContextBuilder());
+            using var firstContext = new SqliteDataSession(firstConnection, new DataSessionBuilder());
+            using var secondContext = new SqliteDataSession(secondConnection, new DataSessionBuilder());
             using var gate = new Barrier(2);
             var cancellationToken = TestContext.Current.CancellationToken;
 
-            async Task RunAsync(DataContext context, object? parameter, int expected)
+            async Task RunAsync(DataSession context, object? parameter, int expected)
             {
                 for (var i = 0; i < 25; i++)
                 {

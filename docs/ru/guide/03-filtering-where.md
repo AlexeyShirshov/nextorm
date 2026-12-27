@@ -2,7 +2,7 @@
 
 Используйте `Where`, чтобы оставить только строки, соответствующие условию C#. Первый пример
 использует таблицу `orders` из [быстрого старта](../getting-started/02-quickstart.md) и созданные там
-`dataContext` с сущностью `IOrder`. В справочных примерах ниже используются тестовые сущности и данные,
+`dataSession` с сущностью `IOrder`. В справочных примерах ниже используются тестовые сущности и данные,
 указанные рядом с результатами.
 
 **Перед началом:** пройдите [быстрый старт](../getting-started/02-quickstart.md).
@@ -11,7 +11,7 @@
 
 [`Where`](xref:NextORM.Core.EntityBuilder`1.Where(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})) оставляет строки, для которых условие истинно.
 Добавляйте его после
-[`From`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+[`From`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 и до терминального метода запроса. Запрос выполняется при вызове терминального метода, например
 [`ToListAsync`](xref:NextORM.Core.EntityBuilderExtensions.ToListAsync``1(NextORM.Core.EntityBuilder{``0},System.Object[])).
 Каждый вызов `Where` возвращает новый построитель запроса, не меняя исходный. Несколько вызовов
@@ -27,7 +27,7 @@
 
 ```csharp
 var status = "Paid";
-var rows = await dataContext.From<IOrder>()
+var rows = await dataSession.From<IOrder>()
     .Where(order => order.Status == status)
     .OrderBy(order => order.Id)
     .Select(order => new { order.Id, order.TotalCents })
@@ -62,7 +62,7 @@ var rows = await dataContext.From<IOrder>()
 | `x.Id <= 1` | `(id <= 1)` | `<=` |
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Where(x => x.Id >= 9)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -81,7 +81,7 @@ select id
 например `(int?)null`, — генерирует `is null` / `is not null` вместо `=` / `!=`:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(x => x.String == null)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -108,7 +108,7 @@ nullable/string-типа подчиняются семантике равенс�
 ```csharp
 int? captured = 42;
 
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(x => x.Int == captured)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -138,7 +138,7 @@ select id
 ```csharp
 int? captured = 42;
 
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(x => SqlFunctions.Sql.is_not_distinct_from(x.Int, captured))
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -156,7 +156,7 @@ var rows = await dataContext.From<ComplexEntity>()
 — отдельно или как часть `&&`/`||`:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(x => x.Int.HasValue)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -213,7 +213,7 @@ ClickHouse формы `ON`, которые рендерили бы просто�
 `&&` и `||` отображаются на `and` и `or` и заключаются в скобки как группа:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(x => x.Boolean == true && x.Id > 1)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -232,7 +232,7 @@ select id
 `!` отображается на `not (...)` и инвертирует весь операнд:
 
 ```csharp
-var ids = await dataContext.From<ComplexEntity>()
+var ids = await dataSession.From<ComplexEntity>()
     .Where(x => !x.Boolean!.Value)
     .Select(x => x.Id)
     .ToListAsync();
@@ -270,7 +270,7 @@ select id
 Арифметические операторы генерируются дословно и заключаются в скобки: `+`, `-`, `*`, `/` и `%`.
 
 ```csharp
-var rows = await dataContext.From("simple_entity")
+var rows = await dataSession.From("simple_entity")
     .Where(tbl => tbl.GetInt64("id") + 2 == 1)
     .Select(tbl => new { Id = tbl.GetInt64("id") })
     .ToListAsync();
@@ -293,7 +293,7 @@ select id
 | `x.Id ^ 1` | - | XOR **не поддерживается** и выбрасывает `NotSupportedException` |
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Where(x => (x.Id & 1) == 1)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -312,7 +312,7 @@ select id
 `??` превращается в функцию coalesce провайдера:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Select(x => new { x.Id, V = x.String ?? "" })
     .ToListAsync();
 ```
@@ -320,6 +320,7 @@ var rows = await dataContext.From<ComplexEntity>()
 | Провайдер | SQL |
 |---|---|
 | SQLite | `select id, ifnull(somestring, '') as 'V' from complex_entity` |
+| libSQL | `select id, coalesce(somestring, '') as 'V' from complex_entity` |
 | SQL Server | `select id, isnull(somestring,'') as [V] from complex_entity` |
 | PostgreSQL | `select id, coalesce(somestring, '') as "V" from complex_entity` |
 
@@ -328,7 +329,7 @@ var rows = await dataContext.From<ComplexEntity>()
 Тернарный оператор превращается в ANSI `CASE WHEN`:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Select(x => new { x.Id, Size = x.Id > 1 ? "big" : "small" })
     .ToListAsync();
 ```
@@ -341,7 +342,7 @@ select id, case when (id > 1) then 'big' else 'small' end as 'Size'
 Условное выражение может появляться внутри предиката:
 
 ```csharp
-var count = await dataContext.From<ComplexEntity>()
+var count = await dataSession.From<ComplexEntity>()
     .Where(x => (x.Int == null ? 0 : x.Int) == 1)
     .CountAsync();
 ```
@@ -354,7 +355,7 @@ select count(*)
 Выражение C# `switch` по константным шаблонам превращается в поисковый `CASE`:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Select(e => new { e.Id, Label = e.Id switch { 1 => "one", 2 => "two", _ => "other" } })
     .ToListAsync();
 ```
@@ -376,7 +377,7 @@ switch, в котором сравнение является вызовом м�
 
 ```csharp
 var threshold = 5L;
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(x => x.Id > threshold)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -385,6 +386,7 @@ var rows = await dataContext.From<ComplexEntity>()
 | Провайдер | SQL |
 |---|---|
 | SQLite | `select id from complex_entity where (id > $threshold)` |
+| libSQL | `select id from complex_entity where (id > $threshold)` |
 | SQL Server | `select id from complex_entity where (id > @threshold)` |
 | PostgreSQL | `select id from complex_entity where (id > @threshold)` |
 
@@ -393,7 +395,7 @@ var rows = await dataContext.From<ComplexEntity>()
 многократно:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
     .Select(x => new { x.Id })
     .ToListAsync(42);
@@ -416,11 +418,11 @@ derived-подзапроса, привязывается на окружающе
 
 ```csharp
 var v = 5;
-var derived = dataContext.From<ComplexEntity>()
+var derived = dataSession.From<ComplexEntity>()
     .Where(c => c.Int == v)
     .Select(c => new { c.Id });
 
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Join(derived, (s, d) => s.Id == d.Id)
     .Where(p => p.Item1.Id != v || p.Item2.Id != v)   // один параметр `@v`, переиспользуется
     .Select(p => new { p.Item1.Id })
@@ -451,7 +453,7 @@ select t1.id
 
 ```csharp
 var values = new long[] { 1, 3, 10 };
-var ids = await dataContext.From<ComplexEntity>()
+var ids = await dataSession.From<ComplexEntity>()
     .Where(e => SqlFunctions.Sql.@in(e.Id, values))
     .Select(e => e.Id)
     .ToListAsync();
@@ -474,7 +476,7 @@ select id
 
 ```csharp
 var values = new List<long> { 1, 3 };
-var ids = await dataContext.From<ComplexEntity>()
+var ids = await dataSession.From<ComplexEntity>()
     .Where(e => values.Contains(e.Id))
     .Select(e => e.Id)
     .ToListAsync();
@@ -512,7 +514,7 @@ select id
 подзапрос, `IEnumerable<T>` или отдельные значения:
 
 ```csharp
-var ids = await dataContext.From<ComplexEntity>()
+var ids = await dataSession.From<ComplexEntity>()
     .Where(e => SqlFunctions.Sql.not_in(e.Id, 1L, 3L))
     .Select(e => e.Id)
     .ToListAsync();
@@ -542,8 +544,8 @@ select id
 в `ISimpleEntity`, и `not_in`, чтобы оставить идентификаторы без совпадения:
 
 ```csharp
-var outer = dataContext.From<IComplexEntity>();
-var inner = dataContext.From<ISimpleEntity>();
+var outer = dataSession.From<IComplexEntity>();
+var inner = dataSession.From<ISimpleEntity>();
 
 var matchingIds = await outer
     .Where(c => SqlFunctions.Sql.@in(
@@ -584,7 +586,7 @@ var missingIds = await outer
 
 ```csharp
 var values = new int[] { 1, 3 };
-var ids = dataContext.From<ComplexEntity>()
+var ids = dataSession.From<ComplexEntity>()
     .Where(e => SqlFunctions.ClickHouse.global_in(e.Id, values))
     .Select(e => e.Id)
     .ToList();
@@ -611,7 +613,7 @@ immutable-коллекции), распознаётся так же. Конте�
 
 ```csharp
 var synchronised = new Dictionary<int, DateTime> { [1] = firstSync, [2] = secondSync };
-var due = await dataContext.From<Schedule>()
+var due = await dataSession.From<Schedule>()
     .Where(s => synchronised[s.TenantRegistryId] > s.ScheduleDate)
     .Select(s => s.Id)
     .ToListAsync();
@@ -722,6 +724,7 @@ SQLite и завершаются ошибкой при выполнении оп
 | Провайдер | Поведение |
 |---|---|
 | SQLite | Параметры используют `$` (`$norm_p0`); `??` - это `ifnull`; логические литералы - `1` / `0`; `any` / `all` недоступны. |
+| libSQL | Параметры используют `$` (`$norm_p0`); `??` - это `coalesce`; логические литералы - `1` / `0`; `any` / `all` недоступны. |
 | SQL Server | Параметры используют `@`; `??` - это `isnull`; логические литералы - `1` / `0`; проецируемый логический предикат оборачивается в `cast(case ... as bit)`; сдвиги недопустимы в T-SQL. |
 | PostgreSQL | Параметры используют `@`; `??` - это `coalesce`; логические литералы - `true` / `false`; логические скаляры не требуют приведения. |
 | MySQL | Параметры используют `@`; `??` - это `coalesce`; логические литералы - `1` / `0`; `any` / `all` недоступны; побитовое дополнение целого отрисовывается как `(-(x) - 1)`. |

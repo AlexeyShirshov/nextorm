@@ -32,9 +32,9 @@ public class EagerLoadingSingleQueryTests
         public int ParentId { get; set; }
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<SingleQueryChild>().WithData(new[]
         {
             new SingleQueryChild { Id = 10, ParentId = 1, Active = true },
@@ -103,7 +103,7 @@ public class EagerLoadingSingleQueryTests
     [Fact]
     public void SingleQuery_BeyondChunkSize_BuildsTheChildQueryOnce()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         var parentData = new List<SingleQueryParent>();
         var childData = new List<SingleQueryChild>();
         for (var i = 1; i <= 1001; i++)

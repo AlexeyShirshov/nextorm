@@ -12,7 +12,7 @@ public sealed class ShardQueryAsyncExecutionTests
     [Fact]
     public async Task RunEachAsync_ShouldKeepSameOwnerBucketsSequentialWhileOwnersOverlap()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var source = new EntityBuilder<ProbeRow>(context);
         int[] buckets = [10, 20, 11, 12];
         var owners = new Dictionary<int, string>
@@ -118,7 +118,7 @@ public sealed class ShardQueryAsyncExecutionTests
     [Fact]
     public async Task RunEachAsync_ShouldReachConfiguredCrossOwnerConcurrencyAndRespectTheLimit()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var source = new EntityBuilder<ProbeRow>(context);
         int[] buckets = [0, 1, 2, 3, 4];
         var owners = buckets.ToDictionary(static bucket => bucket, static bucket => $"owner-{bucket}");

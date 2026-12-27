@@ -17,10 +17,10 @@ public sealed class T406BatchOutputIntoTests(ITestOutputHelper output) : Provide
     [InlineData(false)]
     public void ReadsVisiblePermanentRowsOrOnlyRegisteredCaptureInOneExecution(bool permanent)
     {
-        _ = _sut.DataProvider; // Seed outside the measurement window.
+        _ = _sut.DataSession; // Seed outside the measurement window.
         using var connection = new SqlConnection(SqlServerContainer.ConnectionString);
         connection.Open();
-        using IDataContext ctx = new SqlServerDataContext(connection, new DataContextBuilder());
+        using IDataSession ctx = new SqlServerDataSession(connection, new DataSessionBuilder());
         void ExecuteSetup(string sql)
         {
             using var command = connection.CreateCommand();

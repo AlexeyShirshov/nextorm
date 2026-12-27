@@ -21,7 +21,7 @@ public static class AdventureWorksQueries
     // is named (`WithAlias`), including the CTE-producing chain, which consumes the fix for #230. The
     // metrics root projects the named `CustomerMetricRow` DTO because the alias surface cannot render an
     // anonymous chain type (#229). FORMAT uses DemoUdf.
-    public static async Task<object> VipChurn(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> VipChurn(IDataSession ctx, CancellationToken ct)
     {
         // CTE CustomerOrders; the manager join stays in the outer SELECT. AsCte makes it a typed
         // descriptor (member access) instead of reading it by name through TableAlias. The chain carries
@@ -89,7 +89,7 @@ public static class AdventureWorksQueries
     // 2. Sql/mssql_rolling_kpi.sql
     // WORKING: typed CTE MonthlySales (`AsCte`); the outer query reads it with member access, formats via
     // DemoUdf and applies cumulative/3-month window frames.
-    public static async Task<object> RollingKpi(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> RollingKpi(IDataSession ctx, CancellationToken ct)
     {
         // CTE MonthlySales; AsCte makes it a typed descriptor (member access) instead of reading it by name.
         var monthly = ctx.From<ISalesOrderHeader>().WithAlias(Alias.Order)
@@ -133,7 +133,7 @@ public static class AdventureWorksQueries
     // types; the outer query names the root and the joined CTE (`WithAlias(Alias.ProductionImpact)` +
     // `Alias.Supplier`) and reads each side through its named slot. The named types are required by the
     // alias surface (#229): it renders the chain's concrete type and refuses an anonymous one.
-    public static async Task<object> SupplyChain(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> SupplyChain(IDataSession ctx, CancellationToken ct)
     {
         // CTE SupplierDelays: named joins like every other chain — the outer aliased chain joins this
         // descriptor with `Alias.Supplier`.
@@ -183,7 +183,7 @@ public static class AdventureWorksQueries
     // WORKING: three chained typed CTEs (`AsCte`: ProductQuarterlySales, ProductAggregates, AbcRanking); the
     // running-share windows and CASE-based ABC/XYZ classes are computed over the CTEs. `avg`/`stdev` are
     // projected as nullable (`(double?)`) so the one-row-per-group case stays distinguishable from zero.
-    public static async Task<object> ProductAbcXyz(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> ProductAbcXyz(IDataSession ctx, CancellationToken ct)
     {
         // CTE ProductQuarterlySales.
         var quarterly = ctx.From<ISalesOrderDetail>().WithAlias(Alias.OrderDetail)
@@ -248,7 +248,7 @@ public static class AdventureWorksQueries
     // WORKING: a derived query (5-table join with a computed Margin and FOR column) reshaped by the
     // native PIVOT. The typed overload declares the result members (the grouping category and the four
     // quarter cells) and each pivot value once, deriving the IN list from the projection.
-    public static async Task<object> QuarterlyPivot(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> QuarterlyPivot(IDataSession ctx, CancellationToken ct)
     {
         var orderMargins = ctx.From<ISalesOrderDetail>().WithAlias(Alias.OrderDetail)
             .Join<ISalesOrderHeader>((sod, soh) => sod.OrderDetail.SalesOrderId == soh.SalesOrderId, Alias.OrderHeader)
@@ -292,7 +292,7 @@ public static class AdventureWorksQueries
 
     // 6. top_products_by_category
     // WORKING: ROW_NUMBER() OVER (PARTITION BY category ORDER BY revenue DESC) top-N per group.
-    public static async Task<object> TopProductsByCategory(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> TopProductsByCategory(IDataSession ctx, CancellationToken ct)
     {
         var productRevenue = ctx.From<ISalesOrderDetail>().WithAlias(Alias.OrderDetail)
             .Join<ISalesOrderHeader>((sod, soh) => sod.OrderDetail.SalesOrderId == soh.SalesOrderId, Alias.OrderHeader)
@@ -335,7 +335,7 @@ public static class AdventureWorksQueries
 
     // 7. territory_yoy
     // WORKING: LAG over a yearly aggregate (year-over-year growth).
-    public static async Task<object> TerritoryYearOverYear(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> TerritoryYearOverYear(IDataSession ctx, CancellationToken ct)
     {
         var yearly = ctx.From<ISalesOrderHeader>().WithAlias(Alias.Order)
             .Join<ISalesTerritory>((soh, st) => soh.Order.TerritoryId == st.TerritoryId, Alias.Territory)
@@ -374,7 +374,7 @@ public static class AdventureWorksQueries
 
     // 8. customer_rfm
     // WORKING: NTILE(4) OVER (ORDER BY … DESC) RFM segmentation.
-    public static async Task<object> CustomerRfm(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> CustomerRfm(IDataSession ctx, CancellationToken ct)
     {
         var rfm = ctx.From<ISalesOrderHeader>().WithAlias(Alias.Order)
             .Join<ICustomer>((soh, c) => soh.Order.CustomerId == c.CustomerId, Alias.Customer)
@@ -421,7 +421,7 @@ public static class AdventureWorksQueries
 
     // 9. quota_attainment
     // WORKING: per-entity target vs actual, computed in Select.
-    public static async Task<object> QuotaAttainment(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> QuotaAttainment(IDataSession ctx, CancellationToken ct)
     {
         var rows = await ctx.From<ISalesPerson>().WithAlias(Alias.SalesPerson)
             .Join<IPerson>((sp, per) => sp.SalesPerson.BusinessEntityId == per.BusinessEntityId, Alias.Person)
@@ -441,7 +441,7 @@ public static class AdventureWorksQueries
 
     // 10. territory_growth_mom
     // WORKING: LAG over a monthly aggregate (month-over-month % change).
-    public static async Task<object> TerritoryGrowthMonthOverMonth(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> TerritoryGrowthMonthOverMonth(IDataSession ctx, CancellationToken ct)
     {
         var monthly = ctx.From<ISalesOrderHeader>().WithAlias(Alias.Order)
             .Join<ISalesTerritory>((soh, st) => soh.Order.TerritoryId == st.TerritoryId, Alias.Territory)
@@ -480,7 +480,7 @@ public static class AdventureWorksQueries
 
     // 11. customer_pareto
     // WORKING: ABC / Pareto 80-20 concentration with running window shares.
-    public static async Task<object> CustomerPareto(IDataContext ctx, CancellationToken ct)
+    public static async Task<object> CustomerPareto(IDataSession ctx, CancellationToken ct)
     {
         var customerRevenue = ctx.From<ISalesOrderHeader>()
             .SelectGroup(soh => new { soh.CustomerId, Revenue = SqlFunctions.Sql.sum(soh.TotalDue) });

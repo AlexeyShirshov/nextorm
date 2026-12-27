@@ -25,7 +25,7 @@ public sealed class T305SqlServerBulkInsertTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => SqlServerTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     [Fact]
     public void KeepIdentityFalse_ShouldGenerateTheKeyInsteadOfWritingTheExplicitOne()
@@ -307,7 +307,7 @@ public sealed class T305PostgresBulkInsertTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => PostgresTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     [Fact]
     public void KeepIdentityFalse_ShouldGenerateTheKeyInsteadOfWritingTheExplicitOne()
@@ -517,7 +517,7 @@ public sealed class T305MySqlBulkInsertTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => MySqlTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     [Fact]
     public void NativeMode_WithoutTheClientLocalPrerequisite_ShouldRefuseByNameAndAutoShouldWrite()
@@ -548,7 +548,7 @@ public sealed class T305MySqlBulkInsertTests : ProviderTestSuite
         // The client flag is enabled for this context only; the server value is read, never changed, and
         // the arm asserts whichever of the two documented outcomes the live server selects.
         var connectionString = MySqlContainer.ConnectionString + ";AllowLoadLocalInfile=true";
-        using var ctx = new NextORM.MySql.MySqlDataContext(connectionString, new DataContextBuilder());
+        using var ctx = new NextORM.MySql.MySqlDataSession(connectionString, new DataSessionBuilder());
         var serverAllows = T305Sql.Scalar<int>(Context, "select cast(@@GLOBAL.local_infile as signed) as v") == 1;
         var marker = T305Sql.Marker("mysql_native_server");
 
@@ -606,7 +606,7 @@ public sealed class T305MySqlBulkInsertTests : ProviderTestSuite
             Context.From<IInsertEntity>().Where(x => x.Name == marker).Select(x => new { x.Age }).ToList().Should().HaveCount(3);
 
             var connectionString = MySqlContainer.ConnectionString + ";AllowLoadLocalInfile=true";
-            using var nativeContext = new NextORM.MySql.MySqlDataContext(connectionString, new DataContextBuilder());
+            using var nativeContext = new NextORM.MySql.MySqlDataSession(connectionString, new DataSessionBuilder());
             var serverAllows = T305Sql.Scalar<int>(Context, "select cast(@@GLOBAL.local_infile as signed) as v") == 1;
             if (serverAllows)
             {
@@ -869,7 +869,7 @@ public sealed class T305MySqlBulkInsertTests : ProviderTestSuite
         try
         {
             var connectionString = MySqlContainer.ConnectionString + ";AllowLoadLocalInfile=true";
-            using var ctx = new NextORM.MySql.MySqlDataContext(connectionString, new DataContextBuilder());
+            using var ctx = new NextORM.MySql.MySqlDataSession(connectionString, new DataSessionBuilder());
 
             var act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Native).MaxBatchSize(3))
                 .Values(FailingAfter(marker, 3))
@@ -910,7 +910,7 @@ public sealed class T305SqliteBulkInsertTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => SqliteTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     [Fact]
     public void KeepIdentityFalse_ShouldGenerateTheKeyInsteadOfWritingTheExplicitOne()
@@ -1192,7 +1192,7 @@ public sealed class T305ClickHouseBulkInsertTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     [Fact]
     public void IgnoreDuplicatesTrue_ShouldBeRefusedBeforeTheSource()
@@ -1344,21 +1344,21 @@ internal static class T305Sql
     public static List<T305BulkDest> DestRows(int firstId, int count) =>
         Enumerable.Range(0, count).Select(i => new T305BulkDest { Id = firstId + i, Name = "row" }).ToList();
 
-    public static void Execute(IDataContext context, string sql)
+    public static void Execute(IDataSession context, string sql)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
-    public static T Scalar<T>(IDataContext context, string sql)
+    public static T Scalar<T>(IDataSession context, string sql)
     {
-        using var result = ((DataContext)context).ExecuteRaw(sql);
+        using var result = ((DataSession)context).ExecuteRaw(sql);
         return result.Read<T>().Single();
     }
 
-    public static void Recreate(IDataContext context, string table, string createSql)
+    public static void Recreate(IDataSession context, string table, string createSql)
     {
         Execute(context, $"drop table if exists {table}");
         Execute(context, createSql);

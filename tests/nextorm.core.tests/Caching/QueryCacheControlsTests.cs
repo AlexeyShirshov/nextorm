@@ -3,16 +3,16 @@ using FluentAssertions;
 namespace NextORM.Core.Tests;
 
 /// <summary>
-/// Serializes the tests that mutate the process-wide <see cref="DataContextCache"/> state (clearing it
+/// Serializes the tests that mutate the process-wide <see cref="DataSessionCache"/> state (clearing it
 /// or changing its sliding expiration) with the rest of the suite.
 /// </summary>
 [CollectionDefinition("Query cache controls", DisableParallelization = true)]
 public sealed class QueryCacheControlsCollection;
 
 /// <summary>
-/// Tests for the first-class cache controls: process-wide <see cref="DataContextCache.Clear"/>,
-/// context-level disabling through <see cref="DataContextBuilder.UseQueryCache"/> /
-/// <see cref="InMemoryDataContext.QueryCacheEnabled"/>, and sliding expiration. The disabling path must
+/// Tests for the first-class cache controls: process-wide <see cref="DataSessionCache.Clear"/>,
+/// context-level disabling through <see cref="DataSessionBuilder.UseQueryCache"/> /
+/// <see cref="InMemoryDataSession.QueryCacheEnabled"/>, and sliding expiration. The disabling path must
 /// never mutate the sticky <see cref="QueryCommand.Cache"/> flag (see AGENTS.md).
 /// </summary>
 [Collection("Query cache controls")]
@@ -22,9 +22,9 @@ public class QueryCacheControlsTests : IDisposable
     private sealed class SlidingExpirationMarker;
     private sealed class RefreshMarker;
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.Data[typeof(SimpleEntity)] = new SimpleEntity[] { new() { Id = 1 } };
         return ctx;
     }
@@ -35,13 +35,13 @@ public class QueryCacheControlsTests : IDisposable
         using var ctx = CreateContext();
         ctx.From<SimpleEntity>();
 
-        DataContextCache.SelectListCache[typeof(ClearMarker)] = [];
-        DataContextCache.Metadata.ContainsKey(typeof(SimpleEntity)).Should().BeTrue();
+        DataSessionCache.SelectListCache[typeof(ClearMarker)] = [];
+        DataSessionCache.Metadata.ContainsKey(typeof(SimpleEntity)).Should().BeTrue();
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
-        DataContextCache.SelectListCache.ContainsKey(typeof(ClearMarker)).Should().BeFalse();
-        DataContextCache.Metadata.ContainsKey(typeof(SimpleEntity)).Should().BeFalse();
+        DataSessionCache.SelectListCache.ContainsKey(typeof(ClearMarker)).Should().BeFalse();
+        DataSessionCache.Metadata.ContainsKey(typeof(SimpleEntity)).Should().BeFalse();
     }
 
     [Fact]
@@ -123,32 +123,32 @@ public class QueryCacheControlsTests : IDisposable
     [Fact]
     public void UseQueryCache_False_Should_Disable_Plan_Cache()
     {
-        new DataContextBuilder().UseQueryCache(false).QueryCacheEnabled.Should().BeFalse();
-        new DataContextBuilder().UseQueryCache().QueryCacheEnabled.Should().BeTrue();
+        new DataSessionBuilder().UseQueryCache(false).QueryCacheEnabled.Should().BeFalse();
+        new DataSessionBuilder().UseQueryCache().QueryCacheEnabled.Should().BeTrue();
     }
 
     [Fact]
     public void UseCacheSlidingExpiration_Should_Set_Global_Window()
     {
-        var previous = DataContextCache.CacheSlidingExpiration;
+        var previous = DataSessionCache.CacheSlidingExpiration;
         try
         {
             var ttl = TimeSpan.FromSeconds(5);
 
-            new DataContextBuilder().UseCacheSlidingExpiration(ttl);
+            new DataSessionBuilder().UseCacheSlidingExpiration(ttl);
 
-            DataContextCache.CacheSlidingExpiration.Should().Be(ttl);
+            DataSessionCache.CacheSlidingExpiration.Should().Be(ttl);
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
+            DataSessionCache.CacheSlidingExpiration = previous;
         }
     }
 
     [Fact]
     public void UseCacheSlidingExpiration_Negative_ShouldThrow()
     {
-        var act = () => new DataContextBuilder().UseCacheSlidingExpiration(TimeSpan.FromMilliseconds(-1));
+        var act = () => new DataSessionBuilder().UseCacheSlidingExpiration(TimeSpan.FromMilliseconds(-1));
 
         act.Should().Throw<ArgumentOutOfRangeException>();
     }
@@ -156,52 +156,52 @@ public class QueryCacheControlsTests : IDisposable
     [Fact]
     public void SlidingExpiration_Should_Evict_After_Ttl()
     {
-        DataContextCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(200);
+        DataSessionCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(200);
         try
         {
             var key = typeof(SlidingExpirationMarker);
-            DataContextCache.SelectListCache[key] = [];
-            DataContextCache.SelectListCache.ContainsKey(key).Should().BeTrue();
+            DataSessionCache.SelectListCache[key] = [];
+            DataSessionCache.SelectListCache.ContainsKey(key).Should().BeTrue();
 
             Thread.Sleep(400);
 
-            DataContextCache.SelectListCache.ContainsKey(key).Should().BeFalse();
+            DataSessionCache.SelectListCache.ContainsKey(key).Should().BeFalse();
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = TimeSpan.Zero;
-            DataContextCache.Clear();
+            DataSessionCache.CacheSlidingExpiration = TimeSpan.Zero;
+            DataSessionCache.Clear();
         }
     }
 
     [Fact]
     public void SlidingExpiration_Should_Refresh_On_Read()
     {
-        DataContextCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(400);
+        DataSessionCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(400);
         try
         {
             var key = typeof(RefreshMarker);
-            DataContextCache.SelectListCache[key] = [];
+            DataSessionCache.SelectListCache[key] = [];
 
             Thread.Sleep(250);
-            DataContextCache.SelectListCache.ContainsKey(key).Should().BeTrue();
+            DataSessionCache.SelectListCache.ContainsKey(key).Should().BeTrue();
             Thread.Sleep(250);
 
-            DataContextCache.SelectListCache.ContainsKey(key).Should().BeTrue();
+            DataSessionCache.SelectListCache.ContainsKey(key).Should().BeTrue();
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = TimeSpan.Zero;
-            DataContextCache.Clear();
+            DataSessionCache.CacheSlidingExpiration = TimeSpan.Zero;
+            DataSessionCache.Clear();
         }
     }
 
     /// <summary>
-    /// Every test here populates the process-wide <see cref="DataContextCache"/> (metadata, select lists,
+    /// Every test here populates the process-wide <see cref="DataSessionCache"/> (metadata, select lists,
     /// expressions) under the default zero window, which marks the entries permanently untimed. xUnit
     /// disposes a fresh instance after each test, so clearing here hands the next test — and, in this
     /// collection, <see cref="TimedDictionaryEvictionTests"/> — an empty cache. Without it the eviction
     /// test's aging hook cannot age a leftover entry and the suite becomes order-dependent (#328, C02).
     /// </summary>
-    public void Dispose() => DataContextCache.Clear();
+    public void Dispose() => DataSessionCache.Clear();
 }

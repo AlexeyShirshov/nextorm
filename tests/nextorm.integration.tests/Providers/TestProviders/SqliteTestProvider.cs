@@ -61,18 +61,18 @@ public sealed class SqliteTestProvider : ITestProvider
     public string TableValuedFunctionSkipReason => string.Empty;
     public string SkipReason => string.Empty;
 
-    public IDataContext CreateContext() => CreateContext((Microsoft.Extensions.Logging.ILoggerFactory?)null);
+    public IDataSession CreateContext() => CreateContext((Microsoft.Extensions.Logging.ILoggerFactory?)null);
 
-    public IDataContext CreateContext(Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory)
+    public IDataSession CreateContext(Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         if (loggerFactory is not null)
             builder = builder.UseLoggerFactory(loggerFactory);
-        return new SqliteDataContext(string.Format(ConnectionString, DatabasePath), builder);
+        return new SqliteDataSession(string.Format(ConnectionString, DatabasePath), builder);
     }
 
-    public IDataContext CreateContext(DataContextBuilder builder)
-        => new SqliteDataContext(string.Format(ConnectionString, DatabasePath), builder);
+    public IDataSession CreateContext(DataSessionBuilder builder)
+        => new SqliteDataSession(string.Format(ConnectionString, DatabasePath), builder);
 
     public void EnsureSeeded()
     {
@@ -85,7 +85,7 @@ public sealed class SqliteTestProvider : ITestProvider
             if (File.Exists(DatabasePath))
                 File.Delete(DatabasePath);
 
-            using var ctx = new SqliteDataContext(string.Format(ConnectionString, DatabasePath), new DataContextBuilder());
+            using var ctx = new SqliteDataSession(string.Format(ConnectionString, DatabasePath), new DataSessionBuilder());
             using var conn = ctx.GetConnection();
             conn.Open();
             using var cmd = conn.CreateCommand();
@@ -101,9 +101,9 @@ public sealed class SqliteTestProvider : ITestProvider
         var databasePath = Path.Combine(
             Path.GetTempPath(),
             $"nextorm.integration.aot.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
-        using var context = new SqliteDataContext(
+        using var context = new SqliteDataSession(
             string.Format(ConnectionString, databasePath),
-            new DataContextBuilder());
+            new DataSessionBuilder());
         using var connection = context.GetConnection();
         connection.Open();
         using var command = connection.CreateCommand();

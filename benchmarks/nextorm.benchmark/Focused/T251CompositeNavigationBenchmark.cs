@@ -337,7 +337,7 @@ public class T251CompositeNavigationBenchmarkManualComposite
 internal static class T251BenchPrepare
 {
     /// <summary>Prepares the denormalized pair command, cached or with the plan cache bypassed.</summary>
-    public static T251PreparedPair PrepareJoinInto<T>(EntityBuilder<T> builder, IDataContext db, bool storeInCache)
+    public static T251PreparedPair PrepareJoinInto<T>(EntityBuilder<T> builder, IDataSession db, bool storeInCache)
         => new(db.GetPreparedQueryCommand((dynamic)builder.CreateJoinIntoPairCommand(), true, storeInCache, CancellationToken.None));
 
     /// <summary>Fresh pair command through the plan cache, then execute and drain every row.</summary>
@@ -345,11 +345,11 @@ internal static class T251BenchPrepare
         => Drain(((dynamic)builder.CreateJoinIntoPairCommand()).ToEnumerable());
 
     /// <summary>Re-execute the command prepared once, then drain every row.</summary>
-    public static int ExecutePreparedRows(T251PreparedPair prepared, IDataContext db)
+    public static int ExecutePreparedRows(T251PreparedPair prepared, IDataSession db)
         => DrainEnumerator((System.Collections.IEnumerator)prepared.CreateEnumerator(db));
 
     /// <summary>Prepares a plain select command (the scalar navigation control).</summary>
-    public static IPreparedQueryCommand<T> Select<T>(QueryCommand<T> command, IDataContext db, bool storeInCache)
+    public static IPreparedQueryCommand<T> Select<T>(QueryCommand<T> command, IDataSession db, bool storeInCache)
         => db.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None);
 
     private static int Drain(object sequence)
@@ -386,13 +386,13 @@ internal sealed class T251PreparedPair
         Command = command;
         var contract = command.GetType().GetInterfaces().First(i =>
             i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IPreparedQueryCommand<>));
-        _createEnumerator = contract.GetMethod(nameof(CreateEnumerator), [typeof(IDataContext), typeof(object[])])
+        _createEnumerator = contract.GetMethod(nameof(CreateEnumerator), [typeof(IDataSession), typeof(object[])])
             ?? throw new MissingMethodException(contract.FullName, nameof(CreateEnumerator));
     }
 
     public object Command { get; }
 
-    public object CreateEnumerator(IDataContext db)
+    public object CreateEnumerator(IDataSession db)
         => _createEnumerator.Invoke(Command, [db, Array.Empty<object?>()])!;
 }
 
@@ -412,9 +412,9 @@ internal sealed class T251BenchDataset
 
     private static readonly Lazy<T251BenchDataset> Shared = new(Build);
 
-    private T251BenchDataset(IDataContext db) => Db = db;
+    private T251BenchDataset(IDataSession db) => Db = db;
 
-    public IDataContext Db { get; }
+    public IDataSession Db { get; }
 
     public static T251BenchDataset Get() => Shared.Value;
 
@@ -433,9 +433,9 @@ internal sealed class T251BenchDataset
 
         RegisterMetadata();
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(path);
-        var db = (IDataContext)builder.CreateDataSession();
+        var db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)db).EnsureConnectionOpen();
         return new T251BenchDataset(db);
     }
@@ -568,11 +568,11 @@ internal sealed class T251BenchDataset
                 p => p.Children8,
                 c => new { c.K1, c.K2, c.K3, c.K4, c.K5, c.K6, c.K7, c.K8 },
                 p => new { p.K1, p.K2, p.K3, p.K4, p.K5, p.K6, p.K7, p.K8 });
-        DataContextCache.Metadata[typeof(T251BenchDirectParent)] = parent.Build();
+        DataSessionCache.Metadata[typeof(T251BenchDirectParent)] = parent.Build();
 
         var child = new EntityMetadataBuilder<T251BenchDirectChild>();
         child.HasOne(c => c.Parent1, c => new { c.K1 }, p => new { p.K1 });
-        DataContextCache.Metadata[typeof(T251BenchDirectChild)] = child.Build();
+        DataSessionCache.Metadata[typeof(T251BenchDirectChild)] = child.Build();
     }
 
     private static void RegisterJunction()
@@ -602,9 +602,9 @@ internal sealed class T251BenchDataset
                 l => new { l.K1, l.K2, l.K3, l.K4, l.K5, l.K6, l.K7, l.K8 },
                 c => new { c.Id },
                 l => new { l.ChildId });
-        DataContextCache.Metadata[typeof(T251BenchJunctionParent)] = parent.Build();
-        DataContextCache.Metadata[typeof(T251BenchJunctionChild)] = new EntityMetadataBuilder<T251BenchJunctionChild>().Build();
-        DataContextCache.Metadata[typeof(T251BenchJunctionLink)] = new EntityMetadataBuilder<T251BenchJunctionLink>().Build();
+        DataSessionCache.Metadata[typeof(T251BenchJunctionParent)] = parent.Build();
+        DataSessionCache.Metadata[typeof(T251BenchJunctionChild)] = new EntityMetadataBuilder<T251BenchJunctionChild>().Build();
+        DataSessionCache.Metadata[typeof(T251BenchJunctionLink)] = new EntityMetadataBuilder<T251BenchJunctionLink>().Build();
     }
 
     /// <summary>
@@ -623,7 +623,7 @@ internal sealed class T251BenchDataset
             nameof(T251BenchManualChild.Id)).PropertyInfo;
         var navigation = typeof(T251BenchManualParent).GetProperty(nameof(T251BenchManualParent.Children));
 
-        DataContextCache.Metadata[typeof(T251BenchManualParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(T251BenchManualParent)] = new EntityMetadata(
             built.TableName,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             built.IsTableNameAuto,
@@ -653,8 +653,8 @@ internal sealed class T251BenchDataset
                     }),
             ]);
 
-        DataContextCache.Metadata[typeof(T251BenchManualChild)] = new EntityMetadataBuilder<T251BenchManualChild>().Build();
-        DataContextCache.Metadata[typeof(T251BenchManualLink)] = new EntityMetadataBuilder<T251BenchManualLink>().Build();
+        DataSessionCache.Metadata[typeof(T251BenchManualChild)] = new EntityMetadataBuilder<T251BenchManualChild>().Build();
+        DataSessionCache.Metadata[typeof(T251BenchManualLink)] = new EntityMetadataBuilder<T251BenchManualLink>().Build();
     }
 
     private static IPropertyMetadata Prop(IReadOnlyList<IPropertyMetadata> properties, string name)

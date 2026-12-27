@@ -29,7 +29,7 @@ public sealed class PostgresColumnRenameLiveTests
         var tableCreated = false;
         try
         {
-            var options = new DataContextBuilder().UsePostgres();
+            var options = new DataSessionBuilder().UsePostgres();
             var initial = PostgresMigrationHistory.Generate(options, sql, snapshots, false,
                 typeof(ColumnRenameBefore))!.Value;
             File.WriteAllText(Path.Combine(sql, "1_initial.sql"), initial.Sql);

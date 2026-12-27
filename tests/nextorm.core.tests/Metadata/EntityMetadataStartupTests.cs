@@ -18,13 +18,13 @@ public sealed class EntityMetadataStartupTests : IDisposable
     public EntityMetadataStartupTests()
     {
         EntityMetadataStartup.ResetForTesting();
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     public void Dispose()
     {
         EntityMetadataStartup.ResetForTesting();
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class EntityMetadataStartupTests : IDisposable
             builder.HasQueryFilter(widget => !widget.IsDeleted);
         });
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<StartupWidget>().WithData(
         [
             new StartupWidget { Id = 1, IsDeleted = false },
@@ -55,7 +55,7 @@ public sealed class EntityMetadataStartupTests : IDisposable
     [Fact]
     public void LateRegistration_ShouldThrowWithReason_AndLeaveMappingsUnchanged()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<StartupLateFirst>().Select(widget => widget.Id).ToList();
 
         var entityAct = () => EntityMetadataStartup.Register<StartupLateSecond>(builder => builder.HasQueryFilter(widget => widget.Id > 0));
@@ -66,7 +66,7 @@ public sealed class EntityMetadataStartupTests : IDisposable
         globalAct.Should().Throw<InvalidOperationException>()
             .WithMessage("*already been resolved*");
 
-        DataContextCache.Metadata.ContainsKey(typeof(StartupLateSecond)).Should().BeFalse(
+        DataSessionCache.Metadata.ContainsKey(typeof(StartupLateSecond)).Should().BeFalse(
             "a rejected late registration must not publish or alter any mapping");
     }
 
@@ -86,7 +86,7 @@ public sealed class EntityMetadataStartupTests : IDisposable
             builder.HasQueryFilter("scoped", (widget, _) => widget.Id == 7);
         });
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<StartupReplacement>().WithData(
         [
             new StartupReplacement { Id = 7, IsDeleted = true },
@@ -112,7 +112,7 @@ public sealed class EntityMetadataStartupTests : IDisposable
             builder.HasQueryFilter(globalFilter);
         });
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<StartupOrdering>().WithData(
         [
             new StartupOrdering { Id = 1, IsDeleted = false },
@@ -137,7 +137,7 @@ public sealed class EntityMetadataStartupTests : IDisposable
         provider.GetMetadata(typeof(StartupRebuild), NextORM.Core.MappingVariant.Default);
         invocations.Should().Be(1);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         var lateAct = () => EntityMetadataStartup.Register<StartupRebuild>(builder => { });
         lateAct.Should().Throw<InvalidOperationException>(
             "a rebuild must not reopen startup registration");
@@ -197,8 +197,8 @@ public sealed class EntityMetadataStartupTests : IDisposable
     [Fact]
     public void NamedFilter_ShouldReplaceAndRemoveCandidateSlots()
     {
-        Expression<Func<StartupNamedFilters, IDataContext, bool>> kept = (widget, _) => widget.Id > 0;
-        Expression<Func<StartupNamedFilters, IDataContext, bool>> replacement = (widget, _) => widget.Id < 100;
+        Expression<Func<StartupNamedFilters, IDataSession, bool>> kept = (widget, _) => widget.Id > 0;
+        Expression<Func<StartupNamedFilters, IDataSession, bool>> replacement = (widget, _) => widget.Id < 100;
 
         EntityMetadataStartup.Register(builder => builder.HasQueryFilter("slot", kept));
         EntityMetadataStartup.Register<StartupNamedFilters>(builder => builder.HasQueryFilter("slot", replacement));
@@ -220,7 +220,7 @@ public sealed class EntityMetadataStartupTests : IDisposable
             builder.HasQueryFilter(widget => !widget.IsDeleted);
         });
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<StartupFluent>(mapping => mapping.HasQueryFilter(widget => widget.Id > 10)).WithData(
         [
             new StartupFluent { Id = 5, IsDeleted = false },
@@ -277,7 +277,7 @@ public sealed class EntityMetadataStartupTests : IDisposable
         GeneratedEntityMetadata.TryGet(typeof(StartupSourceGenerated), out _).Should().BeFalse(
             "the source generator is a stub; this entity resolves through the auto-built fallback");
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<StartupSourceGenerated>().WithData(
         [
             new StartupSourceGenerated { Id = 1, IsDeleted = false },
@@ -286,7 +286,7 @@ public sealed class EntityMetadataStartupTests : IDisposable
         ctx.From<StartupSourceGenerated>().Select(widget => widget.Id).ToList().Should().Equal([1]);
 
         invocations.Should().Be(1);
-        DataContextCache.Metadata[typeof(StartupSourceGenerated)].Filters.Should().ContainSingle();
+        DataSessionCache.Metadata[typeof(StartupSourceGenerated)].Filters.Should().ContainSingle();
     }
 
     [Fact]
@@ -304,8 +304,8 @@ public sealed class EntityMetadataStartupTests : IDisposable
         provider.GetMetadata(typeof(StartupScoped), new NextORM.Core.MappingVariant("variant-a"));
         invocations.Should().Be(1, "the scoped variant is one first publication");
 
-        DataContextExtensions.ResolveMetadata(null, typeof(StartupScoped));
-        DataContextExtensions.ResolveMetadata(null, typeof(StartupScoped));
+        DataSessionExtensions.ResolveMetadata(null, typeof(StartupScoped));
+        DataSessionExtensions.ResolveMetadata(null, typeof(StartupScoped));
         invocations.Should().Be(2, "the TVP auto cache is a separate first publication, configured exactly once");
     }
 

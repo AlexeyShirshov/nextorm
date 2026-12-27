@@ -16,7 +16,7 @@ public sealed class SqlServerStep2UnitDRefusalTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => SqlServerTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>Version-gated scalar names of the SQL Server surface that no refusal test exercised yet.</summary>
     public static TheoryData<string> GatedNames => new()

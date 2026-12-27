@@ -48,7 +48,7 @@ public class AliasSqliteEndToEndTests
         }
     }
 
-    private sealed class AliasRepositories(IDataContext dataContext) : RepositoryContext(dataContext)
+    private sealed class AliasRepositories(IDataSession dataSession) : RepositoryContext(dataSession)
     {
         public IRepository<Order> Orders => Repository<Order>(b => b.Table("orders"));
         public IRepository<Person> People => Repository<Person>(b => b.Table("person"));
@@ -347,7 +347,7 @@ public class AliasSqliteEndToEndTests
         _ => " full join "
     };
 
-    private static (string Path, SqliteDataContext Context, SqlRecordingInterceptor Sql) CreateUnmatchedContext()
+    private static (string Path, SqliteDataSession Context, SqlRecordingInterceptor Sql) CreateUnmatchedContext()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-alias-unmatched-{Guid.NewGuid():N}.db");
         using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -363,7 +363,7 @@ public class AliasSqliteEndToEndTests
         }
 
         var sql = new SqlRecordingInterceptor();
-        var context = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder().AddInterceptor(sql));
+        var context = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder().AddInterceptor(sql));
         return (path, context, sql);
     }
 

@@ -49,9 +49,9 @@ internal static class T245AttributionProbe
             : "missing";
 
         // Exact context/provider construction of SqliteBenchmarkFeaturesFairCached.
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(dbPath);
-        var context = (IDataContext)builder.CreateDataSession();
+        var context = (IDataSession)builder.CreateDataSession();
         var ctx = new TestDataRepository(context);
         ((IConnectionManager)context).EnsureConnectionOpen();
 
@@ -395,7 +395,7 @@ internal static class T245AttributionProbe
                     + "--t245-attribution .pdca/T245/rv1/attribution",
                 Db = dbPath,
                 DbSha256 = dbSha,
-                Context = "DataContextBuilder.UseSqlite(BenchDb.FilePath) -> CreateDataContext + "
+                Context = "DataSessionBuilder.UseSqlite(BenchDb.FilePath) -> CreateDataSession + "
                     + "TestDataRepository + ((IConnectionManager)context).EnsureConnectionOpen() "
                     + "(same construction as SqliteBenchmarkFeaturesFairCached); Provider=SQLite",
             },

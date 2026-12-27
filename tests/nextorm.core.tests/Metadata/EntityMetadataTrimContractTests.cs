@@ -26,7 +26,7 @@ public class EntityMetadataTrimContractTests
     public void Metadata_resolving_entry_points_ShouldPreservePublicProperties()
     {
         var entityOperations = new[] { "Update", "UpdateAsync", "Delete", "DeleteAsync" };
-        var methods = typeof(DataContextExtensions)
+        var methods = typeof(DataSessionExtensions)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Where(method => method.IsGenericMethodDefinition
                 && method.GetGenericArguments().Length == 1

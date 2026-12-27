@@ -20,18 +20,18 @@ public class T240BuilderConstructionTests
     private const string SqlServerPlaceholder =
         "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True";
 
-    private static SqlServerDataContext NewContext() => new(SqlServerPlaceholder, new DataContextBuilder());
+    private static SqlServerDataSession NewContext() => new(SqlServerPlaceholder, new DataSessionBuilder());
 
-    private static PostgresDataContext NewPostgresContext() => new("Host=localhost", new DataContextBuilder());
+    private static PostgresDataSession NewPostgresContext() => new("Host=localhost", new DataSessionBuilder());
 
-    private static ClickHouseDataContext NewClickHouseContext() => new("Host=localhost", new DataContextBuilder());
+    private static ClickHouseDataSession NewClickHouseContext() => new("Host=localhost", new DataSessionBuilder());
 
     /// <summary>Renders the generated SQL for a command without ever opening a connection.</summary>
-    private static string SqlOf<T>(IDataContext context, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession context, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext context, EntityBuilder<T> builder)
+    private static string SqlOf<T>(IDataSession context, EntityBuilder<T> builder)
         => SqlOf(context, builder.ToCommand());
 
     // ---- (a) a modifier leaves the previous builder unchanged (values AND generated SQL) -------------

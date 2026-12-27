@@ -21,7 +21,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_Split_OneParent_TwoCommands()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (first, _, _) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
         var interceptor = CountQueries(ctx);
 
@@ -41,7 +41,7 @@ public abstract partial class CommonTestSuite
     {
         var (first, last) = SeedMetadataBulkParents(1000);
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var interceptor = CountQueries(ctx);
         var parents = ctx.From<MetadataBulkParent>()
             .Where(p => p.Id >= first && p.Id <= last)
@@ -59,7 +59,7 @@ public abstract partial class CommonTestSuite
     {
         var (first, last) = SeedMetadataBulkParents(1001);
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var interceptor = CountQueries(ctx);
         var parents = ctx.From<MetadataBulkParent>()
             .Where(p => p.Id >= first && p.Id <= last)
@@ -77,7 +77,7 @@ public abstract partial class CommonTestSuite
     {
         var (first, last) = SeedMetadataBulkCompositeParents(1001);
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var interceptor = CountQueries(ctx);
         var parents = ctx.From<T251DeclaredManyParent>()
             .Where(p => p.RowId >= first && p.RowId <= last)
@@ -99,7 +99,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_ChildFilter_KeepsParentsWithoutMatches()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, b, c) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
 
         var parents = ctx.From<T251DeclaredManyParent>()
@@ -117,7 +117,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_DanglingAndNullForeignKeys_YieldNoChildrenOrReference()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (parent, tenant, link, validChild) = JoinIntoCompositeKeyFixtures.SeedDeclaredNullable(ctx);
 
         var collections = ctx.From<T251DeclaredManyParent>()
@@ -154,7 +154,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_Reference_ZerosOnesAndManyToOne_AreResolvedPerFullIdentity()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (withChild, otherChild, childless) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToOne(ctx);
 
         var parents = ctx.From<T251DeclaredManyParent>()
@@ -182,7 +182,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_Reference_TwoDistinctIdentities_ThrowBeforeAssignment()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, _, _) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
 
         // Two distinct rows share the one-to-one composite key: the full identity (Id) differs, so the
@@ -207,7 +207,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_ManyToMany_RepeatedLinkPreservesOccurrenceAndIgnoresDangling()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (first, second) = JoinIntoCompositeJunctionFixtures.SeedDeclared(ctx);
 
         var parents = ctx.From<T251DeclaredJunctionParent>()
@@ -225,7 +225,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_ManyToMany_TwoCollectionsOverTheSameLinkTable_DoNotMultiply()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (first, _) = JoinIntoCompositeJunctionFixtures.SeedDeclared(ctx);
         MetadataTwoCollectionsParent.Register(ctx);
 
@@ -249,7 +249,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_Nested_CollectionToReference_RecursesThroughTheChildBuilder()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, _, _) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
 
         var parents = ctx.From<T251DeclaredManyParent>()
@@ -267,7 +267,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_Nested_CollectionToCollection_RecursesThroughTheChildBuilder()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         MetadataNestedFixture.Register(ctx);
 
         var baseId = NextEagerId();
@@ -313,7 +313,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_Terminals_SyncListAndArray_AreStitched()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, _, _) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
 
         var list = ctx.From<T251DeclaredManyParent>()
@@ -341,7 +341,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_SingleQuery_Collection_IssuesOneCommandAndMatchesTheSplitGraph()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, _, _) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
         var range = new[] { a, a + 1, a + 2 };
 
@@ -372,7 +372,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_SingleQuery_LeftJoin_KeepsParentsWhoseChildrenAreFilteredOut()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, b, c) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
         var interceptor = CountQueries(ctx);
 
@@ -392,7 +392,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_SingleQuery_NestedCollectionToReference_StitchesBothLevelsInOneCommand()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (a, _, _) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToMany(ctx);
         var interceptor = CountQueries(ctx);
 
@@ -413,7 +413,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_SingleQuery_NestedCollectionToCollection_StitchesGrandChildrenPerChild()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         MetadataNestedFixture.Register(ctx);
 
         var baseId = NextEagerId();
@@ -458,7 +458,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_SingleQuery_ManyToMany_KeepsTheRepeatedLinkInOneCommand()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (first, second) = JoinIntoCompositeJunctionFixtures.SeedDeclared(ctx);
         var interceptor = CountQueries(ctx);
 
@@ -478,7 +478,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_SingleQuery_Reference_ResolvesZeroOneAndManyToOnePerFullIdentity()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var (withChild, otherChild, childless) = JoinIntoCompositeKeyFixtures.SeedDeclaredOneToOne(ctx);
         var interceptor = CountQueries(ctx);
 
@@ -513,7 +513,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task MetadataLoadWith_Terminal_ListListAsyncArrayArrayAsync_MaterialiseTheGraph()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         MetadataBulkFixture.Register(ctx);
         var (first, _) = SeedMetadataBulkParents(1);
 
@@ -541,7 +541,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_Terminal_AnyCountStayScalar_NoChildCommand()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         MetadataBulkFixture.Register(ctx);
         var (first, _) = SeedMetadataBulkParents(1);
 
@@ -565,7 +565,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_Cache_ColdWarmPrepared_ReobservesTheSameRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         MetadataBulkFixture.Register(ctx);
         var (first, _) = SeedMetadataBulkParents(1);
 
@@ -593,7 +593,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MetadataLoadWith_Cache_ExplicitAndInferred_RunTheSameStatements()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         MetadataBulkFixture.Register(ctx);
         var (first, _) = SeedMetadataBulkParents(1);
 
@@ -614,7 +614,7 @@ public abstract partial class CommonTestSuite
         explicitPrepared.PlanOf().Should().BeSameAs(inferred.PlanOf(), "both frontends key the same plan entry");
 
         var recorder = new StatementRecorder();
-        ((DataContext)ctx).AddInterceptor(recorder);
+        ((DataSession)ctx).AddInterceptor(recorder);
 
         ctx.From<MetadataBulkParent>()
             .Where(parent => parent.Id == first)
@@ -644,16 +644,16 @@ public abstract partial class CommonTestSuite
     // Seeding helpers. The bulk ids come from the shared decreasing counters, so tests never collide.
     // ---------------------------------------------------------------------------------------------
 
-    private static CountingQueryInterceptor CountQueries(IDataContext context)
+    private static CountingQueryInterceptor CountQueries(IDataSession context)
     {
         var interceptor = new CountingQueryInterceptor();
-        ((DataContext)context).AddInterceptor(interceptor);
+        ((DataSession)context).AddInterceptor(interceptor);
         return interceptor;
     }
 
     private (int First, int Last) SeedMetadataBulkParents(int count)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         MetadataBulkFixture.Register(ctx);
 
         var start = NextEagerBulkBase();
@@ -677,7 +677,7 @@ public abstract partial class CommonTestSuite
 
     private (int First, int Last) SeedMetadataBulkCompositeParents(int count)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         JoinIntoCompositeKeyFixtures.RegisterDeclared(ctx);
 
         var start = NextEagerBulkBase();
@@ -737,7 +737,7 @@ internal sealed class MetadataBulkChild
 /// <summary>Registers the single-component eager graph through the public fluent surface.</summary>
 internal static class MetadataBulkFixture
 {
-    internal static void Register(IDataContext ctx)
+    internal static void Register(IDataSession ctx)
         => ctx.From<MetadataBulkParent>((EntityMetadataBuilder<MetadataBulkParent> builder) => builder
             .HasMany(parent => parent.Children, child => new { child.ParentId }, parent => new { parent.Id }));
 }
@@ -788,7 +788,7 @@ internal sealed class MetadataNestedGrandChild
 
 internal static class MetadataNestedFixture
 {
-    internal static void Register(IDataContext ctx)
+    internal static void Register(IDataSession ctx)
     {
         ctx.From<MetadataNestedGrandChild>();
         ctx.From<MetadataNestedChild>((EntityMetadataBuilder<MetadataNestedChild> builder) => builder
@@ -819,7 +819,7 @@ internal sealed class MetadataTwoCollectionsParent
 
     public ICollection<JiCompositeJunctionChild> SecondaryChildren { get; set; } = new List<JiCompositeJunctionChild>();
 
-    internal static void Register(IDataContext ctx)
+    internal static void Register(IDataSession ctx)
         => ctx.From<MetadataTwoCollectionsParent>((EntityMetadataBuilder<MetadataTwoCollectionsParent> builder) => builder
             .HasManyThrough<JiCompositeJunctionChild, JiCompositeJunctionLink>(
                 parent => parent.PrimaryChildren,

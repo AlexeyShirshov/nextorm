@@ -47,7 +47,7 @@ public static class QueryCommandExtensions
     /// <param name="cancellationToken">A token that cancels preparation.</param>
     /// <returns>The prepared command.</returns>
     public static IPreparedQueryCommand<TResult> PrepareFromSql<TResult>(this QueryCommand<TResult> queryCommand, string sql, object? @params, PrepareFromSqlMode mode, CancellationToken cancellationToken = default)
-        => queryCommand.DataContext!.GetPreparedQueryCommand(WithSql(queryCommand, sql, @params), !mode.HasFlag(PrepareFromSqlMode.Streaming), mode.HasFlag(PrepareFromSqlMode.StoreInCache), cancellationToken);
+        => queryCommand.DataSession!.GetPreparedQueryCommand(WithSql(queryCommand, sql, @params), !mode.HasFlag(PrepareFromSqlMode.Streaming), mode.HasFlag(PrepareFromSqlMode.StoreInCache), cancellationToken);
     /// <summary>Overrides the command's generated SQL with <paramref name="sql"/> and no parameters.</summary>
     /// <typeparam name="TResult">The projected result type.</typeparam>
     /// <param name="queryCommand">The command to override.</param>
@@ -87,9 +87,9 @@ public static class QueryCommandExtensions
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (command.DataContext is InMemoryDataContext)
+        if (command.DataSession is InMemoryDataSession)
         {
-            ThrowIfDisposed(command.DataContext);
+            ThrowIfDisposed(command.DataSession);
             return command.ExecuteScalar(parameters) is { } value ? new MemoryStream(value, writable: false) : Stream.Null;
         }
 
@@ -115,9 +115,9 @@ public static class QueryCommandExtensions
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (command.DataContext is InMemoryDataContext)
+        if (command.DataSession is InMemoryDataSession)
         {
-            ThrowIfDisposed(command.DataContext);
+            ThrowIfDisposed(command.DataSession);
             var value = await command.ExecuteScalarAsync(cancellationToken, (object[])parameters).ConfigureAwait(false);
             return value is null ? Stream.Null : new MemoryStream(value, writable: false);
         }
@@ -145,9 +145,9 @@ public static class QueryCommandExtensions
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (command.DataContext is InMemoryDataContext)
+        if (command.DataSession is InMemoryDataSession)
         {
-            ThrowIfDisposed(command.DataContext);
+            ThrowIfDisposed(command.DataSession);
             return command.ExecuteScalar(parameters) is { } value ? new StringReader(value) : TextReader.Null;
         }
 
@@ -173,9 +173,9 @@ public static class QueryCommandExtensions
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (command.DataContext is InMemoryDataContext)
+        if (command.DataSession is InMemoryDataSession)
         {
-            ThrowIfDisposed(command.DataContext);
+            ThrowIfDisposed(command.DataSession);
             var value = await command.ExecuteScalarAsync(cancellationToken, (object[])parameters).ConfigureAwait(false);
             return value is null ? TextReader.Null : new StringReader(value);
         }
@@ -463,7 +463,7 @@ public static class QueryCommandExtensions
         }
     }
 
-    private static CsvPlan ResolveCsvPlan<TResult>(QueryCommand<TResult> command, CsvResultReader reader, DataContext context, CsvStreamOptions dialectOptions)
+    private static CsvPlan ResolveCsvPlan<TResult>(QueryCommand<TResult> command, CsvResultReader reader, DataSession context, CsvStreamOptions dialectOptions)
     {
         var key = CsvPlanCacheKey.Build(context.GetType(), command.SelectList, reader.Owner.Reader, reader.SequentialAccess, dialectOptions);
         if (key is null)
@@ -484,14 +484,14 @@ public static class QueryCommandExtensions
     // The general reader follows one of two paths: the locator-free result seam on a locator dialect
     // (SQLite, whose rowid locator would otherwise be appended to the projection) and the sequential LOB
     // path elsewhere. Providers without sequential access fail closed before opening the reader.
-    private static void EnsureDataReaderSupported(DataContext context)
+    private static void EnsureDataReaderSupported(DataSession context)
     {
         if (!context.Dialect.SupportsSequentialAccess)
             throw new NotSupportedException(
                 $"ToDataReader is not supported by the {context.Dialect.GetType().Name} provider; it requires sequential-access support (PostgreSQL or SQL Server) or SQLite.");
     }
 
-    private static string LobProjectionMessage(DataContext context)
+    private static string LobProjectionMessage(DataSession context)
         => context.Dialect.LobLocatorColumn is null
             ? LobProjectionMessageLeavingLocatorHint
             : LobProjectionMessageLocatorDialect;
@@ -506,7 +506,7 @@ public static class QueryCommandExtensions
     // for it: on a locator dialect there is no safe way to stream an arbitrary single-column raw
     // projection, so that shape is rejected outright; every other raw shape keeps the generic
     // projection-mismatch error.
-    private static void EnsureLobFieldCount(CommandReaderOwner owner, DataContext context, QueryCommand command)
+    private static void EnsureLobFieldCount(CommandReaderOwner owner, DataSession context, QueryCommand command)
     {
         if (context.Dialect.LobLocatorColumn is not null && command.CustomData is RawSqlOverride)
         {
@@ -521,37 +521,37 @@ public static class QueryCommandExtensions
             throw new InvalidOperationException(LobProjectionMessage(context));
     }
 
-    private static DataContext RequireRelationalContext(QueryCommand command)
+    private static DataSession RequireRelationalContext(QueryCommand command)
     {
-        ThrowIfDisposed(command.DataContext);
+        ThrowIfDisposed(command.DataSession);
 
-        return command.DataContext as DataContext
+        return command.DataSession as DataSession
             ?? throw new NotSupportedException(
                 "LOB reads require a database provider; the in-memory provider has no DbDataReader and supports only the single-column ToStream/ToTextReader terminals.");
     }
 
-    private static DataContext RequireRelationalContextForCsv(QueryCommand command)
+    private static DataSession RequireRelationalContextForCsv(QueryCommand command)
     {
-        ThrowIfDisposed(command.DataContext);
+        ThrowIfDisposed(command.DataSession);
 
-        return command.DataContext as DataContext
+        return command.DataSession as DataSession
             ?? throw new NotSupportedException(
                 "CSV streaming requires a database provider; the in-memory provider has no DbDataReader and does not support the WriteCsv/WriteCsvAsync terminals.");
     }
 
-    private static void ThrowIfDisposed(IDataContext? context)
+    private static void ThrowIfDisposed(IDataSession? context)
     {
         var disposed = context switch
         {
-            DataContext db => db.IsDisposed,
-            InMemoryDataContext memory => memory.IsDisposed,
+            DataSession db => db.IsDisposed,
+            InMemoryDataSession memory => memory.IsDisposed,
             _ => false,
         };
 
-        ObjectDisposedException.ThrowIf(disposed, nameof(DataContext));
+        ObjectDisposedException.ThrowIf(disposed, nameof(DataSession));
     }
 
-    private static Stream CreateStream(CommandReaderOwner owner, DataContext context, QueryCommand command)
+    private static Stream CreateStream(CommandReaderOwner owner, DataSession context, QueryCommand command)
     {
         try
         {
@@ -570,7 +570,7 @@ public static class QueryCommandExtensions
         return Stream.Null;
     }
 
-    private static async Task<Stream> CreateStreamAsync(CommandReaderOwner owner, DataContext context, QueryCommand command, CancellationToken cancellationToken)
+    private static async Task<Stream> CreateStreamAsync(CommandReaderOwner owner, DataSession context, QueryCommand command, CancellationToken cancellationToken)
     {
         try
         {
@@ -589,7 +589,7 @@ public static class QueryCommandExtensions
         return Stream.Null;
     }
 
-    private static TextReader CreateTextReader(CommandReaderOwner owner, DataContext context, QueryCommand command)
+    private static TextReader CreateTextReader(CommandReaderOwner owner, DataSession context, QueryCommand command)
     {
         try
         {
@@ -608,7 +608,7 @@ public static class QueryCommandExtensions
         return TextReader.Null;
     }
 
-    private static async Task<TextReader> CreateTextReaderAsync(CommandReaderOwner owner, DataContext context, QueryCommand command, CancellationToken cancellationToken)
+    private static async Task<TextReader> CreateTextReaderAsync(CommandReaderOwner owner, DataSession context, QueryCommand command, CancellationToken cancellationToken)
     {
         try
         {

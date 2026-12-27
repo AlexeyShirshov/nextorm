@@ -17,11 +17,11 @@
 
 ## Обзор
 
-SQL-провайдеры ([`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext), [`SqlServerDataContext`](xref:NextORM.SqlServer.SqlServerDataContext) и [`PostgresDataContext`](xref:NextORM.Postgres.PostgresDataContext)) наследуются от [`DataContext`](xref:NextORM.Core.DataContext). `DataContext` реализует и [`IDataContext`](xref:NextORM.Core.IDataContext), и [`IConnectionManager`](xref:NextORM.Core.IConnectionManager).
+SQL-провайдеры ([`SqliteDataSession`](xref:NextORM.Sqlite.SqliteDataSession), [`SqlServerDataSession`](xref:NextORM.SqlServer.SqlServerDataSession) и [`PostgresDataSession`](xref:NextORM.Postgres.PostgresDataSession)) наследуются от [`DataSession`](xref:NextORM.Core.DataSession). `DataSession` реализует и [`IDataSession`](xref:NextORM.Core.IDataSession), и [`IConnectionManager`](xref:NextORM.Core.IConnectionManager).
 
 Выбирайте способ передачи соединения по тому, кто им владеет: при передаче строки подключения
 соединение создаёт контекст и он же им владеет; при передаче `DbConnection` им владеете вы. Провайдер
-in-memory реализует только [`IDataContext`](xref:NextORM.Core.IDataContext), поскольку соединения у
+in-memory реализует только [`IDataSession`](xref:NextORM.Core.IDataSession), поскольку соединения у
 него нет.
 
 ## Строка подключения против переданного соединения
@@ -32,34 +32,34 @@ in-memory реализует только [`IDataContext`](xref:NextORM.Core.IDa
 
 ```csharp
 // A: контекст создаёт соединение из строки и владеет им.
-using var owned = new SqliteDataContext("Data Source=app.db", new DataContextBuilder());
+using var owned = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 
 // B: соединением владеет вызывающий код; контекст повторно использует именно этот экземпляр.
 using var supplied = new SqliteConnection("Data Source=app.db");
-using var reused = new SqliteDataContext(supplied, new DataContextBuilder());
+using var reused = new SqliteDataSession(supplied, new DataSessionBuilder());
 
 // Те же варианты через builder:
-var builderA = new DataContextBuilder().UseSqlite("app.db");
-var builderB = new DataContextBuilder().UseSqlite(supplied);
+var builderA = new DataSessionBuilder().UseSqlite("app.db");
+var builderB = new DataSessionBuilder().UseSqlite(supplied);
 ```
 
-[`ConnectionString`](xref:NextORM.Core.DataContext.ConnectionString) возвращает строку, с которой был создан контекст, либо собственную [`ConnectionString`](xref:NextORM.Core.DataContext.ConnectionString) переданного соединения, когда контекст был создан из соединения:
+[`ConnectionString`](xref:NextORM.Core.DataSession.ConnectionString) возвращает строку, с которой был создан контекст, либо собственную [`ConnectionString`](xref:NextORM.Core.DataSession.ConnectionString) переданного соединения, когда контекст был создан из соединения:
 
 ```csharp
-using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 ctx.ConnectionString; // "Data Source=:memory:"
 
 using var supplied = new SqliteConnection("Data Source=:memory:");
-using var ctx2 = new SqliteDataContext(supplied, new DataContextBuilder());
+using var ctx2 = new SqliteDataSession(supplied, new DataSessionBuilder());
 ctx2.ConnectionString; // supplied.ConnectionString
 ```
 
 ## Переиспользование соединения
 
-[`GetConnection`](xref:NextORM.Core.DataContext.GetConnection) создаёт соединение при первом обращении и возвращает **тот же** экземпляр при каждом последующем вызове. [`EnsureConnectionOpen`](xref:NextORM.Core.DataContext.EnsureConnectionOpen) открывает его, если оно закрыто; `EnsureConnectionOpenAsync(CancellationToken)` — отменяемая асинхронная форма. Например, повторные вызовы возвращают один экземпляр:
+[`GetConnection`](xref:NextORM.Core.DataSession.GetConnection) создаёт соединение при первом обращении и возвращает **тот же** экземпляр при каждом последующем вызове. [`EnsureConnectionOpen`](xref:NextORM.Core.DataSession.EnsureConnectionOpen) открывает его, если оно закрыто; `EnsureConnectionOpenAsync(CancellationToken)` — отменяемая асинхронная форма. Например, повторные вызовы возвращают один экземпляр:
 
 ```csharp
-using var ctx = new SqliteDataContext("Data Source=app.db", new DataContextBuilder());
+using var ctx = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 
 ctx.EnsureConnectionOpen();
 
@@ -79,7 +79,7 @@ using (var setup = supplied.CreateCommand())
     setup.ExecuteNonQuery();
 }
 
-using var ctx = new SqliteDataContext(supplied, new DataContextBuilder());
+using var ctx = new SqliteDataSession(supplied, new DataSessionBuilder());
 var rows = ctx.From<ISimpleEntity>().Select(x => x.Id).ToList(); // [42]
 ```
 
@@ -91,7 +91,7 @@ var rows = ctx.From<ISimpleEntity>().Select(x => x.Id).ToList(); // [42]
 Примеры показывают, как освобождается соединение при каждом варианте владения:
 
 ```csharp
-var owned = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+var owned = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 var ownedConn = owned.GetConnection();
 owned.EnsureConnectionOpen();
 owned.Dispose();
@@ -99,18 +99,18 @@ owned.Dispose();
 
 using var supplied = new SqliteConnection("Data Source=:memory:");
 supplied.Open();
-using (var ctx = new SqliteDataContext(supplied, new DataContextBuilder()))
+using (var ctx = new SqliteDataSession(supplied, new DataSessionBuilder()))
 {
     ctx.EnsureConnectionOpen();
 }
 // supplied.State == ConnectionState.Open
 ```
 
-Поскольку [`IDataContext`](xref:NextORM.Core.IDataContext) регистрируется в DI как scoped и реализует `IDisposable`/`IAsyncDisposable`, освобождение scope автоматически освобождает созданное контекстом соединение. См. [Dependency injection](../getting-started/04-dependency-injection.md).
+Поскольку [`IDataSession`](xref:NextORM.Core.IDataSession) регистрируется в DI как scoped и реализует `IDisposable`/`IAsyncDisposable`, освобождение scope автоматически освобождает созданное контекстом соединение. См. [Dependency injection](../getting-started/04-dependency-injection.md).
 
 ## [`IConnectionManager`](xref:NextORM.Core.IConnectionManager)
 
-Жизненный цикл соединения — это отдельная роль, намеренно не входящая в [`IDataContext`](xref:NextORM.Core.IDataContext), чтобы провайдер без соединения (контекст in-memory) не был вынужден реализовывать пустую заглушку:
+Жизненный цикл соединения — это отдельная роль, намеренно не входящая в [`IDataSession`](xref:NextORM.Core.IDataSession), чтобы провайдер без соединения (контекст in-memory) не был вынужден реализовывать пустую заглушку:
 
 ```csharp
 public interface IConnectionManager
@@ -121,17 +121,17 @@ public interface IConnectionManager
 }
 ```
 
-[`DataContext`](xref:NextORM.Core.DataContext) реализует его, поэтому приведение контекста даёт то же соединение, что и публичный [`GetConnection`](xref:NextORM.Core.DataContext.GetConnection):
+[`DataSession`](xref:NextORM.Core.DataSession) реализует его, поэтому приведение контекста даёт то же соединение, что и публичный [`GetConnection`](xref:NextORM.Core.DataSession.GetConnection):
 
 ```csharp
-using var ctx = new SqliteDataContext("Data Source=app.db", new DataContextBuilder());
+using var ctx = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 bool same = ReferenceEquals(((IConnectionManager)ctx).GetConnection(), ctx.GetConnection()); // true
 ```
 
 ## Транзакции
 
 Транзакция — тоже отдельная роль, поэтому контекст без соединения (in-memory) её не реализует.
-[`DataContext`](xref:NextORM.Core.DataContext) реализует
+[`DataSession`](xref:NextORM.Core.DataSession) реализует
 [`ITransactionManager`](xref:NextORM.Core.ITransactionManager): начните транзакцию через
 `BeginTransaction*` или встройтесь в существующую транзакцию ADO.NET через `UseTransaction`.
 Savepoints (`CreateSavepoint*`/`RollbackToSavepoint*`/`ReleaseSavepoint*`) выполняются в активной
@@ -143,13 +143,13 @@ in-memory её не реализует. Полный гайд — [Транза�
 
 Каждая команда, которую выполняет nextorm, экспонирует ADO.NET-свойство `DbCommand.CommandTimeout` (в секундах). По умолчанию действует значение провайдера: nextorm не трогает свойство, пока вы не зададите таймаут.
 
-Задайте общий для контекста дефолт через [`UseCommandTimeout`](xref:NextORM.Core.DataContextBuilder.UseCommandTimeout(System.Int32)); он применяется ко всем командам `SELECT`, DML и `ExecuteScalar` создаваемых builder'ом контекстов:
+Задайте общий для контекста дефолт через [`UseCommandTimeout`](xref:NextORM.Core.DataSessionBuilder.UseCommandTimeout(System.Int32)); он применяется ко всем командам `SELECT`, DML и `ExecuteScalar` создаваемых builder'ом контекстов:
 
 ```csharp
-using var ctx = new DataContextBuilder()
+using var ctx = new DataSessionBuilder()
     .UseSqlite("app.db")
     .UseCommandTimeout(15)
-    .CreateDataContext();
+    .CreateDataSession();
 ```
 
 Переопределите его для отдельного запроса через `WithCommandTimeout(seconds)` на builder'е или на построенной команде ([`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1), [`EntityBuilder`](xref:NextORM.Core.EntityBuilder) и [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1)):
@@ -169,7 +169,7 @@ var slowIds = ctx.From<ISimpleEntity>()
 Примечания:
 
 * Без вызова (`null`) и при значении ноль или меньше действует дефолт провайдера; свойство не меняется, поэтому при неиспользовании настройки нет никаких затрат. `WithCommandTimeout(0)` снимает per-query-переопределение и наследует контекстный дефолт.
-* Итоговое значение входит в ключ план-кэша: два в остальном одинаковых запроса с разными таймаутами не делят кэшированную команду, и таймаут никогда не «протекает» из одного запроса в другой. Контексты с разными [`UseCommandTimeout`](xref:NextORM.Core.DataContextBuilder.UseCommandTimeout(System.Int32)) тоже не делят кэшированный план.
+* Итоговое значение входит в ключ план-кэша: два в остальном одинаковых запроса с разными таймаутами не делят кэшированную команду, и таймаут никогда не «протекает» из одного запроса в другой. Контексты с разными [`UseCommandTimeout`](xref:NextORM.Core.DataSessionBuilder.UseCommandTimeout(System.Int32)) тоже не делят кэшированный план.
 * Per-query-переопределение доступно для запросов на чтение; DML-команды и батчи всегда используют контекстный дефолт.
 * У in-memory-контекста нет команды, он игнорирует настройку.
 * Особенность провайдера: `ClickHouse.Driver` 1.4.0 экспонирует унаследованное свойство, но HTTP-запрос ограничивается `Timeout` соединения (по умолчанию две минуты), а не `CommandTimeout`; там значение не действует. См. [Ограничения](../advanced/limitations.md).
@@ -186,7 +186,7 @@ var slowIds = ctx.From<ISimpleEntity>()
 | MySQL | `MySqlConnection` | Обратного вызова для соединения нет; значение параметра null отправляется как `DBNull`. |
 | MariaDB | `MySqlConnection` | Использует драйвер и диалект MySQL; значение параметра null отправляется как `DBNull`. |
 | ClickHouse | `ClickHouseConnection` | Параметры отправляются как HTTP query-параметры; для null нельзя вывести тип ClickHouse, поэтому задайте тип параметра на уровне драйвера. |
-| In-memory | нет | [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) реализует только [`IDataContext`](xref:NextORM.Core.IDataContext) и не предоставляет [`GetConnection`](xref:NextORM.Core.DataContext.GetConnection)/[`IConnectionManager`](xref:NextORM.Core.IConnectionManager). |
+| In-memory | нет | [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) реализует только [`IDataSession`](xref:NextORM.Core.IDataSession) и не предоставляет [`GetConnection`](xref:NextORM.Core.DataSession.GetConnection)/[`IConnectionManager`](xref:NextORM.Core.IConnectionManager). |
 
 ## Фичи в этом гайде
 
@@ -194,7 +194,7 @@ var slowIds = ctx.From<ISimpleEntity>()
 
 | Код | Фича |
 | --- | --- |
-| [`DCX-001`](../features/index.md#dcx-001) | Контекст `IDataContext` и освобождение ресурсов |
+| [`DCX-001`](../features/index.md#dcx-001) | Контекст `IDataSession` и освобождение ресурсов |
 
 ## См. также
 
@@ -211,11 +211,11 @@ Source: `tests/nextorm.sqlite.tests/Raw/ConnectionManagementTests.cs:24` (create
 `tests/nextorm.sqlite.tests/Raw/ConnectionManagementTests.cs:40` (supplied instance),
 `tests/nextorm.sqlite.tests/Raw/ConnectionManagementTests.cs:49` (supplied stays open),
 `tests/nextorm.sqlite.tests/Raw/ConnectionManagementTests.cs:63` (owned is disposed),
-`tests/nextorm.sqlite.tests/Raw/ConnectionManagementTests.cs:76` / `:84` ([`ConnectionString`](xref:NextORM.Core.DataContext.ConnectionString)),
+`tests/nextorm.sqlite.tests/Raw/ConnectionManagementTests.cs:76` / `:84` ([`ConnectionString`](xref:NextORM.Core.DataSession.ConnectionString)),
 `tests/nextorm.sqlite.tests/Raw/ConnectionManagementTests.cs:93` ([`IConnectionManager`](xref:NextORM.Core.IConnectionManager)),
 `tests/nextorm.sqlite.tests/Raw/ConnectionManagementTests.cs:101` (SQLite functions on a supplied connection),
 `tests/nextorm.sqlite.tests/Raw/ConnectionManagementTests.cs:116` (queries use the supplied connection);
-`src/nextorm.core/DataContext/Roles/IConnectionManager.cs:10`,
-`src/nextorm.core/DataContext/Roles/IContextEnvironment.cs:8`,
-`src/nextorm.core/DataContext/DataContext.cs:106` ([`GetConnection`](xref:NextORM.Core.DataContext.GetConnection)),
-`src/nextorm.core/DataContext/DataContext.cs:176` ([`ConnectionString`](xref:NextORM.Core.DataContext.ConnectionString)).
+`src/nextorm.core/DataSession/Roles/IConnectionManager.cs:10`,
+`src/nextorm.core/DataSession/Roles/IContextEnvironment.cs:8`,
+`src/nextorm.core/DataSession/DataSession.cs:106` ([`GetConnection`](xref:NextORM.Core.DataSession.GetConnection)),
+`src/nextorm.core/DataSession/DataSession.cs:176` ([`ConnectionString`](xref:NextORM.Core.DataSession.ConnectionString)).

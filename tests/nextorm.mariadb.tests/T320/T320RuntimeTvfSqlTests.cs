@@ -91,16 +91,16 @@ internal static class T320MaJsonTableTvf
 /// live counterpart is <c>T320MariaDbTvfTests</c> in the integration project, which runs against a real
 /// <c>mariadb:11.4</c> server (never the MySQL container).
 /// </summary>
-[Collection("DataContextCache clear")] // purges the process-wide plan store; see the definition in RawSourceBindingSqlGenerationTests
+[Collection("DataSessionCache clear")] // purges the process-wide plan store; see the definition in RawSourceBindingSqlGenerationTests
 [Trait("Category", "T320")]
 public class T320RuntimeTvfSqlTests(ITestOutputHelper output)
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> command, bool storeInCache)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> command, bool storeInCache)
         => Prepare(ctx, command, storeInCache, out _);
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> command, bool storeInCache, out object?[]? values)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> command, bool storeInCache, out object?[]? values)
     {
         var invocation = ctx.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None);
         values = (invocation as BoundQueryInvocation<T>)?.Values;

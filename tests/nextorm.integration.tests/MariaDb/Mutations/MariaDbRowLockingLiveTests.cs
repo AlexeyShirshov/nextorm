@@ -12,12 +12,12 @@ namespace NextORM.Integration.Tests;
 /// </summary>
 public sealed class MariaDbRowLockingLiveTests : IDisposable
 {
-    private readonly MariaDbDataContext _reader;
+    private readonly MariaDbDataSession _reader;
 
     public MariaDbRowLockingLiveTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
-        _reader = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _reader = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
@@ -32,8 +32,8 @@ public sealed class MariaDbRowLockingLiveTests : IDisposable
 
     private void Execute(string sql)
     {
-        ((DataContext)_reader).EnsureConnectionOpen();
-        using var cmd = ((DataContext)_reader).CreateCommand(sql);
+        ((DataSession)_reader).EnsureConnectionOpen();
+        using var cmd = ((DataSession)_reader).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 
@@ -41,7 +41,7 @@ public sealed class MariaDbRowLockingLiveTests : IDisposable
     [Trait("PDCA", "T216")]
     public void WholeUpdateLock_SkipLocked_ShouldSkipRowHeldByAnotherTransaction()
     {
-        using var locker = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        using var locker = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         var tx = ((ITransactionManager)locker).BeginTransaction();
 
         try

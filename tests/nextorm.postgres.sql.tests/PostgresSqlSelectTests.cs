@@ -17,7 +17,7 @@ public class PostgresSqlSelectTests
     [Fact]
     public void PrepareSqlQuery_ParameterizedSelect_ShouldRenderPostgresSqlWithNamedPlaceholdersAndBoundValues()
     {
-        using var ctx = new PostgresSqlDataContext(new DataContextBuilder());
+        using var ctx = new PostgresSqlDataSession(new DataSessionBuilder());
 
         var id = 42;
         var name = "alpha";
@@ -36,8 +36,8 @@ public class PostgresSqlSelectTests
     [Fact]
     public void PrepareSqlQuery_ThroughBuilder_ShouldCreatePostgresDialectContext()
     {
-        var builder = new DataContextBuilder().UsePostgresSql();
-        using var ctx = (PostgresSqlDataContext)builder.CreateDataContext();
+        var builder = new DataSessionBuilder().UsePostgresSql();
+        using var ctx = (PostgresSqlDataSession)builder.CreateDataSession();
 
         ctx.Dialect.Should().BeOfType<PostgresDialect>();
 
@@ -53,7 +53,7 @@ public class PostgresSqlSelectTests
     [Fact]
     public void PrepareSqlQuery_RawSqlOverride_ShouldRefuseByName()
     {
-        using var ctx = new PostgresSqlDataContext(new DataContextBuilder());
+        using var ctx = new PostgresSqlDataSession(new DataSessionBuilder());
         var query = ctx.From<SqlItem>().Where(x => x.Id == 42)
             .WithSql("select id from sql_items where id = @id");
 
@@ -65,7 +65,7 @@ public class PostgresSqlSelectTests
     [Fact]
     public void CreateParam_ShouldRefuseByName()
     {
-        using var ctx = new PostgresSqlDataContext(new DataContextBuilder());
+        using var ctx = new PostgresSqlDataSession(new DataSessionBuilder());
 
         var act = () => ctx.CreateParam("id", 42);
 
@@ -75,7 +75,7 @@ public class PostgresSqlSelectTests
     [Fact]
     public void ExecuteQuery_ShouldRefuseBeforeAnyConnection()
     {
-        using var ctx = new PostgresSqlDataContext(new DataContextBuilder());
+        using var ctx = new PostgresSqlDataSession(new DataSessionBuilder());
         var query = ctx.From<SqlItem>().Where(x => x.Id == 42);
 
         var act = () => query.ToList();
@@ -106,18 +106,18 @@ public class PostgresSqlSelectTests
         act.Should().Throw<InvalidOperationException>().WithMessage("*already bound to server version*");
     }
 
-    private sealed class VersionedSqlContext : PostgresSqlDataContext
+    private sealed class VersionedSqlContext : PostgresSqlDataSession
     {
         public VersionedSqlContext()
-            : base(new DataContextBuilder(), new Version(17, 5))
+            : base(new DataSessionBuilder(), new Version(17, 5))
         {
         }
     }
 
-    private sealed class GuardedSqlContext : PostgresSqlDataContext
+    private sealed class GuardedSqlContext : PostgresSqlDataSession
     {
         public GuardedSqlContext(Version? serverVersion)
-            : base(new DataContextBuilder(), serverVersion)
+            : base(new DataSessionBuilder(), serverVersion)
         {
         }
     }

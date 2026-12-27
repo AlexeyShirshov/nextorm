@@ -15,7 +15,7 @@ public sealed class EmptyTempTableSessionTests
     public async Task Sqlite_BulkInsertEnforcesKeyAndWithoutRowId()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
-        using var db = new SqliteDataContext(connection, new DataContextBuilder());
+        using var db = new SqliteDataSession(connection, new DataSessionBuilder());
         var token = TestContext.Current.CancellationToken;
         await connection.OpenAsync(token);
         var duplicate = await ExerciseTable(db, connection, true, token);
@@ -34,7 +34,7 @@ public sealed class EmptyTempTableSessionTests
         Assert.SkipWhen(string.IsNullOrWhiteSpace(value), "PostgreSQL external test endpoint is not configured.");
         var options = new NpgsqlConnectionStringBuilder(value) { Pooling = false };
         await using var connection = new NpgsqlConnection(options.ConnectionString);
-        using var db = new PostgresDataContext(connection, new DataContextBuilder());
+        using var db = new PostgresDataSession(connection, new DataSessionBuilder());
         var token = TestContext.Current.CancellationToken;
         await connection.OpenAsync(token);
         var duplicate = await ExerciseTable(db, connection, false, token);
@@ -42,7 +42,7 @@ public sealed class EmptyTempTableSessionTests
         keyError.Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
     }
 
-    private static async Task<Func<Task>> ExerciseTable(DataContext db, DbConnection connection, bool withoutRowId, CancellationToken token)
+    private static async Task<Func<Task>> ExerciseTable(DataSession db, DbConnection connection, bool withoutRowId, CancellationToken token)
     {
         const string table = "nextorm_412_keys";
         await db.CreateEmptyTempTable(table, [("id", typeof(string)), ("qty", typeof(int))], "id", withoutRowId, token);

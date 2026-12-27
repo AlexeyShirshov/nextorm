@@ -18,13 +18,13 @@ namespace NextORM.Integration.Tests;
 [Collection("ClickHouse")]
 public sealed class ClickHouseDiagnosticsTests : IDisposable
 {
-    private readonly IDataContext _seedContext;
+    private readonly IDataSession _seedContext;
 
     public ClickHouseDiagnosticsTests()
     {
         Assert.SkipUnless(ClickHouseContainer.IsAvailable, ClickHouseContainer.Failure ?? "ClickHouse is not available.");
 
-        _seedContext = new ClickHouseDataContext(ClickHouseContainer.ConnectionString, new DataContextBuilder());
+        _seedContext = new ClickHouseDataSession(ClickHouseContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
@@ -37,9 +37,9 @@ public sealed class ClickHouseDiagnosticsTests : IDisposable
         var sink = new CapturingLogSink();
         using var factory = LoggerFactory.Create(builder =>
             builder.SetMinimumLevel(LogLevel.Debug).AddProvider(sink));
-        using var context = new ClickHouseDataContext(
+        using var context = new ClickHouseDataSession(
             ClickHouseContainer.ConnectionString,
-            new DataContextBuilder().UseLoggerFactory(factory));
+            new DataSessionBuilder().UseLoggerFactory(factory));
 
         var values = context.From<Ch624DiagRow>()
             .Where(x => x.Id == 1)
@@ -58,14 +58,14 @@ public sealed class ClickHouseDiagnosticsTests : IDisposable
     public void ConnectionInterceptor_ShouldRaiseOpeningAndOpenedOnce()
     {
         var interceptor = new RecordingConnectionInterceptor();
-        using var context = new ClickHouseDataContext(
+        using var context = new ClickHouseDataSession(
             ClickHouseContainer.ConnectionString,
-            new DataContextBuilder().AddInterceptor(interceptor));
+            new DataSessionBuilder().AddInterceptor(interceptor));
 
         context.EnsureConnectionOpen();
 
         interceptor.Events.Should().Equal("opening", "opened");
-        interceptor.LastEventData.DataContext.Should().BeSameAs(context);
+        interceptor.LastEventData.DataSession.Should().BeSameAs(context);
         interceptor.LastEventData.Connection.Should().BeSameAs(context.GetConnection());
 
         context.EnsureConnectionOpen();
@@ -79,9 +79,9 @@ public sealed class ClickHouseDiagnosticsTests : IDisposable
     public async Task ConnectionInterceptor_OnAsyncOpen_ShouldRaiseOpeningAndOpened()
     {
         var interceptor = new RecordingConnectionInterceptor();
-        using var context = new ClickHouseDataContext(
+        using var context = new ClickHouseDataSession(
             ClickHouseContainer.ConnectionString,
-            new DataContextBuilder().AddInterceptor(interceptor));
+            new DataSessionBuilder().AddInterceptor(interceptor));
 
         await context.EnsureConnectionOpenAsync(TestContext.Current.CancellationToken);
 
@@ -93,9 +93,9 @@ public sealed class ClickHouseDiagnosticsTests : IDisposable
     public void PreparationInterceptor_ShouldObserveMissProbeAndPublication()
     {
         var receiver = new TimedPreparationReceiver();
-        using var context = new ClickHouseDataContext(
+        using var context = new ClickHouseDataSession(
             ClickHouseContainer.ConnectionString,
-            new DataContextBuilder()
+            new DataSessionBuilder()
                 .AddPreparationInterceptor(new FaultingPreparationReceiver())
                 .AddPreparationInterceptor(receiver));
         context.PurgeQueryCache();
@@ -121,9 +121,9 @@ public sealed class ClickHouseDiagnosticsTests : IDisposable
     public void AddEntityAccessPolicy_ShouldRegisterPolicyWithoutAnInterceptor()
     {
         var policy = new PlainPolicy();
-        using var context = new ClickHouseDataContext(
+        using var context = new ClickHouseDataSession(
             ClickHouseContainer.ConnectionString,
-            new DataContextBuilder().AddEntityAccessPolicy(policy));
+            new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         context.From<Ch624DiagRow>().Where(x => x.Id == 1).Select(x => x.Value).ToList().Should().Equal(10);
         context.From<Ch624DiagRow>().Where(x => x.Id == 1).Select(x => x.Value).ToList().Should().Equal(10);
@@ -138,9 +138,9 @@ public sealed class ClickHouseDiagnosticsTests : IDisposable
     public void DenyingEntityAccessPolicy_ShouldPreventExecution()
     {
         var interceptor = new AccessInterceptor { DeniedOperation = EntityOperation.Select };
-        using var context = new ClickHouseDataContext(
+        using var context = new ClickHouseDataSession(
             ClickHouseContainer.ConnectionString,
-            new DataContextBuilder().AddInterceptor(interceptor));
+            new DataSessionBuilder().AddInterceptor(interceptor));
 
         // Earlier facts in this class warmed the shared plan cache for this exact shape under
         // contexts carrying no audit interceptor; a cached plan without access requirements
@@ -169,8 +169,8 @@ public sealed class ClickHouseDiagnosticsTests : IDisposable
 
     private void Execute(string sql)
     {
-        ((DataContext)_seedContext).EnsureConnectionOpen();
-        using var cmd = ((DataContext)_seedContext).CreateCommand(sql);
+        ((DataSession)_seedContext).EnsureConnectionOpen();
+        using var cmd = ((DataSession)_seedContext).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 
@@ -255,7 +255,7 @@ public sealed class ClickHouseDiagnosticsTests : IDisposable
     {
         public List<(Type, EntityOperation)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
             Requests.Add((entityType, operation));
             return false;
@@ -267,7 +267,7 @@ public sealed class ClickHouseDiagnosticsTests : IDisposable
         public EntityOperation? DeniedOperation { get; set; }
         public int CommandsExecuted { get; private set; }
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
             => operation == DeniedOperation;
 
         public void CommandExecuted(CommandEventData eventData, DbCommand command, TimeSpan elapsed)

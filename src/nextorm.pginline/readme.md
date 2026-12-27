@@ -3,14 +3,14 @@
 Install `nextorm.pginline` to run Nextorm queries on embedded PostgreSQL without Npgsql or `nextorm.postgres`:
 
 ```csharp
-using var ctx = new DataContextBuilder()
+using var ctx = new DataSessionBuilder()
     .UsePgInline(dataDirectory)
-    .CreateDataContext();
+    .CreateDataSession();
 
 var rows = ctx.From<Item>().Where(x => x.Id == 42).ToList();
 ```
 
-`UsePgInline(dataDirectory)` works exactly like `UseSqlite(filepath)`: the builder creates a `PgInlineDataContext` that owns the embedded engine for the data directory and executes the ordinary fluent query and mutation API against it. Contexts for the same directory in a process share the one embedded engine; disposing a context releases its share and the engine is disposed when the last sharing context is disposed.
+`UsePgInline(dataDirectory)` works exactly like `UseSqlite(filepath)`: the builder creates a `PgInlineDataSession` that owns the embedded engine for the data directory and executes the ordinary fluent query and mutation API against it. Contexts for the same directory in a process share the one embedded engine; disposing a context releases its share and the engine is disposed when the last sharing context is disposed.
 
 Transactions use the ordinary context transaction API (`ITransactionManager.BeginTransaction()` / `BeginTransactionAsync()`, commit, rollback, savepoints). Results are buffered by the engine rather than streamed.
 

@@ -15,7 +15,7 @@ public sealed class BridgeTranslationRegressionTests : IDisposable
 {
     private readonly string _path;
     private readonly SqliteConnection _connection;
-    private readonly SqliteDataContext _context;
+    private readonly SqliteDataSession _context;
 
     public BridgeTranslationRegressionTests()
     {
@@ -29,7 +29,7 @@ public sealed class BridgeTranslationRegressionTests : IDisposable
             + "create table Row (Id integer primary key); insert into Row values (1),(2),(3),(4),(5);";
         setup.ExecuteNonQuery();
 
-        _context = new SqliteDataContext(_connection, new DataContextBuilder());
+        _context = new SqliteDataSession(_connection, new DataSessionBuilder());
     }
 
     [Fact]

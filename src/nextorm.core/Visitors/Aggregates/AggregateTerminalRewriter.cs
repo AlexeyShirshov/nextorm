@@ -38,7 +38,7 @@ internal static class AggregateTerminalRewriter
             // The empty params array is a compile-time constant here (count(*) over every row):
             // Expression.Constant carries it directly, so no NewArrayInit node is built at run time.
             // The count-shape consumers (NormSqlTranslator, the in-memory grouping fold and
-            // SourceDataContext.IsCount) accept this constant shape alongside the NewArrayInit
+            // SourceDataSession.IsCount) accept this constant shape alongside the NewArrayInit
             // shape the other count producers still emit.
             var body = Expression.Call(CommonFunctions.SQLExpression, countMethod, Expression.Constant(Array.Empty<object>(), typeof(object[])));
             selectLambda = Expression.Lambda(body, parameter);

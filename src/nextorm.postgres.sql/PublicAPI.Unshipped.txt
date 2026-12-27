@@ -192,12 +192,12 @@ static NextORM.Postgres.PgVector.operator *(float scalar, NextORM.Postgres.PgVec
 static NextORM.Postgres.PgVector.operator +(NextORM.Postgres.PgVector left, NextORM.Postgres.PgVector right) -> NextORM.Postgres.PgVector
 static NextORM.Postgres.PgVector.operator -(NextORM.Postgres.PgVector left, NextORM.Postgres.PgVector right) -> NextORM.Postgres.PgVector
 static readonly NextORM.Postgres.PostgresDialect.Instance -> NextORM.Postgres.PostgresDialect!
-NextORM.Postgres.PostgresSqlDataContext
-NextORM.Postgres.PostgresSqlDataContext.PostgresSqlDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.Postgres.PostgresSqlDataContext.PostgresSqlDataContext(NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
-NextORM.Postgres.PostgresSqlDataContextOptionsBuilderExtensions
-override NextORM.Postgres.PostgresSqlDataContext.CreateDbConnection(string? connectionString) -> System.Data.Common.DbConnection!
-override NextORM.Postgres.PostgresSqlDataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
-override NextORM.Postgres.PostgresSqlDataContext.Dialect.get -> NextORM.Core.ISqlDialect!
-static NextORM.Postgres.PostgresSqlDataContextOptionsBuilderExtensions.UsePostgresSql(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
-static NextORM.Postgres.PostgresSqlDataContextOptionsBuilderExtensions.UsePostgresSql(this NextORM.Core.DataContextBuilder! builder, System.Version? serverVersion) -> NextORM.Core.DataContextBuilder!
+NextORM.Postgres.PostgresSqlDataSession
+NextORM.Postgres.PostgresSqlDataSession.PostgresSqlDataSession(NextORM.Core.DataSessionBuilder! optionsBuilder) -> void
+NextORM.Postgres.PostgresSqlDataSession.PostgresSqlDataSession(NextORM.Core.DataSessionBuilder! optionsBuilder, System.Version? serverVersion) -> void
+NextORM.Postgres.PostgresSqlDataSessionOptionsBuilderExtensions
+override NextORM.Postgres.PostgresSqlDataSession.CreateDbConnection(string? connectionString) -> System.Data.Common.DbConnection!
+override NextORM.Postgres.PostgresSqlDataSession.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
+override NextORM.Postgres.PostgresSqlDataSession.Dialect.get -> NextORM.Core.ISqlDialect!
+static NextORM.Postgres.PostgresSqlDataSessionOptionsBuilderExtensions.UsePostgresSql(this NextORM.Core.DataSessionBuilder! builder) -> NextORM.Core.DataSessionBuilder!
+static NextORM.Postgres.PostgresSqlDataSessionOptionsBuilderExtensions.UsePostgresSql(this NextORM.Core.DataSessionBuilder! builder, System.Version? serverVersion) -> NextORM.Core.DataSessionBuilder!

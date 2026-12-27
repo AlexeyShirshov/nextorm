@@ -67,13 +67,13 @@ public sealed class EfQueryFilterLiveBindingTests : EfCoreMetadataCleanup
         NextOrmModelMapper.Register(tenant.Model);
         NextOrmModelMapper.Register(tenant.Model); // idempotent: no owner instance/value in the fingerprint
 
-        var filter = DataContextCache.Metadata[typeof(LiveDocument)].Filters.Should().ContainSingle().Subject;
+        var filter = DataSessionCache.Metadata[typeof(LiveDocument)].Filters.Should().ContainSingle().Subject;
         filter.Lambda!.ToString().Should().Contain("GetOwner");
     }
 
     private static int AccessorCount()
     {
-        var property = typeof(DataContextCache).GetProperty(
+        var property = typeof(DataSessionCache).GetProperty(
             "QueryFilterContextAccessors",
             BindingFlags.Static | BindingFlags.NonPublic);
 

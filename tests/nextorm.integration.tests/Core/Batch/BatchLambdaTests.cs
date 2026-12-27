@@ -10,7 +10,7 @@ public sealed class BatchLambdaTests
     [Fact]
     public async Task InsertAndQueryLambdas_ShouldReadInsertedRowsOnlyWhenExecuted()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var rows = new[] { (Id: 2, Label: "second"), (Id: 1, Label: "first") };
 
         var batch = ctx.CreateBatchBuilder()

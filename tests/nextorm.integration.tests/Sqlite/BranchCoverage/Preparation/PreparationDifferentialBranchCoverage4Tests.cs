@@ -11,7 +11,7 @@ namespace NextORM.Integration.Tests;
 /// FROM-derived unkeyed value-list scans and the non-<c>ItemN</c> cast arms of the projection guard.
 /// Every fact builds its commands over the class-owned <c>pd4_main</c>/<c>pd4_line</c> marker tables
 /// (dropped, created and seeded by this class's own DDL in the constructor - no global seed-table
-/// writes, no global seed-table counts and no <c>InMemoryDataContext</c>) and asserts the live rows on
+/// writes, no global seed-table counts and no <c>InMemoryDataSession</c>) and asserts the live rows on
 /// every step of the A -&gt; A -&gt; B -&gt; B -&gt; A round trip, so a stale plan (a wrong parameter
 /// count or a stale shape hash) surfaces as a wrong row set rather than as a silent cache hit.
 ///
@@ -79,20 +79,20 @@ public sealed class PreparationDifferentialBranchCoverage4Tests : ProviderTestSu
 
     public PreparationDifferentialBranchCoverage4Tests() => ExecuteRaw(Ddl);
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
 
     /// <summary>Prepares through the given cache mode, returning the plan holder.</summary>
     private IPreparedQueryCommand<TResult> Prepare<TResult>(QueryCommand<TResult> command, bool storeInCache)
-        => ((DataContext)Context).GetPreparedQueryCommand(
+        => ((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: storeInCache,

@@ -23,15 +23,15 @@ public sealed class DialectShapeTests
     [Fact]
     public void NullableGroupedAll_SelectsExpectedShapeForEachDialect()
     {
-        AssertShape(new PostgresDataContext("Host=localhost;Database=none", new DataContextBuilder()), rank: false);
-        AssertShape(new SqlServerDataContext("Server=localhost;Database=none", new DataContextBuilder()), rank: false);
-        AssertShape(new MySqlDataContext("Server=localhost;Database=none", new DataContextBuilder()), rank: false);
-        AssertShape(new MariaDbDataContext("Server=localhost;Database=none", new DataContextBuilder()), rank: false);
-        AssertShape(new SqliteDataContext("Data Source=:memory:", new DataContextBuilder()), rank: false);
-        AssertShape(new ClickHouseDataContext("Host=localhost", new DataContextBuilder()), rank: true);
+        AssertShape(new PostgresDataSession("Host=localhost;Database=none", new DataSessionBuilder()), rank: false);
+        AssertShape(new SqlServerDataSession("Server=localhost;Database=none", new DataSessionBuilder()), rank: false);
+        AssertShape(new MySqlDataSession("Server=localhost;Database=none", new DataSessionBuilder()), rank: false);
+        AssertShape(new MariaDbDataSession("Server=localhost;Database=none", new DataSessionBuilder()), rank: false);
+        AssertShape(new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder()), rank: false);
+        AssertShape(new ClickHouseDataSession("Host=localhost", new DataSessionBuilder()), rank: true);
     }
 
-    private static void AssertShape(DataContext context, bool rank)
+    private static void AssertShape(DataSession context, bool rank)
     {
         using (context)
         {

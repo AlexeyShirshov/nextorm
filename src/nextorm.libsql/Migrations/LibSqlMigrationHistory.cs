@@ -34,7 +34,7 @@ public static class LibSqlMigrationHistory
     /// <returns>The next version, SQL and snapshot; null when no changes are needed.</returns>
     /// <exception cref="NotSupportedException">Removals are opted into, a rename would be generated, or the mapping is outside the libSQL generation scope.</exception>
     public static (long Version, string Sql, string Snapshot)? Generate(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
     {
         if (removeObjects)
             throw new NotSupportedException("libSQL generation refused: removal migrations are not supported for libSQL (the RemoveObjects opt-in is refused); write the migration manually.");
@@ -60,7 +60,7 @@ public static class LibSqlMigrationHistory
     /// <returns>The next version, SQL and snapshot, or null if unchanged.</returns>
     /// <exception cref="NotSupportedException">Removals are opted into, a rename would be generated, or the mapping is outside the libSQL generation scope.</exception>
     public static (long Version, string Sql, string Snapshot)? GenerateForVariant(
-        DataContextBuilder options, MappingVariant mappingVariant, string migrationDirectory,
+        DataSessionBuilder options, MappingVariant mappingVariant, string migrationDirectory,
         string snapshotDirectory, bool removeObjects, params Type[] models)
     {
         if (removeObjects)
@@ -83,7 +83,7 @@ public static class LibSqlMigrationHistory
     /// <param name="models">The full target set of ordinary, non-sharded models.</param>
     /// <returns>The next version, SQL and snapshot, or null if unchanged.</returns>
     public static (long Version, string Sql, string Snapshot)? GenerateForEmptyTables(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
     {
         try
         {
@@ -104,7 +104,7 @@ public static class LibSqlMigrationHistory
     /// <param name="models">The full target set of ordinary, non-sharded models.</param>
     /// <returns>The next version, SQL and snapshot, or null if unchanged.</returns>
     public static (long Version, string Sql, string Snapshot)? GenerateWithForeignKey(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory,
         SqliteMigrationForeignKey foreignKey, params Type[] models)
     {
         ArgumentNullException.ThrowIfNull(foreignKey);
@@ -131,7 +131,7 @@ public static class LibSqlMigrationHistory
     /// <exception cref="InvalidOperationException">The target is missing, ambiguous, already snapshotted, or baseline history is not empty.</exception>
     /// <exception cref="NotSupportedException">The mapping cannot be represented by the libSQL migration projection.</exception>
     public static (string FileName, string Snapshot) GenerateSnapshotOnly(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
     {
         try
         {
@@ -156,7 +156,7 @@ public static class LibSqlMigrationHistory
     /// <exception cref="InvalidOperationException">The requested SQL is missing or already has a snapshot.</exception>
     /// <exception cref="NotSupportedException">The mapping cannot be represented by the libSQL migration projection.</exception>
     public static (string FileName, string Snapshot) GenerateSnapshotOnly(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, long version, params Type[] models)
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, long version, params Type[] models)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
         try
@@ -181,7 +181,7 @@ public static class LibSqlMigrationHistory
     /// <exception cref="InvalidOperationException">The target is missing, ambiguous, already snapshotted, or baseline history is not empty.</exception>
     /// <exception cref="NotSupportedException">The mapping cannot be represented by the libSQL migration projection.</exception>
     public static (string FileName, string Snapshot) GenerateSnapshotOnlyForVariant(
-        DataContextBuilder options, MappingVariant mappingVariant, string migrationDirectory,
+        DataSessionBuilder options, MappingVariant mappingVariant, string migrationDirectory,
         string snapshotDirectory, params Type[] models)
     {
         try
@@ -206,7 +206,7 @@ public static class LibSqlMigrationHistory
     /// <exception cref="InvalidOperationException">The target is missing, ambiguous, already snapshotted, or baseline history is not empty.</exception>
     /// <exception cref="NotSupportedException">The foreign key or mapping is invalid for the target schema.</exception>
     public static (string FileName, string Snapshot) GenerateSnapshotOnlyWithForeignKey(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory,
         SqliteMigrationForeignKey foreignKey, params Type[] models)
     {
         ArgumentNullException.ThrowIfNull(foreignKey);

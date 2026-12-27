@@ -188,7 +188,7 @@ On PostgreSQL the batch travels as one native `NpgsqlBatch` in a single exchange
 * `OutputIntoTableVariable(mutation, "@t", definitions)` adds a **capture** step: one statement that declares a table variable and writes the mutation's returned rows into it (`DECLARE @t TABLE (...); <DML> OUTPUT ... INTO @t (...)`). Unlike the fluent `Returning(...).OutputIntoTableVariable(...)` on the mutation itself, this form appends no automatic read-back and produces no result set of its own: the captured rows are read by the batch's own queries through `FromOutput<TResult>`/`FromOutputTable`, so they can be filtered, joined or aggregated before the batch returns them. SQL Server only; a name that is unknown or captured twice on the batch is refused when the batch is composed.
 * `Raw(sql)` adds a SQL step without rewriting the text or binding parameters. `Raw(sql, parameters)` binds input parameters by name. Both forms can follow `AddQuery(...)`; neither can follow the terminal `Query(...)`. See [Raw steps](#raw-steps).
 * `Query<TResult>(query)` adds the single result-bearing query and returns the terminal; it must be the last statement. A second `Query`, or any statement after `Query`, throws `InvalidOperationException`. To carry several result sets use `AddQuery<TResult>` and `Execute`/`ExecuteAsync` instead (see [Multiple result sets](#multiple-result-sets)).
-* Every statement must be built from the batch's own context; a statement bound to a different `IDataContext` is rejected with `ArgumentException`.
+* Every statement must be built from the batch's own context; a statement bound to a different `IDataSession` is rejected with `ArgumentException`.
 
 For SQL Server examples using a join to select the rows to change, see
 [Capture rows from UPDATE or DELETE with JOIN](#capture-rows-from-update-or-delete-with-join).
@@ -246,7 +246,7 @@ declare @t table (id bigint, status nvarchar(50)); update orders set status = @p
 
 The capture emits no automatic read-back and adds no result set: the declaration travels with the mutation, and the composed query is an ordinary batch query step, so the whole operation is still one round trip.
 
-By default, `ToSql()` separates statements with `; `. Enable `DataContextBuilder.UseMultilineBatchSql()` to put a newline between statements as in the examples. The setting doesn't change formatting within a statement. To create an empty typed temporary table on SQL Server, use [`CreateTempTable<T>`](#read-procedure-results-through-a-typed-temporary-table). To materialize query results on SQL Server, use `CreateTable` with a `#`-prefixed name. NextORM generates `SELECT … INTO`:
+By default, `ToSql()` separates statements with `; `. Enable `DataSessionBuilder.UseMultilineBatchSql()` to put a newline between statements as in the examples. The setting doesn't change formatting within a statement. To create an empty typed temporary table on SQL Server, use [`CreateTempTable<T>`](#read-procedure-results-through-a-typed-temporary-table). To materialize query results on SQL Server, use `CreateTable` with a `#`-prefixed name. NextORM generates `SELECT … INTO`:
 
 ```sql
 -- SQL Server

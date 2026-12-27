@@ -17,7 +17,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void NoValues_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>().BulkInsert();
 
@@ -27,7 +27,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void ValuesTwice_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>().Values([new BulkEntity()]).Values([new BulkEntity()]);
 
@@ -37,7 +37,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void InMemory_BulkInsert_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>().Values([new BulkEntity { Id = 1, Name = "a" }]).BulkInsert();
 
@@ -47,7 +47,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public async Task InMemory_BulkInsertAsync_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>().Values([new BulkEntity { Id = 1, Name = "a" }]).BulkInsertAsync();
 
@@ -57,7 +57,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void InMemory_ToSql_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>().Values([new BulkEntity { Id = 1, Name = "a" }]).ToSql();
 
@@ -67,7 +67,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void SyncTerminal_WithAsyncSource_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>().Values(EmptyAsync()).BulkInsert();
 
@@ -77,7 +77,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void NonPositiveBatchSize_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>(o => o.MaxBatchSize(0));
 
@@ -87,7 +87,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void InvalidOptions_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>(new BulkInsertOptions { MaxBatchSize = 0 });
 
@@ -97,7 +97,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void TableOverride_EmptyTable_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>(o => o.Table(string.Empty));
 
@@ -107,7 +107,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void TableOverride_SchemaWithoutTable_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>(new BulkInsertOptions { TableSchema = "staging" });
 
@@ -117,7 +117,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void TableOverride_TwoArg_EmptySchema_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>(o => o.Table(string.Empty, "bulk_target"));
 
@@ -127,7 +127,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void InMemory_ReturningKey_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>().Values([new BulkEntity { Id = 1, Name = "a" }]).ReturningKey<int>().ToList();
 
@@ -376,7 +376,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void Options_NonPositiveTimeout_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var direct = () => ctx.CreateBulkInsertBuilder<BulkEntity>(new BulkInsertOptions { Timeout = TimeSpan.Zero });
         var built = () => ctx.CreateBulkInsertBuilder<BulkEntity>((BulkInsertOptionsBuilder o) => o.Timeout(TimeSpan.FromSeconds(-1)));
@@ -388,7 +388,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void Options_NonPositiveMaxBatchSizeParametersOrSqlLength_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var maxBatchSize = () => ctx.CreateBulkInsertBuilder<BulkEntity>(new BulkInsertOptions { MaxBatchSize = 0 });
         var maxParameters = () => ctx.CreateBulkInsertBuilder<BulkEntity>(new BulkInsertOptions { MaxParameters = 0 });
@@ -404,7 +404,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void Options_UndefinedModeOrTargetKind_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var mode = () => ctx.CreateBulkInsertBuilder<BulkEntity>(new BulkInsertOptions { Mode = (BulkInsertMode)42 });
         var targetKind = () => ctx.CreateBulkInsertBuilder<BulkEntity>(new BulkInsertOptions { TargetKind = (BulkInsertTargetKind)42 });
@@ -420,7 +420,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void Options_EmptyDestinationPart_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var schema = () => ctx.CreateBulkInsertBuilder<BulkEntity>(new BulkInsertOptions { TableName = "bulk_target", SchemaName = " " });
         var database = () => ctx.CreateBulkInsertBuilder<BulkEntity>(new BulkInsertOptions { TableName = "bulk_target", DatabaseName = string.Empty });
@@ -589,7 +589,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void ReturningKey_WithModeNative_ShouldThrowBeforeReadingTheSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = new CountingSource(new BulkEntity { Id = 1, Name = "a" });
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>(o => o.Mode(BulkInsertMode.Native))
@@ -606,7 +606,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void ForeignSqlServerGroup_ShouldBeRejectedBeforeReadingTheSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = new CountingSource(new BulkEntity { Id = 1, Name = "a" });
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>(
@@ -621,7 +621,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void ForeignClickHouseGroup_ShouldBeRejectedBeforeReadingTheSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = new CountingSource(new BulkEntity { Id = 1, Name = "a" });
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>(
@@ -658,7 +658,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void TargetKind_LocalTemporary_ShouldBeCarriedOnTheCommand()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var command = ctx.CreateBulkInsertBuilder<BulkEntity>(o => o.TargetKind(BulkInsertTargetKind.LocalTemporary))
             .Values(Array.Empty<BulkEntity>())
@@ -670,7 +670,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void LocalTemporary_WithDatabaseName_ShouldBeRejectedBeforeReadingTheSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = new CountingSource(new BulkEntity { Id = 1, Name = "a" });
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkEntity>(o => o
@@ -1292,13 +1292,13 @@ public partial class BulkInsertBuilderTests
         }
     }
 
-    private sealed class NativeCapableContext : DataContext, IBulkInsertNativeOptions, IBulkInsertPortableScope
+    private sealed class NativeCapableContext : DataSession, IBulkInsertNativeOptions, IBulkInsertPortableScope
     {
         private readonly bool _supportsKeepIdentity;
         private readonly bool _supportsIgnoreDuplicates;
 
         public NativeCapableContext(bool supportsKeepIdentity = false, bool supportsIgnoreDuplicates = false)
-            : base(new DataContextBuilder())
+            : base(new DataSessionBuilder())
         {
             _supportsKeepIdentity = supportsKeepIdentity;
             _supportsIgnoreDuplicates = supportsIgnoreDuplicates;
@@ -1377,9 +1377,9 @@ public partial class BulkInsertBuilderTests
         }
     }
 
-    private sealed class PortableOnlyContext : DataContext
+    private sealed class PortableOnlyContext : DataSession
     {
-        public PortableOnlyContext() : base(new DataContextBuilder())
+        public PortableOnlyContext() : base(new DataSessionBuilder())
         {
         }
 
@@ -1401,9 +1401,9 @@ public partial class BulkInsertBuilderTests
     /// refuses: a request that passes core validation is observed reaching the provider portable scope and
     /// only then fails on the absent database.
     /// </summary>
-    private sealed class ClickHousePortableContext : DataContext, IBulkInsertPortableScope
+    private sealed class ClickHousePortableContext : DataSession, IBulkInsertPortableScope
     {
-        public ClickHousePortableContext() : base(new DataContextBuilder())
+        public ClickHousePortableContext() : base(new DataSessionBuilder())
         {
         }
 

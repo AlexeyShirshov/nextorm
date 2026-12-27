@@ -8,13 +8,13 @@ namespace NextORM.Core;
 /// <para>
 /// The compiled key selectors are held in a caller-owned dictionary (the context's per-instance
 /// <c>_sortingSelectorCache</c>), so this type is stateless and does not share compiled delegates
-/// process-wide. Bodies are moved verbatim from <see cref="InMemoryDataContext"/> (F13 follow-up).
+/// process-wide. Bodies are moved verbatim from <see cref="InMemoryDataSession"/> (F13 follow-up).
 /// </para>
 /// </summary>
 internal static class InMemoryOrdering
 {
     /// <summary>Applies the query's <c>ORDER BY</c> to a buffered source using the compiled key selectors.</summary>
-    public static IEnumerable<TEntity> ApplyOrdering<TEntity>(InMemoryDataContext context, IEnumerable<TEntity> data, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> sortingSelectorCache)
+    public static IEnumerable<TEntity> ApplyOrdering<TEntity>(InMemoryDataSession context, IEnumerable<TEntity> data, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> sortingSelectorCache)
     {
         IOrderedEnumerable<TEntity>? intData = null;
         foreach (var sorting in queryCommand.Sorting!)
@@ -101,7 +101,7 @@ internal static class InMemoryOrdering
     /// ordered query recompiled its selector on every execution, which dominated <c>Last</c>/ordered
     /// iteration.
     /// </summary>
-    private static Func<TEntity, object> GetSortingSelector<TEntity>(InMemoryDataContext context, Sorting sorting, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> sortingSelectorCache)
+    private static Func<TEntity, object> GetSortingSelector<TEntity>(InMemoryDataSession context, Sorting sorting, QueryCommand queryCommand, IDictionary<ExpressionKey, Delegate> sortingSelectorCache)
     {
         Expression<Func<TEntity, object>> expression;
         if (InMemoryCorrelatedSubqueryRewriter.IsNeeded(queryCommand))
@@ -139,10 +139,10 @@ internal static class InMemoryOrdering
         return compiled;
     }
 
-    public static IAsyncEnumerator<TEntity> OrderEnumerator<TEntity>(InMemoryDataContext context,
+    public static IAsyncEnumerator<TEntity> OrderEnumerator<TEntity>(InMemoryDataSession context,
         IAsyncEnumerator<TEntity> source, QueryCommand command) => new OrderedEnumerator<TEntity>(context, source, command);
 
-    private sealed class OrderedEnumerator<TEntity>(InMemoryDataContext context,
+    private sealed class OrderedEnumerator<TEntity>(InMemoryDataSession context,
         IAsyncEnumerator<TEntity> source, QueryCommand command) : IAsyncEnumerator<TEntity>, IEnumerator<TEntity>
     {
         private IEnumerator<TEntity>? _ordered;

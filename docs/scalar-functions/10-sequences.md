@@ -30,7 +30,7 @@ PostgreSQL only):
 | `SqlFunctions.Postgres.lastval()` | `lastval()` |
 
 ```csharp
-var next = dataContext.From<IComplexEntity>()
+var next = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.Postgres.nextval("order_id_seq"))
     .First();
 ```
@@ -54,7 +54,7 @@ The sequence name is taken as a string and emitted as an identifier (not a quote
 | `SqlFunctions.MySql.lastval(sequence)` | `lastval(sequence)` |
 
 ```csharp
-var rows = dataContext.From<IOrderEntity>()
+var rows = dataSession.From<IOrderEntity>()
     .Select(x => new { Id = SqlFunctions.MySql.nextval("order_seq") })
     .ToList();
 ```
@@ -82,7 +82,7 @@ doubled, so raw name text cannot escape the identifier:
 | `SqlFunctions.SqlServer.nextval(sequence)` | `next value for [sequence]` |
 
 ```csharp
-var rows = dataContext.From<IOrderEntity>()
+var rows = dataSession.From<IOrderEntity>()
     .Select(x => new { Id = SqlFunctions.SqlServer.next_value_for("order_seq") })
     .ToList();
 ```
@@ -112,7 +112,7 @@ never substituted and `NULL` is never returned; `gen_random_uuid()` (v4) keeps i
 PostgreSQL 13+ behaviour.
 
 MySQL has only `UUID()` (v1) and SQLite has no UUID generator, so both reject the calls. On MariaDB both
-generators require an explicit server version 11.7 or later; an **unversioned** `MariaDbDataContext` refuses
+generators require an explicit server version 11.7 or later; an **unversioned** `MariaDbDataSession` refuses
 them with `NotSupportedException`, and `UUID()` (v1) is never substituted. These are
 server-side generators, evaluated per row by the database; `Guid.NewGuid()` is a client-side value and
 is not a substitute. SQL Server additionally exposes `newsequentialid()`

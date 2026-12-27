@@ -34,7 +34,7 @@ public class SqliteBenchmarkManyToManyJoinInto
     private const int LinksPerParent = 8;
     private const int InsertBatchSize = 250;
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly CountingInterceptor _counter = new();
     private readonly string _path;
 
@@ -59,10 +59,10 @@ public class SqliteBenchmarkManyToManyJoinInto
             create.ExecuteNonQuery();
         }
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(_path);
         builder.AddInterceptor(_counter);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         // Register the many-to-many mapping before the first insert: From(cfg) only runs the config when

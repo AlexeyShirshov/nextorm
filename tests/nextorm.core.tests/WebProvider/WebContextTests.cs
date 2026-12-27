@@ -15,7 +15,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task BatchCanMixAQueryBodyPostWithAGet()
     {
         await using var service = await ODataService.Start(output, ODataVersion.V401);
-        using var context = new DataContextBuilder().UseOData(service.Root, new Version(4, 1)).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root, new Version(4, 1)).CreateDataSession();
         var orders = context.From<Order>();
         var result = await context.CreateBatchBuilder()
             .AddQuery(orders.Where(order => order.Key == 2).Select(order => order.Title).WithQueryBody())
@@ -37,7 +37,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task CommandOverrideDoesNotChangeTheOriginalCommand()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root, new Version(4, 1)).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root, new Version(4, 1)).CreateDataSession();
         var query = context.From<Order>().Where(order => order.Key == 2).Select(order => order.Title);
         var token = TestContext.Current.CancellationToken;
 
@@ -51,8 +51,8 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task QueryBodyCanBeDisabledForOneQuery()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder()
-            .UseOData(service.Root, new Version(4, 1), useQueryBody: true).CreateDataContext();
+        using var context = new DataSessionBuilder()
+            .UseOData(service.Root, new Version(4, 1), useQueryBody: true).CreateDataSession();
         var token = TestContext.Current.CancellationToken;
         var orders = context.From<Order>();
         (await orders.WithQueryBody(false).Where(order => order.Key == 2).Select(order => order.Title).ToListAsync(token))
@@ -66,7 +66,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task QueryBodyOverrideRequiresOData401()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var query = context.From<Order>().WithQueryBody().Select(order => order.Key);
         var act = () => query.ToListAsync(TestContext.Current.CancellationToken);
 
@@ -80,7 +80,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task StandardBatchBuilderSendsReadQueriesInOneODataRequest(int minor)
     {
         await using var service = await ODataService.Start(output, minor == 0 ? ODataVersion.V4 : ODataVersion.V401);
-        using var context = new DataContextBuilder().UseOData(service.Root, new Version(4, minor)).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root, new Version(4, minor)).CreateDataSession();
         var source = context.From<Order>();
         var result = await context.CreateBatchBuilder()
             .AddQuery(source.Where(order => order.Key == 2).Select(order => order.Title))
@@ -99,7 +99,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task JsonBatchResponsesAreMatchedByIdAcrossEnvelopePages()
     {
         await using var service = await ODataService.Start(output, ODataVersion.V401, splitJsonBatch: true);
-        using var context = new DataContextBuilder().UseOData(service.Root, new Version(4, 1)).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root, new Version(4, 1)).CreateDataSession();
         var source = context.From<Order>();
         var result = await context.CreateBatchBuilder()
             .AddQuery(source.Where(order => order.Key == 1).Select(order => order.Title))
@@ -116,7 +116,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task StandardSingleResultBatchFollowsCollectionContinuations()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var command = context.From<AutoPagedOrder>().OrderBy(order => order.Id).Select(order => order.Id);
         var rows = await context.CreateBatchBuilder().Query(command).ToListAsync(TestContext.Current.CancellationToken);
 
@@ -173,7 +173,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task FailedBatchOperationSurfacesItsOwnStatus()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var source = context.From<Order>();
         var batch = context.CreateBatchBuilder()
             .AddQuery(source.Select(order => order.Key))
@@ -190,7 +190,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task CountAndPageAreReadInOneRequest()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var (rows, count) = await context.From<Order>().Where(order => order.Total > 10)
             .OrderBy(order => order.Key).Offset(1).Limit(1).ToListWithCount(TestContext.Current.CancellationToken);
 
@@ -206,7 +206,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task SelectComputesScalarExpressionsOnTheService()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var token = TestContext.Current.CancellationToken;
         var factor = 2m;
         var query = context.From<Order>().Where(order => order.Key == 1)
@@ -224,7 +224,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task GroupByAndCommonAggregatesUseApply()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var rows = await context.From<Order>().Where(order => order.Key > 1)
             .GroupBy(order => order.Title)
             .Select(order => new { order.Title, Total = SqlFunctions.Sql.sum(order.Total) })
@@ -272,7 +272,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task SelectFieldsAppliesInsideLoadWithAndLeavesOtherPropertiesAtTheirDefaults()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var orders = await context.From<Order>().Where(order => order.Key == 3)
             .LoadWith(order => order.Items, child => child.From<Line>().SelectFields(line => line.Key))
             .ToListAsync(TestContext.Current.CancellationToken);
@@ -287,7 +287,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task SearchCanBeSentOnAnExpandedCollection()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         await context.From<Order>().Where(order => order.Key == 3)
             .LoadWith(order => order.Items, child => child.From<Line>().Search("\"15\""))
             .ToListAsync(TestContext.Current.CancellationToken);
@@ -368,10 +368,10 @@ public sealed class WebContextTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task DataContextTranslatesStandardCommandsAndNestedEagerLoads()
+    public async Task DataSessionTranslatesStandardCommandsAndNestedEagerLoads()
     {
         await using var service = await ODataService.Start(output);
-        using var context = (DataContext)new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = (DataSession)new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var token = TestContext.Current.CancellationToken;
         var source = context.From<Order>();
         QueryCommand<int> command = source.Where(x => x.Total > 10m).OrderBy(x => x.Key)
@@ -392,7 +392,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task StandardExpressionsAreEvaluatedByTheODataService()
     {
         await using var service = await ODataService.Start(output);
-        using var context = (DataContext)new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = (DataSession)new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var orders = await context.From<Order>()
             .Where(order => order.Title.Contains("apple") && order.Total * 2m > 15m &&
                 order.Items.All(line => line.Units > 10))
@@ -411,7 +411,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task ExpandedCollectionsSupportStandardFilterOrderAndPaging()
     {
         await using var service = await ODataService.Start(output);
-        using var context = (DataContext)new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = (DataSession)new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var token = TestContext.Current.CancellationToken;
         var minimum = 10;
         var query = context.From<Order>().OrderBy(order => order.Key)
@@ -437,10 +437,10 @@ public sealed class WebContextTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task DataContextStreamsPagesAndReusesPreparedCommandsWithCurrentFilters()
+    public async Task DataSessionStreamsPagesAndReusesPreparedCommandsWithCurrentFilters()
     {
         await using var service = await ODataService.Start(output);
-        using var context = (DataContext)new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = (DataSession)new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var token = TestContext.Current.CancellationToken;
         var minimum = 0;
         const string search = "\"red apple\" OR blue";
@@ -755,7 +755,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task ArrayJoinFormIsRefusedAtExecution()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var source = context.From<Order>();
         var token = TestContext.Current.CancellationToken;
 

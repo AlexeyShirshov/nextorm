@@ -10,7 +10,7 @@ public sealed class InterfaceEntityGeneratorTests
 {
     private static readonly MetadataReference[] References =
         ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-        .Append(typeof(IDataContext).Assembly.Location).Distinct(StringComparer.Ordinal)
+        .Append(typeof(IDataSession).Assembly.Location).Distinct(StringComparer.Ordinal)
         .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path)).ToArray();
 
     private static readonly Type Generator = Assembly
@@ -73,7 +73,7 @@ public sealed class InterfaceEntityGeneratorTests
             public static class Client
             {
                 private static void Load<T>() { }
-                public static void Read(IDataContext context)
+                public static void Read(IDataSession context)
                 {
                     Load<IUnrelated>();
                     _ = context.From<IEntity>().ToList();

@@ -126,12 +126,12 @@ public sealed class CteDefinition
 /// </summary>
 public sealed class CteQuery
 {
-    private readonly IDataContext _dataContext;
+    private readonly IDataSession _dataSession;
     private readonly IReadOnlyList<CteDefinition> _ctes;
 
-    internal CteQuery(IDataContext dataContext, IReadOnlyList<CteDefinition> ctes)
+    internal CteQuery(IDataSession dataSession, IReadOnlyList<CteDefinition> ctes)
     {
-        _dataContext = dataContext;
+        _dataSession = dataSession;
         _ctes = ctes;
     }
 
@@ -140,14 +140,14 @@ public sealed class CteQuery
 
     /// <summary>Declares a non-recursive common table expression.</summary>
     public CteQuery With(string name, QueryCommand query)
-        => new(_dataContext, Append(new CteDefinition(name, query)));
+        => new(_dataSession, Append(new CteDefinition(name, query)));
 
     /// <summary>
     /// Declares a recursive common table expression. A recursive CTE body references its own name
     /// through <see cref="From(string)"/>.
     /// </summary>
     public CteQuery WithRecursive(string name, QueryCommand query, int? maxRecursion = null)
-        => new(_dataContext, Append(new CteDefinition(name, query, true, maxRecursion)));
+        => new(_dataSession, Append(new CteDefinition(name, query, true, maxRecursion)));
 
     /// <summary>
     /// Declares a data-modifying common table expression <b>after</b> the read CTEs collected so far, so
@@ -161,7 +161,7 @@ public sealed class CteQuery
     /// <returns>A scope that reads the mutation's returned rows.</returns>
     /// <exception cref="NotSupportedException">The provider does not accept a data-modifying CTE body (only PostgreSQL does).</exception>
     public MutationCteQuery<TResult> With<TEntity, TResult>(string name, InsertReturningBuilder<TEntity, TResult> insert)
-        => MutationCteQuery<TResult>.Create(_dataContext, name, insert, _ctes);
+        => MutationCteQuery<TResult>.Create(_dataSession, name, insert, _ctes);
 
     /// <summary>Appends a PostgreSQL bulk insert CTE whose returned rows can feed later statements in the same SQL expression.</summary>
     /// <typeparam name="TEntity">The mapped entity type inserted by the CTE.</typeparam>
@@ -170,13 +170,13 @@ public sealed class CteQuery
     /// <param name="insert">A returning bulk insert with a non-empty synchronous source that fits in one statement.</param>
     /// <returns>A scope typed by the returning projection.</returns>
     public MutationCteQuery<TResult> With<TEntity, TResult>(string name, BulkInsertReturningBuilder<TEntity, TResult> insert)
-        => MutationCteQuery<TResult>.Create(_dataContext, name, insert, _ctes);
+        => MutationCteQuery<TResult>.Create(_dataSession, name, insert, _ctes);
 
     /// <summary>Starts a query whose source is the CTE declared as <paramref name="cteName"/>.</summary>
     public EntityBuilder<TableAlias> From(string cteName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cteName);
-        return new(_dataContext, cteName) { Ctes = _ctes, Logger = _dataContext.CommandLogger };
+        return new(_dataSession, cteName) { Ctes = _ctes, Logger = _dataSession.CommandLogger };
     }
 
     /// <summary>Starts a query whose source is <paramref name="cte"/>.</summary>

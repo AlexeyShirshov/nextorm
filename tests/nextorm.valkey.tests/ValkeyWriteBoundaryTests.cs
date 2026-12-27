@@ -10,13 +10,13 @@ public sealed class ValkeyWriteBoundaryTests
     public void DeleteRejectsBeforeTransport()
     {
         var transport = new ObservedTransport();
-        using var context = new ValkeyDataContext(transport);
+        using var context = new ValkeyDataSession(transport);
         var delete = context.CreateDeleteBuilder<Document>().Where(row => row.Id == 1);
 
         var run = () => delete.Delete();
 
         run.Should().Throw<NotSupportedException>()
-            .WithMessage("ValkeyDataContext does not support data modification.*");
+            .WithMessage("ValkeyDataSession does not support data modification.*");
         transport.Calls.Should().BeEmpty();
     }
 
@@ -24,13 +24,13 @@ public sealed class ValkeyWriteBoundaryTests
     public void DeleteReturningRejectsBeforeTransport()
     {
         var transport = new ObservedTransport();
-        using var context = new ValkeyDataContext(transport);
+        using var context = new ValkeyDataSession(transport);
         var delete = context.CreateDeleteBuilder<Document>().Where(row => row.Id == 1).Returning(row => row.Id);
 
         var run = () => delete.ToList();
 
         run.Should().Throw<NotSupportedException>()
-            .WithMessage("ValkeyDataContext does not support returning removed rows.*");
+            .WithMessage("ValkeyDataSession does not support returning removed rows.*");
         transport.Calls.Should().BeEmpty();
     }
 
@@ -38,14 +38,14 @@ public sealed class ValkeyWriteBoundaryTests
     public void DeleteOutputIntoRejectsBeforeTransport()
     {
         var transport = new ObservedTransport();
-        using var context = new ValkeyDataContext(transport);
+        using var context = new ValkeyDataSession(transport);
         var delete = context.CreateDeleteBuilder<Document>().Where(row => row.Id == 1)
             .Returning(row => row.Id).OutputInto("archive");
 
         var run = () => delete.Execute();
 
         run.Should().Throw<NotSupportedException>()
-            .WithMessage("ValkeyDataContext does not support data modification.*for OUTPUT ... INTO.");
+            .WithMessage("ValkeyDataSession does not support data modification.*for OUTPUT ... INTO.");
         transport.Calls.Should().BeEmpty();
     }
 
@@ -53,13 +53,13 @@ public sealed class ValkeyWriteBoundaryTests
     public void BulkInsertRejectsBeforeTransport()
     {
         var transport = new ObservedTransport();
-        using var context = new ValkeyDataContext(transport);
+        using var context = new ValkeyDataSession(transport);
         var bulk = context.CreateBulkInsertBuilder<Document>().Values(new[] { new Document { Id = 1 } });
 
         var run = () => bulk.BulkInsert();
 
         run.Should().Throw<NotSupportedException>()
-            .WithMessage("ValkeyDataContext does not support data modification.*");
+            .WithMessage("ValkeyDataSession does not support data modification.*");
         transport.Calls.Should().BeEmpty();
     }
 
@@ -67,7 +67,7 @@ public sealed class ValkeyWriteBoundaryTests
     public void NativeBulkInsertRejectsBeforeTransport()
     {
         var transport = new ObservedTransport();
-        using var context = new ValkeyDataContext(transport);
+        using var context = new ValkeyDataSession(transport);
         var bulk = context.CreateBulkInsertBuilder<Document>(new BulkInsertOptions { Mode = BulkInsertMode.Native })
             .Values(new[] { new Document { Id = 1 } });
 
@@ -82,12 +82,12 @@ public sealed class ValkeyWriteBoundaryTests
     public void BatchRejectsBeforeTransport()
     {
         var transport = new ObservedTransport();
-        using var context = new ValkeyDataContext(transport);
+        using var context = new ValkeyDataSession(transport);
 
         var run = () => context.CreateBatchBuilder();
 
         run.Should().Throw<NotSupportedException>()
-            .WithMessage("ValkeyDataContext does not support batches.*");
+            .WithMessage("ValkeyDataSession does not support batches.*");
         transport.Calls.Should().BeEmpty();
     }
 

@@ -27,8 +27,8 @@ public class ParamsAllocationBenchmark
 {
     private const int Iterations = 100;
 
-    private readonly IDataContext _db;
-    private readonly DataContext _dbCtx;
+    private readonly IDataSession _db;
+    private readonly DataSession _dbCtx;
     private readonly TestDataRepository _repo;
     private readonly IPreparedBufferedQueryCommand<bool> _cmd1;
     private readonly IPreparedBufferedQueryCommand<bool> _cmd2;
@@ -47,7 +47,7 @@ public class ParamsAllocationBenchmark
     public ParamsAllocationBenchmark() : this(false) { }
     public ParamsAllocationBenchmark(bool withLogging = false)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
         if (withLogging)
         {
@@ -56,7 +56,7 @@ public class ParamsAllocationBenchmark
             builder.LogSensitiveData(true);
         }
 
-        _dbCtx = (DataContext)builder.CreateDataSession();
+        _dbCtx = (DataSession)builder.CreateDataSession();
         _db = _dbCtx;
         _repo = new TestDataRepository(_db);
 

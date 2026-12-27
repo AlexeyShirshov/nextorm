@@ -13,7 +13,7 @@ public class RawCommandInMemoryTests
     [Fact]
     public void ExecuteRaw_ThrowsNotSupported()
     {
-        using IDataContext context = new InMemoryDataContext();
+        using IDataSession context = new InMemoryDataSession();
 
         var act = () => context.ExecuteRaw("select 1");
 
@@ -23,7 +23,7 @@ public class RawCommandInMemoryTests
     [Fact]
     public async Task ExecuteRawAsync_ThrowsNotSupported()
     {
-        using IDataContext context = new InMemoryDataContext();
+        using IDataSession context = new InMemoryDataSession();
 
         var act = async () => await context.ExecuteRawAsync("select 1");
 
@@ -33,7 +33,7 @@ public class RawCommandInMemoryTests
     [Fact]
     public void ExecuteProcedure_ThrowsNotSupported()
     {
-        using IDataContext context = new InMemoryDataContext();
+        using IDataSession context = new InMemoryDataSession();
 
         var act = () => context.ExecuteProcedure("my_proc");
 
@@ -43,7 +43,7 @@ public class RawCommandInMemoryTests
     [Fact]
     public async Task ExecuteProcedureAsync_ThrowsNotSupported()
     {
-        using IDataContext context = new InMemoryDataContext();
+        using IDataSession context = new InMemoryDataSession();
 
         var act = async () => await context.ExecuteProcedureAsync("my_proc");
 
@@ -53,7 +53,7 @@ public class RawCommandInMemoryTests
     [Fact]
     public void ExecuteRaw_ExpandedForm_SingleParameter_ThrowsNotSupported()
     {
-        using IDataContext context = new InMemoryDataContext();
+        using IDataSession context = new InMemoryDataSession();
 
         var act = () => context.ExecuteRaw("select @p as value", new ProcedureParameter("p", 1));
 
@@ -63,7 +63,7 @@ public class RawCommandInMemoryTests
     [Fact]
     public async Task ExecuteRawAsync_ExpandedForm_SingleParameter_NoToken_ThrowsNotSupported()
     {
-        using IDataContext context = new InMemoryDataContext();
+        using IDataSession context = new InMemoryDataSession();
 
         var act = async () =>
         {
@@ -77,7 +77,7 @@ public class RawCommandInMemoryTests
     [Fact]
     public void ExecuteProcedure_ExpandedForm_ThrowsNotSupported()
     {
-        using IDataContext context = new InMemoryDataContext();
+        using IDataSession context = new InMemoryDataSession();
 
         var act = () => context.ExecuteProcedure("my_proc", new ProcedureParameter("p", 1));
 
@@ -87,7 +87,7 @@ public class RawCommandInMemoryTests
     [Fact]
     public async Task ExecuteProcedureAsync_ExpandedForm_NoToken_ThrowsNotSupported()
     {
-        using IDataContext context = new InMemoryDataContext();
+        using IDataSession context = new InMemoryDataSession();
 
         var act = async () =>
         {

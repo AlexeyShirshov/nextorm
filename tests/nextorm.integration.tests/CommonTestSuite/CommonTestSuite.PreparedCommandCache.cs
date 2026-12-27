@@ -44,7 +44,7 @@ public abstract class PreparedCommandCacheSuite : ProviderTestSuite
     // -------------------------------------------------------------------------------------------
 
     /// <summary>The parameterised query every live fact executes: one seeded row per parameter value.</summary>
-    private static QueryCommand<int> BuildByIdQuery(IDataContext ctx)
+    private static QueryCommand<int> BuildByIdQuery(IDataSession ctx)
         => ctx.From<ISimpleEntity>()
             .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
             .Select(x => x.Id);
@@ -69,21 +69,21 @@ public abstract class PreparedCommandCacheSuite : ProviderTestSuite
             : ((PreparedBufferedQueryCommand<int>)query.PrepareBuffered(options, token)).Command;
     }
 
-    private static List<int> ExecuteIds(IDataContext ctx, DbPreparedQueryCommand<int> prepared, int value)
+    private static List<int> ExecuteIds(IDataSession ctx, DbPreparedQueryCommand<int> prepared, int value)
         => ctx.ToList(prepared, new object?[] { value });
 
-    private static DbConnection ConnectionOf(IDataContext ctx) => ((DataContext)ctx).GetConnection();
+    private static DbConnection ConnectionOf(IDataSession ctx) => ((DataSession)ctx).GetConnection();
 
     /// <summary>The SQL the planner renders for the same query without an explicit <c>Prepare</c>.</summary>
-    private static string OrdinarySql(IDataContext ctx, bool streaming)
+    private static string OrdinarySql(IDataSession ctx, bool streaming)
     {
-        var prepared = (DbPreparedQueryCommand<int>)((DataContext)ctx).GetPreparedQueryCommand(
+        var prepared = (DbPreparedQueryCommand<int>)((DataSession)ctx).GetPreparedQueryCommand(
             BuildByIdQuery(ctx), streaming, storeInCache: false, CancellationToken.None);
         return prepared.SqlStmt ?? string.Empty;
     }
 
     private static async Task<List<int>> StreamIds(
-        IDataContext ctx, IPreparedQueryCommand<int> prepared, int value, CancellationToken cancellationToken)
+        IDataSession ctx, IPreparedQueryCommand<int> prepared, int value, CancellationToken cancellationToken)
     {
         var ids = new List<int>();
         await using var enumerator = ctx.CreateAsyncEnumerator(prepared, new object[] { value }, cancellationToken);
@@ -115,7 +115,7 @@ public abstract class PreparedCommandCacheSuite : ProviderTestSuite
         using var gate = new Barrier(2);
         var cancellationToken = TestContext.Current.CancellationToken;
 
-        void Run(IDataContext ctx, int value)
+        void Run(IDataSession ctx, int value)
         {
             for (var round = 0; round < 8; round++)
             {
@@ -340,7 +340,7 @@ public abstract class PreparedCommandCacheSuite : ProviderTestSuite
         using var gate = new Barrier(2);
         var cancellationToken = TestContext.Current.CancellationToken;
 
-        async Task StreamAsync(IDataContext ctx, int value)
+        async Task StreamAsync(IDataSession ctx, int value)
         {
             await using var enumerator = ctx.CreateAsyncEnumerator(prepared, new object[] { value }, cancellationToken);
             (await enumerator.MoveNextAsync()).Should().BeTrue("each connection opens its own reader");
@@ -442,7 +442,7 @@ public abstract class PreparedCommandCacheSuite : ProviderTestSuite
         ids.Should().Equal(new[] { 1, 2, 3 }, "the pending batch materialises the source and reads it back");
     }
 
-    private static QueryCommand<int> BuildTempTableQuery(IDataContext ctx)
+    private static QueryCommand<int> BuildTempTableQuery(IDataSession ctx)
     {
         var source = ctx.From<ISimpleEntity>()
             .Where(x => x.Id <= 3)

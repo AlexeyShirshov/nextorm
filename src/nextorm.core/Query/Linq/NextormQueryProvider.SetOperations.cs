@@ -108,7 +108,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (operation == UnionType.UnionBy)
         {
             var right = rightProvider.TranslateOperand<TResult>(rightExpression, out var rightEmpty);
-            if (!ReferenceEquals(left.DataContext, right.DataContext))
+            if (!ReferenceEquals(left.DataSession, right.DataSession))
                 throw new NotSupportedException("NextORM set operands must use the same data context.");
 
             isEmpty = leftEmpty && rightEmpty;
@@ -131,7 +131,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         }
 
         var rightKeys = rightProvider.TranslateOperand<TKey>(rightExpression, out var rightEmptyKeys);
-        if (!ReferenceEquals(left.DataContext, rightKeys.DataContext))
+        if (!ReferenceEquals(left.DataSession, rightKeys.DataSession))
             throw new NotSupportedException("NextORM set operands must use the same data context.");
 
         if (operation == UnionType.IntersectBy)
@@ -167,7 +167,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             ?? throw new NotSupportedException("NextORM set operations require two native NextORM queries.");
 
         var right = rightProvider.TranslateOperand<TResult>(rightExpression, out var rightEmpty);
-        if (!ReferenceEquals(left.DataContext, right.DataContext))
+        if (!ReferenceEquals(left.DataSession, right.DataSession))
             throw new NotSupportedException("NextORM set operands must use the same data context.");
 
         isEmpty = (leftEmpty && rightEmpty)
@@ -197,7 +197,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static QueryCommand<TResult> PrepareSetOperand<TResult>(QueryCommand<TResult> command)
     {
-        if (command.DataContext is InMemoryDataContext
+        if (command.DataSession is InMemoryDataSession
             && (!command.Paging.IsEmpty || command.Sorting is { Length: > 0 }))
             throw new NotSupportedException("NextORM LINQ set operands must be unordered and unpaged.");
 

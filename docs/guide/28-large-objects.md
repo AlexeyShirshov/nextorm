@@ -47,7 +47,7 @@ Provider support differs: only some providers offer database-backed streaming, w
 ## Usage
 
 ```csharp
-using var ctx = new DataContextBuilder().UsePostgres(connectionString).CreateDataContext();
+using var ctx = new DataSessionBuilder().UsePostgres(connectionString).CreateDataSession();
 
 // BLOB
 await using var stream = ctx.From<BinaryEntity>()
@@ -143,7 +143,7 @@ On the **single-column streaming** terminals and named-column row streaming, SQL
 
 ### In-memory
 
-[`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) has no `DbDataReader`, so the scalar LOB terminals do not open a provider reader. They query the in-memory source as usual and wrap the single projected value in a plain BCL object owned by the caller: `ToStream`/`ToStreamAsync` return a `MemoryStream` over the `byte[]`, and `ToTextReader`/`ToTextReaderAsync` return a `StringReader` over the `string`. The projection must still be exactly one `byte[]`/`string` column.
+[`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) has no `DbDataReader`, so the scalar LOB terminals do not open a provider reader. They query the in-memory source as usual and wrap the single projected value in a plain BCL object owned by the caller: `ToStream`/`ToStreamAsync` return a `MemoryStream` over the `byte[]`, and `ToTextReader`/`ToTextReaderAsync` return a `StringReader` over the `string`. The projection must still be exactly one `byte[]`/`string` column.
 
 Only the first row is read. An empty result and a first value that is `NULL` both return `Stream.Null`/`TextReader.Null` — the in-memory scalar API does not distinguish "no row" from "row with a `NULL` LOB". Nothing on the context needs disposing and the context need not stay alive while the returned object is read: it is an ordinary `MemoryStream`/`StringReader` that owns no reader or command. Because the value is already materialized, there is no O(buffer) streaming benefit in memory — the whole value is in managed memory either way.
 
@@ -199,7 +199,7 @@ The command is opened with [`CommandBehavior.SequentialAccess`](https://learn.mi
 
 ## Ownership and disposal
 
-The returned `Stream`/`TextReader` **owns** the underlying `DbDataReader` and a per-call `DbCommand`. Disposing the stream (preferably with `await using` on the async path) releases both and returns the connection to the pool; the [`DataContext`](xref:NextORM.Core.DataContext) itself is **not** closed and can serve further queries. The context must stay alive while the stream is read: opening a terminal when the context is already disposed throws `ObjectDisposedException`.
+The returned `Stream`/`TextReader` **owns** the underlying `DbDataReader` and a per-call `DbCommand`. Disposing the stream (preferably with `await using` on the async path) releases both and returns the connection to the pool; the [`DataSession`](xref:NextORM.Core.DataSession) itself is **not** closed and can serve further queries. The context must stay alive while the stream is read: opening a terminal when the context is already disposed throws `ObjectDisposedException`.
 
 On the in-memory provider none of this applies: the returned `MemoryStream`/`StringReader` owns no reader or command, so disposing it releases nothing on the context, and the context need not stay alive while the object is read (opening the terminal on an already-disposed context still throws `ObjectDisposedException`).
 
@@ -228,6 +228,6 @@ Follow a code for the feature description and provider support.
 
 ---
 
-Source: `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs`, `src/nextorm.core/DataContext/Results/CommandReaderOwner.cs`,
-`src/nextorm.core/DataContext/Lob/LobDataReader.cs`,
+Source: `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs`, `src/nextorm.core/DataSession/Results/CommandReaderOwner.cs`,
+`src/nextorm.core/DataSession/Lob/LobDataReader.cs`,
 `tests/nextorm.integration.tests/CommonTestSuite/Lob/CommonTestSuite.Lob.cs` and the SQL-generation/dialect tests for `SupportsSequentialAccess`.

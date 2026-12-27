@@ -42,7 +42,7 @@ public sealed class NativeQueryableAsyncCancellationSqliteTests
             setup.ExecuteNonQuery();
         }
 
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var query = context.From<CancellationRow>().AsQueryable().OrderBy(row => row.Id).Select(row => row.Id);
         callbacks.Should().Be(0);
 

@@ -15,7 +15,7 @@ public sealed class PostgresMixedBucketMigrationTests
         {
             var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
             topology.AddShard("west", "Host=west.invalid;Database=unused");
-            var options = new DataContextBuilder().UsePostgres().UseSharding(topology);
+            var options = new DataSessionBuilder().UsePostgres().UseSharding(topology);
             var input = Path.Combine(root.FullName, "1_initial.snapshot.json");
             var initial = PostgresMigrationHistory.GenerateBucketInitial(options, 52, root.FullName,
                 root.FullName, typeof(PostgresMigrationHistoryTests.BucketEntry))!.Value;

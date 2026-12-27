@@ -15,7 +15,7 @@ public class T251CompositeMetadataTests
 {
     public T251CompositeMetadataTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     public sealed class MetaBlog
@@ -111,7 +111,7 @@ public class T251CompositeMetadataTests
         var metadata = CompositeBlogBuilder()
             .HasMany(b => b.Posts, p => new { p.ParentTenantId, p.ParentId })
             .Build();
-        DataContextCache.Metadata[typeof(MetaBlog)] = metadata;
+        DataSessionCache.Metadata[typeof(MetaBlog)] = metadata;
 
         var relationship = metadata.Relationships.Should().ContainSingle().Subject;
 
@@ -139,7 +139,7 @@ public class T251CompositeMetadataTests
         var metadata = CompositeBlogBuilder()
             .HasMany(b => b.Posts, p => new { p.NullableParentTenantId, p.NullableParentId })
             .Build();
-        DataContextCache.Metadata[typeof(MetaBlog)] = metadata;
+        DataSessionCache.Metadata[typeof(MetaBlog)] = metadata;
 
         var relationship = metadata.Relationships.Should().ContainSingle().Subject;
 
@@ -300,14 +300,14 @@ public class T251CompositeMetadataTests
     [Fact]
     public void Junction_ShouldExposeAllFourOrderedLists()
     {
-        DataContextCache.Metadata[typeof(MetaTag)] = CompositeTagBuilder().Build();
+        DataSessionCache.Metadata[typeof(MetaTag)] = CompositeTagBuilder().Build();
         var metadata = CompositeBlogBuilder()
             .HasManyThrough<MetaTag, MetaBlogTag>(
                 b => b.Tags,
                 l => new { l.BlogTenantId, l.BlogId },
                 l => new { l.TagTenantId, l.TagId })
             .Build();
-        DataContextCache.Metadata[typeof(MetaBlog)] = metadata;
+        DataSessionCache.Metadata[typeof(MetaBlog)] = metadata;
 
         var relationship = metadata.Relationships.Should().ContainSingle().Subject;
         relationship.Junction.Should().NotBeNull("the many-to-many declaration carries a junction descriptor");
@@ -346,8 +346,8 @@ public class T251CompositeMetadataTests
         var post = new EntityMetadataBuilder<MetaPost>()
             .HasOne(p => p.Parent, p => new { p.ParentTenantId, p.ParentId })
             .Build();
-        DataContextCache.Metadata[typeof(MetaBlog)] = blog;
-        DataContextCache.Metadata[typeof(MetaPost)] = post;
+        DataSessionCache.Metadata[typeof(MetaBlog)] = blog;
+        DataSessionCache.Metadata[typeof(MetaPost)] = post;
 
         blog.Relationships[0].Inverse.Should().BeSameAs(post.Relationships[0]);
         blog.Relationships[1].Inverse.Should().BeNull("the unrelated one-to-one mapping shares no full canonical mapping");
@@ -361,8 +361,8 @@ public class T251CompositeMetadataTests
             .HasMany(b => b.Posts, p => new { p.ParentTenantId, p.ParentId })
             .Build();
         var post = new EntityMetadataBuilder<MetaPost>().Build();
-        DataContextCache.Metadata[typeof(MetaBlog)] = blog;
-        DataContextCache.Metadata[typeof(MetaPost)] = post;
+        DataSessionCache.Metadata[typeof(MetaBlog)] = blog;
+        DataSessionCache.Metadata[typeof(MetaPost)] = post;
 
         blog.Relationships[0].Inverse.Should().BeNull();
     }
@@ -378,8 +378,8 @@ public class T251CompositeMetadataTests
         var post = new EntityMetadataBuilder<MetaPost>()
             .HasOne(p => p.Parent, p => new { p.ParentTenantId, p.ParentId })
             .Build();
-        DataContextCache.Metadata[typeof(MetaBlog)] = blog;
-        DataContextCache.Metadata[typeof(MetaPost)] = post;
+        DataSessionCache.Metadata[typeof(MetaBlog)] = blog;
+        DataSessionCache.Metadata[typeof(MetaPost)] = post;
 
         // Registration and the direct mapping stay valid; the conflict surfaces only when the inverse
         // is actually demanded.

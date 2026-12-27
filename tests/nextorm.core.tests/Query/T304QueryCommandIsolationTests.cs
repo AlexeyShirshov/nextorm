@@ -16,7 +16,7 @@ namespace NextORM.Core.Tests;
 /// the plan cache for the whole context.
 ///
 /// <para>
-/// A provider-free <see cref="DataContext"/> renders real SQL through the real planner, so the
+/// A provider-free <see cref="DataSession"/> renders real SQL through the real planner, so the
 /// visitor path under test runs without a database. It runs in the serialized "Query cache controls"
 /// collection because it asserts plan-cache state.
 /// </para>
@@ -104,7 +104,7 @@ public class T304QueryCommandIsolationTests
         SingleParameter(second).Should().Be("beta");
     }
 
-    private static void RegisterNavigation(IDataContext ctx)
+    private static void RegisterNavigation(IDataSession ctx)
     {
         ctx.From<T304Root>();
         ctx.From<T304Group>(b => b.HasOne(g => g.Root, g => g.RootId));
@@ -113,7 +113,7 @@ public class T304QueryCommandIsolationTests
         ctx.From<T304NullableParent>(b => b.HasOne(p => p.Group, p => p.GroupId));
     }
 
-    private static QueryCommand<int> ReferenceHopCommand(IDataContext ctx, string value)
+    private static QueryCommand<int> ReferenceHopCommand(IDataSession ctx, string value)
     {
         var inner = ctx.From<T304Child>();
         return ctx.From<T304Parent>()
@@ -122,7 +122,7 @@ public class T304QueryCommandIsolationTests
             .Select(p => p.Id);
     }
 
-    private static QueryCommand<int> CorrelatedExistsCommand(IDataContext ctx, int hops)
+    private static QueryCommand<int> CorrelatedExistsCommand(IDataSession ctx, int hops)
     {
         var inner = ctx.From<T304Child>();
         if (hops == 1)
@@ -139,7 +139,7 @@ public class T304QueryCommandIsolationTests
             .Select(p => p.Id);
     }
 
-    private static QueryCommand<int> CorrelatedPresenceCommand(IDataContext ctx)
+    private static QueryCommand<int> CorrelatedPresenceCommand(IDataSession ctx)
     {
         var inner = ctx.From<T304Child>();
         return ctx.From<T304Parent>()
@@ -147,14 +147,14 @@ public class T304QueryCommandIsolationTests
             .Select(p => p.Id);
     }
 
-    private static QueryCommand<string?> CorrelatedProjectionCommand(IDataContext ctx)
+    private static QueryCommand<string?> CorrelatedProjectionCommand(IDataSession ctx)
         => ctx.From<T304Parent>()
             .Select(p => ctx.From<T304Child>()
                 .Where(c => c.ParentId == p.Id)
                 .Select(c => p.Group!.Code)
                 .FirstOrDefault());
 
-    private static QueryCommand<int> NullableReferenceExistsCommand(IDataContext ctx)
+    private static QueryCommand<int> NullableReferenceExistsCommand(IDataSession ctx)
     {
         var inner = ctx.From<T304Child>();
         return ctx.From<T304NullableParent>()
@@ -163,7 +163,7 @@ public class T304QueryCommandIsolationTests
             .Select(p => p.Id);
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> command, bool storeInCache)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> command, bool storeInCache)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None);
 
     private static object? SingleParameter<T>(DbPreparedQueryCommand<T> prepared)
@@ -240,11 +240,11 @@ public class T304QueryCommandIsolationTests
         }
     }
 
-    private sealed class ProviderFreeContext : DataContext
+    private sealed class ProviderFreeContext : DataSession
     {
         private readonly FakeConnection _connection = new();
 
-        public ProviderFreeContext() : base(new DataContextBuilder())
+        public ProviderFreeContext() : base(new DataSessionBuilder())
         {
         }
 

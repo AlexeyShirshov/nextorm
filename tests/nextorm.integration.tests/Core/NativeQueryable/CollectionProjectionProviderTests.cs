@@ -190,7 +190,7 @@ public sealed class CollectionProjectionProviderTests
         });
     }
 
-    private static void WithDb(Action<SqliteDataContext> test)
+    private static void WithDb(Action<SqliteDataSession> test)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-collproj-probe-{Guid.NewGuid():N}.db");
         try
@@ -209,7 +209,7 @@ public sealed class CollectionProjectionProviderTests
                 + "insert into probe_reaction values (1,11,'b'),(2,11,'a'),(3,11,'c'),(4,11,'a'),(5,12,'d');";
             setup.ExecuteNonQuery();
 
-            using var context = new SqliteDataContext(connection, new DataContextBuilder());
+            using var context = new SqliteDataSession(connection, new DataSessionBuilder());
             test(context);
         }
         finally

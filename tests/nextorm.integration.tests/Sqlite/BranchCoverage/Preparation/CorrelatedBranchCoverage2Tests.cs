@@ -26,7 +26,7 @@ namespace NextORM.Integration.Tests;
 /// <para>
 /// Not driven here because no public path reaches them on a SQL provider (all are guarded by
 /// <c>IsInMemory</c> or by <c>!_forPrepare</c>, and the integration suite forbids
-/// <see cref="InMemoryDataContext"/>): the reference-scalar lowering <c>TryLowerReferenceScalar</c>
+/// <see cref="InMemoryDataSession"/>): the reference-scalar lowering <c>TryLowerReferenceScalar</c>
 /// :993, <c>LowerMultiHopReference</c> :1070, <c>BuildNavigationChainCommand</c> :1082,
 /// <c>ResolveHopOuterKey</c> :1138 / <c>ResolveHopMatchKey</c> :1144, <c>BuildReferenceExists</c>
 /// :1155, <c>BuildReferenceCorrelation</c> :1192, <c>IsReferenceScalarValueAccess</c> :1257,
@@ -34,7 +34,7 @@ namespace NextORM.Integration.Tests;
 /// null-constant binary at :1290-1295), <c>TryResolveReferenceAccess</c> :1307, the in-memory
 /// collection rejection :463-470, <c>BuildReferencePrefixKey</c> :796, the multi-hop collection
 /// prefix branch :736-743, the non-prepare <c>Any&lt;TResult&gt;</c> :1808 and the non-prepare
-/// exists branch :183-202. They are reachable only through <see cref="InMemoryDataContext"/>, which
+/// exists branch :183-202. They are reachable only through <see cref="InMemoryDataSession"/>, which
 /// the integration project must not use, so they stay with the unit suites
 /// (<c>tests/nextorm.core.tests/Navigation/*</c>).
 /// </para>
@@ -56,7 +56,7 @@ public sealed class CorrelatedBranchCoverage2Tests : ProviderTestSuite
     /// </summary>
     private (int Rich, int Few, int Empty) SeedNav()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ctx.From<CorrNavParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
 
         var rich = NextNavBase();
@@ -80,7 +80,7 @@ public sealed class CorrelatedBranchCoverage2Tests : ProviderTestSuite
 
     private void DeleteNav(int rich)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ctx.CreateDeleteBuilder<CorrNavChild>().Where(c => c.Id >= rich && c.Id <= rich + 199).Delete();
         ctx.CreateDeleteBuilder<CorrNavParent>().Where(p => p.Id >= rich && p.Id <= rich + 2).Delete();
     }
@@ -155,7 +155,7 @@ public sealed class CorrelatedBranchCoverage2Tests : ProviderTestSuite
     {
         WithNav(f =>
         {
-            var rows = _sut.DataProvider.From<CorrNavParent>()
+            var rows = _sut.DataSession.From<CorrNavParent>()
                 .Where(p => p.Id >= f.Rich && p.Id <= f.Empty && p.Children.Any())
                 .OrderBy(p => p.Id)
                 .Select(p => p.Id)
@@ -171,7 +171,7 @@ public sealed class CorrelatedBranchCoverage2Tests : ProviderTestSuite
     {
         WithNav(f =>
         {
-            var rows = _sut.DataProvider.From<CorrNavParent>()
+            var rows = _sut.DataSession.From<CorrNavParent>()
                 .Where(p => p.Id >= f.Rich && p.Id <= f.Empty && p.Children.Count() > 1)
                 .OrderBy(p => p.Id)
                 .Select(p => p.Id)
@@ -187,7 +187,7 @@ public sealed class CorrelatedBranchCoverage2Tests : ProviderTestSuite
     {
         WithNav(f =>
         {
-            var rows = _sut.DataProvider.From<CorrNavParent>()
+            var rows = _sut.DataSession.From<CorrNavParent>()
                 .Where(p => p.Id >= f.Rich && p.Id <= f.Empty && p.Children.Count > 1)
                 .OrderBy(p => p.Id)
                 .Select(p => p.Id)
@@ -203,7 +203,7 @@ public sealed class CorrelatedBranchCoverage2Tests : ProviderTestSuite
     {
         WithNav(f =>
         {
-            var rows = _sut.DataProvider.From<CorrNavParent>()
+            var rows = _sut.DataSession.From<CorrNavParent>()
                 .Where(p => p.Id >= f.Rich && p.Id <= f.Empty)
                 .OrderBy(p => p.Id)
                 .Select(p => new { p.Id, L = p.Children.LongCount() })
@@ -220,7 +220,7 @@ public sealed class CorrelatedBranchCoverage2Tests : ProviderTestSuite
     {
         WithNav(f =>
         {
-            var rows = _sut.DataProvider.From<CorrNavParent>()
+            var rows = _sut.DataSession.From<CorrNavParent>()
                 .Where(p => p.Id >= f.Rich && p.Id <= f.Empty)
                 .OrderBy(p => p.Id)
                 .Select(p => new { p.Id, Has = p.Children.Any() })
@@ -240,7 +240,7 @@ public sealed class CorrelatedBranchCoverage2Tests : ProviderTestSuite
     {
         WithNav(f =>
         {
-            var rows = _sut.DataProvider.From<CorrNavParent>()
+            var rows = _sut.DataSession.From<CorrNavParent>()
                 .Where(p => p.Id == f.Rich)
                 .Select(p => new { C = p.Children.Count() })
                 .ToList();

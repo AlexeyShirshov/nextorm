@@ -15,14 +15,14 @@ public sealed class SqliteDataSessionTests
     [InlineData(true)]
     public async Task OwnedConnectionSupportsExplicitWritesAndIsDisposedBySession(bool asynchronous)
     {
-        DataSession provider = new SqliteDataSession(ConnectionString, new DataContextBuilder());
-        IDataSession session = provider;
-        var connection = provider.GetConnection();
+        DataSession context = new SqliteDataSession(ConnectionString, new DataSessionBuilder());
+        IDataSession session = context;
+        var connection = context.GetConnection();
         var disposed = 0;
         connection.Disposed += (_, _) => disposed++;
         try
         {
-            provider.EnsureConnectionOpen();
+            context.EnsureConnectionOpen();
             using (var create = connection.CreateCommand())
             {
                 create.CommandText = "create table session_row (Id integer primary key, Label text not null)";
@@ -32,8 +32,8 @@ public sealed class SqliteDataSessionTests
             var facade = new ApplicationContext(session);
             facade.Session.Should().BeSameAs(session);
             facade.Rows.Session.Should().BeSameAs(session);
-            facade.DataContext.Should().BeSameAs(provider);
-            facade.Rows.DataContext.Should().BeSameAs(provider);
+            facade.DataSession.Should().BeSameAs(context);
+            facade.Rows.DataSession.Should().BeSameAs(context);
             facade.Rows.Should().BeSameAs(facade.Rows);
 
             (await facade.Rows.ToListAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
@@ -64,9 +64,9 @@ public sealed class SqliteDataSessionTests
         connection.Open();
         var disposed = 0;
         connection.Disposed += (_, _) => disposed++;
-        var provider = new SqliteDataSession(connection, new DataContextBuilder());
-        IDataSession session = provider;
-        provider.GetConnection().Should().BeSameAs(connection);
+        var context = new SqliteDataSession(connection, new DataSessionBuilder());
+        IDataSession session = context;
+        context.GetConnection().Should().BeSameAs(connection);
         await Release(session, asynchronous);
         disposed.Should().Be(0);
         connection.State.Should().Be(ConnectionState.Open);

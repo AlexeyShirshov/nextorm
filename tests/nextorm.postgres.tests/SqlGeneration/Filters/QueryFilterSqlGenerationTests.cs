@@ -56,7 +56,7 @@ public class QueryFilterSqlGenerationTests
         public bool IsDeleted { get; set; }
     }
 
-    private static void ConfigureSelect(IDataContext ctx)
+    private static void ConfigureSelect(IDataSession ctx)
     {
         ctx.Properties[TenantKey] = 1;
         ctx.From<QfSelectEntity>(b => b
@@ -64,7 +64,7 @@ public class QueryFilterSqlGenerationTests
             .HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey]));
     }
 
-    private static string SelectSql(IDataContext ctx, EntityBuilder<QfSelectEntity> builder)
+    private static string SelectSql(IDataSession ctx, EntityBuilder<QfSelectEntity> builder)
     {
         var prepared = (DbPreparedQueryCommand<int>)ctx.GetPreparedQueryCommand(
             builder.Select(x => x.Id), false, false, CancellationToken.None);
@@ -219,7 +219,7 @@ public class QueryFilterSqlGenerationTests
         public int TenantId { get; set; }
     }
 
-    private static string FuncSelectSql(IDataContext ctx, EntityBuilder<QfFuncEntity> builder)
+    private static string FuncSelectSql(IDataSession ctx, EntityBuilder<QfFuncEntity> builder)
     {
         var prepared = (DbPreparedQueryCommand<int>)ctx.GetPreparedQueryCommand(
             builder.Select(x => x.Id), false, false, CancellationToken.None);
@@ -320,7 +320,7 @@ public class QueryFilterSqlGenerationTests
         public int Id { get; set; }
     }
 
-    private static void ConfigureMergeTarget(IDataContext ctx)
+    private static void ConfigureMergeTarget(IDataSession ctx)
     {
         ctx.Properties[MergeTenantKey] = 1;
         ctx.From<QfMergeTargetEntity>(b => b
@@ -606,12 +606,12 @@ public class QueryFilterSqlGenerationTests
         public void ConnectionOpening(ConnectionEventData eventData) => Opening++;
     }
 
-    private static (PostgresDataContext Ctx, CountingConnectionInterceptor Connection) CreateCountedContext()
+    private static (PostgresDataSession Ctx, CountingConnectionInterceptor Connection) CreateCountedContext()
     {
         var connection = new CountingConnectionInterceptor();
-        var ctx = new PostgresDataContext(
+        var ctx = new PostgresDataSession(
             "Host=127.0.0.1;Port=5432;Database=nextorm;Username=nextorm;Password=nextorm;Timeout=1",
-            new DataContextBuilder().AddInterceptor(connection));
+            new DataSessionBuilder().AddInterceptor(connection));
         ctx.Properties[MergeTenantKey] = 1;
         ctx.From<QfMergeTargetEntity>(b => b
             .HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[MergeTenantKey]));

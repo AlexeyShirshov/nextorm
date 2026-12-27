@@ -91,37 +91,37 @@ public sealed class ClickHouseDialectBranchCoverage3Tests : ProviderTestSuite
             {
                 case "stdev_samp":
                     // sample standard deviation of 10, 20, 30, 40 = sqrt(500 / 3)
-                    _sut.DataProvider.From<Ch3Marker>().Final()
+                    _sut.DataSession.From<Ch3Marker>().Final()
                         .Select(x => SqlFunctions.Sql.stdev((double)x.Num))
                         .First().Should().BeApproximately(12.909944487358056, 1e-6);
                     break;
                 case "stdev_pop":
-                    _sut.DataProvider.From<Ch3Marker>().Final()
+                    _sut.DataSession.From<Ch3Marker>().Final()
                         .Select(x => SqlFunctions.Sql.stdevp((double)x.Num))
                         .First().Should().BeApproximately(11.180339887498949, 1e-6);
                     break;
                 case "var_samp":
-                    _sut.DataProvider.From<Ch3Marker>().Final()
+                    _sut.DataSession.From<Ch3Marker>().Final()
                         .Select(x => SqlFunctions.Sql.var((double)x.Num))
                         .First().Should().BeApproximately(166.66666666666666, 1e-6);
                     break;
                 case "var_pop":
-                    _sut.DataProvider.From<Ch3Marker>().Final()
+                    _sut.DataSession.From<Ch3Marker>().Final()
                         .Select(x => SqlFunctions.Sql.varp((double)x.Num))
                         .First().Should().BeApproximately(125.0, 1e-6);
                     break;
                 case "date_trunc_month":
-                    _sut.DataProvider.From<Ch3Marker>().Final().Where(x => x.Id == 1)
+                    _sut.DataSession.From<Ch3Marker>().Final().Where(x => x.Id == 1)
                         .Select(x => SqlFunctions.Sql.date_trunc("month", x.Dt))
                         .First().Should().Be(new DateTime(2023, 5, 1));
                     break;
                 case "date_part_year":
-                    _sut.DataProvider.From<Ch3Marker>().Final().Where(x => x.Id == 1)
+                    _sut.DataSession.From<Ch3Marker>().Final().Where(x => x.Id == 1)
                         .Select(x => SqlFunctions.Sql.extract("year", x.Dt))
                         .First().Should().Be(2023);
                     break;
                 case "string_upper_utf8":
-                    _sut.DataProvider.From<Ch3Marker>().Final().Where(x => x.Id == 1)
+                    _sut.DataSession.From<Ch3Marker>().Final().Where(x => x.Id == 1)
                         .Select(x => SqlFunctions.ClickHouse.upper_utf8(x.Label))
                         .First().Should().Be("ONE");
                     break;
@@ -141,7 +141,7 @@ public sealed class ClickHouseDialectBranchCoverage3Tests : ProviderTestSuite
     {
         EnsureMarker();
         {
-            var e = _sut.DataProvider.From<Ch3Marker>().Final().Where(x => x.Id == 1);
+            var e = _sut.DataSession.From<Ch3Marker>().Final().Where(x => x.Id == 1);
 
             switch (fn)
             {
@@ -183,7 +183,7 @@ public sealed class ClickHouseDialectBranchCoverage3Tests : ProviderTestSuite
     {
         EnsureMarker();
         {
-            var e = _sut.DataProvider.From<Ch3Marker>().Final().Where(x => x.Id == 1);
+            var e = _sut.DataSession.From<Ch3Marker>().Final().Where(x => x.Id == 1);
 
             switch (fn)
             {
@@ -236,7 +236,7 @@ public sealed class ClickHouseDialectBranchCoverage3Tests : ProviderTestSuite
     {
         EnsureMarker();
         {
-            var e = _sut.DataProvider.From<Ch3Marker>().Final().Where(x => x.Id == 1);
+            var e = _sut.DataSession.From<Ch3Marker>().Final().Where(x => x.Id == 1);
 
             switch (fn)
             {
@@ -279,7 +279,7 @@ public sealed class ClickHouseDialectBranchCoverage3Tests : ProviderTestSuite
     {
         EnsureMarker();
         {
-            var groups = _sut.DataProvider.From<Ch3Marker>().Final()
+            var groups = _sut.DataSession.From<Ch3Marker>().Final()
                 .Where(x => x.Grp != null)
                 .GroupBy(x => x.Grp)
                 .Select(x => new { x.Grp, C = SqlFunctions.Sql.count() })
@@ -298,7 +298,7 @@ public sealed class ClickHouseDialectBranchCoverage3Tests : ProviderTestSuite
     {
         EnsureMarker();
         {
-            var page = _sut.DataProvider.From<Ch3Marker>().Final()
+            var page = _sut.DataSession.From<Ch3Marker>().Final()
                 .OrderBy(x => x.Id)
                 .Offset(1)
                 .Limit(2)
@@ -315,7 +315,7 @@ public sealed class ClickHouseDialectBranchCoverage3Tests : ProviderTestSuite
     {
         EnsureMarker();
         {
-            var rows = _sut.DataProvider.From<Ch3Marker>().Final()
+            var rows = _sut.DataSession.From<Ch3Marker>().Final()
                 .Where(x => x.Grp != null)
                 .OrderBy(x => x.Id)
                 .LimitBy(1, x => x.Grp)
@@ -328,7 +328,7 @@ public sealed class ClickHouseDialectBranchCoverage3Tests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -366,7 +366,7 @@ public sealed class ClickHouseDialectBranchCoverage3Tests : ProviderTestSuite
             if (rows < MarkerRowCount)
                 Execute(SeedSql);
 
-            var ids = _sut.DataProvider.From<Ch3Marker>().Final()
+            var ids = _sut.DataSession.From<Ch3Marker>().Final()
                 .Select(x => x.Id)
                 .ToList()
                 .OrderBy(id => id)
@@ -383,7 +383,7 @@ public sealed class ClickHouseDialectBranchCoverage3Tests : ProviderTestSuite
     /// <summary>Reads one scalar from the class context (fixture bookkeeping only).</summary>
     private long ScalarLong(string sql)
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);

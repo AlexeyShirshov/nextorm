@@ -25,11 +25,11 @@ Package Manager Console: `Install-Package nextorm` and `Install-Package nextorm.
 using NextORM.Core;
 using NextORM.Postgres;
 
-var builder = new DataContextBuilder().UsePostgresSql();
-using var dataContext = (PostgresSqlDataContext)builder.CreateDataContext();
+var builder = new DataSessionBuilder().UsePostgresSql();
+using var dataSession = (PostgresSqlDataSession)builder.CreateDataSession();
 
-var query = dataContext.From<Item>().Where(x => x.Id == 42 && x.Name == "alpha");
-var prepared = dataContext.PrepareSqlQuery(query, CancellationToken.None);
+var query = dataSession.From<Item>().Where(x => x.Id == 42 && x.Name == "alpha");
+var prepared = dataSession.PrepareSqlQuery(query, CancellationToken.None);
 
 // prepared.Sql        -> parameterized PostgreSQL SELECT text (@name placeholders)
 // prepared.Parameters -> the parameter descriptors (name + CLR value), in placeholder order
@@ -39,12 +39,12 @@ var prepared = dataContext.PrepareSqlQuery(query, CancellationToken.None);
 object and without connecting; shapes the neutral planner cannot represent (caller-owned raw SQL,
 temporary sources, data-modifying CTEs, JSON document mode) are refused with
 `NotSupportedException`. The planning-only context refuses to connect or create ADO.NET
-parameters loudly — use `PostgresDataContext` from `nextorm.postgres` to execute against a server.
+parameters loudly — use `PostgresDataSession` from `nextorm.postgres` to execute against a server.
 
 ## Good to know
 
 - Version-gated syntax is opt-in: pass the server version to `UsePostgresSql(builder, version)`
-  (or the `PostgresSqlDataContext` constructor) so gated forms are emitted only when the target
+  (or the `PostgresSqlDataSession` constructor) so gated forms are emitted only when the target
   engine supports them. A concrete context type keeps one immutable version.
 - The dialect's driver-flavored capability flags (batching, streaming accessors, stored
   procedures) describe the connected `nextorm.postgres` provider; this SQL-only package makes no

@@ -133,7 +133,7 @@ public abstract partial class CommonTestSuite
 
     // ------------------------------------------------------------------ D193 tuple value-list IN
 
-    private ISqlDialect TupleInDialect => ((DataContext)_sut.DataProvider).Dialect;
+    private ISqlDialect TupleInDialect => ((DataSession)_sut.DataSession).Dialect;
 
     [Fact]
     public void Contains_TupleIn_CapturedList_ShouldFilter()

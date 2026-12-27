@@ -15,18 +15,18 @@ namespace NextORM.Sqlite.Tests;
 [Collection("Query plan cache")]
 public class CommandTimeoutTests
 {
-    private static IDataContext Create(int? seconds = null)
+    private static IDataSession Create(int? seconds = null)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         if (seconds is int value)
             builder = builder.UseCommandTimeout(value);
 
-        var ctx = new SqliteDataContext("Data Source=:memory:", builder);
+        var ctx = new SqliteDataSession("Data Source=:memory:", builder);
         ctx.PurgeQueryCache();
         return ctx;
     }
 
-    private static DbCommand Prepare(IDataContext ctx, QueryCommand<int> command)
+    private static DbCommand Prepare(IDataSession ctx, QueryCommand<int> command)
     {
         var prepared = ctx.GetPreparedQueryCommand(command, false, true, TestContext.Current.CancellationToken);
         return ((DbPreparedQueryCommand<int>)prepared).DbCommand;
@@ -143,9 +143,9 @@ public class CommandTimeoutTests
 
         try
         {
-            using var ctx = new SqliteDataContext(
+            using var ctx = new SqliteDataSession(
                 $"Data Source={path};Pooling=False",
-                new DataContextBuilder().UseCommandTimeout(13).AddInterceptor(interceptor));
+                new DataSessionBuilder().UseCommandTimeout(13).AddInterceptor(interceptor));
 
             ctx.CreateDeleteBuilder<ISimpleEntity>().All().Delete();
 

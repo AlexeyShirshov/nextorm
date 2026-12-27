@@ -16,7 +16,7 @@ public sealed class ClickHouseTypedCteIntegrationTests : ProviderTestSuite
     [Fact]
     public async Task TypedCte_Ordinary_ShouldStillReturnData()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var recent = ctx.From<IComplexEntity>()
             .Select(c => new { c.Id, c.RequiredString })
@@ -32,7 +32,7 @@ public sealed class ClickHouseTypedCteIntegrationTests : ProviderTestSuite
     [Fact]
     public void TypedRecursiveCte_ShouldThrowNotSupportedBeforeAnyCommand()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var nums = ctx.From<IComplexEntity>()
             .Where(c => c.Id == 1)

@@ -19,21 +19,21 @@ Use this map to see which component handles each part of the route:
 
 | Piece | Responsibility |
 |---|---|
-| [`IDataContext`](xref:NextORM.Core.IDataContext) / provider `DataContext` | Connection, metadata, dialect, command creation, and the **builder factories** — `From*` for queries, `Create*Builder` for DML, batch and CTAS. |
+| [`IDataSession`](xref:NextORM.Core.IDataSession) / provider `DataSession` | Connection, metadata, dialect, command creation, and the **builder factories** — `From*` for queries, `Create*Builder` for DML, batch and CTAS. |
 | [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1) | The query builder: fluent LINQ surface (`Where`, `Join`, `Select`, ...), created by a `From*` factory. |
 | [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1) | The built query — source, projection, filters, joins, sorting, hints — and its terminals. |
 | `QueryPreparer` | Turns the expression tree into prepared clause pieces and plan hashes (via expression visitors). |
 | `QueryPlan` / `QueryPlanStore` | The structural plan key and the process-wide implicit SQL plan cache. |
 | `SqlBuilder` + `ISqlDialect` | Renders the dialect-specific SQL text and the parameter list. |
 | `RowMapperFactory` / `RowMaterializer` | Compiles the row mapper (`IDataRecord` → entity / DTO). |
-| `DbCommand` (via `DataContext.CreateCommand`) | The provider command carrying the SQL text and the bound parameters. |
+| `DbCommand` (via `DataSession.CreateCommand`) | The provider command carrying the SQL text and the bound parameters. |
 | `QueryExecutor` | Runs the command and owns the ADO.NET reader. |
 | `DbDataReader` | The ADO.NET reader over the result set. |
 | Terminals | Every output shape: buffered collections, single rows, aggregates and scalars, streamed rows, JSON/CSV, and raw readers/streams. |
 
 ## Builder entry points
 
-Choose a statement shape through a factory on [`IDataContext`](xref:NextORM.Core.IDataContext); each factory returns the matching builder. `From` is the **query** factory, not the only one:
+Choose a statement shape through a factory on [`IDataSession`](xref:NextORM.Core.IDataSession); each factory returns the matching builder. `From` is the **query** factory, not the only one:
 
 | Entry point | Returns | Builds |
 |---|---|---|

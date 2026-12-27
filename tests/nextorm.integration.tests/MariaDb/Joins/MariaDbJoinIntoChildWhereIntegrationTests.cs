@@ -18,13 +18,13 @@ public sealed class MariaDbJoinIntoChildWhereIntegrationTests : IDisposable
 {
     private const string Skip = "skip";
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public MariaDbJoinIntoChildWhereIntegrationTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
@@ -224,8 +224,8 @@ public sealed class MariaDbJoinIntoChildWhereIntegrationTests : IDisposable
 
     private void Execute(string sql)
     {
-        ((DataContext)_ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)_ctx).CreateCommand(sql);
+        ((DataSession)_ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)_ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 

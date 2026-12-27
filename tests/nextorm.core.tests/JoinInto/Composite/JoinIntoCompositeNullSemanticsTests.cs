@@ -32,7 +32,7 @@ public class JoinIntoCompositeNullSemanticsTests
             .Where(p => navigation is null || p.PropertyInfo != navigation)
             .ToList();
 
-        DataContextCache.Metadata[typeof(T)] =
+        DataSessionCache.Metadata[typeof(T)] =
             new EntityMetadata(typeof(T).Name, properties, relationships: [relationship]);
     }
 
@@ -101,7 +101,7 @@ public class JoinIntoCompositeNullSemanticsTests
             foreignKey: [Prop(childProps, nameof(NullKeyChild.TenantId)), Prop(childProps, nameof(NullKeyChild.ParentId))],
             principalKey: [Prop(parentProps, nameof(NullKeyParent.TenantId)), Prop(parentProps, nameof(NullKeyParent.Id))]));
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<NullKeyParent>().WithData([
             new NullKeyParent { TenantId = null, Id = 1, Name = "p" },
         ]);
@@ -167,7 +167,7 @@ public class JoinIntoCompositeNullSemanticsTests
         var navigation = typeof(AbsentParent).GetProperty(nameof(AbsentParent.Profile));
         RegisterAbsentParent(navigation, RelationshipKind.OneToOne, isCollection: false);
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<AbsentParent>().WithData([
             new AbsentParent { TenantId = 1, Id = 1, Name = "no-profile" },
         ]);
@@ -191,7 +191,7 @@ public class JoinIntoCompositeNullSemanticsTests
         var navigation = typeof(AbsentParent).GetProperty(nameof(AbsentParent.Children));
         RegisterAbsentParent(navigation, RelationshipKind.OneToMany, isCollection: true);
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<AbsentParent>().WithData([
             new AbsentParent { TenantId = 1, Id = 1, Name = "no-children" },
         ]);
@@ -241,7 +241,7 @@ public class JoinIntoCompositeNullSemanticsTests
         var linkProps = Props<NullableJunctionLink>();
         var navigation = typeof(NullableJunctionParent).GetProperty(nameof(NullableJunctionParent.Children));
 
-        DataContextCache.Metadata[typeof(NullableJunctionParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(NullableJunctionParent)] = new EntityMetadata(
             typeof(NullableJunctionParent).Name,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             relationships:
@@ -270,10 +270,10 @@ public class JoinIntoCompositeNullSemanticsTests
     [Fact]
     public void CompositeJunction_NullParentComponent_ShouldNotMatchAValidComponent()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterNullableJunction();
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<NullableJunctionParent>().WithData([
             new NullableJunctionParent { TenantId = null, Id = 1 },
             new NullableJunctionParent { TenantId = 1, Id = 2 },

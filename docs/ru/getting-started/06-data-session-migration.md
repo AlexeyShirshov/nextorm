@@ -14,19 +14,19 @@
 
 | API совместимости | Session API |
 |---|---|
-| `IDataContext`, `DataContext` | `IDataSession`, `DataSession` |
-| `SqliteDataContext`, `PostgresDataContext`, `SqlServerDataContext` | `SqliteDataSession`, `PostgresDataSession`, `SqlServerDataSession` |
-| `MySqlDataContext`, `MariaDbDataContext`, `ClickHouseDataContext` | `MySqlDataSession`, `MariaDbDataSession`, `ClickHouseDataSession` |
-| `InMemoryDataContext` | `InMemoryDataSession` |
-| `RepositoryContext.DataContext`, `IRepository<T>.DataContext` | `RepositoryContext.Session`, `IRepository<T>.Session` |
+| `IDataSession`, `DataSession` | `IDataSession`, `DataSession` |
+| `SqliteDataSession`, `PostgresDataSession`, `SqlServerDataSession` | `SqliteDataSession`, `PostgresDataSession`, `SqlServerDataSession` |
+| `MySqlDataSession`, `MariaDbDataSession`, `ClickHouseDataSession` | `MySqlDataSession`, `MariaDbDataSession`, `ClickHouseDataSession` |
+| `InMemoryDataSession` | `InMemoryDataSession` |
+| `RepositoryContext.DataSession`, `IRepository<T>.DataSession` | `RepositoryContext.Session`, `IRepository<T>.Session` |
 | `AddNextOrmContext`, `AddKeyedNextOrmContext` | `AddNextOrmSession`, `AddKeyedNextOrmSession` |
-| `CreateDataContext` | `CreateDataSession` |
+| `CreateDataSession` | `CreateDataSession` |
 
-Имена `RepositoryContext` и `DataContextBuilder` не меняются. Таблица показывает
+Имена `RepositoryContext` и `DataSessionBuilder` не меняются. Таблица показывает
 соответствие точек входа, а не взаимозаменяемость сигнатур: запрос к сущности
 начинается с `IDataSession.From<T>()`, а расширения, например выполнение
 подготовленной команды с явно переданным провайдером, по-прежнему принимают
-`IDataContext`.
+`IDataSession`.
 
 ## Переведите регистрацию и вызовы
 
@@ -51,7 +51,7 @@
 2. Принимайте `IDataSession` в конструкторе контекста приложения и передавайте
    его в `base(session)`. Начинайте запрос с `app.Session.From<Customer>()` или
    именованного репозитория, например `app.Customers.Query()`. Для операций,
-   требующих прежний контракт, сохраните обращение через `DataContext`.
+   требующих прежний контракт, сохраните обращение через `DataSession`.
 3. Проверьте переход в активной области DI. Разрешите `IDataSession`, убедитесь,
    что это тот же объект, что `app.Session` и `app.Customers.Session`, и выполните
    типичный запрос чтения. Контекст и репозитории заимствуют сессию; её
@@ -71,5 +71,5 @@
 
 Для отката восстановите прежнюю регистрацию вместе с прежними параметрами
 провайдера. Не регистрируйте оба пути в расчёте получить один экземпляр:
-`IDataContext` и `IDataSession` — разные типы службы, и независимые регистрации
+`IDataSession` и `IDataSession` — разные типы службы, и независимые регистрации
 могут создать два провайдера.

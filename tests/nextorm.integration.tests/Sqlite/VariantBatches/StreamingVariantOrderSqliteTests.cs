@@ -67,7 +67,7 @@ public sealed class StreamingVariantOrderSqliteTests
         command.CommandText = "CREATE TABLE ShardSeed (Tenant TEXT, Value INTEGER);"
             + "INSERT INTO ShardSeed VALUES ('tenant', 9); CREATE TABLE audit (Event INTEGER);";
         command.ExecuteNonQuery();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var declaration = Declare(context).Raw("INSERT INTO audit VALUES (19)");
 
         declaration.Execute().Read<int>().Should().Equal(9);
@@ -94,7 +94,7 @@ public sealed class StreamingVariantOrderSqliteTests
         }
     }
 
-    private static BatchBuilder Declare(SqliteDataContext context, EntityBuilder<ShardSeed>? source = null) => context.CreateBatchBuilder()
+    private static BatchBuilder Declare(SqliteDataSession context, EntityBuilder<ShardSeed>? source = null) => context.CreateBatchBuilder()
         .CreateTempTable("work", (source ?? context.From<ShardSeed>()).Select(row => row))
         .AddQuery(context.From("work").Select(row => row.GetInt32("Value")))
         .Raw("DROP TABLE IF EXISTS work");
@@ -144,8 +144,8 @@ public sealed class StreamingVariantOrderSqliteTests
             }
         }
 
-        public SqliteDataContext Open(Action<SqliteConnection, bool>? configure = null) =>
-            new TopologyContext(new DataContextBuilder().UseSharding(_topology)
+        public SqliteDataSession Open(Action<SqliteConnection, bool>? configure = null) =>
+            new TopologyContext(new DataSessionBuilder().UseSharding(_topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:")), _first, configure);
 
         private static void Seed(string connectionString, int[] buckets)
@@ -166,8 +166,8 @@ public sealed class StreamingVariantOrderSqliteTests
         public void Dispose() => Directory.Delete(_directory, recursive: true);
     }
 
-    private sealed class TopologyContext(DataContextBuilder builder, string first,
-        Action<SqliteConnection, bool>? configure) : SqliteDataContext(builder)
+    private sealed class TopologyContext(DataSessionBuilder builder, string first,
+        Action<SqliteConnection, bool>? configure) : SqliteDataSession(builder)
     {
         protected override DbConnection CreateDbConnection(string? connectionString)
         {

@@ -28,7 +28,7 @@ internal sealed record NeutralPreparedQuery(
 /// Neutral (ADO-free) planning result for a mutation: the rendered SQL text and the planned
 /// parameter <em>descriptors</em> (name + CLR value), with no
 /// <see cref="System.Data.Common.DbCommand"/> or <see cref="System.Data.Common.DbParameter"/>
-/// created or read. Produced by <see cref="DataContext.PrepareNeutralMutation"/> for consumers
+/// created or read. Produced by <see cref="DataSession.PrepareNeutralMutation"/> for consumers
 /// that execute outside ADO.NET; the ordinary mutation path is unchanged.
 /// </summary>
 internal sealed record NeutralPreparedMutation(
@@ -39,7 +39,7 @@ internal sealed record NeutralPreparedMutation(
 /// Public neutral planning result: the rendered SQL text and the planned parameter
 /// descriptors (name + CLR value) of a parameterized query, with no
 /// <see cref="System.Data.Common.DbCommand"/> or <see cref="System.Data.Common.DbParameter"/>
-/// created or read. Produced by <see cref="DataContext.PrepareSqlQuery"/> for consumers that
+/// created or read. Produced by <see cref="DataSession.PrepareSqlQuery"/> for consumers that
 /// form SQL outside ADO.NET; the ordinary prepared-command path is unchanged.
 /// </summary>
 /// <param name="Sql">The rendered SQL text with the dialect's named placeholders.</param>
@@ -51,14 +51,14 @@ public sealed record PreparedSqlQuery(
 /// <summary>
 /// Planning axis of a database-backed context: turns a <see cref="QueryCommand{TResult}"/> into a
 /// prepared command (SQL, compiled row mapper, bound parameters) and resolves table sources.
-/// Extracted out of <c>DataContext</c> so the context no longer owns the planning algorithm (SRP).
+/// Extracted out of <c>DataSession</c> so the context no longer owns the planning algorithm (SRP).
 /// Provider hooks (dialect, column-mapping policy, parameter factory) and the logging
 /// configuration arrive as constructor dependencies, so the planner never sees the
 /// concrete context (DIP).
 /// </summary>
 internal sealed partial class QueryPlanner : IQueryPlanner
 {
-    private readonly IDataContext _context;
+    private readonly IDataSession _context;
     private readonly IEntityMetadataProvider _metadataProvider;
     private readonly IEntityVariantResolver _scopeResolver;
     private readonly Func<ISqlDialect> _dialect;
@@ -110,7 +110,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     }
 
     internal QueryPlanner(
-        IDataContext context,
+        IDataSession context,
         Func<ISqlDialect> dialect,
         Type contextType,
         ProviderHooks hooks,
@@ -133,7 +133,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
     // Test and internal callers that construct a planner directly retain the default mapping behavior.
     internal QueryPlanner(
-        IDataContext context,
+        IDataSession context,
         Func<ISqlDialect> dialect,
         Type contextType,
         ProviderHooks hooks,
@@ -207,7 +207,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (!source.IsPrepared)
             source.PrepareCommand(false, CancellationToken.None);
 
-        if (DataContext.DisallowRawSql && _context is DataContext context && source.ContainsRawSql(includeUnmappedSqlSources: true))
+        if (DataSession.DisallowRawSql && _context is DataSession context && source.ContainsRawSql(includeUnmappedSqlSources: true))
             context.CheckRawSqlAllowed();
 
         using var activity = paramMode ? null : QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
@@ -229,7 +229,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             MappingVariant = source.MappingVariant,
             MetadataProvider = _metadataProvider,
             RenderMutationBody = _renderMutationBody,
-            ExecutionContext = _context as DataContext,
+            ExecutionContext = _context as DataSession,
             BulkCteSnapshots = bulkCteSnapshots,
             DeferBulkBodyMaterialization = deferBulkBodyMaterialization,
             Capture = capture,
@@ -281,7 +281,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         }
 
         var entityType = source.EntityType ?? projection.Parameters[0].Type;
-        var allowTimeOnly = _context is DataContext { TimeOnlyProjectionRefusalValue: null };
+        var allowTimeOnly = _context is DataSession { TimeOnlyProjectionRefusalValue: null };
         if (entityType.IsInterface || projection.Parameters[0].Type != entityType
             || !BatchReadExpression.IsSupported(entityType, source.Condition, projection, allowTimeOnly))
         {
@@ -415,7 +415,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (command.PreparedCondition is null)
             return (string.Empty, @params);
 
-        if (DataContext.DisallowRawSql && _context is DataContext context && command.ContainsRawSql())
+        if (DataSession.DisallowRawSql && _context is DataSession context && command.ContainsRawSql())
             context.CheckRawSqlAllowed();
 
         var ctx = new SqlBuildContext
@@ -905,7 +905,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             NamingConvention = source.ResolvedNamingConvention,
             KeywordCase = source.ResolvedKeywordCase,
             RenderMutationBody = _renderMutationBody,
-            ExecutionContext = _context as DataContext,
+            ExecutionContext = _context as DataSession,
         };
 
         string? withSql = null;
@@ -961,7 +961,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             NamingConvention = source.ResolvedNamingConvention,
             KeywordCase = source.ResolvedKeywordCase,
             RenderMutationBody = _renderMutationBody,
-            ExecutionContext = _context as DataContext,
+            ExecutionContext = _context as DataSession,
         };
 
         string? withSql = null;
@@ -1024,7 +1024,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             Capture = capture,
             MappingVariant = queryCommand.MappingVariant,
             MetadataProvider = _metadataProvider,
-            ExecutionContext = _context as DataContext,
+            ExecutionContext = _context as DataSession,
             BulkCteSnapshots = bulkCteSnapshots,
             DeferBulkBodyMaterialization = deferBulkBodyMaterialization,
             ParameterNamePrefix = queryCommand.MappingVariant.ParameterPrefix,
@@ -1181,7 +1181,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null)
     {
         using var activity = terminalOwnsPreparation ? null : QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
-        using var ownedMetrics = !terminalOwnsPreparation && _context is DataContext observed
+        using var ownedMetrics = !terminalOwnsPreparation && _context is DataSession observed
             ? observed.BeginPreparationMetrics() : null;
         var metrics = terminalMetrics ?? ownedMetrics;
         // The command-reuse policy travels as this call's parameter only. None means a command per
@@ -1205,8 +1205,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         // Entity access is entirely off when no interceptor is registered: no requirements are
         // collected, compared or demanded, so the disabled state costs nothing on the hot path.
-        var dynamicAccessEnabled = _context is DataContext { HasEntityAccessPolicy: true };
-        var entityAccessEnabled = DataContext.StaticEntityAccessPolicies is { Length: > 0 } || dynamicAccessEnabled;
+        var dynamicAccessEnabled = _context is DataSession { HasEntityAccessPolicy: true };
+        var entityAccessEnabled = DataSession.StaticEntityAccessPolicies is { Length: > 0 } || dynamicAccessEnabled;
 
         // D201-3 pre-preparation reuse. Verify the fresh descriptor before applying any stored state:
         // a normalized key built after applying the owner's fields cannot prove they belonged to the caller.
@@ -1234,7 +1234,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             // permissive-to-restrictive transfer leaks rows; the reverse drops the filter). Such a graph is
             // ineligible: skip the whole raw path and take the ordinary preparation route. Metadata-only —
             // no user filter function is invoked for the probe.
-            if (!QueryCommand.HasApplicableFiltersInCommandGraph(queryCommand, queryCommand.DataContext))
+            if (!QueryCommand.HasApplicableFiltersInCommandGraph(queryCommand, queryCommand.DataSession))
             {
                 using var key = QueryActivities.Source.StartActivity(QueryActivities.CacheKey);
                 using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey);
@@ -1296,7 +1296,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         // execution does not ask twice. A composition-time grant is never carried: every preparation
         // of a deferred CTE runs this demand on the context that is about to execute it.
         EntityAccessRequirements.Grant? deferredBulkGrant = null;
-        if (entityAccessEnabled && queryCommand.HasDeferredBulkCte && _context is DataContext accessGate)
+        if (entityAccessEnabled && queryCommand.HasDeferredBulkCte && _context is DataSession accessGate)
         {
             accessRequirements = EntityAccessRequirements.ForQuery(queryCommand);
             deferredBulkGrant = accessGate.DemandBulkInsertAccess(accessRequirements);
@@ -1446,7 +1446,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             var publish = storeInCache && queryCommand.Cache;
             var convertedProjection = publish && queryCommand.SelectList is { } columns
                 && Array.Exists(columns, static column => column.Converter is not null);
-            var useInvocationMapper = publish && (convertedProjection || _context is DataContext { UsesContextBoundColumnMapping: true });
+            var useInvocationMapper = publish && (convertedProjection || _context is DataSession { UsesContextBoundColumnMapping: true });
             var invocationMapper = useInvocationMapper ? map : null;
             var planMapper = useInvocationMapper ? null : map;
             var generatedImplicitPlan = publish && ext is null;
@@ -1505,7 +1505,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 InvocationGrant = deferredBulkGrant,
             };
 
-            if (DataContext.StaticEntityAccessPolicies is { Length: > 0 })
+            if (DataSession.StaticEntityAccessPolicies is { Length: > 0 })
                 compiledQuery.StaticAccess.Demand(_context, accessRequirements);
 
             // Attach the policy the planning dialect resolved and, when the statement is planner-rendered,
@@ -1689,7 +1689,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         //_clearCache = true;
     }
 
-    // The shared terminal route (Any/AnyAsync/Count/...) reuses ONE command instance per DataContext
+    // The shared terminal route (Any/AnyAsync/Count/...) reuses ONE command instance per DataSession
     // (QueryCache.AnyCommand) and mutates it in place via ReplaceCommand between executions. The
     // recipe must exclude that ACTUAL instance by identity, never by IsPrepared, TResult, command
     // shape or a guessed ownership flag. The Lazy value is not forced: if the shared command was
@@ -1723,12 +1723,12 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         // silently publish an auto-built table mapping. From<T>() (or another mapping entry point)
         // registers the entity before a query can reach this renderer. Scoped providers may then
         // derive the variant-specific variant from that registered entity.
-        if (!DataContextCache.Metadata.TryGetValue(t, out var registered) || string.IsNullOrEmpty(registered.TableName))
+        if (!DataSessionCache.Metadata.TryGetValue(t, out var registered) || string.IsNullOrEmpty(registered.TableName))
         {
-            if (preparingSelect && _context is DataContext context)
+            if (preparingSelect && _context is DataSession context)
                 context.CheckRawSqlAllowed();
             throw new BuildSqlCommandException(
-                $"Table name is not registered for type {t}. Materialize the entity first (for example with {nameof(DataContextExtensions.From)}<{t.Name}>()) so its metadata is registered.");
+                $"Table name is not registered for type {t}. Materialize the entity first (for example with {nameof(DataSessionExtensions.From)}<{t.Name}>()) so its metadata is registered.");
         }
 
         var entity = _metadataProvider.GetMetadata(t, variant);
@@ -1746,10 +1746,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         // Table names come from the entity metadata, registered the first time the entity is
         // materialized (From<T>()/EntityBuilder<T>). Reaching this point means the type was never
         // registered, so a table name cannot be produced.
-        if (preparingSelect && _context is DataContext dataContext)
-            dataContext.CheckRawSqlAllowed();
+        if (preparingSelect && _context is DataSession dataSession)
+            dataSession.CheckRawSqlAllowed();
         throw new BuildSqlCommandException(
-            $"Table name is not registered for type {t}. Materialize the entity first (for example with {nameof(DataContextExtensions.From)}<{t.Name}>()) so its metadata is registered.");
+            $"Table name is not registered for type {t}. Materialize the entity first (for example with {nameof(DataSessionExtensions.From)}<{t.Name}>()) so its metadata is registered.");
     }
 
     public FromExpression? GetFrom(Type srcType, QueryCommand? queryCommand)

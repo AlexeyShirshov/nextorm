@@ -9,7 +9,7 @@ public sealed class ValkeyQueryTests
     [Fact]
     public void UsesFluentEntityMetadataForFieldsAndReturnedKeys()
     {
-        using var context = new ValkeyDataContext(new ScriptedTransport());
+        using var context = new ValkeyDataSession(new ScriptedTransport());
         var documents = context.From<ConvertedDocument>(config =>
         {
             config.HasValkeyIndex("documents", ValkeyStorageKind.Hash, ValkeyKeyMode.ReturnedKey);
@@ -29,8 +29,8 @@ public sealed class ValkeyQueryTests
     {
         var firstTransport = new ScriptedTransport();
         var secondTransport = new ScriptedTransport();
-        using var first = new ValkeyDataContext(firstTransport);
-        using var second = new ValkeyDataContext(secondTransport);
+        using var first = new ValkeyDataSession(firstTransport);
+        using var second = new ValkeyDataSession(secondTransport);
 
         first.From<Document>(config => config.HasValkeyIndex("first", ValkeyStorageKind.Hash));
         second.From<Document>(config => config.HasValkeyIndex("second", ValkeyStorageKind.Hash));
@@ -44,7 +44,7 @@ public sealed class ValkeyQueryTests
     [Fact]
     public void PreparesTypedTextScoreAndUsesItsNativeValue()
     {
-        using var context = new ValkeyDataContext(new ScriptedTransport());
+        using var context = new ValkeyDataSession(new ScriptedTransport());
         var results = FromText(context).Where(row => ValkeySearch.Term(row.Text, "hello"))
             .Select(row => new { row.Text, Score = ValkeySearch.Score() }).ToList();
 
@@ -55,7 +55,7 @@ public sealed class ValkeyQueryTests
     public void SharedContainsBindsOneLiteralTokenAndRejectsMultipleWords()
     {
         var transport = new ScriptedTransport();
-        using var context = new ValkeyDataContext(transport);
+        using var context = new ValkeyDataSession(transport);
         var query = FromText(context)
             .Where(row => SqlFunctions.Sql.contains(row.Text, SqlFunctions.Parameter<string>(0)))
             .Select(row => row.Text);
@@ -74,7 +74,7 @@ public sealed class ValkeyQueryTests
     public void AnyUsesTrustedCoreArtifactAndNoContent()
     {
         var transport = new ScriptedTransport();
-        using var context = new ValkeyDataContext(transport);
+        using var context = new ValkeyDataSession(transport);
         FromText(context).Any().Should().BeTrue();
         transport.LastRequest.Should().BeEquivalentTo(new { NoContent = true, Count = 1 });
     }
@@ -119,7 +119,7 @@ public sealed class ValkeyQueryTests
     public void KNearestDoesNotRetainVectorValuesAndClampsOutOfRangeOffset()
     {
         var transport = new ScriptedTransport();
-        using var context = new ValkeyDataContext(transport);
+        using var context = new ValkeyDataSession(transport);
         var query = context.From<Document>(config =>
         {
             config.HasValkeyIndex("documents", ValkeyStorageKind.Hash);
@@ -178,7 +178,7 @@ public sealed class ValkeyQueryTests
     public void TextContainsFailsBeforeAnyServerCommand()
     {
         var transport = new ScriptedTransport();
-        using var context = new ValkeyDataContext(transport);
+        using var context = new ValkeyDataSession(transport);
         var query = () => FromText(context).Where(row => row.Text.Contains("text")).ToList();
         query.Should().Throw<NotSupportedException>().WithMessage("*predicate node*");
         transport.SchemaReads.Should().Be(0);
@@ -230,7 +230,7 @@ public sealed class ValkeyQueryTests
     public void KNearestRejectsCountAndGroupingBeforeTransport()
     {
         var transport = new ScriptedTransport();
-        using var context = new ValkeyDataContext(transport);
+        using var context = new ValkeyDataSession(transport);
         context.From<Document>(config =>
         {
             config.HasValkeyIndex("documents", ValkeyStorageKind.Hash);
@@ -285,16 +285,16 @@ public sealed class ValkeyQueryTests
         transport.LastStages.Should().BeNull();
     }
 
-    private static EntityBuilder<Document> FromText(ValkeyDataContext context) =>
+    private static EntityBuilder<Document> FromText(ValkeyDataSession context) =>
         context.From<Document>(config =>
         {
             config.HasValkeyIndex("documents", ValkeyStorageKind.Hash);
             config.Property(row => row.Text).HasValkeyField("body", "text", ValkeyFieldKind.Text);
         });
 
-    private static ValkeyDataContext CreateNumericContext(ScriptedTransport transport)
+    private static ValkeyDataSession CreateNumericContext(ScriptedTransport transport)
     {
-        var context = new ValkeyDataContext(transport);
+        var context = new ValkeyDataSession(transport);
         context.From<Document>(config =>
         {
             config.HasValkeyIndex("documents", ValkeyStorageKind.Hash);
@@ -303,9 +303,9 @@ public sealed class ValkeyQueryTests
         return context;
     }
 
-    private static ValkeyDataContext CreateVectorContext(ScriptedTransport transport)
+    private static ValkeyDataSession CreateVectorContext(ScriptedTransport transport)
     {
-        var context = new ValkeyDataContext(transport);
+        var context = new ValkeyDataSession(transport);
         context.From<VectorDocument>(config =>
         {
             config.HasValkeyIndex("documents", ValkeyStorageKind.Hash);

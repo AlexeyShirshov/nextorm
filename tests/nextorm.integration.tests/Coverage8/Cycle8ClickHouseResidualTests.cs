@@ -47,7 +47,7 @@ public sealed class Cycle8ClickHouseResidualTests : ProviderTestSuite
 
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private static IReadOnlyList<string> Statements() =>
     [
@@ -78,7 +78,7 @@ public sealed class Cycle8ClickHouseResidualTests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -99,7 +99,7 @@ public sealed class Cycle8ClickHouseResidualTests : ProviderTestSuite
     [Fact]
     public void Sample_FullRatio_ShouldReadEveryRowAndRenderTheModifier()
     {
-        var dialect = ((DataContext)Context).Dialect;
+        var dialect = ((DataSession)Context).Dialect;
         dialect.SupportsSample.Should().BeTrue("ClickHouse implements the SAMPLE table modifier");
 
         var command = Context.From<Ch8Row>(o => o.Sample(1.0))
@@ -459,7 +459,7 @@ public sealed class Cycle8ClickHouseResidualTests : ProviderTestSuite
     [Fact]
     public void DurationType_ShouldRenderNullableInt64()
     {
-        var dialect = ((DataContext)Context).Dialect;
+        var dialect = ((DataSession)Context).Dialect;
 
         dialect.MakeDurationType(DurationUnit.Milliseconds).Should().Be("Int64");
         dialect.MakeNullableDurationType(DurationUnit.Milliseconds).Should().Be("Nullable(Int64)");

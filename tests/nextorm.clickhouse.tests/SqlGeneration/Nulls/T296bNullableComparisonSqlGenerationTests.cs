@@ -34,10 +34,10 @@ public class T296bNullableComparisonSqlGenerationTests
     private static string Collapse(string sql)
         => string.Join(' ', Normalize(sql).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlCollapsed<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlCollapsed<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Collapse(Prepare(ctx, cmd).DbCommand.CommandText);
 
     /// <summary>The legal boolean-scalar shape this dialect must produce at a SELECT boundary.</summary>
@@ -63,7 +63,7 @@ public class T296bNullableComparisonSqlGenerationTests
     /// The affected <c>ON</c> shapes never reach SQL: preparation itself throws, so a caller cannot
     /// receive a rendered command text for a statement the server would mis-apply.
     /// </summary>
-    private static void AssertJoinOnNullRefused<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static void AssertJoinOnNullRefused<T>(IDataSession ctx, QueryCommand<T> cmd)
         => FluentActions.Invoking(() => Prepare(ctx, cmd))
             .Should().Throw<NotSupportedException>()
             .WithMessage(JoinOnNullRefusalMessage);

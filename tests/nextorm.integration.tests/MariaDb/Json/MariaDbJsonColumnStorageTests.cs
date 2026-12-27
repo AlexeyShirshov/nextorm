@@ -97,14 +97,14 @@ public sealed class MariaDbJsonColumnStorageTests : IDisposable
 {
     private const string Table = "t325_mariadb_json_storage";
 
-    private readonly MariaDbDataContext _context;
+    private readonly MariaDbDataSession _context;
     private readonly SqlTap _tap = new();
 
     public MariaDbJsonColumnStorageTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _context = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _context = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Execute($"drop table if exists {Table}");
         Execute(
             $"create table {Table} (id int not null primary key, alias_json json not null, "

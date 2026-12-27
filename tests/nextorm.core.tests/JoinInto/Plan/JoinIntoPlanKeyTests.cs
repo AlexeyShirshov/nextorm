@@ -13,12 +13,12 @@ public class JoinIntoPlanKeyTests
 {
     public JoinIntoPlanKeyTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<PlanParent>(b => b
             .HasMany(p => p.As, c => c.ParentId)
             .HasMany(p => p.Bs, c => c.ParentId));
@@ -26,7 +26,7 @@ public class JoinIntoPlanKeyTests
         return ctx;
     }
 
-    private static QueryCommand<PlanParent> Command(InMemoryDataContext ctx, bool useAs)
+    private static QueryCommand<PlanParent> Command(InMemoryDataSession ctx, bool useAs)
     {
         var builder = ctx.From<PlanParent>()
             .JoinInto(ctx.From<PlanChild>(), (p, c) => p.Id == c.ParentId, useAs ? p => p.As : p => p.Bs);
@@ -85,13 +85,13 @@ public class JoinIntoPlanKeyTests
     [Fact]
     public void DistinctOneToOneNavigations_ShouldHaveDistinctPlanKeys()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<PlanOneToOneParent>(b => b
             .HasOneToOne(p => p.Primary, p => p.Id, c => c.ParentId)
             .HasOneToOne(p => p.Secondary, p => p.Id, c => c.ParentId));
         ctx.From<PlanOneToOneChild>();
 
-        static QueryCommand<PlanOneToOneParent> Command(InMemoryDataContext ctx, bool primary)
+        static QueryCommand<PlanOneToOneParent> Command(InMemoryDataSession ctx, bool primary)
         {
             var cmd = ctx.From<PlanOneToOneParent>()
                 .JoinInto(ctx.From<PlanOneToOneChild>(), (p, c) => p.Id == c.ParentId, primary ? p => p.Primary : p => p.Secondary)
@@ -184,9 +184,9 @@ public class JoinIntoPlanKeyTests
         comparer.Equals(first, second).Should().BeFalse("a many-to-many LEFT and INNER declaration must not share a cached plan");
     }
 
-    private static InMemoryDataContext CreateManyToManyContext()
+    private static InMemoryDataSession CreateManyToManyContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<PlanManyToManyParent>(b => b
             .HasManyThrough<PlanManyToManyChild, PlanManyToManyLinkA, int, int>(
                 p => p.As, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId)
@@ -201,7 +201,7 @@ public class JoinIntoPlanKeyTests
     }
 
     private static QueryCommand<PlanManyToManyParent> M2MCommand(
-        InMemoryDataContext ctx,
+        InMemoryDataSession ctx,
         Expression<Func<PlanManyToManyParent, ICollection<PlanManyToManyChild>>> collection,
         JoinType joinType = JoinType.Left)
     {
@@ -213,7 +213,7 @@ public class JoinIntoPlanKeyTests
     }
 
     private static QueryCommand<PlanManyToManyParent> M2MCommandWithOccurrenceKey(
-        InMemoryDataContext ctx,
+        InMemoryDataSession ctx,
         Expression<Func<PlanManyToManyLinkAlt, int>> junctionParentForeignKey)
     {
         var cmd = ctx.From<PlanManyToManyParent>()

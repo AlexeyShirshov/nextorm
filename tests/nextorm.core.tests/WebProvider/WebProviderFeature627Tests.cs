@@ -16,7 +16,7 @@ public sealed class WebProviderFeature627Tests(ITestOutputHelper output)
     public async Task Qcc002Odata_NullablePropertyCoalesceFilter_IsEvaluatedByTheService()
     {
         await using var service = await ODataService.Start(output, ODataVersion.V401);
-        using var context = new DataContextBuilder().UseOData(service.Root, new Version(4, 1)).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root, new Version(4, 1)).CreateDataSession();
         var token = TestContext.Current.CancellationToken;
 
         var titles = await context.From<ODataOrder>()
@@ -36,7 +36,7 @@ public sealed class WebProviderFeature627Tests(ITestOutputHelper output)
     public async Task Qfn002Odata_AvgOnIntegerField_ReturnsAFractionalMean()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
 
         var rows = await context.From<ODataOrder>()
             .Select(order => new { Avg = SqlFunctions.Sql.avg(order.Key) })
@@ -53,7 +53,7 @@ public sealed class WebProviderFeature627Tests(ITestOutputHelper output)
         var service = await ODataService.Start(output);
         try
         {
-            using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+            using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
 
             var rows = context.From<ODataOrder>().AsQueryable()
                 .Where(order => order.Total > 10m)
@@ -75,10 +75,10 @@ public sealed class WebProviderFeature627Tests(ITestOutputHelper output)
         var service = await ODataService.Start(output);
         try
         {
-            using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+            using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
             var repository = new ODataRepository(context).Orders;
 
-            repository.DataContext.Should().BeSameAs(context);
+            repository.DataSession.Should().BeSameAs(context);
             var rows = ((IQueryable<ODataOrder>)repository)
                 .Where(order => order.Key > 2)
                 .OrderBy(order => order.Key)
@@ -97,7 +97,7 @@ public sealed class WebProviderFeature627Tests(ITestOutputHelper output)
     public async Task Dcx001Odata_DisposedContext_RejectsFurtherQueries()
     {
         await using var service = await ODataService.Start(output);
-        var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var token = TestContext.Current.CancellationToken;
 
         var before = await context.From<ODataOrder>()
@@ -118,7 +118,7 @@ public sealed class WebProviderFeature627Tests(ITestOutputHelper output)
     public async Task Dcx001Odata_DisposeAsyncAsFirstCall_RejectsFurtherQueries()
     {
         await using var service = await ODataService.Start(output);
-        var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var token = TestContext.Current.CancellationToken;
 
         var before = await context.From<ODataOrder>()
@@ -149,9 +149,9 @@ public sealed class WebProviderFeature627Tests(ITestOutputHelper output)
         services.AddNextOrmContext(builder => builder.UseOData(service.Root));
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>().Should().BeSameAs(context);
+        scope.ServiceProvider.GetRequiredService<IDataSession>().Should().BeSameAs(context);
         var rows = await context.From<ODataOrder>()
             .Where(order => order.Key == 2)
             .Select(order => order.Title)
@@ -160,7 +160,7 @@ public sealed class WebProviderFeature627Tests(ITestOutputHelper output)
         rows.Should().Equal("blue");
     }
 
-    private sealed class ODataRepository(IDataContext context) : RepositoryContext(context)
+    private sealed class ODataRepository(IDataSession context) : RepositoryContext(context)
     {
         public IRepository<ODataOrder> Orders => Repository<ODataOrder>();
     }

@@ -6,22 +6,22 @@
 
 ## Registering the provider
 
-Two overloads are available on [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder)
-(`src/nextorm.mysql/DI/MySqlDataContextOptionsBuilderExtensions.cs`):
+Two overloads are available on [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder)
+(`src/nextorm.mysql/DI/MySqlDataSessionOptionsBuilderExtensions.cs`):
 
 ```csharp
 using NextORM.Core;
 using NextORM.MySql;
 
 // From a connection string.
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseMySql("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
 
 // From an existing, caller-owned connection.
 using var connection = new MySqlConnector.MySqlConnection("Server=localhost;Database=app");
-var byConnection = new DataContextBuilder().UseMySql(connection);
+var byConnection = new DataSessionBuilder().UseMySql(connection);
 
-using var ctx = builder.CreateDataContext();   // IDataContext
+using var ctx = builder.CreateDataSession();   // IDataSession
 ```
 
 You can also construct the context directly (this is what the provider tests do):
@@ -30,8 +30,8 @@ You can also construct the context directly (this is what the provider tests do)
 using NextORM.Core;
 using NextORM.MySql;
 
-using IDataContext ctx = new MySqlDataContext(
-    "Server=localhost;Database=app;User ID=app;Password=secret", new DataContextBuilder());
+using IDataSession ctx = new MySqlDataSession(
+    "Server=localhost;Database=app;User ID=app;Password=secret", new DataSessionBuilder());
 ```
 
 ## String concatenation
@@ -60,7 +60,7 @@ ctx.From<ISimpleEntity>().Offset(10).Select(x => x.Id);    // limit 184467440737
 
 ## Overview
 
-[`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext) (`src/nextorm.mysql/MySqlDataContext.cs`) wraps `MySqlConnector`. It creates a
+[`MySqlDataSession`](xref:NextORM.MySql.MySqlDataSession) (`src/nextorm.mysql/MySqlDataSession.cs`) wraps `MySqlConnector`. It creates a
 `MySqlConnection` from the connection string and returns [`Instance`](xref:NextORM.MySql.MySqlDialect.Instance) from its `Dialect`
 property. [`MySqlDialect`](xref:NextORM.MySql.MySqlDialect) (`src/nextorm.mysql/MySqlDialect.cs`) is the dialect:
 
@@ -262,9 +262,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="dcx-001-mysql"></a>[`DCX-001-MYSQL`](#dcx-001-mysql) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002-mysql"></a>[`DCX-002-MYSQL`](#dcx-002-mysql) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003-mysql"></a>[`DCX-003-MYSQL`](#dcx-003-mysql) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-001-mysql"></a>[`DCX-001-MYSQL`](#dcx-001-mysql) | [`IDataSession` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mysql"></a>[`DCX-002-MYSQL`](#dcx-002-mysql) | [`IDataSession` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-mysql"></a>[`DCX-003-MYSQL`](#dcx-003-mysql) | [Data source configuration with `DataSessionBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 | <a id="dcx-004-mysql"></a>[`DCX-004-MYSQL`](#dcx-004-mysql) | [Application-supplied `DbConnection`](../features/index.md#dcx-004) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 
 ### Data mapping
@@ -337,7 +337,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="spe-001-mysql"></a>[`SPE-001-MYSQL`](#spe-001-mysql) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001-mysql"></a>[`SPE-001-MYSQL`](#spe-001-mysql) | [`IDataSession` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 | <a id="spe-002-mysql"></a>[`SPE-002-MYSQL`](#spe-002-mysql) | [SQL provider dialect (`ISqlDialect`)](../features/index.md#spe-002) | [Map of public hooks](../advanced/extensibility.md#map-of-public-hooks) |
 | <a id="spe-003-mysql"></a>[`SPE-003-MYSQL`](#spe-003-mysql) | [Structural SQL query construction (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Who implements what, and who calls it](../advanced/extensibility.md#who-implements-what-and-who-calls-it) |
 
@@ -370,6 +370,6 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 ---
 
-Source: `src/nextorm.mysql/MySqlDialect.cs`, `src/nextorm.mysql/MySqlDataContext.cs`,
-`src/nextorm.mysql/DI/MySqlDataContextOptionsBuilderExtensions.cs`,
+Source: `src/nextorm.mysql/MySqlDialect.cs`, `src/nextorm.mysql/MySqlDataSession.cs`,
+`src/nextorm.mysql/DI/MySqlDataSessionOptionsBuilderExtensions.cs`,
 `tests/nextorm.mysql.tests/Dialect/MySqlDialectTests.cs`, `tests/nextorm.mysql.tests/SqlGeneration/SqlGenerationTests.cs`.

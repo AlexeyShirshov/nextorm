@@ -29,7 +29,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     private void SeedIsLive() => _sut.SimpleEntityAsClass.Count().Should().Be(10);
 
     /// <summary>A real split-query eager load over the (empty) eager_parent/eager_child fixtures.</summary>
-    private void EagerLoadIsExecutable(IDataContext ctx)
+    private void EagerLoadIsExecutable(IDataSession ctx)
     {
         var parents = ctx.From<EagerParent>()
             .Where(p => p.Id == int.MinValue)
@@ -42,7 +42,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void LoadWith_DuplicateCollectionMember_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         EagerLoadIsExecutable(ctx);
 
         var builder = ctx.From<EagerParent>()
@@ -57,7 +57,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void LoadWith_UndefinedEagerLoadMode_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         EagerLoadIsExecutable(ctx);
 
         FluentActions
@@ -69,7 +69,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void LoadWith_ConflictingExplicitModes_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var parents = ctx.From<EagerParent>()
             .Where(p => p.Id == int.MinValue)
@@ -90,7 +90,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void JoinInto_UnsupportedJoinKind_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         SeedIsLive();
 
         FluentActions
@@ -103,7 +103,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void JoinInto_KeySelectorTypeMismatch_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         SeedIsLive();
 
         FluentActions
@@ -116,7 +116,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void JoinInto_CombinedWithProjection_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // Filtered to an id this fact owns: the eager_parent table is shared with the eager-loading
         // suite, so the live probe must not depend on the rows another test leaves behind. The joined
@@ -139,7 +139,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void LoadWith_CombinedWithProjection_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         EagerLoadIsExecutable(ctx);
 
         var eager = ctx.From<EagerParent>()
@@ -154,7 +154,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void LoadWith_CombinedWithJoin_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         EagerLoadIsExecutable(ctx);
 
         var eager = ctx.From<EagerParent>()
@@ -208,7 +208,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void JoinInto_WithoutDeclaredRelationship_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         SeedIsLive();
 
         FluentActions
@@ -244,7 +244,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void CorrelatedApply_AfterJoin_ShouldBeRejected_BecauseSqliteHasNoLateral()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         SeedIsLive();
 
         // #324: a correlated APPLY after a join binds to the flat transition and is refused by the dialect
@@ -301,7 +301,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void SourceOverride_OnDerivedQuerySource_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         SeedIsLive();
 
         // A derived query source is only accepted with an anonymous projection, so the DTO shape the
@@ -319,7 +319,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void SourceOverride_OnUnregisteredSource_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         SeedIsLive();
 
         // A builder that never went through From<T>() carries no source and no metadata; the
@@ -348,7 +348,7 @@ public sealed class SqliteBuilderGuardCoverageTests : ProviderTestSuite
     [Fact]
     public void DerivedQuerySource_WithModifierBeforeJoin_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var derivedRows = ctx.From(_sut.SimpleEntityAsClass
                 .Where(x => x.Id > 8)

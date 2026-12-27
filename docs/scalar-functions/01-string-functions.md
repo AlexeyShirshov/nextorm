@@ -5,7 +5,7 @@ translations. If a query depends on comparison behavior, distinguish the databas
 an explicit `StringComparison` overload; see [Ordinal comparison and collation](#ordinal-comparison-and-collation).
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => e.String!.Contains("df"))
     .Select(e => new
     {
@@ -60,7 +60,7 @@ var rows = dataContext.From<IComplexEntity>()
 `SqlFunctions.Sql.like` is the escape hatch when the pattern is not a simple `Contains`/`StartsWith`/`EndsWith`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Sql.like(e.String, "%a%"))
     .Select(e => new { e.Id })
     .ToList();
@@ -76,7 +76,7 @@ around the parameter and the parameter-extraction pass still collects it:
 
 ```csharp
 var needle = "df";
-var prepared = dataContext.From<IComplexEntity>()
+var prepared = dataSession.From<IComplexEntity>()
     .Where(e => e.String!.Contains(needle))
     .Select(e => new { e.Id })
     .PrepareBuffered();
@@ -111,12 +111,12 @@ based on whether you want that explicit behavior or the database's own collation
   ([`SupportsOrdinalComparison`](xref:NextORM.Core.ISqlDialect.SupportsOrdinalComparison)).
 
 ```csharp
-var strict = dataContext.From<IComplexEntity>()
+var strict = dataSession.From<IComplexEntity>()
     .Where(e => e.String!.Contains("X", StringComparison.Ordinal))       // case-sensitive
     .Select(e => new { e.Id })
     .ToList();
 
-var loose = dataContext.From<IComplexEntity>()
+var loose = dataSession.From<IComplexEntity>()
     .Where(e => e.String!.StartsWith("x", StringComparison.OrdinalIgnoreCase))
     .Select(e => new { e.Id })
     .ToList();
@@ -143,7 +143,7 @@ For a one-off provider-native collation, apply it explicitly with `SqlFunctions.
 ClickHouse):
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Sql.collate(e.String, "C") == SqlFunctions.Sql.collate("x", "C"))
     .Select(e => new { e.Id })
     .ToList();
@@ -178,7 +178,7 @@ public interface IComplexEntity
 }
 
 // equivalent fluent mapping
-var e = dataContext.From<IComplexEntity>(b => b.Property(x => x.String!).Collation("C"));
+var e = dataSession.From<IComplexEntity>(b => b.Property(x => x.String!).Collation("C"));
 
 var rows = e
     .Where(x => x.String == "x")   // somestring collate "C" = 'x'
@@ -214,7 +214,7 @@ translate into the provider's native regular expression. The instance forms `reg
 ```csharp
 using System.Text.RegularExpressions;
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => Regex.IsMatch(e.String!, "^d"))
     .Select(e => new { e.Id, Cleaned = Regex.Replace(e.String!, "[0-9]+", "#") })
     .ToList();
@@ -253,7 +253,7 @@ the fallback for simple patterns. The in-memory provider runs `System.Text.Regul
 `pattern` in `input` as `int?` — `0` when there is no match, SQL `NULL` when the input is `NULL`:
 
 ```csharp
-var counts = dataContext.From<IComplexEntity>()
+var counts = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Matches = SqlFunctions.SqlServer.regexp_count(e.String, "[0-9]"),
@@ -290,7 +290,7 @@ native match type is a `varchar` argument — an `nvarchar` literal or parameter
 renderer emits it as `cast(… as varchar(4000))`.
 
 ```csharp
-var matches = dataContext.From<IComplexEntity>()
+var matches = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Sub = SqlFunctions.SqlServer.regexp_substr(e.String, "[0-9]+", 1, 1, "i"),
@@ -305,7 +305,7 @@ var matches = dataContext.From<IComplexEntity>()
 truncated). A string without a match, or a `NULL` input, produces zero rows.
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.SqlServer.regexp_matches("a1b2", "[0-9]"))
     .Select(r => new { r.MatchId, r.MatchValue, r.SubstringMatches })
     .ToList();
@@ -328,7 +328,7 @@ differ (the `NULL` yields SQL `NULL`). A CLR operand wider than 32 bits for the 
 SQL rather than truncated.
 
 ```csharp
-var scores = dataContext.From<IComplexEntity>()
+var scores = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Distance = SqlFunctions.SqlServer.edit_distance(e.String, "kitten"),
@@ -391,7 +391,7 @@ form rejects the call with a clear `NotSupportedException` instead of emitting S
   ClickHouse conversion semantics for very large strings.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Prefix = SqlFunctions.Sql.left(e.String, 3),
@@ -461,7 +461,7 @@ library ([`SupportsExtendedScalarFunctions`](xref:NextORM.Core.ISqlDialect.Suppo
 | `SqlFunctions.Postgres.regexp_substr(s, pattern[, flags])` | `regexp_substr(...)` |
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Part = SqlFunctions.Postgres.split_part(e.String, ",", 1),

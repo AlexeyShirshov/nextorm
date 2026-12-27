@@ -33,7 +33,7 @@ public class T331JoinIntoNavigationSqlTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, EntityBuilder<T> builder)
+    private static string SqlOf<T>(IDataSession ctx, EntityBuilder<T> builder)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(
                 builder.ToCommand(), false, false, CancellationToken.None))
             .DbCommand.CommandText);
@@ -86,14 +86,14 @@ public class T331JoinIntoNavigationSqlTests
     // and composite-key parent (reference, cross-paired collection, composite junction).
     // ---------------------------------------------------------------------------------------------
 
-    private static EntityBuilder<T331Owner> Owners(IDataContext ctx) =>
+    private static EntityBuilder<T331Owner> Owners(IDataSession ctx) =>
         ctx.From<T331Owner>(b => b
             .HasMany(o => o.Items, i => i.OwnerId)
             .HasOneToOne(o => o.Invoice, o => o.Id, i => i.OwnerId)
             .HasOneToOne(o => o.Optional, o => (int?)o.Id, d => d.OwnerId)
             .HasManyThrough<T331Tag, T331OwnerTagLink>(o => o.Tags, o => o.Id, l => l.OwnerId, t => t.Id, l => l.TagId));
 
-    private static EntityBuilder<T331Blog> Blogs(IDataContext ctx) =>
+    private static EntityBuilder<T331Blog> Blogs(IDataSession ctx) =>
         ctx.From<T331Blog>(b => b
             .HasMany(p => p.Posts, p => new { p.SlotA, p.SlotB }, p => new { p.TenantId, p.Id })
             .HasOneToOne(p => p.Detail, p => new { p.TenantId, p.Id }, d => new { d.RefTenant, d.RefOwner })
@@ -329,7 +329,7 @@ public class T331JoinIntoNavigationSqlTests
             "the navigation form resolves the same child source as the T330 source-less counterpart");
     }
 
-    private static EntityBuilder<T331ConfiguredOwner> ConfiguredOwners(IDataContext ctx) =>
+    private static EntityBuilder<T331ConfiguredOwner> ConfiguredOwners(IDataSession ctx) =>
         ctx.From<T331ConfiguredOwner>(b => b.HasMany(o => o.Children, c => c.OwnerId));
 
     // ---------------------------------------------------------------------------------------------
@@ -375,9 +375,9 @@ public class T331JoinIntoNavigationSqlTests
     [Fact]
     public void MariaDb_ShouldRenderTheSameNavigationFirstOn()
     {
-        using var ctx = new MariaDbDataContext(
+        using var ctx = new MariaDbDataSession(
             "Server=localhost;Port=3306;Database=nextorm;User ID=nextorm;Password=nextorm",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         var reference = SqlOf(ctx, Owners(ctx).JoinInto(o => o.Invoice));
         var collection = SqlOf(ctx, Owners(ctx).JoinInto(o => o.Items, (o, i) => i.Flag == 1));

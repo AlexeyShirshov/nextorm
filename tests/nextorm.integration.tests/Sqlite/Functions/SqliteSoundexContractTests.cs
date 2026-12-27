@@ -21,7 +21,7 @@ public sealed class SqliteSoundexContractTests : IDisposable
     private const string RefusalMessage = "The SQLite function 'soundex' is not supported by this provider.";
 
     private readonly string _databasePath;
-    private readonly SqliteDataContext _db;
+    private readonly SqliteDataSession _db;
 
     public SqliteSoundexContractTests()
     {
@@ -29,7 +29,7 @@ public sealed class SqliteSoundexContractTests : IDisposable
             Path.GetTempPath(),
             $"nextorm.t278.soundex.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
 
-        _db = new SqliteDataContext($"Data Source='{_databasePath}'", new DataContextBuilder());
+        _db = new SqliteDataSession($"Data Source='{_databasePath}'", new DataSessionBuilder());
         ((IConnectionManager)_db).EnsureConnectionOpen();
         Seed();
     }
@@ -37,7 +37,7 @@ public sealed class SqliteSoundexContractTests : IDisposable
     /// <summary>Creates the one-table fixture through the open connection, outside every counter.</summary>
     private void Seed()
     {
-        using var command = ((DataContext)_db).GetConnection().CreateCommand();
+        using var command = ((DataSession)_db).GetConnection().CreateCommand();
         command.CommandText = """
             create table t278_soundex (id integer primary key, name text);
             insert into t278_soundex (id, name) values (1, 'Robert');
@@ -59,7 +59,7 @@ public sealed class SqliteSoundexContractTests : IDisposable
     [Fact]
     public void NativeSoundex_ShouldReportMissingFunction()
     {
-        using var command = ((DataContext)_db).GetConnection().CreateCommand();
+        using var command = ((DataSession)_db).GetConnection().CreateCommand();
         command.CommandText = "select soundex('Robert')";
 
         var act = () => command.ExecuteScalar();

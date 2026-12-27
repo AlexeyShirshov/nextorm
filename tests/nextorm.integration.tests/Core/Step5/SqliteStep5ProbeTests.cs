@@ -13,7 +13,7 @@ public sealed class SqliteStep5ProbeTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => SqliteTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private const string Ddl = """
         create table if not exists s5_probe (id integer primary key, name text null, age int not null, flag int not null default 0);
@@ -23,7 +23,7 @@ public sealed class SqliteStep5ProbeTests : ProviderTestSuite
 
     public SqliteStep5ProbeTests()
     {
-        var dc = (DataContext)Context;
+        var dc = (DataSession)Context;
         dc.EnsureConnectionOpen();
         using var cmd = dc.GetConnection().CreateCommand();
         cmd.CommandText = Ddl;

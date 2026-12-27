@@ -4,8 +4,8 @@ using System.Data.Common;
 namespace NextORM.Postgres;
 
 /// <summary>
-/// ADO.NET connection facade over the PgInline engine owned by a <see cref="PgInlineDataContext"/>.
-/// PgInline has no ADO.NET driver, so this connection lets the ordinary <see cref="NextORM.Core.DataContext"/>
+/// ADO.NET connection facade over the PgInline engine owned by a <see cref="PgInlineDataSession"/>.
+/// PgInline has no ADO.NET driver, so this connection lets the ordinary <see cref="NextORM.Core.DataSession"/>
 /// execution pipeline (planner, plan cache, transactions, materialisers) run against the embedded
 /// engine: connections are cheap facades over the one engine session, <c>Open</c>/<c>Close</c> only
 /// flip facade state, and commands dispatch through the engine (or the active native transaction).

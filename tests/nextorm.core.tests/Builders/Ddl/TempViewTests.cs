@@ -75,8 +75,8 @@ public sealed class TempViewTests
     [Fact]
     public void AsTempView_RejectsUnsupportedProviderBeforeOpeningConnection()
     {
-        using var db = new SqlServerDataContext(
-            "Server=127.0.0.1,1;Database=unused;Integrated Security=true", new DataContextBuilder());
+        using var db = new SqlServerDataSession(
+            "Server=127.0.0.1,1;Database=unused;Integrated Security=true", new DataSessionBuilder());
         var view = db.From<Source>().AsTempView();
         var query = db.From(view).Select(t => t.GetInt32("id"));
 
@@ -85,9 +85,9 @@ public sealed class TempViewTests
         db.GetConnection().State.Should().Be(System.Data.ConnectionState.Closed);
     }
 
-    private static DataContext CreateContext(bool postgres) => postgres
-        ? new PostgresDataContext("Host=127.0.0.1;Port=1;Database=unused", new DataContextBuilder())
-        : new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+    private static DataSession CreateContext(bool postgres) => postgres
+        ? new PostgresDataSession("Host=127.0.0.1;Port=1;Database=unused", new DataSessionBuilder())
+        : new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
     [SqlTable("source_rows")]
     private sealed class Source

@@ -4,15 +4,15 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Bounded, context-owned cache of compiled terminal-plan delegates. One instance is shared by every
-/// terminal kind (JSON row writers and CSV column plans) of a single <see cref="DataContext"/>: entries
+/// terminal kind (JSON row writers and CSV column plans) of a single <see cref="DataSession"/>: entries
 /// are stored in a single LRU of capacity <see cref="Capacity"/> and are tagged by a kind-prefixed key,
 /// so JSON and CSV never alias and the combined bound is honoured.
 /// <para>
 /// Capacity is <see cref="Capacity"/> published entries with LRU eviction. Lookup, cold compilation,
 /// publication and eviction run under one lock, so a resident entry is compiled exactly once even under
 /// concurrent first use; the returned delegates are invoked outside the lock. Boundedness and isolation
-/// are both required: entries live per <see cref="DataContext"/> (two contexts never share), and a
-/// process-wide generation in <see cref="DataContextCache"/> invalidates every context's entries when
+/// are both required: entries live per <see cref="DataSession"/> (two contexts never share), and a
+/// process-wide generation in <see cref="DataSessionCache"/> invalidates every context's entries when
 /// the process-wide caches are cleared.
 /// </para>
 /// </summary>
@@ -37,7 +37,7 @@ internal sealed class TerminalPlanCache
     private readonly object _gate = new();
     private readonly Dictionary<string, LinkedListNode<Entry>> _index = new(StringComparer.Ordinal);
     private readonly LinkedList<Entry> _lru = new();
-    private long _generation = DataContextCache.JsonRowWriterCacheGeneration;
+    private long _generation = DataSessionCache.JsonRowWriterCacheGeneration;
     private int _compilationCount;
 
     /// <summary>The number of published entries (test/evidence observability).</summary>
@@ -67,7 +67,7 @@ internal sealed class TerminalPlanCache
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(build);
 
-        var generation = DataContextCache.JsonRowWriterCacheGeneration;
+        var generation = DataSessionCache.JsonRowWriterCacheGeneration;
         lock (_gate)
         {
             if (_generation != generation)

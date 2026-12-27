@@ -89,7 +89,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     }
 
     private sealed class InstanceMapperContext(SqliteConnection connection, int offset)
-        : SqliteDataContext(connection, new DataContextBuilder())
+        : SqliteDataSession(connection, new DataSessionBuilder())
     {
         public int Offset { get; } = offset;
         internal int MapperBuilds { get; private set; }
@@ -119,7 +119,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         static (QueryPlan Key, WeakReference Converter) BuildKey()
         {
             using var connection = OpenSeededConnection();
-            using var context = new SqliteDataContext(connection, new DataContextBuilder());
+            using var context = new SqliteDataSession(connection, new DataSessionBuilder());
             var token = TestContext.Current.CancellationToken;
             var converter = new ProjectionConverter(40);
             var command = BuildConvertedQuery(context, converter);
@@ -155,8 +155,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         {
             using var firstConnection = OpenSeededConnection();
             using var secondConnection = OpenSeededConnection();
-            using var first = new SqliteDataContext(firstConnection, new DataContextBuilder());
-            using var second = new SqliteDataContext(secondConnection, new DataContextBuilder());
+            using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder());
+            using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder());
             var token = TestContext.Current.CancellationToken;
             var converter = new ProjectionConverter(40);
             var cold = first.GetPreparedQueryCommand(BuildConvertedQuery(first, converter), false, true, token);
@@ -177,8 +177,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var secondConnection = OpenSeededConnection();
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
         var token = TestContext.Current.CancellationToken;
         var converter = new ProjectionConverter(40);
         var cold = first.GetPreparedQueryCommand(Build(first, 1), false, true, token);
@@ -194,7 +194,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         firstTap.LastParameters.Should().Equal((0, "target", 1));
         secondTap.LastParameters.Should().Equal((0, "target", 2));
 
-        QueryCommand<int> Build(SqliteDataContext context, int target)
+        QueryCommand<int> Build(SqliteDataSession context, int target)
         {
             var query = context.From<BindingRow>().Where(row => row.Id == target).Select(row => row.Id);
             SetProjectionConverter(query, converter);
@@ -202,7 +202,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         }
     }
 
-    private static QueryCommand<int> BuildConvertedQuery(SqliteDataContext context, ProjectionConverter converter)
+    private static QueryCommand<int> BuildConvertedQuery(SqliteDataSession context, ProjectionConverter converter)
     {
         var query = context.From<BindingRow>().Where(row => row.Id == 1).Select(row => row.Id);
         SetProjectionConverter(query, converter);
@@ -232,7 +232,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         static WeakReference Execute(int offset)
         {
             using var connection = OpenSeededConnection();
-            using var context = new SqliteDataContext(connection, new DataContextBuilder());
+            using var context = new SqliteDataSession(connection, new DataSessionBuilder());
             var token = TestContext.Current.CancellationToken;
             var converter = new ProjectionConverter(offset);
             var query = BuildConvertedQuery(context, converter);
@@ -262,7 +262,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         static WeakReference Execute(ProjectionConverter first)
         {
             using var connection = OpenSeededConnection();
-            using var context = new SqliteDataContext(connection, new DataContextBuilder());
+            using var context = new SqliteDataSession(connection, new DataSessionBuilder());
             var token = TestContext.Current.CancellationToken;
             var query = context.From<BindingRow>().Where(row => row.Id == 1)
                 .Select(row => new { First = row.Id, Second = row.Id });

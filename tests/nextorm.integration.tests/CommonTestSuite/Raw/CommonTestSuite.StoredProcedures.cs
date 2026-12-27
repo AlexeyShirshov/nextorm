@@ -15,7 +15,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(!Provider.SupportsStoredProcedures, "This provider supports stored procedures.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var act = () => ctx.ExecuteProcedure("my_proc");
 
@@ -27,7 +27,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(!Provider.SupportsStoredProcedures, "This provider supports stored procedures.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var act = async () => await ctx.ExecuteProcedureAsync(
             "my_proc",

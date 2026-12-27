@@ -6,7 +6,7 @@
 dotnet add package nextorm.file
 ```
 
-Подключите `NextORM.Core` и настройте `DataContextBuilder` через `UseCsv(path)`
+Подключите `NextORM.Core` и настройте `DataSessionBuilder` через `UseCsv(path)`
 для CSV в кодировке UTF-8 с запятыми и заголовками или через
 `UseXlsx(path)` для книги XLSX. Имя таблицы в метаданных каждой сущности
 задаёт лист для запроса.
@@ -26,7 +26,7 @@ dotnet add package nextorm.file
 
 Перед запуском примеров [установите и настройте файловый провайдер](#файловый-провайдер).
 
-Для каждого `DataContextBuilder` настройте один источник:
+Для каждого `DataSessionBuilder` настройте один источник:
 
 - `UseCsv(path)` читает локальный CSV в кодировке UTF-8 с разделителем-запятой
   и строкой заголовков.
@@ -62,9 +62,9 @@ INV-103,150.00
 ```csharp
 using NextORM.Core;
 
-using var context = new DataContextBuilder()
+using var context = new DataSessionBuilder()
     .UseCsv("invoices.csv")
-    .CreateDataContext();
+    .CreateDataSession();
 var invoices = context.From<Invoice>();
 var numbers = invoices
     .Where(row => row.Amount >= 100m)
@@ -83,9 +83,9 @@ public sealed class Invoice
 на лист `Invoices` и сопоставьте с ним сущность `Invoice`:
 
 ```csharp
-using var context = new DataContextBuilder()
+using var context = new DataSessionBuilder()
     .UseXlsx("invoices.xlsx")
-    .CreateDataContext();
+    .CreateDataSession();
 var invoices = context.From<Invoice>();
 
 [SqlTable("Invoices")]
@@ -189,9 +189,9 @@ var aboveAverage = invoices
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-file"></a>[`DCX-001-FILE`](#dcx-001-file) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-file"></a>[`DCX-002-FILE`](#dcx-002-file) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-file"></a>[`DCX-003-FILE`](#dcx-003-file) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-001-file"></a>[`DCX-001-FILE`](#dcx-001-file) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-file"></a>[`DCX-002-FILE`](#dcx-002-file) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-file"></a>[`DCX-003-FILE`](#dcx-003-file) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 
 ### Сопоставление данных
 
@@ -203,7 +203,7 @@ var aboveAverage = invoices
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-file"></a>[`SPE-001-FILE`](#spe-001-file) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-file"></a>[`SPE-001-FILE`](#spe-001-file) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 
 ### Интеграции и инструменты
 

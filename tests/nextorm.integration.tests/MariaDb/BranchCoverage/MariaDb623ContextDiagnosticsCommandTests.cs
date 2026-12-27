@@ -13,7 +13,7 @@ using NextORM.QueryComponents;
 namespace NextORM.Integration.Tests;
 
 /// <summary>
-/// #623 live MariaDB lane: direct <see cref="MariaDbDataContext"/> evidence for the
+/// #623 live MariaDB lane: direct <see cref="MariaDbDataSession"/> evidence for the
 /// context, diagnostics, command and engine-role pairs
 /// (<c>DCX-001/002/003/004</c>, <c>DOB-001/003/005</c>, <c>DCM-002/004</c>,
 /// <c>SPE-001/003</c>). Follows the existing MariaDB pattern
@@ -44,8 +44,8 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
     [Fact]
     public void Dcx001_OwnConnection_ShouldCreateUseAndDisposeConnection()
     {
-        var context = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
-        context.Should().BeAssignableTo<IDataContext>();
+        var context = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
+        context.Should().BeAssignableTo<IDataSession>();
 
         var connection = context.GetConnection();
         context.EnsureConnectionOpen();
@@ -60,14 +60,14 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
     }
 
     // DCX-004-MARIADB: a caller-supplied DbConnection is used as-is and is not
-    // disposed by the context (MariaDbDataContext DbConnection ctor ownership).
+    // disposed by the context (MariaDbDataSession DbConnection ctor ownership).
     [Fact]
     public void Dcx004_SuppliedConnection_ShouldNotBeDisposedByContext()
     {
         using var supplied = new MySqlConnection(MariaDbContainer.ConnectionString);
         supplied.Open();
 
-        using (var context = new MariaDbDataContext(supplied, new DataContextBuilder()))
+        using (var context = new MariaDbDataSession(supplied, new DataSessionBuilder()))
         {
             context.GetConnection().Should().BeSameAs(supplied);
             context.From<MariaDb623Row>().Where(x => x.Id == 2).Select(x => x.Label).ToList()
@@ -81,7 +81,7 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
         Convert.ToInt32(command.ExecuteScalar()).Should().Be(3);
     }
 
-    // DCX-002-MARIADB: IDataContext registration through DI with the MariaDB
+    // DCX-002-MARIADB: IDataSession registration through DI with the MariaDB
     // UseMariaDb branch (the shared DiProviderConfigurator has no MariaDB branch,
     // so this wires UseMariaDb directly, like the ClickHouse equivalent).
     [Fact]
@@ -96,10 +96,10 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
         var interceptor = scope.ServiceProvider.GetRequiredService<DiRecordingInterceptor>();
 
-        context.Should().BeOfType<MariaDbDataContext>();
+        context.Should().BeOfType<MariaDbDataSession>();
         context.PurgeQueryCache();
         context.From<MariaDb623Row>().OrderBy(x => x.Id).Select(x => x.Label).ToList()
             .Should().Equal("one", "two", "three");
@@ -109,17 +109,17 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
         interceptor.Executed.Should().BeTrue();
     }
 
-    // DCX-003-MARIADB: DataContextBuilder.UseMariaDb(connectionString) selects a
-    // MariaDbDataContext with the MariaDB dialect and executes against the server.
+    // DCX-003-MARIADB: DataSessionBuilder.UseMariaDb(connectionString) selects a
+    // MariaDbDataSession with the MariaDB dialect and executes against the server.
     [Fact]
     public void Dcx003_UseMariaDbBuilder_ShouldCreateMariaDbContextAndQuery()
     {
-        using var context = new DataContextBuilder()
+        using var context = new DataSessionBuilder()
             .UseMariaDb(MariaDbContainer.ConnectionString)
-            .CreateDataContext();
+            .CreateDataSession();
 
-        context.Should().BeOfType<MariaDbDataContext>();
-        ((MariaDbDataContext)context).Dialect.Should().BeOfType<MariaDbDialect>();
+        context.Should().BeOfType<MariaDbDataSession>();
+        ((MariaDbDataSession)context).Dialect.Should().BeOfType<MariaDbDialect>();
 
         context.From<MariaDb623Row>().Where(x => x.Id == 3).Select(x => x.Label).ToList()
             .Should().Equal("three");
@@ -137,9 +137,9 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
             builder.SetMinimumLevel(LogLevel.Debug);
             builder.AddProvider(sink);
         });
-        using var context = new MariaDbDataContext(
+        using var context = new MariaDbDataSession(
             MariaDbContainer.ConnectionString,
-            new DataContextBuilder().UseLoggerFactory(factory));
+            new DataSessionBuilder().UseLoggerFactory(factory));
         context.PurgeQueryCache();
         sink.Clear();
 
@@ -156,14 +156,14 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
     public void Dob003_ConnectionInterceptor_ShouldRaiseOpeningAndOpened()
     {
         var interceptor = new RecordingConnectionInterceptor();
-        using var context = new MariaDbDataContext(
+        using var context = new MariaDbDataSession(
             MariaDbContainer.ConnectionString,
-            new DataContextBuilder().AddInterceptor(interceptor));
+            new DataSessionBuilder().AddInterceptor(interceptor));
 
         context.EnsureConnectionOpen();
 
         interceptor.Events.Should().Equal("opening", "opened");
-        interceptor.LastEventData.DataContext.Should().BeSameAs(context);
+        interceptor.LastEventData.DataSession.Should().BeSameAs(context);
         interceptor.LastEventData.Connection.Should().BeSameAs(context.GetConnection());
     }
 
@@ -173,9 +173,9 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
     public void Dob005_EntityAccessPolicy_ShouldObserveAndDenyMariaDbReads()
     {
         var policy = new RecordingPolicy();
-        using (var context = new MariaDbDataContext(
+        using (var context = new MariaDbDataSession(
             MariaDbContainer.ConnectionString,
-            new DataContextBuilder().AddEntityAccessPolicy(policy)))
+            new DataSessionBuilder().AddEntityAccessPolicy(policy)))
         {
             context.From<MariaDb623Row>().Where(x => x.Id == 1).Select(x => x.Label).ToList()
                 .Should().Equal("one");
@@ -184,9 +184,9 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
         policy.Requests.Should().Contain((typeof(MariaDb623Row), EntityOperation.Select));
 
         var denyingPolicy = new RecordingPolicy { DenySelect = true };
-        using var deniedContext = new MariaDbDataContext(
+        using var deniedContext = new MariaDbDataSession(
             MariaDbContainer.ConnectionString,
-            new DataContextBuilder().AddEntityAccessPolicy(denyingPolicy));
+            new DataSessionBuilder().AddEntityAccessPolicy(denyingPolicy));
 
         FluentActions.Invoking(() => deniedContext.From<MariaDb623Row>()
                 .Where(x => x.Id == 1).Select(x => x.Label).ToList())
@@ -205,7 +205,7 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
 
         try
         {
-            using var context = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+            using var context = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
 
             using var result = context.ExecuteProcedure(
                 procedure,
@@ -230,7 +230,7 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
     [Fact]
     public void Dcm004_BatchReadQueries_ShouldMaterialiseEverySetInOrder()
     {
-        using var context = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        using var context = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
 
         var result = context.CreateBatchBuilder()
             .AddQuery(context.From<MariaDb623Row>().Where(x => x.Id == 1).Select(x => x.Label))
@@ -248,8 +248,8 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
     [Fact]
     public void Spe001_PlannedOnOneContext_ShouldExecuteOnAnotherWithOwnParameters()
     {
-        using var preparing = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
-        using var executing = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        using var preparing = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
+        using var executing = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
 
         var query = preparing.From<MariaDb623Row>()
             .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
@@ -269,7 +269,7 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
     [Fact]
     public void Spe003_ComponentBuildQuery_ShouldRunAndShapeMariaDbQuery()
     {
-        using var context = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        using var context = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         context.PurgeQueryCache();
 
         var extremeCommand = (QueryCommand<MariaDb623Row>)context.From<MariaDb623Row>()
@@ -326,7 +326,7 @@ public sealed class MariaDb623ContextDiagnosticsCommandTests : IDisposable
 
         public List<(Type EntityType, EntityOperation Operation)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
             Requests.Add((entityType, operation));
             return DenySelect && operation == EntityOperation.Select;

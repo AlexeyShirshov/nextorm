@@ -12,13 +12,13 @@ namespace NextORM.SqlServer.Tests;
 /// </summary>
 public class D193TupleInSqlGenerationTests
 {
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
     // The caching path folds the captured-collection shape during preparation, so it is where the
     // evaluation-time failures (null collection/entry, arity/nested validation) would otherwise surface.
     // The provider preflight must reject first with the pinned message.
-    private static IPreparedQueryCommand<T> PrepareCaching<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static IPreparedQueryCommand<T> PrepareCaching<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
 
     [Fact]

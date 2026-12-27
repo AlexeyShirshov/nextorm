@@ -17,12 +17,12 @@ public static partial class RepositoryExtensions
 
         /// <summary>Starts a query that loads a collection navigation from a custom child query.</summary>
         public EntityBuilder<TEntity> LoadWith<TChild>(Expression<Func<TEntity, ICollection<TChild>>> collection,
-            Func<IDataContext, EntityBuilder<TChild>> childQuery, EagerLoadMode mode) =>
+            Func<IDataSession, EntityBuilder<TChild>> childQuery, EagerLoadMode mode) =>
             repository.Query().LoadWith(collection, childQuery, mode);
 
         /// <summary>Starts a query that loads a collection navigation using a child query and explicit keys.</summary>
         public EntityBuilder<TEntity> LoadWith<TChild, TKey>(Expression<Func<TEntity, ICollection<TChild>>> collection,
-            Func<IDataContext, EntityBuilder<TChild>> childQuery, Expression<Func<TEntity, TKey>> parentKey,
+            Func<IDataSession, EntityBuilder<TChild>> childQuery, Expression<Func<TEntity, TKey>> parentKey,
             Expression<Func<TChild, TKey>> childKey, EagerLoadMode mode)
             where TKey : notnull =>
             repository.Query().LoadWith(collection, childQuery, parentKey, childKey, mode);
@@ -40,7 +40,7 @@ public static partial class RepositoryExtensions
 
         /// <summary>Starts a query that loads a reference navigation from a custom child query.</summary>
         public EntityBuilder<TEntity> LoadWith<TChild>(Expression<Func<TEntity, TChild?>> reference,
-            Func<IDataContext, EntityBuilder<TChild>> childQuery, EagerLoadMode mode)
+            Func<IDataSession, EntityBuilder<TChild>> childQuery, EagerLoadMode mode)
             where TChild : class =>
             repository.Query().LoadWith(reference, childQuery, mode);
 

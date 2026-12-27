@@ -28,8 +28,8 @@ public class T324ApplyBindingTests
     private const string FrameSlotMessage =
         "The correlated APPLY left-row slot 3 is not registered in the active render frame: the applied source may only reference this command's FROM source and the joins that precede it.";
 
-    private static SqlServerDataContext CreateContext()
-        => new(T324ApplyFixture.SqlServerConnectionString, new DataContextBuilder());
+    private static SqlServerDataSession CreateContext()
+        => new(T324ApplyFixture.SqlServerConnectionString, new DataSessionBuilder());
 
     // ---------------------------------------------------------------------------------------------
     // AC04 — positional receiver, repeated CLR types: the same-type FROM+JOIN shape.
@@ -100,9 +100,9 @@ public class T324ApplyBindingTests
     {
         using var ctx = CreateContext();
 
-        static QueryCommand<T324FlatRow> Build(IDataContext dataContext) => dataContext.From<T324A>()
-            .Join(dataContext.From<T324A>(), (p, b) => p.Id == b.Id)
-            .CrossApply((Projection<T324A, T324A> p) => dataContext.From<T324C>().Where(c => c.Id == p.Item2.Code))
+        static QueryCommand<T324FlatRow> Build(IDataSession dataSession) => dataSession.From<T324A>()
+            .Join(dataSession.From<T324A>(), (p, b) => p.Id == b.Id)
+            .CrossApply((Projection<T324A, T324A> p) => dataSession.From<T324C>().Where(c => c.Id == p.Item2.Code))
             .Select(q => new T324FlatRow { S1 = q.Item1.Id, S2 = q.Item2.Id, S3 = q.Item3.Id });
 
         var first = Build(ctx);

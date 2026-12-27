@@ -110,7 +110,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public async Task BulkInsert_ModeNative_WithoutClientLocalInfile_ShouldRefuseByNameBeforeReading()
     {
-        using var ctx = new MariaDbDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(LocalInfileDisabledConnectionString, new DataSessionBuilder());
         var source = new CountingAsyncSource([new SimpleEntity { Id = 7 }]);
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<ISimpleEntity>(o => o.Mode(BulkInsertMode.Native))
@@ -124,7 +124,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public void BulkInsert_ModeAuto_WithoutClientLocalInfile_ShouldFallBackToPortable()
     {
-        using var ctx = new MariaDbDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(LocalInfileDisabledConnectionString, new DataSessionBuilder());
         var source = new CountingSource([new SimpleEntity { Id = 7 }]);
 
         Action act = () => ctx.CreateBulkInsertBuilder<ISimpleEntity>(o => o.Mode(BulkInsertMode.Auto))
@@ -138,7 +138,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public async Task BulkInsert_ModeNative_WithClientLocalInfile_ShouldEnterTheNativePathBeforeReading()
     {
-        using var ctx = new MariaDbDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder());
         var source = new CountingAsyncSource([new SimpleEntity { Id = 7 }]);
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<ISimpleEntity>(o => o.Mode(BulkInsertMode.Native))
@@ -154,7 +154,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public async Task BulkInsert_Auto_KeepIdentity_WithClientLocalInfile_ShouldEnterTheNativePathBeforeReading()
     {
-        using var ctx = new MariaDbDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder());
         var source = new CountingNullableAsyncSource([new NullableEntity { Id = 7, Name = "a" }]);
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<INullableEntity>(o => o.KeepIdentity())
@@ -170,7 +170,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public async Task BulkInsert_Auto_IgnoreDuplicates_WithClientLocalInfile_ShouldEnterTheNativePathBeforeReading()
     {
-        using var ctx = new MariaDbDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder());
         var source = new CountingAsyncSource([new SimpleEntity { Id = 7 }]);
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<ISimpleEntity>(o => o.IgnoreDuplicates())
@@ -185,7 +185,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public async Task BulkInsert_ModeNative_KeepIdentity_WithoutClientLocalInfile_ShouldRefuseByName()
     {
-        using var ctx = new MariaDbDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(LocalInfileDisabledConnectionString, new DataSessionBuilder());
         var source = new CountingNullableAsyncSource([new NullableEntity { Id = 7, Name = "a" }]);
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<INullableEntity>(o => o.Mode(BulkInsertMode.Native).KeepIdentity())
@@ -199,7 +199,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public async Task BulkInsert_Portable_CheckConstraintsFalse_ShouldApplyTheScopedSessionContract()
     {
-        using var ctx = new MariaDbDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(LocalInfileDisabledConnectionString, new DataSessionBuilder());
         var source = new CountingAsyncSource([new SimpleEntity { Id = 7 }]);
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<ISimpleEntity>(o => o.Mode(BulkInsertMode.Portable).CheckConstraints(false))
@@ -215,7 +215,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public async Task BulkInsert_Portable_KeepIdentity_ShouldApplyTheIdentitySessionScope()
     {
-        using var ctx = new MariaDbDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(LocalInfileDisabledConnectionString, new DataSessionBuilder());
         var source = new CountingNullableAsyncSource([new NullableEntity { Id = 7, Name = "a" }]);
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<INullableEntity>(o => o.Mode(BulkInsertMode.Portable).KeepIdentity())
@@ -229,7 +229,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public async Task BulkInsert_Portable_KeepNullsFalse_NonDefaultEquivalentShape_ShouldRefuseByName()
     {
-        using var ctx = new MariaDbDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(LocalInfileDisabledConnectionString, new DataSessionBuilder());
         var source = new CountingAsyncSource([new SimpleEntity { Id = 7 }]);
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<ISimpleEntity>(o => o.Mode(BulkInsertMode.Portable).KeepNulls(false))
@@ -272,7 +272,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public void BulkInsert_CheckConstraintsFalse_ShouldBeAcceptedThroughScopedSessionControls()
     {
-        using var ctx = new MariaDbDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(LocalInfileDisabledConnectionString, new DataSessionBuilder());
 
         Action act = () => ctx.CreateBulkInsertBuilder<INullableEntity>(o => o.Mode(BulkInsertMode.Native).CheckConstraints(false))
             .Values([new NullableEntity { Name = "a" }])
@@ -491,7 +491,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public void BulkInsert_ModePortable_ShouldBypassTheNativePath()
     {
-        using var ctx = new MariaDbDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder());
         var source = new CountingSource([new SimpleEntity { Id = 7 }]);
 
         Action act = () => ctx.CreateBulkInsertBuilder<ISimpleEntity>(o => o.Mode(BulkInsertMode.Portable))
@@ -509,7 +509,7 @@ public class BulkInsertSqlGenerationTests
 /// default"; the real read is exercised by the integration suite.
 /// </summary>
 internal sealed class RecordingMariaDbContext(string connectionString)
-    : MariaDbDataContext(connectionString, new DataContextBuilder())
+    : MariaDbDataSession(connectionString, new DataSessionBuilder())
 {
     /// <inheritdoc/>
     internal override IReadOnlyList<string> ReadColumnsWithSqlDefault(string table, string? database) => [];

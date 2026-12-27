@@ -108,14 +108,14 @@ public sealed class MySqlJsonColumnStorageTests : IDisposable
 {
     private const string Table = "t325_mysql_json_storage";
 
-    private readonly MySqlDataContext _context;
+    private readonly MySqlDataSession _context;
     private readonly SqlTap _tap = new();
 
     public MySqlJsonColumnStorageTests()
     {
         Assert.SkipUnless(MySqlContainer.IsAvailable, MySqlContainer.Failure ?? "MySQL is not available.");
 
-        _context = new MySqlDataContext(MySqlContainer.ConnectionString, new DataContextBuilder());
+        _context = new MySqlDataSession(MySqlContainer.ConnectionString, new DataSessionBuilder());
         Execute($"drop table if exists {Table}");
         Execute(
             $"create table {Table} (id int not null primary key, auto_json json not null, "

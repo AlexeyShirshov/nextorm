@@ -38,7 +38,7 @@ public class T245ReconciliationBenchmark
     private const int Iterations = 100;
     private const int FairIterations = 10;
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _ctx;
     private readonly IPreparedBufferedQueryCommand<int> _preparedExcept;
     private readonly IPreparedBufferedQueryCommand<int> _preparedIntersect;
@@ -47,9 +47,9 @@ public class T245ReconciliationBenchmark
 
     public T245ReconciliationBenchmark()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 

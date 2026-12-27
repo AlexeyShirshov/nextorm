@@ -41,7 +41,7 @@ The engine asks two questions, one per seam:
 Both defaults are installed unless replaced on the builder:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseVariantResolver(resolver)               // IEntityVariantResolver
     .UseEntityMetadataProvider(provider);       // IEntityMetadataProvider
 ```
@@ -131,11 +131,11 @@ internal sealed class TenantMetadata(IEntityMetadata inner, string tenant) : IEn
 **3. Wire both into the context.**
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseVariantResolver(new TenantVariantResolver())
     .UseEntityMetadataProvider(new TenantMetadataProvider());
 
-using var context = new PostgresDataContext(connectionString, builder);   // the provider's connection string
+using var context = new PostgresDataSession(connectionString, builder);   // the provider's connection string
 ```
 
 From here `context.From<Order>()` reads `orders_acme` while `AmbientTenant.Current` is `"acme"`, and

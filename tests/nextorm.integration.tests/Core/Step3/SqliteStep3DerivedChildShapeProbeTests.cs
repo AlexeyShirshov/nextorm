@@ -28,9 +28,9 @@ public sealed class SqliteStep3DerivedChildShapeProbeTests : ProviderTestSuite
 
     public SqliteStep3DerivedChildShapeProbeTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
 
@@ -38,7 +38,7 @@ public sealed class SqliteStep3DerivedChildShapeProbeTests : ProviderTestSuite
         Context.From<S3ProbeParent>(builder => builder.HasMany(p => p.Children, c => c.ParentId));
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>Accepted path: a plain child source joins live rows.</summary>
     [Fact]

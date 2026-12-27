@@ -1524,7 +1524,7 @@ internal sealed class JoinAliasGenerator : IIncrementalGenerator
             GeneratedCodeEmitter.AppendMarkers(emitter, "    ", hideFromIntelliSense: false);
             emitter.AppendLine("    public class AliasJoin_" + schema.Suffix + "<" + typeParameters + "> : global::NextORM.Core.EntityBuilder<" + projection + ">");
             emitter.AppendLine("    {");
-            emitter.AppendLine("        public AliasJoin_" + schema.Suffix + "(global::NextORM.Core.IDataContext dataProvider) : base(dataProvider) { }");
+            emitter.AppendLine("        public AliasJoin_" + schema.Suffix + "(global::NextORM.Core.IDataSession dataSession) : base(dataSession) { }");
 
             if (byReceiver.TryGetValue(schema.Suffix, out var transitions))
             {

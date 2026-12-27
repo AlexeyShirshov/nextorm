@@ -10,7 +10,7 @@ namespace NextORM.SqlServer.Tests;
 
 /// <summary>
 /// Characterization + parity coverage for the SQL Server <b>general buffered</b> numeric mapper
-/// (<see cref="SqlServerDataContext.MapColumnExpression"/>). The mapper is compiled before the reader
+/// (<see cref="SqlServerDataSession.MapColumnExpression"/>). The mapper is compiled before the reader
 /// is open, so it resolves the column's storage type at runtime (<see cref="IDataRecord.GetFieldType"/>)
 /// and reads it with the matching typed getter, converting with the matching typed
 /// <c>Convert.To&lt;Target&gt;(storage)</c> overload. The expected value is the independent

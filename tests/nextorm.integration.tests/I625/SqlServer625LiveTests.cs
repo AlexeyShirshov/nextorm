@@ -31,7 +31,7 @@ public sealed class SqlServer625LiveTests : Issue625LiveBase
             EnsureDatabase(RoutedDatabase);
             SeedRoutedTables();
 
-            using var context = new SqlServerDataContext(new DataContextBuilder()
+            using var context = new SqlServerDataSession(new DataSessionBuilder()
                 .UseDataRouting(routing => routing
                     .UseDefaultTopology("main", SqlServerContainer.ConnectionString)
                     .AddTopology(new I625FixedTopology("i625crm", WithDatabase(RoutedDatabase)))));
@@ -65,7 +65,7 @@ public sealed class SqlServer625LiveTests : Issue625LiveBase
         try
         {
             var topology = CreateShardTopology();
-            using var context = new SqlServerDataContext(new DataContextBuilder()
+            using var context = new SqlServerDataSession(new DataSessionBuilder()
                 .UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", SqlServerContainer.ConnectionString)));
             SeedShardTables();

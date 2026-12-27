@@ -151,9 +151,9 @@ public class DynamicColumnsWriteTests
         }
     }
 
-    private sealed class TestContext : DataContext
+    private sealed class TestContext : DataSession
     {
-        public TestContext() : base(new DataContextBuilder())
+        public TestContext() : base(new DataSessionBuilder())
         {
         }
 
@@ -181,9 +181,9 @@ public class DynamicColumnsWriteTests
         }
     }
 
-    private sealed class BracketContext : DataContext
+    private sealed class BracketContext : DataSession
     {
-        public BracketContext() : base(new DataContextBuilder())
+        public BracketContext() : base(new DataSessionBuilder())
         {
         }
 

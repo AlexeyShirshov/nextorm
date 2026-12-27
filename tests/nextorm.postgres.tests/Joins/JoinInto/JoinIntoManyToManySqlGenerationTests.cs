@@ -13,7 +13,7 @@ namespace NextORM.Postgres.Tests;
 /// These tests never open a connection.
 /// <para>
 /// Runs in the existing serialized "Query plan cache" collection because the metadata-lifecycle cases
-/// below clear and repopulate the process-wide <see cref="DataContextCache"/>.
+/// below clear and repopulate the process-wide <see cref="DataSessionCache"/>.
 /// </para>
 /// </summary>
 [Collection("Query plan cache")]
@@ -32,13 +32,13 @@ public class JoinIntoManyToManySqlGenerationTests
         return Regex.Replace(s, @"\s+", " ").Trim().ToLowerInvariant();
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Canon(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static string SqlOf(IDataContext ctx, QueryCommand cmd)
-        => Canon(((DbPreparedQueryCommand<object?>)((DataContext)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
+    private static string SqlOf(IDataSession ctx, QueryCommand cmd)
+        => Canon(((DbPreparedQueryCommand<object?>)((DataSession)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static EntityBuilder<JoinIntoManyParent> Parents(IDataContext ctx)
+    private static EntityBuilder<JoinIntoManyParent> Parents(IDataSession ctx)
     {
         return ctx.From<JoinIntoManyParent>(b => b.HasManyThrough<JoinIntoManyChild, JoinIntoManyLink, int, int>(
             p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId));
@@ -104,7 +104,7 @@ public class JoinIntoManyToManySqlGenerationTests
     [Fact]
     public void JoinInto_ManyToMany_UserConfiguredJunctionMapping_ShouldOverrideAutoBuiltColumns()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         try
         {
             using var ctx = PostgresTestContext.Create();
@@ -131,14 +131,14 @@ public class JoinIntoManyToManySqlGenerationTests
         }
         finally
         {
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
         }
     }
 
     [Fact]
     public void JoinInto_ManyToMany_AfterCacheClear_ShouldRenderDerivedLink()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         try
         {
             using var ctx = PostgresTestContext.Create();
@@ -149,7 +149,7 @@ public class JoinIntoManyToManySqlGenerationTests
                 .CreateJoinIntoPairCommand());
 
             // ...drop them, then render again: the derived junction/link metadata must be re-published.
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
 
             string sql = SqlOf(ctx, (dynamic)Parents(ctx)
                 .JoinInto(ctx.From<JoinIntoManyChild>(), (p, c) => c.Id > 0, p => p.Children)
@@ -160,7 +160,7 @@ public class JoinIntoManyToManySqlGenerationTests
         }
         finally
         {
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
         }
     }
 }

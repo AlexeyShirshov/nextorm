@@ -36,7 +36,7 @@ internal static class CollectionSlotRecognizer
     /// <typeparam name="TEntity">The entity being projected.</typeparam>
     /// <typeparam name="TResult">The projected shape.</typeparam>
     /// <param name="projection">The projection expression.</param>
-    /// <param name="dataProvider">
+    /// <param name="dataSession">
     /// The context that owns the query; the declared relationship kind of a member navigation is resolved
     /// through its metadata. Everything an ordinary scalar projection needs is allocation-free: the ordinal
     /// accumulation lists are created only when a slot is actually recognized.
@@ -44,12 +44,12 @@ internal static class CollectionSlotRecognizer
     /// <returns>The recognition, or <see langword="null"/> for an ordinary scalar projection.</returns>
     internal static CollectionSlotRecognition? Recognize<TEntity, TResult>(
         Expression<Func<TEntity, TResult>> projection,
-        IDataContext dataProvider)
+        IDataSession dataSession)
     {
         var root = projection.Parameters[0];
         var state = default(RecognitionState);
 
-        VisitProjection(projection.Body, root, typeof(TEntity), dataProvider, ref state);
+        VisitProjection(projection.Body, root, typeof(TEntity), dataSession, ref state);
 
         var slots = state.Slots;
         if (slots is null || !slots.Exists(static slot => !slot.IsReference))
@@ -79,26 +79,26 @@ internal static class CollectionSlotRecognizer
         }
     }
 
-    private static RelationshipKind? RelationshipKindOf(IDataContext dataProvider, Type parentType, PropertyInfo property)
-        => MetadataEagerLoadResolver.DeclaredRelationshipKind(dataProvider, parentType, property);
+    private static RelationshipKind? RelationshipKindOf(IDataSession dataSession, Type parentType, PropertyInfo property)
+        => MetadataEagerLoadResolver.DeclaredRelationshipKind(dataSession, parentType, property);
 
     private static void VisitProjection(
         Expression body,
         ParameterExpression root,
         Type parentType,
-        IDataContext dataProvider,
+        IDataSession dataSession,
         ref RecognitionState state)
     {
         switch (body)
         {
             case MemberInitExpression init:
-                VisitProjection(init.NewExpression, root, parentType, dataProvider, ref state);
+                VisitProjection(init.NewExpression, root, parentType, dataSession, ref state);
                 foreach (var binding in init.Bindings)
                 {
                     if (binding is not MemberAssignment assignment)
                         continue;
 
-                    AddCandidate(assignment.Expression, assignment.Member, -1, MemberType(assignment.Member), root, parentType, dataProvider, ref state);
+                    AddCandidate(assignment.Expression, assignment.Member, -1, MemberType(assignment.Member), root, parentType, dataSession, ref state);
                 }
 
                 break;
@@ -108,7 +108,7 @@ internal static class CollectionSlotRecognizer
                 for (var i = 0; i < creation.Arguments.Count; i++)
                 {
                     var parameterType = parameters?[i].ParameterType ?? creation.Arguments[i].Type;
-                    AddCandidate(creation.Arguments[i], null, i, parameterType, root, parentType, dataProvider, ref state);
+                    AddCandidate(creation.Arguments[i], null, i, parameterType, root, parentType, dataSession, ref state);
                 }
 
                 break;
@@ -122,10 +122,10 @@ internal static class CollectionSlotRecognizer
         Type destinationType,
         ParameterExpression root,
         Type parentType,
-        IDataContext dataProvider,
+        IDataSession dataSession,
         ref RecognitionState state)
     {
-        if (TryRecognize(expression, root, destinationType, parentType, dataProvider, out var slot))
+        if (TryRecognize(expression, root, destinationType, parentType, dataSession, out var slot))
         {
             slot.Member = member;
             slot.ArgumentIndex = argumentIndex;
@@ -137,7 +137,7 @@ internal static class CollectionSlotRecognizer
         {
             // Only an expression that carries a *declared navigation* can be a malformed slot; anything else
             // (a scalar array column, a collection-valued SQL function) is an ordinary projected value.
-            if (TryGetRootedNavigation(expression, root) is { } navigation && RelationshipKindOf(dataProvider, parentType, navigation) is not null && TryGetCollectionElement(expression.Type, out _))
+            if (TryGetRootedNavigation(expression, root) is { } navigation && RelationshipKindOf(dataSession, parentType, navigation) is not null && TryGetCollectionElement(expression.Type, out _))
             {
                 throw new NotSupportedException(
                     $"The collection projection slot '{Describe(member)}' is expressed as '{expression}', which is not a " +
@@ -153,7 +153,7 @@ internal static class CollectionSlotRecognizer
         // slot's navigation is still rooted at this level, but the destination DTO is built in memory, so the
         // outer projector cannot address it. Refuse by name instead of silently projecting the child shape.
         var nested = default(RecognitionState);
-        VisitProjection(expression, root, parentType, dataProvider, ref nested);
+        VisitProjection(expression, root, parentType, dataSession, ref nested);
         if (nested.Count > 0)
         {
             throw new NotSupportedException(
@@ -168,15 +168,15 @@ internal static class CollectionSlotRecognizer
         ParameterExpression root,
         Type destinationType,
         Type parentType,
-        IDataContext dataProvider,
+        IDataSession dataSession,
         out CollectionSlotDescriptor slot)
     {
         slot = null!;
 
-        return TryRecognizeAdapter(expression, root, destinationType, parentType, dataProvider, out slot)
-            || TryRecognizeLinqChain(expression, root, destinationType, parentType, dataProvider, out slot)
-            || TryRecognizeDirect(expression, root, destinationType, parentType, dataProvider, out slot)
-            || TryRecognizeReference(expression, root, parentType, dataProvider, out slot);
+        return TryRecognizeAdapter(expression, root, destinationType, parentType, dataSession, out slot)
+            || TryRecognizeLinqChain(expression, root, destinationType, parentType, dataSession, out slot)
+            || TryRecognizeDirect(expression, root, destinationType, parentType, dataSession, out slot)
+            || TryRecognizeReference(expression, root, parentType, dataSession, out slot);
     }
 
     private static bool TryRecognizeDirect(
@@ -184,7 +184,7 @@ internal static class CollectionSlotRecognizer
         ParameterExpression root,
         Type destinationType,
         Type parentType,
-        IDataContext dataProvider,
+        IDataSession dataSession,
         out CollectionSlotDescriptor slot)
     {
         slot = null!;
@@ -192,7 +192,7 @@ internal static class CollectionSlotRecognizer
         if (expression is not MemberExpression member || !IsRootedAt(member, root))
             return false;
 
-        if (member.Member is not PropertyInfo property || RelationshipKindOf(dataProvider, parentType, property) is not (RelationshipKind.OneToMany or RelationshipKind.ManyToMany))
+        if (member.Member is not PropertyInfo property || RelationshipKindOf(dataSession, parentType, property) is not (RelationshipKind.OneToMany or RelationshipKind.ManyToMany))
             return false;
 
         if (!TryGetCollectionElement(member.Type, out var elementType))
@@ -225,7 +225,7 @@ internal static class CollectionSlotRecognizer
         Expression expression,
         ParameterExpression root,
         Type parentType,
-        IDataContext dataProvider,
+        IDataSession dataSession,
         out CollectionSlotDescriptor slot)
     {
         slot = null!;
@@ -233,7 +233,7 @@ internal static class CollectionSlotRecognizer
         if (expression is not MemberExpression member || member.Expression != root)
             return false;
 
-        if (member.Member is not PropertyInfo property || RelationshipKindOf(dataProvider, parentType, property) is not (RelationshipKind.ManyToOne or RelationshipKind.OneToOne))
+        if (member.Member is not PropertyInfo property || RelationshipKindOf(dataSession, parentType, property) is not (RelationshipKind.ManyToOne or RelationshipKind.OneToOne))
             return false;
 
         slot = new CollectionSlotDescriptor
@@ -255,7 +255,7 @@ internal static class CollectionSlotRecognizer
         ParameterExpression root,
         Type destinationType,
         Type parentType,
-        IDataContext dataProvider,
+        IDataSession dataSession,
         out CollectionSlotDescriptor slot)
     {
         slot = null!;
@@ -310,7 +310,7 @@ internal static class CollectionSlotRecognizer
 
         if (navigation is null
             || navigation.Member is not PropertyInfo navigationProperty
-            || RelationshipKindOf(dataProvider, parentType, navigationProperty) is not (RelationshipKind.OneToMany or RelationshipKind.ManyToMany)
+            || RelationshipKindOf(dataSession, parentType, navigationProperty) is not (RelationshipKind.OneToMany or RelationshipKind.ManyToMany)
             || !IsRootedAt(navigation, root)
             || !TryGetCollectionElement(navigation.Type, out var childType))
             return false;
@@ -327,7 +327,7 @@ internal static class CollectionSlotRecognizer
         // any depth is handled by the same code path.
         var nested = default(RecognitionState);
         if (operations.OfType<CollectionSlotSelect>().LastOrDefault() is { } select)
-            VisitProjection(select.Projection.Body, select.Projection.Parameters[0], childType, dataProvider, ref nested);
+            VisitProjection(select.Projection.Body, select.Projection.Parameters[0], childType, dataSession, ref nested);
 
         slot = new CollectionSlotDescriptor
         {
@@ -357,7 +357,7 @@ internal static class CollectionSlotRecognizer
         ParameterExpression root,
         Type destinationType,
         Type parentType,
-        IDataContext dataProvider,
+        IDataSession dataSession,
         out CollectionSlotDescriptor slot)
     {
         slot = null!;
@@ -428,7 +428,7 @@ internal static class CollectionSlotRecognizer
         if (operations.Count == 0
             || current is not MemberExpression navigation
             || navigation.Member is not PropertyInfo navigationProperty
-            || RelationshipKindOf(dataProvider, parentType, navigationProperty) is not (RelationshipKind.OneToMany or RelationshipKind.ManyToMany)
+            || RelationshipKindOf(dataSession, parentType, navigationProperty) is not (RelationshipKind.OneToMany or RelationshipKind.ManyToMany)
             || !IsRootedAt(navigation, root)
             || !TryGetCollectionElement(navigation.Type, out var childType))
             return false;
@@ -442,7 +442,7 @@ internal static class CollectionSlotRecognizer
 
         var nested = default(RecognitionState);
         if (operations.OfType<CollectionSlotSelect>().LastOrDefault() is { } select)
-            VisitProjection(select.Projection.Body, select.Projection.Parameters[0], childType, dataProvider, ref nested);
+            VisitProjection(select.Projection.Body, select.Projection.Parameters[0], childType, dataSession, ref nested);
 
         slot = new CollectionSlotDescriptor
         {

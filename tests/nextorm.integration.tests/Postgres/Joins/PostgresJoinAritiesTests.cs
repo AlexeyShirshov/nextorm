@@ -5,7 +5,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Exercises the positional-join arities (2..8) and their multi-table terminal helpers
-/// (<see cref="DataContextExtensions.ToSql{T1, T2}(JoinedEntityBuilder{T1, T2})"/>,
+/// (<see cref="DataSessionExtensions.ToSql{T1, T2}(JoinedEntityBuilder{T1, T2})"/>,
 /// <c>Delete</c>/<c>DeleteAsync</c>, <c>CreateUpdateJoinBuilder</c>) against PostgreSQL.
 /// </summary>
 public sealed class PostgresJoinAritiesTests : ProviderTestSuite

@@ -32,7 +32,7 @@ public sealed class PublicVariantBatchSqliteTests
             }
             var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
             topology.AddShard("one", connectionString);
-            var builder = new DataContextBuilder()
+            var builder = new DataSessionBuilder()
                 .UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
             using var context = new ObservedContext(builder);
@@ -88,7 +88,7 @@ public sealed class PublicVariantBatchSqliteTests
         // variant's copy its own parameter name inside the one physical batch.
         using var database = new ObservedConnection("Data Source=:memory:", []);
         database.Open();
-        using var context = new SqliteDataContext(database, new DataContextBuilder());
+        using var context = new SqliteDataSession(database, new DataSessionBuilder());
         ExecuteSetup(database, """
             CREATE TABLE Seed (Value INTEGER);
             INSERT INTO Seed VALUES (303), (505);
@@ -133,7 +133,7 @@ public sealed class PublicVariantBatchSqliteTests
         // uniquifies each variant copy inside the one physical batch instead of refusing.
         using var database = new ObservedConnection("Data Source=:memory:", []);
         database.Open();
-        using var context = new SqliteDataContext(database, new DataContextBuilder());
+        using var context = new SqliteDataSession(database, new DataSessionBuilder());
         ExecuteSetup(database, """
             CREATE TABLE Seed (Value INTEGER);
             INSERT INTO Seed VALUES (303);
@@ -166,7 +166,7 @@ public sealed class PublicVariantBatchSqliteTests
         // @P and @p as separate parameters, so both must bind in one physical batch and sum.
         using var database = new ObservedConnection("Data Source=:memory:", []);
         database.Open();
-        using var context = new SqliteDataContext(database, new DataContextBuilder());
+        using var context = new SqliteDataSession(database, new DataSessionBuilder());
         ExecuteSetup(database, """
             CREATE TABLE Seed (Value INTEGER);
             INSERT INTO Seed VALUES (303);
@@ -198,7 +198,7 @@ public sealed class PublicVariantBatchSqliteTests
         // @p and $p descriptors independently in one physical batch.
         using var database = new ObservedConnection("Data Source=:memory:", []);
         database.Open();
-        using var context = new SqliteDataContext(database, new DataContextBuilder());
+        using var context = new SqliteDataSession(database, new DataSessionBuilder());
         ExecuteSetup(database, """
             CREATE TABLE Seed (Value INTEGER);
             INSERT INTO Seed VALUES (303);
@@ -231,7 +231,7 @@ public sealed class PublicVariantBatchSqliteTests
         // must bind their own values in the one physical command.
         using var database = new ObservedConnection("Data Source=:memory:", []);
         database.Open();
-        using var context = new SqliteDataContext(database, new DataContextBuilder());
+        using var context = new SqliteDataSession(database, new DataSessionBuilder());
         ExecuteSetup(database, """
             CREATE TABLE simple_entity (id INTEGER);
             INSERT INTO simple_entity VALUES (1), (10);
@@ -266,7 +266,7 @@ public sealed class PublicVariantBatchSqliteTests
         // before any SQL is sent.
         using var database = new ObservedConnection("Data Source=:memory:", []);
         database.Open();
-        using var context = new SqliteDataContext(database, new DataContextBuilder());
+        using var context = new SqliteDataSession(database, new DataSessionBuilder());
         ExecuteSetup(database, """
             CREATE TABLE simple_entity (id INTEGER);
             INSERT INTO simple_entity VALUES (1), (10);
@@ -292,7 +292,7 @@ public sealed class PublicVariantBatchSqliteTests
         // ExecuteRaw path and the parameterized batch Raw path (Microsoft.Data.Sqlite 10.0.12).
         using var database = new ObservedConnection("Data Source=:memory:", []);
         database.Open();
-        using var context = new SqliteDataContext(database, new DataContextBuilder());
+        using var context = new SqliteDataSession(database, new DataSessionBuilder());
         ExecuteSetup(database, """
             CREATE TABLE texts (v TEXT);
             CREATE TABLE simple_entity (id INTEGER);
@@ -326,7 +326,7 @@ public sealed class PublicVariantBatchSqliteTests
         // change the recorded DbType/Size property values.
         using var database = new ObservedConnection("Data Source=:memory:", []);
         database.Open();
-        using var context = new SqliteDataContext(database, new DataContextBuilder());
+        using var context = new SqliteDataSession(database, new DataSessionBuilder());
         ExecuteSetup(database, """
             CREATE TABLE texts (v TEXT);
             CREATE TABLE simple_entity (id INTEGER);
@@ -371,7 +371,7 @@ public sealed class PublicVariantBatchSqliteTests
             }
             var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
             topology.AddShard("one", connectionString);
-            var builder = new DataContextBuilder()
+            var builder = new DataSessionBuilder()
                 .UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
             using var context = new ObservedContext(builder);
@@ -430,7 +430,7 @@ public sealed class PublicVariantBatchSqliteTests
 
     private sealed record Execution(DbConnection? Connection, string Kind, string Sql, IReadOnlyList<string> Parameters);
 
-    private sealed class ObservedContext(DataContextBuilder builder) : SqliteDataContext(builder)
+    private sealed class ObservedContext(DataSessionBuilder builder) : SqliteDataSession(builder)
     {
         public List<Execution> Calls { get; } = [];
         protected override DbConnection CreateDbConnection(string? connectionString) =>

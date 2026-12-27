@@ -41,7 +41,7 @@
 Обе реализации по умолчанию уже установлены, пока их не подменили на билдере:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseVariantResolver(resolver)               // IEntityVariantResolver
     .UseEntityMetadataProvider(provider);       // IEntityMetadataProvider
 ```
@@ -132,11 +132,11 @@ internal sealed class TenantMetadata(IEntityMetadata inner, string tenant) : IEn
 **3. Связать оба с контекстом.**
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseVariantResolver(new TenantVariantResolver())
     .UseEntityMetadataProvider(new TenantMetadataProvider());
 
-using var context = new PostgresDataContext(connectionString, builder);   // строка подключения провайдера
+using var context = new PostgresDataSession(connectionString, builder);   // строка подключения провайдера
 ```
 
 Дальше `context.From<Order>()` читает `orders_acme`, пока `AmbientTenant.Current` равен `"acme"`, и

@@ -25,7 +25,7 @@ public sealed class TempViewSessionTests
             var connection = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
             await using var first = new SqliteConnection(connection);
             await using var second = new SqliteConnection(connection);
-            using var db = new SqliteDataContext(first, new DataContextBuilder());
+            using var db = new SqliteDataSession(first, new DataSessionBuilder());
             await ExerciseView(db, first, second, "main", "temp", false);
         }
         finally
@@ -41,7 +41,7 @@ public sealed class TempViewSessionTests
         Assert.SkipWhen(string.IsNullOrWhiteSpace(connection), "PostgreSQL external test endpoint is not configured.");
         await using var first = new NpgsqlConnection(connection);
         await using var second = new NpgsqlConnection(connection);
-        using var db = new PostgresDataContext(first, new DataContextBuilder());
+        using var db = new PostgresDataSession(first, new DataSessionBuilder());
         await ExerciseView(db, first, second, "public", "pg_temp", true);
     }
 
@@ -49,7 +49,7 @@ public sealed class TempViewSessionTests
     public async Task Sqlite_AsTempViewCreatesReadsAndDropsInOneBatch()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
-        using var db = new SqliteDataContext(connection, new DataContextBuilder());
+        using var db = new SqliteDataSession(connection, new DataSessionBuilder());
         await ExerciseDeferredView(db, connection, "temp", "sqlite_temp_master", "type = 'view' and name");
     }
 
@@ -59,7 +59,7 @@ public sealed class TempViewSessionTests
         var endpoint = Environment.GetEnvironmentVariable(PostgresContainer.ConnectionStringVariable);
         Assert.SkipWhen(string.IsNullOrWhiteSpace(endpoint), "PostgreSQL external test endpoint is not configured.");
         await using var connection = new NpgsqlConnection(endpoint);
-        using var db = new PostgresDataContext(connection, new DataContextBuilder());
+        using var db = new PostgresDataSession(connection, new DataSessionBuilder());
         await ExerciseDeferredView(db, connection, "pg_temp", "pg_class",
             "relnamespace = pg_my_temp_schema() and relkind = 'v' and relname");
     }
@@ -68,7 +68,7 @@ public sealed class TempViewSessionTests
     public async Task Sqlite_NestedDeferredViewsReuseTheExplicitBatch()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
-        using var db = new SqliteDataContext(connection, new DataContextBuilder());
+        using var db = new SqliteDataSession(connection, new DataSessionBuilder());
         await ExerciseNestedViewCache(db, connection, "temp", "sqlite_temp_master", "type = 'view' and name", native: false);
     }
 
@@ -78,12 +78,12 @@ public sealed class TempViewSessionTests
         var endpoint = Environment.GetEnvironmentVariable(PostgresContainer.ConnectionStringVariable);
         Assert.SkipWhen(string.IsNullOrWhiteSpace(endpoint), "PostgreSQL external test endpoint is not configured.");
         await using var connection = new NpgsqlConnection(endpoint);
-        using var db = new PostgresDataContext(connection, new DataContextBuilder());
+        using var db = new PostgresDataSession(connection, new DataSessionBuilder());
         await ExerciseNestedViewCache(db, connection, "pg_temp", "pg_class",
             "relnamespace = pg_my_temp_schema() and relkind = 'v' and relname", native: true);
     }
 
-    private static async Task ExerciseNestedViewCache(DataContext db, DbConnection connection, string tempSchema,
+    private static async Task ExerciseNestedViewCache(DataSession db, DbConnection connection, string tempSchema,
         string catalog, string viewNameSelector, bool native)
     {
         var token = TestContext.Current.CancellationToken;
@@ -131,7 +131,7 @@ public sealed class TempViewSessionTests
         sql.LastIndexOf(dropOuter, StringComparison.Ordinal).Should().BeLessThan(sql.LastIndexOf(dropInner, StringComparison.Ordinal));
     }
 
-    private static async Task ExerciseDeferredView(DataContext db, DbConnection connection,
+    private static async Task ExerciseDeferredView(DataSession db, DbConnection connection,
         string tempSchema, string catalog, string viewNameSelector)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -163,7 +163,7 @@ public sealed class TempViewSessionTests
         await Execute(connection, null, $"drop table {tempSchema}.{DeferredSourceName}", cancellationToken);
     }
 
-    private static async Task ExerciseView(DataContext db, DbConnection first, DbConnection second,
+    private static async Task ExerciseView(DataSession db, DbConnection first, DbConnection second,
         string permanentSchema, string tempSchema, bool postgres)
     {
         var cancellationToken = TestContext.Current.CancellationToken;

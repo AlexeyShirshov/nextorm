@@ -11,7 +11,7 @@ public sealed class SqliteSnapshotSizeTests
     public void Snapshot_size_limit_applies_before_parsing_either_history_format(bool multiTable)
     {
         const int limit = 1024 * 1024;
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var snapshot = SqliteInitialMigration.Generate<SqliteAdditiveMigrationTests.Before>(options).Snapshot;
         if (multiTable)
             snapshot = "{\"Tables\":[" + snapshot + "]}";

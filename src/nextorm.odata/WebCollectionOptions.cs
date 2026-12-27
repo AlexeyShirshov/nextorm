@@ -24,12 +24,12 @@ internal readonly record struct WebCollectionOptions(string? Filter, string? Sea
             null => null,
             LambdaExpression { Parameters.Count: 1 } condition =>
                 new WebFilter(context, mapping, condition.Parameters[0]).Render(condition.Body),
-            _ => throw SourceDataContext.Unsupported()
+            _ => throw SourceDataSession.Unsupported()
         };
         var order = sorting is { Length: > 0 } sorts ? string.Join(',', sorts.Select(sort =>
         {
             if (sort is not { NullsPosition: NullsPosition.Default, SortExpression: LambdaExpression key })
-                throw SourceDataContext.Unsupported();
+                throw SourceDataSession.Unsupported();
             var expression = SortKey(context, mapping, key);
             return sort.Direction == OrderDirection.Desc ? expression + " desc" : expression;
         })) : null;

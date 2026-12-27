@@ -647,17 +647,17 @@ public sealed class NextormConnectionConfig
 public static class NextormSqliteContextFactory
 {
     /// <summary>
-    /// Creates a SQLite <see cref="IDataContext"/> for a connection string or database file
+    /// Creates a SQLite <see cref="IDataSession"/> for a connection string or database file
     /// path. The caller owns the returned context and must dispose it.
     /// </summary>
     /// <param name="connectionStringOrPath">A SQLite connection string or a bare file path.</param>
     /// <returns>The created context.</returns>
-    public static IDataContext Create(string connectionStringOrPath)
+    public static IDataSession Create(string connectionStringOrPath)
     {
         var config = NextormConnectionConfig.ForSqlite(connectionStringOrPath);
-        var builder = new DataContextBuilder();
-        builder.Factory = b => new SqliteDataContext(config.ConnectionString, b);
-        return builder.CreateDataContext();
+        var builder = new DataSessionBuilder();
+        builder.SessionFactory = b => new SqliteDataSession(config.ConnectionString, b);
+        return builder.CreateDataSession();
     }
 }
 
@@ -670,17 +670,17 @@ public static class NextormSqliteContextFactory
 public static class NextormPostgresContextFactory
 {
     /// <summary>
-    /// Creates a PostgreSQL <see cref="IDataContext"/> for a connection string. The caller
+    /// Creates a PostgreSQL <see cref="IDataSession"/> for a connection string. The caller
     /// owns the returned context and must dispose it.
     /// </summary>
     /// <param name="connectionString">A PostgreSQL (Npgsql) connection string.</param>
     /// <returns>The created context.</returns>
-    public static IDataContext Create(string connectionString)
+    public static IDataSession Create(string connectionString)
     {
         var config = NextormConnectionConfig.ForPostgres(connectionString);
-        var builder = new DataContextBuilder();
-        builder.Factory = b => new PostgresDataContext(config.ConnectionString, b);
-        return builder.CreateDataContext();
+        var builder = new DataSessionBuilder();
+        builder.SessionFactory = b => new PostgresDataSession(config.ConnectionString, b);
+        return builder.CreateDataSession();
     }
 }
 
@@ -693,17 +693,17 @@ public static class NextormPostgresContextFactory
 public static class NextormSqlServerContextFactory
 {
     /// <summary>
-    /// Creates a SQL Server <see cref="IDataContext"/> for a connection string. The caller
+    /// Creates a SQL Server <see cref="IDataSession"/> for a connection string. The caller
     /// owns the returned context and must dispose it.
     /// </summary>
     /// <param name="connectionString">A SQL Server (SqlClient) connection string.</param>
     /// <returns>The created context.</returns>
-    public static IDataContext Create(string connectionString)
+    public static IDataSession Create(string connectionString)
     {
         var config = NextormConnectionConfig.ForSqlServer(connectionString);
-        var builder = new DataContextBuilder();
-        builder.Factory = b => new SqlServerDataContext(config.ConnectionString, b);
-        return builder.CreateDataContext();
+        var builder = new DataSessionBuilder();
+        builder.SessionFactory = b => new SqlServerDataSession(config.ConnectionString, b);
+        return builder.CreateDataSession();
     }
 }
 
@@ -716,17 +716,17 @@ public static class NextormSqlServerContextFactory
 public static class NextormMySqlContextFactory
 {
     /// <summary>
-    /// Creates a MySQL <see cref="IDataContext"/> for a connection string. The caller owns
+    /// Creates a MySQL <see cref="IDataSession"/> for a connection string. The caller owns
     /// the returned context and must dispose it.
     /// </summary>
     /// <param name="connectionString">A MySQL (MySqlConnector) connection string.</param>
     /// <returns>The created context.</returns>
-    public static IDataContext Create(string connectionString)
+    public static IDataSession Create(string connectionString)
     {
         var config = NextormConnectionConfig.ForMySql(connectionString);
-        var builder = new DataContextBuilder();
-        builder.Factory = b => new MySqlDataContext(config.ConnectionString, b);
-        return builder.CreateDataContext();
+        var builder = new DataSessionBuilder();
+        builder.SessionFactory = b => new MySqlDataSession(config.ConnectionString, b);
+        return builder.CreateDataSession();
     }
 }
 
@@ -740,17 +740,17 @@ public static class NextormMySqlContextFactory
 public static class NextormMariaDbContextFactory
 {
     /// <summary>
-    /// Creates a MariaDB <see cref="IDataContext"/> for a connection string. The caller owns
+    /// Creates a MariaDB <see cref="IDataSession"/> for a connection string. The caller owns
     /// the returned context and must dispose it.
     /// </summary>
     /// <param name="connectionString">A MariaDB (MySqlConnector) connection string.</param>
     /// <returns>The created context.</returns>
-    public static IDataContext Create(string connectionString)
+    public static IDataSession Create(string connectionString)
     {
         var config = NextormConnectionConfig.ForMariaDb(connectionString);
-        var builder = new DataContextBuilder();
-        builder.Factory = b => new MariaDbDataContext(config.ConnectionString, b);
-        return builder.CreateDataContext();
+        var builder = new DataSessionBuilder();
+        builder.SessionFactory = b => new MariaDbDataSession(config.ConnectionString, b);
+        return builder.CreateDataSession();
     }
 }
 
@@ -763,16 +763,16 @@ public static class NextormMariaDbContextFactory
 public static class NextormClickHouseContextFactory
 {
     /// <summary>
-    /// Creates a ClickHouse <see cref="IDataContext"/> for a connection string. The caller
+    /// Creates a ClickHouse <see cref="IDataSession"/> for a connection string. The caller
     /// owns the returned context and must dispose it.
     /// </summary>
     /// <param name="connectionString">A ClickHouse (ClickHouse.Driver) connection string.</param>
     /// <returns>The created context.</returns>
-    public static IDataContext Create(string connectionString)
+    public static IDataSession Create(string connectionString)
     {
         var config = NextormConnectionConfig.ForClickHouse(connectionString);
-        var builder = new DataContextBuilder();
-        builder.Factory = b => new ClickHouseDataContext(config.ConnectionString, b);
-        return builder.CreateDataContext();
+        var builder = new DataSessionBuilder();
+        builder.SessionFactory = b => new ClickHouseDataSession(config.ConnectionString, b);
+        return builder.CreateDataSession();
     }
 }

@@ -33,7 +33,7 @@ Server открывают разные подмножества:
 | `SqlFunctions.Postgres.lastval()` | `lastval()` |
 
 ```csharp
-var next = dataContext.From<IComplexEntity>()
+var next = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.Postgres.nextval("order_id_seq"))
     .First();
 ```
@@ -57,7 +57,7 @@ var next = dataContext.From<IComplexEntity>()
 | `SqlFunctions.MySql.lastval(sequence)` | `lastval(sequence)` |
 
 ```csharp
-var rows = dataContext.From<IOrderEntity>()
+var rows = dataSession.From<IOrderEntity>()
     .Select(x => new { Id = SqlFunctions.MySql.nextval("order_seq") })
     .ToList();
 ```
@@ -86,7 +86,7 @@ CLR `long`). Имя должно быть константной строкой,
 | `SqlFunctions.SqlServer.nextval(sequence)` | `next value for [sequence]` |
 
 ```csharp
-var rows = dataContext.From<IOrderEntity>()
+var rows = dataSession.From<IOrderEntity>()
     .Select(x => new { Id = SqlFunctions.SqlServer.next_value_for("order_seq") })
     .ToList();
 ```
@@ -116,7 +116,7 @@ var rows = dataContext.From<IOrderEntity>()
 
 У MySQL есть только `UUID()` (v1), у SQLite генератора UUID нет, поэтому оба отклоняют вызов. В MariaDB оба
 генератора требуют явно заданной версии сервера 11.7 или новее; **контекст без версии**
-(`MariaDbDataContext`) отклоняет их с `NotSupportedException`, а `UUID()` (v1) не подставляется. Это
+(`MariaDbDataSession`) отклоняет их с `NotSupportedException`, а `UUID()` (v1) не подставляется. Это
 серверные генераторы, вычисляемые на каждую строку базой; `Guid.NewGuid()` — клиентское значение и
 заменой не является. SQL Server дополнительно открывает `newsequentialid()`
 (`SqlFunctions.SqlServer.newsequentialid()`), допустимый только как `DEFAULT` колонки, но не в

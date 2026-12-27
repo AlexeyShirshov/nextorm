@@ -5,7 +5,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Fluent builder for a multi-table <c>UPDATE</c> (the <c>UPDATE ... FROM</c>/join form), started with
-/// <see cref="DataContextExtensions.CreateUpdateJoinBuilder{T1, T2}(JoinedEntityBuilder{T1, T2})"/>. The target is
+/// <see cref="DataSessionExtensions.CreateUpdateJoinBuilder{T1, T2}(JoinedEntityBuilder{T1, T2})"/>. The target is
 /// the first table of the join chain; the columns to write are supplied with <c>Set(...)</c>, whose
 /// right-hand side may read any joined table. The rows to change are selected by the join and an
 /// optional <see cref="Where"/>.
@@ -182,7 +182,7 @@ public sealed class UpdateJoinBuilder<TProjection>
     /// <exception cref="NotSupportedException">The context is not database-backed, the provider cannot express a multi-table <c>UPDATE</c>, or a join is not an INNER join.</exception>
     public string ToSql()
     {
-        if (_query.DataProvider is IMutationExecutor executor)
+        if (_query.DataSession is IMutationExecutor executor)
             return executor.Render(BuildCommand());
 
         throw Unsupported();
@@ -204,7 +204,7 @@ public sealed class UpdateJoinBuilder<TProjection>
         => RequireExecutor().Execute(BuildCommand(), cancellationToken);
 
     /// <summary>The context the update executes on.</summary>
-    internal IDataContext DataContext => _query.DataProvider;
+    internal IDataSession DataSession => _query.DataSession;
 
     internal UpdateJoinCommand BuildCommand(IReadOnlyList<IPropertyMetadata>? returningColumns = null, LambdaExpression? returningProjection = null)
     {
@@ -241,7 +241,7 @@ public sealed class UpdateJoinBuilder<TProjection>
     // columns are rejected here rather than letting an opaque SQL error surface at execution time.
     private void ValidateTargets()
     {
-        var mapped = DataContextCache.Metadata.TryGetValue(_targetType, out var metadata) ? metadata : null;
+        var mapped = DataSessionCache.Metadata.TryGetValue(_targetType, out var metadata) ? metadata : null;
 
         for (var i = 0; i < _assignments.Count; i++)
         {
@@ -306,7 +306,7 @@ public sealed class UpdateJoinBuilder<TProjection>
 
     private IMutationExecutor RequireExecutor()
     {
-        if (_query.DataProvider is IMutationExecutor executor)
+        if (_query.DataSession is IMutationExecutor executor)
             return executor;
 
         throw Unsupported();
@@ -314,5 +314,5 @@ public sealed class UpdateJoinBuilder<TProjection>
 
     private NotSupportedException Unsupported()
         => new(
-            $"{_query.DataProvider.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL or MariaDB).");
+            $"{_query.DataSession.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL or MariaDB).");
 }

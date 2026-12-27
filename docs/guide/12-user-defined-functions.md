@@ -58,7 +58,7 @@ private static class Udf
     public static int? Coalesce(int? value, int? fallback) => throw new NotSupportedException();
 }
 
-var value = dataContext.From<IComplexEntity>()
+var value = dataSession.From<IComplexEntity>()
     .Where(e => e.Id == 2)
     .Select(e => Udf.ToUpper(e.String!))
     .First();
@@ -96,7 +96,7 @@ private static class Udf
     public static long WithSchema(long value) => throw new NotSupportedException();
 }
 
-var value = dataContext.From<IComplexEntity>()
+var value = dataSession.From<IComplexEntity>()
     .Select(e => new { V = Udf.WithSchema(e.Id) })
     .First();
 ```
@@ -118,7 +118,7 @@ private static class ImplicitUdf
     public static string Lower(string value) => throw new NotSupportedException();
 }
 
-var value = dataContext.From<IComplexEntity>()
+var value = dataSession.From<IComplexEntity>()
     .Select(e => new { V = ImplicitUdf.Lower(e.String!) })
     .First();
 ```
@@ -140,7 +140,7 @@ private static class Udf
     public static long MySum(long value) => throw new NotSupportedException();
 }
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .SelectGroup(e => new { e.Int, Total = Udf.MySum(e.Id) })
     .ToList();
 ```
@@ -183,7 +183,7 @@ A captured local is parameterised, and the parameter-extraction pass carries it 
 ```csharp
 var start = 1;
 
-var prepared = dataContext.From<IComplexEntity>()
+var prepared = dataSession.From<IComplexEntity>()
     .Select(e => new { V = Udf.Slice(e.String!, start) })
     .PrepareBuffered();
 ```
@@ -226,6 +226,7 @@ database. Only the surrounding identifier (column alias) quoting differs:
 | Provider | Behaviour |
 |---|---|
 | SQLite | `[schema.]name(args)` verbatim; aliases single-quoted (`as 'V'`). |
+| libSQL | `[schema.]name(args)` verbatim; aliases single-quoted (`as 'V'`). |
 | SQL Server | `[schema.]name(args)` verbatim; aliases bracket-quoted (`as [V]`). |
 | PostgreSQL | `[schema.]name(args)` verbatim; aliases double-quoted (`as "V"`). |
 | MySQL | `[schema.]name(args)` verbatim; aliases backtick-quoted (`` as `V` ``). |

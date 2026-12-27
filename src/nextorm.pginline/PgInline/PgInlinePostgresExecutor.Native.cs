@@ -33,10 +33,10 @@ internal sealed partial class PgInlinePostgresExecutor
     /// <param name="query">The prepared-on-call fluent query command.</param>
     /// <param name="storeInCache">Whether this call may reuse and fill the prepared plan cache.</param>
     /// <returns>Every result row, materialised in result-set order.</returns>
-    public List<TResult> ToList<TResult>(IDataContext context, QueryCommand<TResult> query, bool storeInCache)
+    public List<TResult> ToList<TResult>(IDataSession context, QueryCommand<TResult> query, bool storeInCache)
         => ToListCore(context, query, storeInCache);
 
-    internal List<TResult> ToListCore<TResult>(IDataContext context, QueryCommand<TResult> query, bool storeInCache)
+    internal List<TResult> ToListCore<TResult>(IDataSession context, QueryCommand<TResult> query, bool storeInCache)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(context);
@@ -61,9 +61,9 @@ internal sealed partial class PgInlinePostgresExecutor
         return rows;
     }
 
-    private static (DataContext Context, PostgresDialect Dialect) ValidateQueryContext(IDataContext context, QueryCommand query)
+    private static (DataSession Context, PostgresDialect Dialect) ValidateQueryContext(IDataSession context, QueryCommand query)
     {
-        if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect dialect)
+        if (context is not DataSession dataSessionDialect || dataSessionDialect.Dialect is not PostgresDialect dialect)
             throw new ArgumentException(
                 "The PgInline query path requires a database context whose dialect is PostgreSQL; the supplied context renders a different dialect or is not a database context.",
                 nameof(context));
@@ -77,21 +77,21 @@ internal sealed partial class PgInlinePostgresExecutor
                 "The PgInline query path does not join an open ADO.NET transaction; commit or roll it back first. " +
                 "Transactional queries are outside this slice.");
 
-        if (dataContextDialect.HasEntityAccessPolicy || DataContext.StaticEntityAccessPolicies is { Length: > 0 })
+        if (dataSessionDialect.HasEntityAccessPolicy || DataSession.StaticEntityAccessPolicies is { Length: > 0 })
             throw new NotSupportedException(
                 "The PgInline query path does not evaluate entity-access policies yet and refuses to bypass them silently.");
 
-        return (dataContextDialect, dialect);
+        return (dataSessionDialect, dialect);
     }
 
     private static (PostgresDialect Dialect, NeutralPreparedQuery Neutral) PlanQueryForExecutor<TResult>(
-        IDataContext context, QueryCommand<TResult> query, CancellationToken cancellationToken)
+        IDataSession context, QueryCommand<TResult> query, CancellationToken cancellationToken)
     {
-        var (dataContextDialect, dialect) = ValidateQueryContext(context, query);
-        return (dialect, PrepareNeutralQueryExtended(dataContextDialect, query, cancellationToken));
+        var (dataSessionDialect, dialect) = ValidateQueryContext(context, query);
+        return (dialect, PrepareNeutralQueryExtended(dataSessionDialect, query, cancellationToken));
     }
 
-    private static NeutralPreparedQuery PrepareNeutralQueryExtended(DataContext context, QueryCommand query, CancellationToken cancellationToken)
+    private static NeutralPreparedQuery PrepareNeutralQueryExtended(DataSession context, QueryCommand query, CancellationToken cancellationToken)
     {
         if (!query.HasDataModifyingCte)
             return context.PrepareNeutralQuery(query, cancellationToken);
@@ -123,7 +123,7 @@ internal sealed partial class PgInlinePostgresExecutor
             query.OneColumn);
     }
 
-    private static QueryPlanner CreateNeutralPlanner(DataContext context)
+    private static QueryPlanner CreateNeutralPlanner(DataSession context)
     {
         static Expression FailMap(SelectExpression _, Expression __) =>
             throw new NotSupportedException("The neutral PgInline renderer does not build ADO.NET column mappers.");
@@ -153,7 +153,7 @@ internal sealed partial class PgInlinePostgresExecutor
             : trimmed + " " + maxRecursionStmt;
     }
 
-    private List<TResult> ExecuteTemporarySourceQuery<TResult>(IDataContext context, QueryCommand<TResult> query)
+    private List<TResult> ExecuteTemporarySourceQuery<TResult>(IDataSession context, QueryCommand<TResult> query)
     {
         var (commands, resultIndex, dialect, selectList, oneColumn) = PrepareTemporarySourceBatch(context, query);
         var executed = _engine.ExecuteBatch(
@@ -168,7 +168,7 @@ internal sealed partial class PgInlinePostgresExecutor
     }
 
     private async Task<List<TResult>> ExecuteTemporarySourceQueryAsync<TResult>(
-        IDataContext context, QueryCommand<TResult> query, CancellationToken cancellationToken)
+        IDataSession context, QueryCommand<TResult> query, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var (commands, resultIndex, dialect, selectList, oneColumn) = PrepareTemporarySourceBatch(context, query);
@@ -188,10 +188,10 @@ internal sealed partial class PgInlinePostgresExecutor
     }
 
     private (global::PgInline.PgBatchCommand[] Commands, int ResultIndex, PostgresDialect Dialect, SelectExpression[] SelectList, bool OneColumn)
-        PrepareTemporarySourceBatch<TResult>(IDataContext context, QueryCommand<TResult> query)
+        PrepareTemporarySourceBatch<TResult>(IDataSession context, QueryCommand<TResult> query)
     {
-        var (dataContextDialect, dialect) = ValidateQueryContext(context, query);
-        var batch = ((IBatchExecutor)dataContextDialect).RenderTemporarySourceBatch(query);
+        var (dataSessionDialect, dialect) = ValidateQueryContext(context, query);
+        var batch = ((IBatchExecutor)dataSessionDialect).RenderTemporarySourceBatch(query);
         if (batch.Results.Count == 0)
             throw new InvalidOperationException("The temporary-source batch rendered no result-bearing query.");
 
@@ -217,21 +217,21 @@ internal sealed partial class PgInlinePostgresExecutor
 
     /// <summary>
     /// Asynchronously executes <paramref name="query"/> exactly as
-    /// <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult})"/> and returns the
+    /// <see cref="ToList{TResult}(IDataSession, QueryCommand{TResult})"/> and returns the
     /// materialised rows. Uses the executor's prepared-plan cache unless
-    /// <see cref="ToListAsync{TResult}(IDataContext, QueryCommand{TResult}, bool, CancellationToken)"/>
+    /// <see cref="ToListAsync{TResult}(IDataSession, QueryCommand{TResult}, bool, CancellationToken)"/>
     /// is called with <c>storeInCache: false</c>.
     /// </summary>
     /// <typeparam name="TResult">The materialised row type.</typeparam>
     /// <param name="context">A PostgreSQL context supplying the dialect and planning.</param>
     /// <param name="query">The prepared-on-call fluent query command.</param>
     /// <returns>A task producing every result row, materialised in result-set order.</returns>
-    public Task<List<TResult>> ToListAsync<TResult>(IDataContext context, QueryCommand<TResult> query)
+    public Task<List<TResult>> ToListAsync<TResult>(IDataSession context, QueryCommand<TResult> query)
         => ToListAsync(context, query, storeInCache: true, CancellationToken.None);
 
     /// <summary>
     /// Asynchronously executes <paramref name="query"/> exactly as
-    /// <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult})"/>, cancelling the wait
+    /// <see cref="ToList{TResult}(IDataSession, QueryCommand{TResult})"/>, cancelling the wait
     /// with <paramref name="cancellationToken"/>.
     /// </summary>
     /// <typeparam name="TResult">The materialised row type.</typeparam>
@@ -239,12 +239,12 @@ internal sealed partial class PgInlinePostgresExecutor
     /// <param name="query">The prepared-on-call fluent query command.</param>
     /// <param name="cancellationToken">Cancels preparation and execution.</param>
     /// <returns>A task producing every result row, materialised in result-set order.</returns>
-    public Task<List<TResult>> ToListAsync<TResult>(IDataContext context, QueryCommand<TResult> query, CancellationToken cancellationToken)
+    public Task<List<TResult>> ToListAsync<TResult>(IDataSession context, QueryCommand<TResult> query, CancellationToken cancellationToken)
         => ToListAsync(context, query, storeInCache: true, cancellationToken);
 
     /// <summary>
     /// Asynchronously executes <paramref name="query"/> exactly as
-    /// <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult})"/> and returns the
+    /// <see cref="ToList{TResult}(IDataSession, QueryCommand{TResult})"/> and returns the
     /// materialised rows. With <paramref name="storeInCache"/> set to <see langword="false"/> the
     /// call uses a transient prepared statement and does not read or fill the executor's prepared
     /// plan cache; subsequent calls still use the cache normally (the query's shared
@@ -257,7 +257,7 @@ internal sealed partial class PgInlinePostgresExecutor
     /// <param name="cancellationToken">Cancels preparation and execution.</param>
     /// <returns>A task producing every result row, materialised in result-set order.</returns>
     public async Task<List<TResult>> ToListAsync<TResult>(
-        IDataContext context, QueryCommand<TResult> query, bool storeInCache, CancellationToken cancellationToken)
+        IDataSession context, QueryCommand<TResult> query, bool storeInCache, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(context);
@@ -1068,7 +1068,7 @@ internal sealed partial class PgInlinePostgresExecutor
     /// <param name="context">A PostgreSQL context supplying the dialect and planning.</param>
     /// <param name="query">The prepared-on-call fluent query command.</param>
     /// <returns>A forward-only streaming reader over the matched rows.</returns>
-    public PgInlinePostgresReader<TResult> Stream<TResult>(IDataContext context, QueryCommand<TResult> query)
+    public PgInlinePostgresReader<TResult> Stream<TResult>(IDataSession context, QueryCommand<TResult> query)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(context);
@@ -1093,7 +1093,7 @@ internal sealed partial class PgInlinePostgresExecutor
     /// <param name="cancellationToken">Cancels opening the reader.</param>
     /// <returns>A task producing the forward-only streaming reader.</returns>
     public async Task<PgInlinePostgresReader<TResult>> StreamAsync<TResult>(
-        IDataContext context, QueryCommand<TResult> query, CancellationToken cancellationToken)
+        IDataSession context, QueryCommand<TResult> query, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(context);
@@ -1119,7 +1119,7 @@ internal sealed partial class PgInlinePostgresExecutor
     /// <param name="context">A PostgreSQL context supplying the dialect and planning.</param>
     /// <param name="query">The prepared-on-call fluent query command.</param>
     /// <returns>A task producing the forward-only streaming reader.</returns>
-    public Task<PgInlinePostgresReader<TResult>> StreamAsync<TResult>(IDataContext context, QueryCommand<TResult> query)
+    public Task<PgInlinePostgresReader<TResult>> StreamAsync<TResult>(IDataSession context, QueryCommand<TResult> query)
         => StreamAsync(context, query, CancellationToken.None);
 
     /// <summary>Streams a parameterized Nextorm query row by row inside the active synchronous native transaction.</summary>
@@ -1129,7 +1129,7 @@ internal sealed partial class PgInlinePostgresExecutor
     /// <param name="transaction">The active synchronous native transaction.</param>
     /// <returns>A forward-only streaming reader over the matched rows.</returns>
     public PgInlinePostgresReader<TResult> Stream<TResult>(
-        IDataContext context, QueryCommand<TResult> query, PgInlinePostgresTransaction transaction)
+        IDataSession context, QueryCommand<TResult> query, PgInlinePostgresTransaction transaction)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(context);
@@ -1152,7 +1152,7 @@ internal sealed partial class PgInlinePostgresExecutor
     /// <param name="cancellationToken">Cancels opening the reader.</param>
     /// <returns>A task producing the forward-only streaming reader.</returns>
     public async Task<PgInlinePostgresReader<TResult>> StreamAsync<TResult>(
-        IDataContext context, QueryCommand<TResult> query, PgInlinePostgresTransaction transaction, CancellationToken cancellationToken)
+        IDataSession context, QueryCommand<TResult> query, PgInlinePostgresTransaction transaction, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(context);
@@ -1177,12 +1177,12 @@ internal sealed partial class PgInlinePostgresExecutor
     /// <param name="transaction">The active asynchronous native transaction.</param>
     /// <returns>A task producing the forward-only streaming reader.</returns>
     public Task<PgInlinePostgresReader<TResult>> StreamAsync<TResult>(
-        IDataContext context, QueryCommand<TResult> query, PgInlinePostgresTransaction transaction)
+        IDataSession context, QueryCommand<TResult> query, PgInlinePostgresTransaction transaction)
         => StreamAsync(context, query, transaction, CancellationToken.None);
 
-    private static (DataContext Context, PostgresDialect Dialect) ValidateMutationBuilderContext(IDataContext context, string operation)
+    private static (DataSession Context, PostgresDialect Dialect) ValidateMutationBuilderContext(IDataSession context, string operation)
     {
-        if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect dialect)
+        if (context is not DataSession dataSessionDialect || dataSessionDialect.Dialect is not PostgresDialect dialect)
             throw new ArgumentException(
                 $"The PgInline {operation} path requires a database context whose dialect is PostgreSQL; the builder's context renders a different dialect or is not a database context.",
                 nameof(context));
@@ -1192,11 +1192,11 @@ internal sealed partial class PgInlinePostgresExecutor
                 $"The PgInline {operation} path does not join an open ADO.NET transaction; commit or roll it back first. " +
                 "The native-transaction overload does not accept an open ADO.NET transaction either.");
 
-        if (dataContextDialect.HasEntityAccessPolicy || DataContext.StaticEntityAccessPolicies is { Length: > 0 })
+        if (dataSessionDialect.HasEntityAccessPolicy || DataSession.StaticEntityAccessPolicies is { Length: > 0 })
             throw new NotSupportedException(
                 $"The PgInline {operation} path does not evaluate entity-access policies yet and refuses to bypass them silently.");
 
-        return (dataContextDialect, dialect);
+        return (dataSessionDialect, dialect);
     }
 
     private static SelectExpression[] BuildMergeReturningSelectList(
@@ -1265,7 +1265,7 @@ internal sealed partial class PgInlinePostgresExecutor
     private (string Sql, global::PgInline.PgParameter[] Parameters, Func<IPgInlineRow, TResult> Mapper)
         PrepareMergeReturning<TEntity, TResult>(MergeReturningBuilder<TEntity, TResult> merge)
     {
-        var (dataContextDialect, dialect) = ValidateMutationBuilderContext(merge.DataContext, "MERGE … RETURNING");
+        var (dataSessionDialect, dialect) = ValidateMutationBuilderContext(merge.DataSession, "MERGE … RETURNING");
         var command = merge.BuildMutationCommand();
 
         if (command.MappingVariant != MappingVariant.Default)
@@ -1280,12 +1280,12 @@ internal sealed partial class PgInlinePostgresExecutor
             throw new NotSupportedException(
                 "The PgInline MERGE … RETURNING path requires a RETURNING projection; the merge returns no columns.");
 
-        if (QueryFilterResolver.GetFilters(command.EntityType, command.FilterScope, dataContextDialect).Count > 0)
+        if (QueryFilterResolver.GetFilters(command.EntityType, command.FilterScope, dataSessionDialect).Count > 0)
             throw new NotSupportedException(
                 "The PgInline MERGE … RETURNING path does not evaluate active query filters on the merge target and refuses to bypass them silently; disable the filters with IgnoreFilters() on the merge builder before using this path.");
 
         var selectList = BuildMergeReturningSelectList(merge.Projection, merge.ReturningColumns, out var oneColumn);
-        var neutral = dataContextDialect.PrepareNeutralMutation(command);
+        var neutral = dataSessionDialect.PrepareNeutralMutation(command);
         var (names, pgParameters) = ConvertParameters(neutral.Parameters);
         var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
         var mapper = BuildMapper<TResult>(selectList, oneColumn, dialect);
@@ -1431,7 +1431,7 @@ internal sealed partial class PgInlinePostgresExecutor
     private (string Sql, global::PgInline.PgParameter[] Parameters, Func<IPgInlineRow, TResult> Mapper)
         PrepareUpdateJoinReturning<TProjection, TResult>(UpdateJoinReturningBuilder<TProjection, TResult> update)
     {
-        var (dataContextDialect, dialect) = ValidateMutationBuilderContext(update.DataContext, "multi-table UPDATE … RETURNING");
+        var (dataSessionDialect, dialect) = ValidateMutationBuilderContext(update.DataSession, "multi-table UPDATE … RETURNING");
         var command = update.BuildMutationCommand();
 
         if (command.MappingVariant != MappingVariant.Default)
@@ -1447,7 +1447,7 @@ internal sealed partial class PgInlinePostgresExecutor
             throw new NotSupportedException(
                 "The PgInline multi-table UPDATE … RETURNING path received a RETURNING projection that does not match the command columns.");
 
-        var neutral = dataContextDialect.PrepareNeutralMutation(command);
+        var neutral = dataSessionDialect.PrepareNeutralMutation(command);
         var (names, pgParameters) = ConvertParameters(neutral.Parameters);
         var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
         var mapper = BuildMapper<TResult>(selectList, oneColumn, dialect);
@@ -1457,7 +1457,7 @@ internal sealed partial class PgInlinePostgresExecutor
     private (string Sql, global::PgInline.PgParameter[] Parameters, Func<IPgInlineRow, TResult> Mapper)
         PrepareDeleteJoinReturning<TProjection, TResult>(DeleteJoinReturningBuilder<TProjection, TResult> delete)
     {
-        var (dataContextDialect, dialect) = ValidateMutationBuilderContext(delete.DataContext, "multi-table DELETE … RETURNING");
+        var (dataSessionDialect, dialect) = ValidateMutationBuilderContext(delete.DataSession, "multi-table DELETE … RETURNING");
         var command = delete.BuildMutationCommand();
 
         if (command.MappingVariant != MappingVariant.Default)
@@ -1473,7 +1473,7 @@ internal sealed partial class PgInlinePostgresExecutor
             throw new NotSupportedException(
                 "The PgInline multi-table DELETE … RETURNING path received a RETURNING projection that does not match the command columns.");
 
-        var neutral = dataContextDialect.PrepareNeutralMutation(command);
+        var neutral = dataSessionDialect.PrepareNeutralMutation(command);
         var (names, pgParameters) = ConvertParameters(neutral.Parameters);
         var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
         var mapper = BuildMapper<TResult>(selectList, oneColumn, dialect);
@@ -1775,18 +1775,18 @@ internal sealed partial class PgInlinePostgresExecutor
     }
 
     internal (string Sql, global::PgInline.PgParameter[] Parameters) PrepareFluentBatchMutation(
-        IDataContext context, MutationCommand command, string operation)
+        IDataSession context, MutationCommand command, string operation)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(command);
-        var (dataContextDialect, _) = ValidateMutationBuilderContext(context, operation);
-        var neutral = dataContextDialect.PrepareNeutralMutation(command);
+        var (dataSessionDialect, _) = ValidateMutationBuilderContext(context, operation);
+        var neutral = dataSessionDialect.PrepareNeutralMutation(command);
         var (names, pgParameters) = ConvertParameters(neutral.Parameters);
         return (PgInlineSqlTranslator.Translate(neutral.Sql, names), pgParameters);
     }
 
     internal (string Sql, global::PgInline.PgParameter[] Parameters, Func<IPgInlineRow, TResult> Mapper)
-        PrepareFluentBatchQuery<TResult>(IDataContext context, QueryCommand<TResult> query)
+        PrepareFluentBatchQuery<TResult>(IDataSession context, QueryCommand<TResult> query)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(query);

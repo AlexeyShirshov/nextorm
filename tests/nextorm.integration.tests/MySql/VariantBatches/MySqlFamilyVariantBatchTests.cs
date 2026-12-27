@@ -45,9 +45,9 @@ public sealed class MySqlFamilyVariantBatchTests(ITestOutputHelper output)
             using var source = sourceBuilder.Build();
             var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
             topology.AddShard("one", settings.ConnectionString);
-            var builder = new DataContextBuilder().UseSharding(topology)
+            var builder = new DataSessionBuilder().UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", settings.ConnectionString));
-            using DataContext context = maria ? new ObservedMaria(builder, source) : new ObservedMySql(builder, source);
+            using DataSession context = maria ? new ObservedMaria(builder, source) : new ObservedMySql(builder, source);
             _ = context.From<Seed>(mapping =>
             {
                 mapping.Table(seedTable);
@@ -129,12 +129,12 @@ public sealed class MySqlFamilyVariantBatchTests(ITestOutputHelper output)
         public int Value { get; set; }
     }
 
-    private sealed class ObservedMySql(DataContextBuilder builder, MySqlDataSource source) : MySqlDataContext(builder)
+    private sealed class ObservedMySql(DataSessionBuilder builder, MySqlDataSource source) : MySqlDataSession(builder)
     {
         protected override DbConnection CreateDbConnection(string? connectionString) => source.CreateConnection();
     }
 
-    private sealed class ObservedMaria(DataContextBuilder builder, MySqlDataSource source) : MariaDbDataContext(builder)
+    private sealed class ObservedMaria(DataSessionBuilder builder, MySqlDataSource source) : MariaDbDataSession(builder)
     {
         protected override DbConnection CreateDbConnection(string? connectionString) => source.CreateConnection();
     }

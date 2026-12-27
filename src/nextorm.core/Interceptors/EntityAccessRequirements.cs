@@ -67,7 +67,7 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
         return new(collector);
     }
 
-    internal static void Demand(IDataContext context, IEntityAccessPolicy[] interceptors, EntityAccessRequirements? requirements)
+    internal static void Demand(IDataSession context, IEntityAccessPolicy[] interceptors, EntityAccessRequirements? requirements)
     {
         if (interceptors.Length == 0)
             return;
@@ -84,7 +84,7 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
     }
 
     private static (Type Entity, EntityOperation Operation)? FirstDenied(
-        IDataContext context, IEntityAccessPolicy[] interceptors, EntityAccessRequirements requirements)
+        IDataSession context, IEntityAccessPolicy[] interceptors, EntityAccessRequirements requirements)
     {
         foreach (var (entity, operation) in requirements._pairs)
             foreach (var interceptor in interceptors)
@@ -94,9 +94,9 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
     }
 
     /// <summary>Demands every process-wide static policy once for a plan's requirements.</summary>
-    internal static void DemandStatic(IDataContext context, EntityAccessRequirements? requirements)
+    internal static void DemandStatic(IDataSession context, EntityAccessRequirements? requirements)
     {
-        var policies = DataContext.StaticEntityAccessPolicies;
+        var policies = DataSession.StaticEntityAccessPolicies;
         if (policies is null or { Length: 0 })
             return;
         if (requirements is null)
@@ -117,7 +117,7 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
     /// <param name="interceptors">The registered entity access interceptors.</param>
     /// <param name="requirements">The operation's requirements.</param>
     /// <returns>The grant for the operation, or <see langword="null"/> when no decision is required.</returns>
-    internal static Grant? DemandAndGrant(IDataContext context, IEntityAccessPolicy[] interceptors, EntityAccessRequirements requirements)
+    internal static Grant? DemandAndGrant(IDataSession context, IEntityAccessPolicy[] interceptors, EntityAccessRequirements requirements)
     {
         if (interceptors.Length == 0)
             return null;
@@ -128,7 +128,7 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
 
     // A composite terminal preflights all of its statements together. Keep the resulting grant
     // explicitly scoped to that invocation; never put it on a reusable command or plan.
-    internal static Grant Preflight(IDataContext context, IEntityAccessPolicy[] interceptors,
+    internal static Grant Preflight(IDataSession context, IEntityAccessPolicy[] interceptors,
         IEnumerable<EntityAccessRequirements?> statements)
     {
         var collector = new Collector();
@@ -149,20 +149,20 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
 
     internal sealed class Grant
     {
-        private readonly IDataContext _context;
+        private readonly IDataSession _context;
         private readonly HashSet<(Type, EntityOperation)> _pairs;
 
-        internal Grant(IDataContext context, HashSet<(Type, EntityOperation)> pairs)
+        internal Grant(IDataSession context, HashSet<(Type, EntityOperation)> pairs)
         {
             _context = context;
             _pairs = pairs;
         }
 
-        internal bool Covers(IDataContext context, EntityAccessRequirements? statement)
+        internal bool Covers(IDataSession context, EntityAccessRequirements? statement)
             => ReferenceEquals(context, _context) && statement is not null &&
                _pairs.IsSupersetOf(statement._pairs);
 
-        internal void Require(IDataContext context, EntityAccessRequirements? statement)
+        internal void Require(IDataSession context, EntityAccessRequirements? statement)
         {
             if (!Covers(context, statement))
                 throw new UnauthorizedAccessException("Entity access denied: SQL operation differs from its authorization preflight.");

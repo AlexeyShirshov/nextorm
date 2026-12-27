@@ -23,12 +23,12 @@ public class T218PreparationControlBenchmark
 {
     private const int Iterations = 100;
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _repo;
 
     public T218PreparationControlBenchmark()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         _db = new SqlServerDataSession(
             "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
             builder);

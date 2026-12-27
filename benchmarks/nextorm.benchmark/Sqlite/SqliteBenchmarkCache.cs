@@ -16,7 +16,7 @@ public class SqliteBenchmarkCache
     private readonly SqliteConnection _conn;
     private readonly ILoggerFactory? _logFactory;
     private readonly TestDataRepository _repo;
-    private readonly EFDataContext _efCtx;
+    private readonly EFDataSession _efCtx;
     private readonly Linq2DbDataRepository _linq2Db;
     private readonly IPreparedBufferedQueryCommand<LargeEntity> _nextormPreparedCmd;
 
@@ -27,7 +27,7 @@ public class SqliteBenchmarkCache
     {
         var filepath = BenchDb.FilePath;
         _conn = new SqliteConnection($"Data Source='{filepath}'");
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(_conn);
         if (withLogging)
         {
@@ -36,7 +36,7 @@ public class SqliteBenchmarkCache
             builder.LogSensitiveData(true);
         }
 
-        var db = (IDataContext)builder.CreateDataSession();
+        var db = (IDataSession)builder.CreateDataSession();
         _repo = new TestDataRepository(db);
 
         // Prepared once (real usage); the benchmark must not re-compile the plan per invocation.
@@ -45,7 +45,7 @@ public class SqliteBenchmarkCache
             .Select(it => new LargeEntity { Id = it.Id, Str = it.Str, Dt = it.Dt })
             .PrepareBuffered();
 
-        var efBuilder = new DbContextOptionsBuilder<EFDataContext>();
+        var efBuilder = new DbContextOptionsBuilder<EFDataSession>();
         efBuilder.UseSqlite(_conn);
         efBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
         if (withLogging)
@@ -53,7 +53,7 @@ public class SqliteBenchmarkCache
             efBuilder.UseLoggerFactory(_logFactory);
             efBuilder.EnableSensitiveDataLogging(true);
         }
-        _efCtx = new EFDataContext(efBuilder.Options);
+        _efCtx = new EFDataSession(efBuilder.Options);
 
         _linq2Db = new Linq2DbDataRepository();
 
@@ -62,7 +62,7 @@ public class SqliteBenchmarkCache
     [Benchmark()]
     public void NextormCached()
     {
-        _repo.DataContext.PurgeQueryCache();
+        _repo.DataSession.PurgeQueryCache();
         for (int i = 0; i < Iterations; i++)
         {
             _repo.LargeEntity.Where(it => it.Id == i).Select(it => new { it.Id, it.Str, it.Dt }).ToList();
@@ -83,7 +83,7 @@ public class SqliteBenchmarkCache
     {
         for (int i = 0; i < Iterations; i++)
         {
-            _nextormPreparedCmd.ToList(_repo.DataContext, i);
+            _nextormPreparedCmd.ToList(_repo.DataSession, i);
         }
     }
     // [Benchmark()]

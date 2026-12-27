@@ -177,7 +177,7 @@ public class RowMapperFactoryStreamingKeyTests
     [Fact]
     public void BuildKey_ShouldDistinguishProjectionItemMembers()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var command = ctx.From<SimpleEntity>().Select(x => x.Id);
         command.PrepareCommand(CancellationToken.None);
 

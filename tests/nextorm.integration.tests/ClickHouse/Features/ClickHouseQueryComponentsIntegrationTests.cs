@@ -9,7 +9,7 @@ public sealed class ClickHouseQueryComponentsIntegrationTests : ProviderTestSuit
 {
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private EntityBuilder<ExtremaEntity> E => _sut.DataProvider.From<ExtremaEntity>();
+    private EntityBuilder<ExtremaEntity> E => _sut.DataSession.From<ExtremaEntity>();
 
     [Fact]
     public void QueryComponents_ClickHouse_MinOne_MaxAll_SelectsExtremeRows()
@@ -43,10 +43,10 @@ public sealed class ClickHouseQueryComponentsIntegrationTests : ProviderTestSuit
         var cmd = (QueryCommand<ExtremaEntity>)E
             .Where(e => e.Score > threshold)
             .ExternalSelectWhereMin(e => e.Score);
-        var first = _sut.DataProvider.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
-        _sut.DataProvider.ToList(first).Should().ContainSingle(e => e.Score == 4);
+        var first = _sut.DataSession.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
+        _sut.DataSession.ToList(first).Should().ContainSingle(e => e.Score == 4);
         threshold = 8;
-        var second = _sut.DataProvider.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
-        _sut.DataProvider.ToList(second).Should().ContainSingle(e => e.Score == 9);
+        var second = _sut.DataSession.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
+        _sut.DataSession.ToList(second).Should().ContainSingle(e => e.Score == 9);
     }
 }

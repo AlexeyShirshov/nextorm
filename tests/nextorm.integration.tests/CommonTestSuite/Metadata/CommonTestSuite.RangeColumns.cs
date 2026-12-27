@@ -53,15 +53,15 @@ public abstract partial class CommonTestSuite
     /// at the end. Exercises writes, the read-back materializer and the translated predicates.
     /// </summary>
     [Fact]
-    public void RangeColumns_ShouldRoundTripAndFilter() => RangeColumnsRoundTrip(_sut.DataProvider);
+    public void RangeColumns_ShouldRoundTripAndFilter() => RangeColumnsRoundTrip(_sut.DataSession);
 
     /// <summary>
     /// The round-trip body, shared with provider integration classes that do not inherit
     /// <see cref="CommonTestSuite"/> (ClickHouse runs its own provider-specific suite).
     /// </summary>
-    internal static void RangeColumnsRoundTrip(IDataContext ctx)
+    internal static void RangeColumnsRoundTrip(IDataSession ctx)
     {
-        var dialect = ((DataContext)ctx).Dialect;
+        var dialect = ((DataSession)ctx).Dialect;
         var isClickHouse = dialect.GetType().Name.Contains("ClickHouse", StringComparison.Ordinal);
         // Every provider's plain `int` column is nullable; only ClickHouse's Int32 is not.
         var boundType = isClickHouse ? "Nullable(Int32)" : "int";
@@ -221,10 +221,10 @@ public abstract partial class CommonTestSuite
         }
     }
 
-    private static void ExecuteRangeColumns(IDataContext ctx, string sql)
+    private static void ExecuteRangeColumns(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

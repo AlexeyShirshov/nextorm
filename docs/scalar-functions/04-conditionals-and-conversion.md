@@ -7,11 +7,11 @@ performs the corresponding operations locally. The `SqlFunctions` helpers below 
 inside query expressions, not local calculations. For example:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new { V = e.String ?? "" })
     .ToList();
 
-var halves = dataContext.From<IComplexEntity>()
+var halves = dataSession.From<IComplexEntity>()
     .Select(e => (double)e.Id / 2.0)
     .ToList();
 ```
@@ -60,7 +60,7 @@ and SQLite return NULL when any argument is NULL. For example, `greatest(NULL, 1
 first group and `NULL` on the second:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         NoZero = SqlFunctions.Sql.nullif(e.Int, 0),
@@ -110,7 +110,7 @@ and close it with `otherwise(value)`, which must be last. Other providers just u
 already the portable form behind `iif`/the C# conditional, so they reject the ClickHouse-native spelling.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -156,7 +156,7 @@ row in `WHERE`). Use the helpers when "both are `NULL`" must count as equal.
 ```csharp
 int? previous = 42;
 
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(e => SqlFunctions.Sql.is_not_distinct_from(e.Int, previous))
     .Select(e => new { e.Id })
     .ToListAsync();

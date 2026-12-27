@@ -7,8 +7,8 @@
 
 `app.Session` и `app.Orders.Session` предоставляют одну заимствованную сессию
 `IDataSession`. Начните запрос к сущности с `app.Session.From<Order>()`.
-Расширения для подготовки и выполнения с явным `IDataContext`, а также
-перегрузки `From` с репозиторием или построителем сохраняют путь `app.DataContext`.
+Расширения для подготовки и выполнения с явным `IDataSession`, а также
+перегрузки `From` с репозиторием или построителем сохраняют путь `app.DataSession`.
 См. [переход на Session API](../getting-started/06-data-session-migration.md).
 
 ## Зачем нужен `RepositoryContext`?
@@ -29,7 +29,7 @@ NextORM предоставляет базовый класс `NextORM.Core.Repos
 `IRepository<Order>` — точка входа для одного типа сущностей. Контекст
 приложения объединяет такие точки входа (`Orders`, `Customers`) и хранит
 методы с общими запросами. Для каждой сущности не нужно писать отдельный
-класс репозитория. Если вам достаточно `dataContext.From<Order>()`,
+класс репозитория. Если вам достаточно `dataSession.From<Order>()`,
 используйте его напрямую: и свой контекст на базе `RepositoryContext`, и
 репозитории необязательны.
 
@@ -40,12 +40,12 @@ NextORM предоставляет базовый класс `NextORM.Core.Repos
 полученный от вызывающего кода:
 
 ```csharp
-var countFromContext = await dataContext.From<Order>()
+var countFromContext = await dataSession.From<Order>()
     .CountAsync(cancellationToken);
 var countFromRepository = await app.Orders.CountAsync(cancellationToken);
 ```
 
-Здесь `dataContext` — тот же экземпляр, что и `app.Session`. Свойство
+Здесь `dataSession` — тот же экземпляр, что и `app.Session`. Свойство
 `app.Orders` имеет тип `IRepository<Order>`: это не таблица и не список уже
 загруженных заказов. Обращение к свойству не читает строки. В этом примере
 запрос выполняет `CountAsync()`.
@@ -71,8 +71,8 @@ var countFromRepository = await app.Orders.CountAsync(cancellationToken);
    using NextORM.Core;
    using NextORM.Core.Repositories;
 
-   public sealed class AppRepositoryContext(IDataSession provider)
-       : RepositoryContext(provider)
+   public sealed class AppRepositoryContext(IDataSession session)
+       : RepositoryContext(session)
    {
        public IRepository<Order> Orders => Repository<Order>();
        public IRepository<Customer> Customers => Repository<Customer>();
@@ -94,9 +94,9 @@ var countFromRepository = await app.Orders.CountAsync(cancellationToken);
    `app.Orders.CountAsync(cancellationToken)`: метод возвращает число заказов,
    доступных с учётом фильтров провайдера.
 
-Контекст приложения заимствует провайдер: он не выполняет команды сам и не
-освобождает провайдер. Через `app.Session` доступен тот же экземпляр
-`IDataSession`. Маппинг, глобальные фильтры, транзакции и кеш остаются у провайдера.
+Контекст приложения заимствует сессию: он не выполняет команды сам и не
+освобождает сессию. Через `app.Session` доступен тот же экземпляр
+`IDataSession`. Маппинг, глобальные фильтры, транзакции и кеш остаются у сессии.
 
 ## Запускайте независимые запросы
 
@@ -289,17 +289,18 @@ public Task<List<Order>> FindUnpaidByCustomer(
             .Where(o => o.CustomerId == SqlFunctions.Parameter<int>(0))
             .PrepareBuffered(cancellationToken: cancellationToken));
 
-    return prepared.ToListAsync(this.DataContext, cancellationToken, customerId);
+    return prepared.ToListAsync(this.DataSession, cancellationToken, customerId);
 }
 ```
 
 При первом вызове `LazyInitializer` подготавливает запрос под блокировкой.
 Следующие вызовы, в том числе из других областей видимости DI, переиспользуют
 запрос и передают `customerId` как параметр `0`. В статическом поле нет ни
-результатов, ни контекста. `this.DataContext` — свойство, унаследованное от
-`RepositoryContext`. Оно возвращает совместимый `IDataContext` сессии,
+результатов, ни контекста. `this.DataSession` — свойство, унаследованное от
+`RepositoryContext`. Оно возвращает совместимый `IDataSession` сессии,
 переданной в конструктор. В `ToListAsync`
-передавайте провайдер, а не сам `AppRepositoryContext`. Метод передаёт токен отмены
+передавайте этот контекст данных, а не сам `AppRepositoryContext`. Метод
+передаёт токен отмены
 при первичной подготовке и при каждом выполнении.
 
 Используйте общее поле только для экземпляров с одним провайдером, одинаковым
@@ -314,17 +315,17 @@ public Task<List<Order>> FindUnpaidByCustomer(
 Например, соедините заказы с покупателями без подзапросов:
 
 ```csharp
-var withCustomers = app.DataContext.From(app.Orders)
+var withCustomers = app.DataSession.From(app.Orders)
     .Join(app.Customers, (order, customer) => order.CustomerId == customer.Id);
 ```
 
 `From` и `Join` отклоняют репозитории, привязанные к другому экземпляру
-`IDataContext`. Чтобы использовать отфильтрованный запрос как производный
+`IDataSession`. Чтобы использовать отфильтрованный запрос как производный
 источник, передайте его построитель:
 
 ```csharp
 var archived = app.Orders.Query().Where(o => o.IsArchived);
-var fromArchived = app.DataContext.From(archived);
+var fromArchived = app.DataSession.From(archived);
 ```
 
 ## Изменяйте данные через репозиторий

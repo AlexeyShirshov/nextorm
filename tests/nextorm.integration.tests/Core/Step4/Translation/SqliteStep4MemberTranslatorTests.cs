@@ -28,14 +28,14 @@ public sealed class SqliteStep4MemberTranslatorTests : ProviderTestSuite
 
     public SqliteStep4MemberTranslatorTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary><c>string.Length</c> renders as a length function in both value and predicate position.</summary>
     [Fact]

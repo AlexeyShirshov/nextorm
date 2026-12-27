@@ -5,9 +5,9 @@ namespace NextORM.ClickHouse.Tests.QueryComponents;
 
 public sealed class SelectGroupSqlGenerationTests : SelectGroupSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => ClickHouseTestContext.CreateClickHouse();
+    protected override IDataSession CreateContext() => ClickHouseTestContext.CreateClickHouse();
 
-    protected override IDataContext CreateQuotedContext() => ClickHouseTestContext.CreateQuoted();
+    protected override IDataSession CreateQuotedContext() => ClickHouseTestContext.CreateQuoted();
 
     protected override SelectGroupSqlExpectations Expected { get; } = new(
         ThreeKeyGroupBy: """

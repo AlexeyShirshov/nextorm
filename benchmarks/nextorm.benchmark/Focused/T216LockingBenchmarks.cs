@@ -28,14 +28,14 @@ public class T216LockingBenchmarks
     private const string PostgresPlaceholder =
         "Host=localhost;Database=nextorm;Username=nextorm;Password=nextorm";
 
-    private readonly IDataContext _pg;
+    private readonly IDataSession _pg;
 
     // Consumed to keep the JIT from eliminating the work.
     private int _sink;
 
     public T216LockingBenchmarks()
     {
-        _pg = new PostgresDataSession(PostgresPlaceholder, new DataContextBuilder());
+        _pg = new PostgresDataSession(PostgresPlaceholder, new DataSessionBuilder());
     }
 
     private int Touch<T>(QueryCommand<T> cmd, bool storeInCache)

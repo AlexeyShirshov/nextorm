@@ -17,7 +17,7 @@ namespace NextORM.Core.Tests;
 [Collection("Query cache controls")]
 public sealed class MetadataLoadWithMetadataTests
 {
-    public MetadataLoadWithMetadataTests() => DataContextCache.Clear();
+    public MetadataLoadWithMetadataTests() => DataSessionCache.Clear();
 
     // ---------------------------------------------------------------------------------------------
     // Fixtures — composite keys are expressed through the T251 producer surface (fluent + attribute);
@@ -245,7 +245,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_MetadataSource_FluentOneToMany_BindsOrderedCompositeComponents()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context
             .From<Ledger>(cfg => cfg.HasMany(
                 l => l.Entries,
@@ -265,7 +265,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_MetadataSource_FluentManyToOne_MapsForeignKeyToTheParentSide()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context
             .From<Ticket>(cfg => cfg.HasOne(
                 t => t.Owner,
@@ -284,7 +284,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_MetadataSource_FluentOneToOne_BindsOrderedCompositeComponents()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context
             .From<ProfileParent>(cfg => cfg.HasOneToOne<Profile>(
                 p => p.Profile,
@@ -303,7 +303,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_MetadataSource_FluentManyToMany_BindsThroughTheJunction()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context
             .From<MnParent>(cfg => cfg.HasManyThrough<MnChild, MnLink>(
                 p => p.Children,
@@ -321,7 +321,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_MetadataSource_AttributeOneToMany_Binds()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<AttrLedger>().LoadWith(l => l.Entries);
 
         var spec = SingleSpec<MetadataEagerLoadSpec<AttrLedger, AttrEntry>>(builder);
@@ -334,7 +334,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_MetadataSource_AttributeManyToOne_Binds()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<AttrEntry>().LoadWith(e => e.Parent);
 
         var spec = SingleSpec<MetadataEagerLoadSpec<AttrEntry, AttrLedger>>(builder);
@@ -360,7 +360,7 @@ public sealed class MetadataLoadWithMetadataTests
             foreignKeys: [Prop<FakeChild>(nameof(FakeChild.TenantId)), Prop<FakeChild>(nameof(FakeChild.LegacyParentRef))],
             principalKeys: [Prop<FakeParent>(nameof(FakeParent.TenantId)), Prop<FakeParent>(nameof(FakeParent.Id))]));
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<FakeParent>().LoadWith(p => p.Children);
 
         var spec = SingleSpec<MetadataEagerLoadSpec<FakeParent, FakeChild>>(builder);
@@ -385,7 +385,7 @@ public sealed class MetadataLoadWithMetadataTests
             foreignKeys: [Prop<FakeChild>(nameof(FakeChild.TenantId)), Prop<FakeChild>(nameof(FakeChild.LegacyParentRef))],
             principalKeys: [Prop<FakeParent>(nameof(FakeParent.TenantId)), Prop<FakeParent>(nameof(FakeParent.Id))]));
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var spec = SingleSpec<MetadataEagerLoadSpec<FakeParent, FakeChild>>(
             context.From<FakeParent>().LoadWith(p => p.Children));
 
@@ -416,7 +416,7 @@ public sealed class MetadataLoadWithMetadataTests
             foreignKeys: [Prop<FakeChild>(nameof(FakeChild.TenantId)), Prop<FakeChild>(nameof(FakeChild.LegacyParentRef))],
             principalKeys: [Prop<FakeParent>(nameof(FakeParent.Id)), Prop<FakeParent>(nameof(FakeParent.TenantId))]));
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<FakeParent>();
 
         AssertFailsBeforeSql(
@@ -433,7 +433,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_InvalidMetadata_MissingRelationship_FailsClosed()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<PlainParent>();
 
         AssertFailsBeforeSql(() => builder.LoadWith(p => p.Children), "no relationship is declared");
@@ -443,7 +443,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_InvalidMetadata_WrongMember_FailsClosed()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<PlainParent>();
 
         AssertFailsBeforeSql(() => builder.LoadWith(p => p.Name), "not a reference navigation");
@@ -461,7 +461,7 @@ public sealed class MetadataLoadWithMetadataTests
             foreignKeys: [],
             principalKeys: []));
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<FakeParent>();
 
         AssertFailsBeforeSql(() => builder.LoadWith(p => p.Children), "points to 'PlainChild'");
@@ -479,7 +479,7 @@ public sealed class MetadataLoadWithMetadataTests
             foreignKeys: [],
             principalKeys: []));
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<FakeParent>();
 
         AssertFailsBeforeSql(() => builder.LoadWith(p => p.Children), "declares no foreign key components");
@@ -497,7 +497,7 @@ public sealed class MetadataLoadWithMetadataTests
             foreignKeys: [Prop<FakeChild>(nameof(FakeChild.TenantId)), Prop<FakeChild>(nameof(FakeChild.LegacyParentRef))],
             principalKeys: [Prop<FakeParent>(nameof(FakeParent.Id))]));
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<FakeParent>();
 
         AssertFailsBeforeSql(() => builder.LoadWith(p => p.Children), "arities must match");
@@ -510,7 +510,7 @@ public sealed class MetadataLoadWithMetadataTests
         // must reach the named arity refusal — description plus both arities — and never the raw
         // IndexOutOfRangeException the component mapping used to raise past its array size.
         var navigation = Navigation<Ticket>(nameof(Ticket.Owner));
-        DataContextCache.Metadata[typeof(Ticket)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(Ticket)] = new EntityMetadata(
             typeof(Ticket).Name,
             Props<Ticket>().Where(p => p.PropertyInfo != navigation).ToList(),
             relationships:
@@ -524,9 +524,9 @@ public sealed class MetadataLoadWithMetadataTests
                     foreignKeys: [Prop<Ticket>(nameof(Ticket.OwnerTenantId)), Prop<Ticket>(nameof(Ticket.OwnerId))],
                     principalKeys: [Prop<TicketOwner>(nameof(TicketOwner.Id))])
             ]);
-        DataContextCache.Metadata[typeof(TicketOwner)] = new EntityMetadata(typeof(TicketOwner).Name, Props<TicketOwner>());
+        DataSessionCache.Metadata[typeof(TicketOwner)] = new EntityMetadata(typeof(TicketOwner).Name, Props<TicketOwner>());
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<Ticket>();
 
         var rejection = FluentActions
@@ -553,7 +553,7 @@ public sealed class MetadataLoadWithMetadataTests
             foreignKeys: [Prop<FakeChild>(nameof(FakeChild.TenantId)), Prop<FakeChild>(nameof(FakeChild.TenantId))],
             principalKeys: [Prop<FakeParent>(nameof(FakeParent.TenantId)), Prop<FakeParent>(nameof(FakeParent.Id))]));
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<FakeParent>();
 
         AssertFailsBeforeSql(() => builder.LoadWith(p => p.Children), "repeats the mapped foreign key property");
@@ -571,7 +571,7 @@ public sealed class MetadataLoadWithMetadataTests
             foreignKeys: [Prop<FakeChild>(nameof(FakeChild.TenantId)), Prop<FakeChild>(nameof(FakeChild.LegacyRef))],
             principalKeys: [Prop<FakeParent>(nameof(FakeParent.TenantId)), Prop<FakeParent>(nameof(FakeParent.Id))]));
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<FakeParent>();
 
         AssertFailsBeforeSql(() => builder.LoadWith(p => p.Children), "nullable-unwrapped types must match");
@@ -591,7 +591,7 @@ public sealed class MetadataLoadWithMetadataTests
                 principalKeys: [Prop<FakeParent>(nameof(FakeParent.TenantId)), Prop<FakeParent>(nameof(FakeParent.Id))]),
             excludeChildProperty: nameof(FakeChild.LegacyParentRef));
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<FakeParent>();
 
         AssertFailsBeforeSql(() => builder.LoadWith(p => p.Children), "is not mapped on FakeChild");
@@ -600,7 +600,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_InvalidMetadata_CollectionThroughReferenceRoute_FailsClosed()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<Ledger>(cfg => cfg.HasMany(
             l => l.Entries,
             e => new { e.TenantId, e.OwnerCode },
@@ -629,7 +629,7 @@ public sealed class MetadataLoadWithMetadataTests
                 principalKeys: []),
             registerChild: false);
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<FakeParent>();
 
         AssertFailsBeforeSql(() => builder.LoadWith(p => p.Children), "requires a collection navigation");
@@ -647,7 +647,7 @@ public sealed class MetadataLoadWithMetadataTests
             foreignKeys: [Prop<FakeChild>(nameof(FakeChild.TenantId)), Prop<FakeChild>(nameof(FakeChild.LegacyParentRef))],
             principalKeys: [Prop<FakeParent>(nameof(FakeParent.TenantId)), Prop<FakeParent>(nameof(FakeParent.Id))]));
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context.From<FakeParent>().LoadWith(p => p.Children);
 
         Action act = () => builder.LoadWith(p => p.Children);
@@ -664,13 +664,13 @@ public sealed class MetadataLoadWithMetadataTests
     public void MetadataLoadWith_MetadataSource_BareForm_UsesTheContextRelatedTypeSource()
     {
         RegisterStandardFakePair();
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var spec = SingleSpec<MetadataEagerLoadSpec<FakeParent, FakeChild>>(
             context.From<FakeParent>().LoadWith(p => p.Children));
 
         var child = spec.ResolveChild(context);
 
-        child.DataProvider.Should().BeSameAs(context);
+        child.DataSession.Should().BeSameAs(context);
         child.LoadSpecs.Should().BeNull();
     }
 
@@ -678,7 +678,7 @@ public sealed class MetadataLoadWithMetadataTests
     public void MetadataLoadWith_MetadataSource_FactoryForm_UsesTheSuppliedBuilder()
     {
         RegisterStandardFakePair();
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var supplied = context.From<FakeChild>();
         var spec = SingleSpec<MetadataEagerLoadSpec<FakeParent, FakeChild>>(
             context.From<FakeParent>().LoadWith(p => p.Children, _ => supplied));
@@ -691,7 +691,7 @@ public sealed class MetadataLoadWithMetadataTests
     public void MetadataLoadWith_InvalidMetadata_ChildSourceTypeMismatch_FailsClosed()
     {
         RegisterStandardFakePair();
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var supplied = context.From<FakeChild>();
         supplied.SourceEntityType = typeof(LedgerEntry);
         var spec = SingleSpec<MetadataEagerLoadSpec<FakeParent, FakeChild>>(
@@ -709,7 +709,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_PathScope_InheritedNavigation_ResolvesTheBaseDeclaration()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<BaseNode>(cfg => cfg.HasMany(n => n.Leaves, l => l.NodeId));
 
         var builder = context.From<DerivedNode>().LoadWith(d => d.Leaves);
@@ -723,7 +723,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_PathScope_SelfReference_ResolvesReferenceAndCollectionPaths()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
 
         var managerSpec = SingleSpec<MetadataEagerLoadSpec<Employee, Employee>>(
             context.From<Employee>().LoadWith(e => e.Manager));
@@ -739,7 +739,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_PathScope_TwoNavigationsToTheSameType_ResolveByDeclaredNavigation()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
 
         var buyerSpec = SingleSpec<MetadataEagerLoadSpec<Purchase, Party>>(
             context.From<Purchase>().LoadWith(p => p.Buyer));
@@ -763,7 +763,7 @@ public sealed class MetadataLoadWithMetadataTests
     public void MetadataLoadWith_CardinalityKeys_ExplicitMode_ReachesTheBuilderState()
     {
         RegisterStandardFakePair();
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context
             .From<FakeParent>()
             .LoadWith(p => p.Children, EagerLoadMode.SingleQuery);
@@ -776,7 +776,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_LegacyCompatibility_FiveParameter_KeepsTheSingleKeySpec()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<Ledger>(cfg => cfg.HasMany(
             l => l.Entries,
             e => new { e.TenantId, e.OwnerCode },
@@ -801,7 +801,7 @@ public sealed class MetadataLoadWithMetadataTests
     public void MetadataLoadWith_SingleQueryJoin_CompositeCollection_PairsComponentsPositionallyOnALeftJoin()
     {
         RegisterStandardFakePair();
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context
             .From<FakeParent>()
             .LoadWith(p => p.Children, EagerLoadMode.SingleQuery);
@@ -821,7 +821,7 @@ public sealed class MetadataLoadWithMetadataTests
     [Fact]
     public void MetadataLoadWith_SingleQueryJoin_Reference_IsALeftNonCollectionJoinOverTheFullKey()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var builder = context
             .From<Ticket>(cfg => cfg.HasOne(
                 t => t.Owner,
@@ -894,7 +894,7 @@ public sealed class MetadataLoadWithMetadataTests
         var parentProperties = Props<FakeParent>()
             .Where(p => navigation is null || p.PropertyInfo != navigation)
             .ToList();
-        DataContextCache.Metadata[typeof(FakeParent)] =
+        DataSessionCache.Metadata[typeof(FakeParent)] =
             new EntityMetadata(typeof(FakeParent).Name, parentProperties, relationships: [relationship]);
 
         if (!registerChild)
@@ -903,7 +903,7 @@ public sealed class MetadataLoadWithMetadataTests
         var childProperties = Props<FakeChild>()
             .Where(p => excludeChildProperty is null || p.PropertyInfo.Name != excludeChildProperty)
             .ToList();
-        DataContextCache.Metadata[typeof(FakeChild)] =
+        DataSessionCache.Metadata[typeof(FakeChild)] =
             new EntityMetadata(typeof(FakeChild).Name, childProperties);
     }
 

@@ -247,7 +247,7 @@ internal static class MemberTranslator
     // Resolves the mapped property of an entity type, or null when the type is not mapped or the
     // member is not one of its columns.
     internal static IPropertyMetadata? FindProperty(Type? entityType, PropertyInfo property)
-        => entityType is not null && DataContextCache.Metadata.TryGetValue(entityType, out var metadata)
+        => entityType is not null && DataSessionCache.Metadata.TryGetValue(entityType, out var metadata)
             ? FindProperty(metadata, property)
             : null;
 
@@ -257,7 +257,7 @@ internal static class MemberTranslator
     // not mapped by either.
     internal static IPropertyMetadata? ResolveProperty(PropertyInfo property, IEntityMetadata? fallbackMetadata)
     {
-        if (property.DeclaringType is not null && DataContextCache.Metadata.TryGetValue(property.DeclaringType, out var byDeclaring))
+        if (property.DeclaringType is not null && DataSessionCache.Metadata.TryGetValue(property.DeclaringType, out var byDeclaring))
         {
             var byDeclaringProperty = FindProperty(byDeclaring, property);
             if (byDeclaringProperty is not null)
@@ -282,7 +282,7 @@ internal static class MemberTranslator
             return null;
 
         IPropertyMetadata? property = null;
-        if (pi.DeclaringType is not null && DataContextCache.Metadata.TryGetValue(pi.DeclaringType, out var byDeclaring))
+        if (pi.DeclaringType is not null && DataSessionCache.Metadata.TryGetValue(pi.DeclaringType, out var byDeclaring))
             property = FindProperty(byDeclaring, pi);
 
         property ??= FindProperty(visitor.EntityType, pi);
@@ -346,7 +346,7 @@ internal static class MemberTranslator
         if (dbOperand is MemberExpression { Member: PropertyInfo pi })
         {
             IPropertyMetadata? property = null;
-            if (pi.DeclaringType is not null && DataContextCache.Metadata.TryGetValue(pi.DeclaringType, out var byDeclaring))
+            if (pi.DeclaringType is not null && DataSessionCache.Metadata.TryGetValue(pi.DeclaringType, out var byDeclaring))
                 property = FindProperty(byDeclaring, pi);
 
             property ??= FindProperty(visitor.EntityType, pi);
@@ -689,7 +689,7 @@ internal static class MemberTranslator
             // (TContext)<owner-getter>(QueryFilterContext.Context). Parameterize the whole
             // owner-getter/member subtree with a host-free accessor invoked with the executing context,
             // so the owner instance and the value it produces never enter a process-wide key. A native
-            // context filter (IDataContext.Properties reads) has no owner-getter and keeps its path.
+            // context filter (IDataSession.Properties reads) has no owner-getter and keeps its path.
             if (QueryFilterContextAccessor.TryTranslate(visitor, node))
                 return node;
 

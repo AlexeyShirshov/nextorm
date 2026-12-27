@@ -17,7 +17,7 @@ public static partial class AotScenarioCatalog
     private const int JunctionFirstLinkId = JunctionBase + 400;
     private const int JunctionSecondLinkId = JunctionBase + 401;
 
-    private static object? ManyToManyLoadWith(IDataContext context)
+    private static object? ManyToManyLoadWith(IDataSession context)
     {
         RegisterJunctionNavigation(context);
 
@@ -56,7 +56,7 @@ public static partial class AotScenarioCatalog
     /// Registers the junction navigation. Both arms declare the same mapping, and the registration is
     /// idempotent, so re-declaring it on a reused context is safe.
     /// </summary>
-    private static void RegisterJunctionNavigation(IDataContext context)
+    private static void RegisterJunctionNavigation(IDataSession context)
     {
         context.From<AotJunctionTag>();
         context.From<AotJunctionLink>();
@@ -65,7 +65,7 @@ public static partial class AotScenarioCatalog
                 parent => parent.Tags, parent => parent.Id, link => link.ParentId, tag => tag.Id, link => link.ChildId));
     }
 
-    private static void CleanJunctionRows(IDataContext context)
+    private static void CleanJunctionRows(IDataSession context)
     {
         context.CreateDeleteBuilder<AotJunctionLink>()
             .Where(link => link.Id == JunctionFirstLinkId || link.Id == JunctionSecondLinkId)

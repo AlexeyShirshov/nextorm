@@ -24,7 +24,7 @@ public sealed class MongoCrudTests
     {
         var commands = new ConcurrentQueue<(string CommandName, BsonDocument Command)>();
         using var client = Client(Environment.GetEnvironmentVariable("NEXTORM_MONGODB_TEST_URI") ?? "mongodb://127.0.0.1:1", commands);
-        using var context = new DataContextBuilder().UseMongoDB(client.GetDatabase("unused")).CreateDataContext();
+        using var context = new DataSessionBuilder().UseMongoDB(client.GetDatabase("unused")).CreateDataSession();
 
         FluentActions.Invoking(() => context.From<Item>().Where(x => x.Name.StartsWith("a")).ToList())
             .Should().Throw<NotSupportedException>().WithMessage("This query shape is not supported*");
@@ -48,7 +48,7 @@ public sealed class MongoCrudTests
         var commands = new ConcurrentQueue<(string CommandName, BsonDocument Command)>();
         using var client = Client(connection!, commands);
         var database = client.GetDatabase($"nextorm_test_{Guid.NewGuid():N}");
-        await using var context = new DataContextBuilder().UseMongoDB(database).CreateDataContext();
+        await using var context = new DataSessionBuilder().UseMongoDB(database).CreateDataSession();
         var collection = database.GetCollection<BsonDocument>(nameof(Item));
 
         try

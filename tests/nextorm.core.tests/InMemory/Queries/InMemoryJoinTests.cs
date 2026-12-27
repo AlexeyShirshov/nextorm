@@ -123,7 +123,7 @@ public class InMemoryJoinTests
     [Fact]
     public void TestTableHint_ShouldThrow()
     {
-        var act = () => _sut.DataProvider.From<SimpleEntity>(o => o.WithTableHint("nolock"))
+        var act = () => _sut.DataSession.From<SimpleEntity>(o => o.WithTableHint("nolock"))
             .Select(p => new { p.Id })
             .ToList();
 
@@ -280,7 +280,7 @@ public class InMemoryJoinTests
     [Fact]
     public void TestArrayJoinClause_ShouldThrow()
     {
-        var e = _sut.DataProvider.From<ArrayTestEntity>();
+        var e = _sut.DataSession.From<ArrayTestEntity>();
 
         var act = () => e.ArrayJoin(x => x.Tags).Select(x => new { x.Id }).ToList();
 
@@ -290,7 +290,7 @@ public class InMemoryJoinTests
     [Fact]
     public void TestArrayJoinElement_ShouldThrow()
     {
-        var e = _sut.DataProvider.From<ArrayTestEntity>();
+        var e = _sut.DataSession.From<ArrayTestEntity>();
 
         var act = () => e.ArrayJoinElement(x => x.Tags).Select(p => new { p.Item1.Id, Tag = p.Element }).ToList();
 
@@ -302,7 +302,7 @@ public class InMemoryJoinTests
     {
         var derived = _sut.SimpleEntity.Select(x => new { x.Id });
 
-        var act = () => _sut.DataProvider.From(derived)
+        var act = () => _sut.DataSession.From(derived)
             .Join(_sut.SimpleEntity, (d, s) => d.Id == s.Id)
             .Select(p => new { p.Item1.Id, SId = p.Item2.Id })
             .ToList();
@@ -595,10 +595,10 @@ public class InMemoryJoinTests
         // (EntityBuilder<TEntity> is declared constraint-free), so a value-type join target is allowed.
         // This is the paired runtime test branch: type-only vs explicit-source, same rows.
         _sut.SimpleEntity.WithData([new SimpleEntity { Id = 1 }, new SimpleEntity { Id = 2 }]);
-        _sut.DataProvider.From<JoinStructEntity>().WithData([new JoinStructEntity { Id = 1 }, new JoinStructEntity { Id = 2 }]);
+        _sut.DataSession.From<JoinStructEntity>().WithData([new JoinStructEntity { Id = 1 }, new JoinStructEntity { Id = 2 }]);
 
         var typeOnly = _sut.SimpleEntity.Join<JoinStructEntity>((s, v) => s.Id == v.Id);
-        var oracle = _sut.SimpleEntity.Join(_sut.DataProvider.From<JoinStructEntity>(), (s, v) => s.Id == v.Id);
+        var oracle = _sut.SimpleEntity.Join(_sut.DataSession.From<JoinStructEntity>(), (s, v) => s.Id == v.Id);
 
         await AssertSameIds(typeOnly, oracle, p => p.Item1.Id);
 

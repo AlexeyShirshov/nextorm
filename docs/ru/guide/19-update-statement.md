@@ -2,10 +2,10 @@
 
 > Используйте `UPDATE`, когда нужно выбрать, какие колонки и строки изменить.
 > Форма
-> [`CreateUpdateBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateUpdateBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+> [`CreateUpdateBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateUpdateBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 > задаёт колонки через `Set` и при необходимости отбирает строки через `Where`;
 > расширение контекста
-> [`Update<TEntity>(entity)`](xref:NextORM.Core.DataContextExtensions.Update``1(NextORM.Core.IDataContext,``0))
+> [`Update<TEntity>(entity)`](xref:NextORM.Core.DataSessionExtensions.Update``1(NextORM.Core.IDataSession,``0))
 > обновляет строку по объявленному ключу сущности. nextorm не отслеживает
 > изменения и не предоставляет `SaveChanges`: каждый терминал выполняет одну
 > команду.
@@ -14,7 +14,7 @@
 
 ## Обновление строк по предикату
 
-[`CreateUpdateBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateUpdateBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+[`CreateUpdateBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateUpdateBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 возвращает [`UpdateBuilder<TEntity>`](xref:NextORM.Core.UpdateBuilder`1). Добавьте по одному `Set` на
 записываемую колонку, затем `Where`, и завершите `Update()`/`UpdateAsync()`, чтобы получить число
 затронутых строк:
@@ -199,7 +199,7 @@ public sealed class UpdateImages
 
 ## Обновление из join
 
-[`CreateUpdateJoinBuilder()`](xref:NextORM.Core.DataContextExtensions.CreateUpdateJoinBuilder``2(NextORM.Core.JoinedEntityBuilder{``0,``1}))
+[`CreateUpdateJoinBuilder()`](xref:NextORM.Core.DataSessionExtensions.CreateUpdateJoinBuilder``2(NextORM.Core.JoinedEntityBuilder{``0,``1}))
 на join-запросе строит multi-table `UPDATE`, где target — **первая** таблица join, а значения `SET` могут
 читать любую присоединённую таблицу:
 
@@ -299,8 +299,8 @@ with recent as (select id
 `With(имя, update)` и читайте обновлённые строки типизированно через `From(имя)`:
 
 ```csharp
-var updated = dataContext
-    .With("upd", dataContext.CreateUpdateBuilder<IOrder>()
+var updated = dataSession
+    .With("upd", dataSession.CreateUpdateBuilder<IOrder>()
         .Set(x => x.Total, 0)
         .Where(x => x.CustomerId == 7)
         .Returning(x => new { x.Id, x.Total }))

@@ -23,7 +23,7 @@ public class DynamicColumnsInMemoryTests
         // The in-memory provider short-circuits the whole-entity materializer, so the dynamic-columns
         // reader is never involved: the registered instance comes back unchanged, dictionary included.
         var stored = new DynamicInMemoryEntity { Id = 1, Extra = { ["x"] = 5, ["y"] = "z" } };
-        var entity = _sut.DataProvider.From<DynamicInMemoryEntity>();
+        var entity = _sut.DataSession.From<DynamicInMemoryEntity>();
         entity.WithData([stored]);
 
         var rows = entity.ToList();

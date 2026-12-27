@@ -214,10 +214,10 @@ public sealed class OrderVersion
 
 public sealed class OrderTracker
 {
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
     private readonly Dictionary<long, (IOrder Entity, long Version, string Status)> _original = new();
 
-    public OrderTracker(IDataContext ctx) => _ctx = ctx;
+    public OrderTracker(IDataSession ctx) => _ctx = ctx;
 
     public List<IOrder> Load()
     {
@@ -290,7 +290,7 @@ catch
 }
 ```
 
-To generalise, diff the mapped properties instead of one field — `DataContextCache.Metadata[typeof(T)].Properties`
+To generalise, diff the mapped properties instead of one field — `DataSessionCache.Metadata[typeof(T)].Properties`
 exposes the mapping ([`IPropertyMetadata`](xref:NextORM.Core.IPropertyMetadata)) — or generate a typed
 tracker with a source generator. nextorm deliberately stops at the primitives: an identity map, lazy
 loading, `SaveChanges` ordering and a "changed property" model are out of scope

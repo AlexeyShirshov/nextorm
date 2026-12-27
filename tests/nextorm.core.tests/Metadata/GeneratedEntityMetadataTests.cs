@@ -710,7 +710,7 @@ public sealed class GenFiltered
     public static Expression<Func<GenFiltered, bool>> ActiveFilter => entity => entity.Id > 0;
 
     /// <summary>A keyed builder-function filter.</summary>
-    public static readonly Func<EntityBuilder<GenFiltered>, IDataContext, EntityBuilder<GenFiltered>> TenantFunc =
+    public static readonly Func<EntityBuilder<GenFiltered>, IDataSession, EntityBuilder<GenFiltered>> TenantFunc =
         (builder, _) => builder.Where(entity => entity.Id > 1);
 }
 

@@ -2,7 +2,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// A deferred, automatically named temporary view. A query that reads it through
-/// <see cref="TempViewExtensions.From{TResult}(IDataContext, TempViewSource{TResult})"/>
+/// <see cref="TempViewExtensions.From{TResult}(IDataSession, TempViewSource{TResult})"/>
 /// creates and reads the view in one batch without materialising its rows.
 /// </summary>
 /// <typeparam name="TResult">The defining query's projected row type.</typeparam>

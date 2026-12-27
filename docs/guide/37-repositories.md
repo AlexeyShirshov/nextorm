@@ -8,7 +8,7 @@ repositories and reusable queries across your services.
 `app.Session` and `app.Orders.Session` expose the same borrowed `IDataSession`.
 Start an entity query with `app.Session.From<Order>()`. Explicit-provider
 prepared execution and the repository and builder overloads of `From` still
-require `app.DataContext`; see [Migrate to the Session API](../getting-started/06-data-session-migration.md).
+require `app.DataSession`; see [Migrate to the Session API](../getting-started/06-data-session-migration.md).
 
 ## Why use a `RepositoryContext`?
 
@@ -28,7 +28,7 @@ Adding this layer doesn't create another connection or transaction.
 An `IRepository<Order>` is the entry point for one entity type. The application
 context groups entries such as `Orders` and `Customers` and is where you put
 queries that callers share. You don't need to implement a repository class for
-each entity. If `dataContext.From<Order>()` already meets your needs, use it
+each entity. If `dataSession.From<Order>()` already meets your needs, use it
 directly: both the application context and its repositories are optional.
 
 ## A named entry point for an entity
@@ -37,12 +37,12 @@ Both calls count orders using the same database context and its mapping and filt
 Use the cancellation token supplied by your caller here and in the following examples:
 
 ```csharp
-var countFromContext = await dataContext.From<Order>()
+var countFromContext = await dataSession.From<Order>()
     .CountAsync(cancellationToken);
 var countFromRepository = await app.Orders.CountAsync(cancellationToken);
 ```
 
-Here, `dataContext` is the same instance as `app.Session`. `app.Orders` has
+Here, `dataSession` is the same instance as `app.Session`. `app.Orders` has
 type `IRepository<Order>`: it's neither a table nor a list of loaded orders.
 Accessing the property doesn't read any rows. In this example, `CountAsync()` runs
 the query.
@@ -68,8 +68,8 @@ and [Dependency injection](../getting-started/04-dependency-injection.md).
    using NextORM.Core;
    using NextORM.Core.Repositories;
 
-   public sealed class AppRepositoryContext(IDataSession provider)
-       : RepositoryContext(provider)
+   public sealed class AppRepositoryContext(IDataSession session)
+       : RepositoryContext(session)
    {
        public IRepository<Order> Orders => Repository<Order>();
        public IRepository<Customer> Customers => Repository<Customer>();
@@ -90,9 +90,9 @@ and [Dependency injection](../getting-started/04-dependency-injection.md).
    verify the setup, await `app.Orders.CountAsync(cancellationToken)`: it
    returns the number of orders visible through the provider's filters.
 
-The application context borrows the provider. It neither executes commands itself
-nor disposes the provider. Access the same `IDataSession` through `app.Session`.
-Mapping, global filters, transactions, and caching still belong to the provider.
+The application context borrows the session. It neither executes commands itself
+nor disposes the session. Access the same `IDataSession` through `app.Session`.
+Mapping, global filters, transactions, and caching still belong to the session.
 
 ## Start independent queries
 
@@ -278,15 +278,15 @@ public Task<List<Order>> FindUnpaidByCustomer(
             .Where(o => o.CustomerId == SqlFunctions.Parameter<int>(0))
             .PrepareBuffered(cancellationToken: cancellationToken));
 
-    return prepared.ToListAsync(this.DataContext, cancellationToken, customerId);
+    return prepared.ToListAsync(this.DataSession, cancellationToken, customerId);
 }
 ```
 
 On the first call, `LazyInitializer` prepares the query under a lock. Later calls,
 including calls from other dependency injection scopes, reuse the query and bind
 `customerId` to parameter `0`. The static field stores neither results nor a
-context. `this.DataContext` is the property inherited from `RepositoryContext`. It
-returns the compatible `IDataContext` of the session passed to the constructor. Pass that provider to `ToListAsync`, not `AppRepositoryContext`.
+context. `this.DataSession` is the property inherited from `RepositoryContext`. It
+returns the compatible `IDataSession` of the session passed to the constructor. Pass that data context to `ToListAsync`, not `AppRepositoryContext`.
 The method forwards the cancellation token to the initial preparation and to
 every execution.
 
@@ -301,17 +301,17 @@ Pass a repository to use its mapped table directly. For example, join orders to
 customers without wrapping either table in a derived query:
 
 ```csharp
-var withCustomers = app.DataContext.From(app.Orders)
+var withCustomers = app.DataSession.From(app.Orders)
     .Join(app.Customers, (order, customer) => order.CustomerId == customer.Id);
 ```
 
-Both `From` and `Join` reject a repository backed by a different `IDataContext`
+Both `From` and `Join` reject a repository backed by a different `IDataSession`
 instance. To use the result of a filtered query as a derived source, pass its
 builder instead:
 
 ```csharp
 var archived = app.Orders.Query().Where(o => o.IsArchived);
-var fromArchived = app.DataContext.From(archived);
+var fromArchived = app.DataSession.From(archived);
 ```
 
 ## Change data through a repository

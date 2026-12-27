@@ -35,11 +35,11 @@ public class T232VariantV05Tests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     private static EntityBuilder<TShape> TypedTvfPivot<TShape>(
-        IDataContext ctx, System.Linq.Expressions.Expression<System.Func<ITvfSalesRow, PivotValues, TShape>> projection)
+        IDataSession ctx, System.Linq.Expressions.Expression<System.Func<ITvfSalesRow, PivotValues, TShape>> projection)
         => ctx.From(() => SalesTvf.Sales())
             .Pivot(PivotAggregate.Sum, r => r.Margin, r => r.Quarter, projection);
 
@@ -86,7 +86,7 @@ public class T232VariantV18Tests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     [Fact]
@@ -142,7 +142,7 @@ public class T232VariantV19Tests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     [Fact]
@@ -213,13 +213,13 @@ public class T232VariantV21Tests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static string SqlOfCached<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOfCached<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None)).DbCommand.CommandText);
 
-    private static EntityBuilder<GuardParent> EagerParents(IDataContext ctx)
+    private static EntityBuilder<GuardParent> EagerParents(IDataSession ctx)
         => ctx.From<GuardParent>().LoadWith(p => p.Children, c => c.From<GuardChild>(), p => p.Id, c => c.ParentId);
 
     [Fact]

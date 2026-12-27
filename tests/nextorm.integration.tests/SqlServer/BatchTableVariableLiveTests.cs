@@ -14,7 +14,7 @@ public sealed class BatchTableVariableLiveTests : ProviderTestSuite
     [Fact]
     public void ProcedureRowsUseOrdinalMappingAndFollowOtherMutationsInOneBatch()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "dbo.nextorm_t425_" + Guid.NewGuid().ToString("N");
         using (ctx.ExecuteRaw($"create procedure {proc} @p int as begin set nocount on; select @p as DifferentKey, @p + 10 as DifferentValue; end")) { }
         try
@@ -49,7 +49,7 @@ public sealed class BatchTableVariableLiveTests : ProviderTestSuite
     {
         using var connection = new SqlConnection(SqlServerContainer.ConnectionString);
         connection.Open();
-        using IDataContext ctx = new SqlServerDataContext(connection, new DataContextBuilder());
+        using IDataSession ctx = new SqlServerDataSession(connection, new DataSessionBuilder());
         using var command = connection.CreateCommand();
         var procedure = "dbo.nextorm_t442_" + Guid.NewGuid().ToString("N");
         command.CommandText = $"create procedure {procedure} @p int as select @p as DifferentId, @p * 1.25 as DifferentTotal";
@@ -95,7 +95,7 @@ public sealed class BatchTableVariableLiveTests : ProviderTestSuite
     [Fact]
     public void JoinAndIndependentResultSetsReadTheSameDeclaration()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var batch = ctx.CreateBatchBuilder();
         var left = batch.DeclareTableVariable<Row>("r");
         var right = batch.DeclareTableVariable<Row>("s", s => s.Property(x => x.Value).HasName("local_value"));
@@ -115,7 +115,7 @@ public sealed class BatchTableVariableLiveTests : ProviderTestSuite
     [Fact]
     public void WideTypedTableVariable_DeclaresAllBoundTypesAndRoundTripsSubset()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var batch = ctx.CreateBatchBuilder();
         var variable = batch.DeclareTableVariable<WideRow>("wide", schema =>
         {
@@ -183,7 +183,7 @@ public sealed class BatchTableVariableLiveTests : ProviderTestSuite
     [Fact]
     public void MalformedTableVariableDeclarations_RefuseBeforeExecution()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var batch = ctx.CreateBatchBuilder();
 
         FluentActions.Invoking(() => batch.DeclareTableVariable<Row>(new string('a', 129)))
@@ -206,7 +206,7 @@ public sealed class BatchTableVariableLiveTests : ProviderTestSuite
     [Fact]
     public void InvalidTableVariableSchema_RefusesBeforeExecution()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var batch = ctx.CreateBatchBuilder();
 
         FluentActions.Invoking(() => batch.DeclareTableVariable<Row>("len1", s => s.Property(x => x.Id).HasLength(20)))
@@ -240,7 +240,7 @@ public sealed class BatchTableVariableLiveTests : ProviderTestSuite
     [Fact]
     public void TableVariableInsertRefusals_RefuseBeforeExecution()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var batch = ctx.CreateBatchBuilder();
         var variable = batch.DeclareTableVariable<Row>("r");
 
@@ -267,7 +267,7 @@ public sealed class BatchTableVariableLiveTests : ProviderTestSuite
     [Fact]
     public void WholeRowRead_UsesTableVariableShape()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var batch = ctx.CreateBatchBuilder();
         var variable = batch.DeclareTableVariable<Row>("r", s => s.Property(x => x.Id).HasName("local_id"));
         batch.InsertInto(variable, x => new { x.Id, x.Value })

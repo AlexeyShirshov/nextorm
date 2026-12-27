@@ -8,25 +8,17 @@ public abstract class RepositoryContext
 {
     private readonly Dictionary<Type, object> _repositories = [];
 
-    /// <summary>Initializes the facade without taking ownership of the provider.</summary>
-    protected RepositoryContext(IDataContext dataContext)
-    {
-        ArgumentNullException.ThrowIfNull(dataContext);
-        DataContext = dataContext;
-        Session = dataContext;
-    }
-
     /// <summary>Initializes the facade without taking ownership of the session.</summary>
     /// <param name="session">The provider session borrowed by the facade.</param>
     protected RepositoryContext(IDataSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         Session = session;
-        DataContext = session.QueryContext;
+        DataSession = session;
     }
 
     /// <summary>Gets the exact provider context supplied to the facade.</summary>
-    public IDataContext DataContext { get; }
+    public IDataSession DataSession { get; }
 
     /// <summary>Gets the provider session borrowed by the facade.</summary>
     public IDataSession Session { get; }
@@ -36,7 +28,7 @@ public abstract class RepositoryContext
     /// <param name="cte">The CTE descriptor to query.</param>
     /// <returns>A builder for composing the query over the CTE.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="cte"/> is <see langword="null"/>.</exception>
-    public EntityBuilder<TResult> From<TResult>(Cte<TResult> cte) => DataContext.From(cte);
+    public EntityBuilder<TResult> From<TResult>(Cte<TResult> cte) => DataSession.From(cte);
 
     /// <summary>Gets the mapped repository for this entity type.</summary>
     protected IRepository<TEntity> Repository<TEntity>() => GetRepository<TEntity>(null);
@@ -53,26 +45,26 @@ public abstract class RepositoryContext
         if (!_repositories.TryGetValue(typeof(TEntity), out var repository))
         {
             if (configure is not null)
-                _ = DataContext.From(configure);
+                _ = DataSession.From(configure);
 
-            repository = new MappedRepository<TEntity>(DataContext, Session);
+            repository = new MappedRepository<TEntity>(DataSession, Session);
             _repositories.Add(typeof(TEntity), repository);
         }
 
         return (IRepository<TEntity>)repository;
     }
 
-    private sealed class MappedRepository<TEntity>(IDataContext dataContext, IDataSession session)
+    private sealed class MappedRepository<TEntity>(IDataSession dataSession, IDataSession session)
         : IRepository<TEntity>, INextormCommandQuery<TEntity>
     {
         private readonly object _rootLock = new();
         private IQueryable<TEntity>? _root;
 
-        public IDataContext DataContext => dataContext;
+        public IDataSession DataSession => dataSession;
 
         public IDataSession Session => session;
 
-        public EntityBuilder<TEntity> Query() => dataContext.From<TEntity>();
+        public EntityBuilder<TEntity> Query() => dataSession.From<TEntity>();
 
         // One lazy native root, delegating to Query().AsQueryable(). The provider/expression identity
         // pair of that root is kept together (see NextormQueryProvider). A failed creation is not

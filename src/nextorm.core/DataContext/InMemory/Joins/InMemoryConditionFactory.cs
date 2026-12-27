@@ -9,7 +9,7 @@ namespace NextORM.Core;
 /// <para>
 /// The compiled delegates are cached in caller-owned dictionaries (the context's per-instance
 /// <c>_conditionFactoryCache</c>/<c>_conditionDirectCache</c>), so this type is stateless and shares
-/// nothing process-wide. Bodies are moved verbatim from <see cref="InMemoryDataContext"/> (F13
+/// nothing process-wide. Bodies are moved verbatim from <see cref="InMemoryDataSession"/> (F13
 /// follow-up).
 /// </para>
 /// </summary>
@@ -20,7 +20,7 @@ internal static class InMemoryConditionFactory
     /// so the enumerator does not index/box an <c>object[]</c> on every row.
     /// </summary>
     public static (Func<object[]?, Func<TEntity, bool>>? Factory, Func<TEntity, bool>? Direct) GetConditionPredicates<TResult, TEntity>(
-        InMemoryDataContext context,
+        InMemoryDataSession context,
         QueryCommand<TResult> query,
         Expression<Func<TEntity, bool>> condition,
         IDictionary<ExpressionKey, Delegate> conditionFactoryCache,

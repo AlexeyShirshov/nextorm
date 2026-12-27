@@ -6,7 +6,7 @@
 
 ## Обзор
 
-Глобальные фильтры запросов привязывают повторяющийся предикат — типовые случаи: soft-delete и multi-tenancy — к типу сущности, вместо того чтобы повторять его в каждом `Where`. Фильтр может читать исполняющий [`IDataContext`](xref:NextORM.Core.IDataContext), поэтому идентификатор тенанта или флаг soft-delete определяется для каждого запроса, а сгенерированный план остаётся кэшированным и разделяется между контекстами.
+Глобальные фильтры запросов привязывают повторяющийся предикат — типовые случаи: soft-delete и multi-tenancy — к типу сущности, вместо того чтобы повторять его в каждом `Where`. Фильтр может читать исполняющий [`IDataSession`](xref:NextORM.Core.IDataSession), поэтому идентификатор тенанта или флаг soft-delete определяется для каждого запроса, а сгенерированный план остаётся кэшированным и разделяется между контекстами.
 
 ## Объявление фильтра
 
@@ -20,7 +20,7 @@
 ctx.From<Document>(m => m.HasQueryFilter(d => !d.IsDeleted));
 ```
 
-Перегрузка с контекстом получает исполняющий [`IDataContext`](xref:NextORM.Core.IDataContext) вторым параметром, поэтому фильтр может читать состояние контекста:
+Перегрузка с контекстом получает исполняющий [`IDataSession`](xref:NextORM.Core.IDataSession) вторым параметром, поэтому фильтр может читать состояние контекста:
 
 ```csharp
 ctx.From<Document>(m => m.HasQueryFilter((d, c) => d.TenantId == (int)c.Properties["tenant"]));
@@ -30,8 +30,8 @@ ctx.From<Document>(m => m.HasQueryFilter((d, c) => d.TenantId == (int)c.Properti
 
 ```csharp
 public EntityMetadataBuilder<T> HasQueryFilter(Expression<Func<T, bool>> filter);
-public EntityMetadataBuilder<T> HasQueryFilter(Expression<Func<T, IDataContext, bool>> filter);
-public EntityMetadataBuilder<T> HasQueryFilter(string filterKey, Expression<Func<T, IDataContext, bool>>? filter);
+public EntityMetadataBuilder<T> HasQueryFilter(Expression<Func<T, IDataSession, bool>> filter);
+public EntityMetadataBuilder<T> HasQueryFilter(string filterKey, Expression<Func<T, IDataSession, bool>>? filter);
 ```
 
 Повторный анонимный вызов добавляет ещё один предикат; все анонимные фильтры типа объединяются через `and`.
@@ -95,7 +95,7 @@ public sealed class Document
     public int Id { get; set; }
     public int TenantId { get; set; }
 
-    public static Expression<Func<Document, IDataContext, bool>> ForTenant()
+    public static Expression<Func<Document, IDataSession, bool>> ForTenant()
         => (d, c) => d.TenantId == (int)c.Properties["tenant"];
 }
 ```
@@ -115,7 +115,7 @@ public sealed class Document { /* ... */ }
 ## Процессная регистрация на старте приложения
 
 `EntityMetadataStartup` настраивает кандидаты маппинга до их первой публикации — без
-`DataContext` и без вызова `From<T>(cfg)`. Регистрируйте на старте приложения:
+`DataSession` и без вызова `From<T>(cfg)`. Регистрируйте на старте приложения:
 
 ```csharp
 EntityMetadataStartup.Register<Document>(mapping =>
@@ -135,10 +135,10 @@ EntityMetadataStartup.Register<Document>(mapping =>
 
 ## Чтение исполняющего контекста
 
-Фильтр, чья лямбда принимает `IDataContext`, читает значение из контекста во время выполнения:
+Фильтр, чья лямбда принимает `IDataSession`, читает значение из контекста во время выполнения:
 
 ```csharp
-public static Expression<Func<Document, IDataContext, bool>> ForTenant()
+public static Expression<Func<Document, IDataSession, bool>> ForTenant()
     => (d, c) => d.TenantId == (int)c.Properties["tenant"];
 ```
 
@@ -326,7 +326,7 @@ delete from documents where ((is_deleted) = 1 and tenant_id = @p0)
 
 ## INSERT и MERGE (проверка)
 
-Ни `INSERT`, ни `MERGE` не подмешивают фильтр цели через `FROM` источника — у цели нет `FROM` — поэтому запись никогда не ограничивается молча. **Полный `MERGE`** (и key upsert SQL Server, рендерящийся той же формой) вместо этого ограничивает цель атомарно внутри инструкции, а key upsert `ON CONFLICT` / `ON DUPLICATE KEY` / in-memory — который не может нести предикат — **отказывает** (см. [Изоляция цели записи](#изоляция-цели-записи)). Независимо от этого, значения, которые предстоит записать, проверяются на соответствие активным фильтрам целевой сущности (за вычетом области `IgnoreFilters`) **до** выполнения инструкции; нарушение бросает [`QueryFilterException`](xref:NextORM.Core.QueryFilterException) (наследник [`DataContextException`](xref:NextORM.Core.DataContextException)).
+Ни `INSERT`, ни `MERGE` не подмешивают фильтр цели через `FROM` источника — у цели нет `FROM` — поэтому запись никогда не ограничивается молча. **Полный `MERGE`** (и key upsert SQL Server, рендерящийся той же формой) вместо этого ограничивает цель атомарно внутри инструкции, а key upsert `ON CONFLICT` / `ON DUPLICATE KEY` / in-memory — который не может нести предикат — **отказывает** (см. [Изоляция цели записи](#изоляция-цели-записи)). Независимо от этого, значения, которые предстоит записать, проверяются на соответствие активным фильтрам целевой сущности (за вычетом области `IgnoreFilters`) **до** выполнения инструкции; нарушение бросает [`QueryFilterException`](xref:NextORM.Core.QueryFilterException) (наследник [`DataSessionException`](xref:NextORM.Core.DataSessionException)).
 
 | Инструкция | Что проверяется |
 |---|---|
@@ -450,7 +450,7 @@ merge into documents as target using (values (@p1, @p2, @p3)) as source (id, ten
 
 ## Фильтры-функции билдера (`FilterFunc`)
 
-Фильтр можно объявить не предикатом, а **функцией билдера**: `Func<EntityBuilder<T>, IDataContext, EntityBuilder<T>>`. nextorm вызывает её **один раз, при построении плана запроса**, передавая живой [`IDataContext`](xref:NextORM.Core.IDataContext); функция вызывает `Where` на свежем билдере, и nextorm сливает **только** этот предикат в `WHERE` основного источника или в `ON` соединения — точно так же, как у фильтра-предиката.
+Фильтр можно объявить не предикатом, а **функцией билдера**: `Func<EntityBuilder<T>, IDataSession, EntityBuilder<T>>`. nextorm вызывает её **один раз, при построении плана запроса**, передавая живой [`IDataSession`](xref:NextORM.Core.IDataSession); функция вызывает `Where` на свежем билдере, и nextorm сливает **только** этот предикат в `WHERE` основного источника или в `ON` соединения — точно так же, как у фильтра-предиката.
 
 ```csharp
 ctx.From<Document>(m => m.HasQueryFilter(
@@ -461,7 +461,7 @@ ctx.From<Document>(m => m.HasQueryFilter(
     "tenant", (b, c) => b.Where(d => d.TenantId == (int)c.Properties["tenant"])));
 ```
 
-Читайте значение через `IDataContext` **внутри** предиката — или используйте [`SqlFunctions.Parameter<T>(idx)`](xref:NextORM.Core.SqlFunctions.Parameter``1(System.Int32)) — чтобы оно осталось bound-параметром, а сгенерированный SQL разделялся между контекстами, ровно как у фильтра-предиката. Цепочка вызовов `Where` допускается.
+Читайте значение через `IDataSession` **внутри** предиката — или используйте [`SqlFunctions.Parameter<T>(idx)`](xref:NextORM.Core.SqlFunctions.Parameter``1(System.Int32)) — чтобы оно осталось bound-параметром, а сгенерированный SQL разделялся между контекстами, ровно как у фильтра-предиката. Цепочка вызовов `Where` допускается.
 
 ### Атрибут
 
@@ -474,7 +474,7 @@ public sealed class Document
     public int Id { get; set; }
     public int TenantId { get; set; }
 
-    public static Func<EntityBuilder<Document>, IDataContext, EntityBuilder<Document>> TenantFilter()
+    public static Func<EntityBuilder<Document>, IDataSession, EntityBuilder<Document>> TenantFilter()
         => (b, c) => b.Where(d => d.TenantId == (int)c.Properties["tenant"]);
 }
 ```
@@ -485,7 +485,7 @@ public sealed class Document
 
 ### Функция не должна снимать снапшот runtime-значения
 
-Функция выполняется **только при построении плана**, поэтому runtime-значение нужно читать через `IDataContext` **внутри** предиката. Захват его в локальную переменную до вызова `Where` отклоняется с `NotSupportedException`: значение было бы запечено в кэшированный план (и в in-memory вычисление) и переиспользовано каждым последующим выполнением и каждым другим контекстом, так что попадание в кэш плана молча вернуло бы неверные строки.
+Функция выполняется **только при построении плана**, поэтому runtime-значение нужно читать через `IDataSession` **внутри** предиката. Захват его в локальную переменную до вызова `Where` отклоняется с `NotSupportedException`: значение было бы запечено в кэшированный план (и в in-memory вычисление) и переиспользовано каждым последующим выполнением и каждым другим контекстом, так что попадание в кэш плана молча вернуло бы неверные строки.
 
 ```csharp
 // Отклоняется: `tenant` снимается до вызова Where и потому был бы заморожен в плане.
@@ -500,7 +500,7 @@ ctx.From<Document>(m => m.HasQueryFilter((b, c) =>
 
 - **Мутации, отличные от `Where`.** Сливается только предикат `Where`, поэтому функция, которая меняет на билдере что-либо ещё — источник, соединение, select, group, сортировку, пагинацию, eager loading или область фильтров, — возвращает другой билдер, либо возвращает билдер без `Where` / `null`, отклоняется с `NotSupportedException`. Выражайте фильтр только через `Where`.
 - **Захваченные коллекции.** Предикат, замыкающий коллекцию — например `ids.Contains(e.Id)`, — захватывает её как runtime-значение и отклоняется с `NotSupportedException`. Функция выполняется только при построении плана, поэтому коллекция не может остаться bound-списком `IN`; объявите фильтр предикатом (`FilterLambda`) или используйте плейсхолдер `SqlFunctions.Parameter<T>(idx)`.
-- **Чужой захваченный контекст.** Предикат, замыкающий `IDataContext`, отличный от переданного функции, отклоняется с `NotSupportedException`: чтение его на общем плане молча вернуло бы значения другого контекста. Читайте параметр `IDataContext` самой функции.
+- **Чужой захваченный контекст.** Предикат, замыкающий `IDataSession`, отличный от переданного функции, отклоняется с `NotSupportedException`: чтение его на общем плане молча вернуло бы значения другого контекста. Читайте параметр `IDataSession` самой функции.
 - **Проверка цели `INSERT` / `MERGE`.** Фильтр-функция вычисляется только при построении плана запроса, поэтому её нельзя проверить по записываемой строке; запись, у которой активный фильтр **цели** объявлен функцией, отклоняется (fail-closed), если фильтр не отключён через `IgnoreFilters`. Объявите фильтр предикатом (`FilterLambda`), когда запись должна проходить проверку.
 - **Фильтры-функции на непривязанных `FromSql` / сырых источниках** не применяются (сырой SQL передаётся как есть; то же верно и для предикатных фильтров). Привяжите источник через [`BindEntity<TEntity>`](#фильтры-на-привязанных-сырых-источниках), чтобы включить их.
 
@@ -510,10 +510,10 @@ ctx.From<Document>(m => m.HasQueryFilter((b, c) =>
 
 ## Фильтры на привязанных сырых источниках
 
-У источника [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object))/`From(string)` нет отображаемого типа сущности, поэтому nextorm не знает, какие столбцы читает фильтр. Вызовите [`BindEntity<TEntity>`](xref:NextORM.Core.EntityBuilderExtensions.BindEntity``1(NextORM.Core.EntityBuilder{NextORM.Core.TableAlias},System.Collections.Generic.IReadOnlyCollection{System.String})) над источником, чтобы привязать метаданные сущности и объявить столбцы, которые раскрывает сырой SQL (предикаты и другая переносимая композиция могут предшествовать вызову); после этого nextorm применяет каждый активный глобальный фильтр к этому источнику по мере возможности:
+У источника [`FromSql`](xref:NextORM.Core.DataSessionExtensions.FromSql(NextORM.Core.IDataSession,System.String,System.Object))/`From(string)` нет отображаемого типа сущности, поэтому nextorm не знает, какие столбцы читает фильтр. Вызовите [`BindEntity<TEntity>`](xref:NextORM.Core.EntityBuilderExtensions.BindEntity``1(NextORM.Core.EntityBuilder{NextORM.Core.TableAlias},System.Collections.Generic.IReadOnlyCollection{System.String})) над источником, чтобы привязать метаданные сущности и объявить столбцы, которые раскрывает сырой SQL (предикаты и другая переносимая композиция могут предшествовать вызову); после этого nextorm применяет каждый активный глобальный фильтр к этому источнику по мере возможности:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .FromSql("select id, tenant_id, is_deleted from documents")
     .BindEntity<Document>(["id", "tenant_id", "is_deleted"])
     .Where(t => t.Id > 10)
@@ -560,7 +560,7 @@ using var loggerFactory = LoggerFactory.Create(builder => builder
     .AddFilter("NextORM.QueryFilters", LogLevel.Warning)
     .AddConsole());
 
-var ctx = new SqliteDataContext(builder => builder.UseLoggerFactory(loggerFactory));
+var ctx = new SqliteDataSession(builder => builder.UseLoggerFactory(loggerFactory));
 ```
 
 Композиция поверх нетипизированного источника может предшествовать `BindEntity`: предикаты, сортировка, группировка, постраничный вывод, область фильтров и модификаторы источника переносятся на привязанный билдер; соединение, проекция, eager load, компонент запроса, array join или именованное окно по-прежнему бросают `InvalidOperationException`. Другая форма источника или привязка к `TableAlias` бросает `NotSupportedException`; `null`-источник или `null`-коллекция столбцов бросает `ArgumentNullException`, а `null`/пустая строка в элементе — `ArgumentException` (пустая коллекция допустима, получатель не мутируется — возвращается новый типизированный билдер). `WithSql`, `PrepareFromSql` и `ExecuteRaw` не меняются и не участвуют, а провайдер in-memory по-прежнему отклоняет сырой источник.
@@ -590,13 +590,13 @@ public interface IQueryFilterMetadata
 }
 ```
 
-`Key` равен [`QueryFilters.AnonymousKey`](xref:NextORM.Core.QueryFilters.AnonymousKey) для анонимного фильтра и объявленному ключу для именованного. Фильтр-предикат отдаёт свой предикат в `Lambda` и `null` в `Func`; фильтр-функция билдера отдаёт `null` в `Lambda` и объявление `Func<EntityBuilder<T>, IDataContext, EntityBuilder<T>>` в `Func`. Фильтр, отдающий оба значения не равными `null`, отклоняется.
+`Key` равен [`QueryFilters.AnonymousKey`](xref:NextORM.Core.QueryFilters.AnonymousKey) для анонимного фильтра и объявленному ключу для именованного. Фильтр-предикат отдаёт свой предикат в `Lambda` и `null` в `Func`; фильтр-функция билдера отдаёт `null` в `Lambda` и объявление `Func<EntityBuilder<T>, IDataSession, EntityBuilder<T>>` в `Func`. Фильтр, отдающий оба значения не равными `null`, отклоняется.
 
 У `Func` есть реализация по умолчанию, возвращающая `null`, поэтому внешняя реализация, не объявляющая `Func`, продолжает компилироваться.
 
 ## Ограничения
 
-- **Процессно-глобальная регистрация, побеждает первая.** Фильтры регистрируются **глобально на процесс**, и для типа сущности побеждает первая регистрация (согласовано с метаданными nextorm): последующий `From<T>(cfg)` / `HasQueryFilter` для того же типа игнорируется — фильтры не привязаны к `DataContext`.
+- **Процессно-глобальная регистрация, побеждает первая.** Фильтры регистрируются **глобально на процесс**, и для типа сущности побеждает первая регистрация (согласовано с метаданными nextorm): последующий `From<T>(cfg)` / `HasQueryFilter` для того же типа игнорируется — фильтры не привязаны к `DataSession`.
 - **Область отключения наследует входной билдер.** Селективную область несёт билдер, который начинает запрос; вызов `IgnoreFilters` на билдере, который затем используется как источник соединения, не пробрасывается. Используйте перегрузку по типам/ключам на входном билдере запроса. Исключение — жадно загружаемые дочерние записи `LoadWith`: они наследуют область входного билдера объединением на каждом уровне вложенности (см. [Eager loading](../relationships/eager-loading.md)).
 - **Key-формы мутаций применяют фильтры, но не предоставляют `IgnoreFilters`.** `Update(entity)` и `Delete(entity)` учитывают фильтр цели, но у их немедленного терминала нет fluent-вызова `IgnoreFilters`; используйте предикатную форму (`CreateUpdateBuilder<T>().Where(...)` / `CreateDeleteBuilder<T>().Where(...)`), когда нужно отключить фильтр на мутации.
-- **Время жизни плана.** Значение контекста, читаемое фильтром, захватывается как runtime-параметр (безопасно для кэша плана). Подготовленный план сохраняет первый экземпляр `IDataContext` на всё время существования (ограниченно, один на форму плана).
+- **Время жизни плана.** Значение контекста, читаемое фильтром, захватывается как runtime-параметр (безопасно для кэша плана). Подготовленный план сохраняет первый экземпляр `IDataSession` на всё время существования (ограниченно, один на форму плана).

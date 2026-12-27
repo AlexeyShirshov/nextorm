@@ -32,7 +32,7 @@ internal sealed class ValueExpressionAccessor : ExpressionVisitor
         }
 
         var key = new ExpressionKey(body, registry);
-        var cache = DataContextCache.ExpressionsCache;
+        var cache = DataSessionCache.ExpressionsCache;
         if (cache.TryGetValue(key, out var cached) && cached is ValueAccessor hit)
             return hit(rewriter._values);
 
@@ -68,7 +68,7 @@ internal sealed class ValueExpressionAccessor : ExpressionVisitor
             return EvaluateUncached(expression);
 
         var key = new ExpressionKey(body, registry);
-        var cache = DataContextCache.InValuesCache;
+        var cache = DataSessionCache.InValuesCache;
         if (!cache.TryGetValue(key, out var accessor))
         {
             accessor = Compile<Func<object?, object?>>(body);

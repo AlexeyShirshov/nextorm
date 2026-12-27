@@ -49,7 +49,7 @@ var orders = ctx.From("recent_orders")
 
 ## Создание пустой временной таблицы с первичным ключом
 
-Используйте `CreateEmptyTempTable` на `DataContext` SQLite или PostgreSQL, если нужна таблица с явной схемой вместо копирования строк запроса:
+Используйте `CreateEmptyTempTable` на `DataSession` SQLite или PostgreSQL, если нужна таблица с явной схемой вместо копирования строк запроса:
 
 ```csharp
 await db.CreateEmptyTempTable("keys_pick", [("id", typeof(string))], "id",
@@ -226,6 +226,7 @@ ctx.From<IOrder>().Select(x => new { x.Id, x.Total })
 |---|---|
 | PostgreSQL | да — `CREATE [TEMPORARY] TABLE ... AS SELECT` (`TEMPORARY`/`TEMP`, список колонок, `ON COMMIT`, `WITH [NO] DATA`) |
 | SQLite | да — `CREATE [TEMPORARY] TABLE ... AS SELECT` (`TEMP`/`TEMPORARY`; без списка колонок, `ON COMMIT` и `WITH NO DATA`) |
+| libSQL | нет |
 | MySQL / MariaDB | да — `CREATE [TEMPORARY] TABLE ... AS SELECT` (`TEMPORARY`, список колонок) |
 | SQL Server | `ToTable` да — `SELECT ... INTO <table>`; `ToTempTable` нет (таблица уровня сессии — это `ToTable("#name")`; без `IF NOT EXISTS`, без списка колонок) |
 | ClickHouse | `ToTable` да — `CREATE TABLE ... ENGINE = MergeTree ORDER BY tuple() AS SELECT`; `ToTempTable` нет (временная таблица требует явных колонок и не допускает `AS SELECT`) |

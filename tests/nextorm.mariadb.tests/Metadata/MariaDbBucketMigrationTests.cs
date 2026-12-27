@@ -39,7 +39,7 @@ public sealed class MariaDbBucketMigrationTests
         GenerateMariaDb(west, westHistory, typeof(BucketEntry), true)!.Value.Sql.Should().Contain(
             "ALTER TABLE `bucket_52`.`ledger_entries` DROP COLUMN `note`;");
 
-        (long Version, string Sql, string Snapshot)? GenerateMariaDb(DataContextBuilder options, TemporaryMigrationHistory history,
+        (long Version, string Sql, string Snapshot)? GenerateMariaDb(DataSessionBuilder options, TemporaryMigrationHistory history,
             Type model, bool remove = false) => MariaDbMigrationHistory.GenerateForVariant(options, variant, history.Sql, history.Snapshots, remove, model);
 
         static void Save(TemporaryMigrationHistory history, (long Version, string Sql, string Snapshot) value)
@@ -48,12 +48,12 @@ public sealed class MariaDbBucketMigrationTests
             File.WriteAllText(Path.Combine(history.Snapshots, $"{value.Version}_migration.snapshot.json"), value.Snapshot);
         }
 
-        static DataContextBuilder BucketOptions(params string[] shards)
+        static DataSessionBuilder BucketOptions(params string[] shards)
         {
             var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
             foreach (var shard in shards)
                 topology.AddShard(shard, $"Server={shard}.invalid;Database=unused");
-            return new DataContextBuilder().UseSharding(topology);
+            return new DataSessionBuilder().UseSharding(topology);
         }
     }
 
@@ -81,19 +81,19 @@ public sealed class MariaDbBucketMigrationTests
         using var suffixHistory = new TemporaryMigrationHistory();
         var suffixTopology = new ShardTopology(128, BucketPlacementMode.TableSuffix);
         suffixTopology.AddShard("west", "Server=west.invalid;Database=unused");
-        var suffixOptions = new DataContextBuilder().UseSharding(suffixTopology);
+        var suffixOptions = new DataSessionBuilder().UseSharding(suffixTopology);
         FluentActions.Invoking(() => MariaDbMigrationHistory.GenerateBucketInitial(
             suffixOptions, 52, suffixHistory.Sql, suffixHistory.Snapshots, typeof(BucketEntry)))
             .Should().Throw<NotSupportedException>().WithMessage("*matching bucket-local*");
 
-        (long Version, string Sql, string Snapshot)? Generate(DataContextBuilder options, int id)
+        (long Version, string Sql, string Snapshot)? Generate(DataSessionBuilder options, int id)
             => MariaDbMigrationHistory.GenerateBucketInitial(options, id, history.Sql, history.Snapshots, typeof(BucketEntry));
 
-        static DataContextBuilder CreateOptions(string owner)
+        static DataSessionBuilder CreateOptions(string owner)
         {
             var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
             topology.AddShard(owner, $"Server={owner}.invalid;Database=unused");
-            return new DataContextBuilder().UseSharding(topology);
+            return new DataSessionBuilder().UseSharding(topology);
         }
     }
 
@@ -103,7 +103,7 @@ public sealed class MariaDbBucketMigrationTests
         using var history = new TemporaryMigrationHistory();
         var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
         topology.AddShard("west", "Server=west.invalid;Database=unused");
-        var options = new DataContextBuilder().UseSharding(topology);
+        var options = new DataSessionBuilder().UseSharding(topology);
         FluentActions.Invoking(() => MariaDbMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(BucketEntry)))
             .Should().Throw<NotSupportedException>().WithMessage("*sharded*GenerateForVariant*");
     }
@@ -116,7 +116,7 @@ public sealed class MariaDbBucketMigrationTests
         {
             var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
             topology.AddShard("west", "Server=west.invalid;Database=unused");
-            var options = new DataContextBuilder().UseSharding(topology);
+            var options = new DataSessionBuilder().UseSharding(topology);
             var input = Path.Combine(root.FullName, "1_initial.snapshot.json");
             var initial = MariaDbMigrationHistory.GenerateBucketInitial(options, 52, root.FullName,
                 root.FullName, typeof(BucketEntry))!.Value;
@@ -153,7 +153,7 @@ public sealed class MariaDbBucketMigrationTests
         topology.AddShard("a", "Server=offline.invalid;Database=ledger_b");
         topology.Ring.GetShard(52).Should().Be("west");
         topology.Ring.GetShard(53).Should().Be("a");
-        var options = new DataContextBuilder().UseSharding(topology)
+        var options = new DataSessionBuilder().UseSharding(topology)
             .UseVariantResolver(new LedgerVariants());
         var key = new MySqlMigrationForeignKey("fk_ledger_entries_category", "bucket_52", "ledger_entries",
             "category_id", "bucket_53", "ledger_categories", "category_id");

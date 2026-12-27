@@ -1,8 +1,8 @@
 # Valkey provider
 
 Use `nextorm.valkey` to read HASH and JSON documents through an existing Valkey
-Search index. `ValkeyDataContext` uses a standalone GLIDE client, not a SQL
-`DataContext` or dialect. It doesn't write documents or manage indexes.
+Search index. `ValkeyDataSession` uses a standalone GLIDE client, not a SQL
+`DataSession` or dialect. It doesn't write documents or manage indexes.
 
 Install the provider package:
 
@@ -58,7 +58,7 @@ names:
 using NextORM.Core;
 using NextORM.Valkey;
 
-using var context = new ValkeyDataContext(client, ownsClient: false);
+using var context = new ValkeyDataSession(client, ownsClient: false);
 var books = context.From<Book>(mapping =>
 {
     mapping.HasValkeyIndex("books", ValkeyStorageKind.Hash);
@@ -219,21 +219,21 @@ cursors, and half-precision vectors are outside the contract.
 ## Register the provider
 
 <a id="dcx-003-valkey-registration"></a>
-Register the provider on a `DataContextBuilder` with `UseValkey`, passing the connected
+Register the provider on a `DataSessionBuilder` with `UseValkey`, passing the connected
 standalone GLIDE client and whether the created context owns it. This is the same client and
-ownership pair the direct `ValkeyDataContext(client, ownsClient)` constructor takes:
+ownership pair the direct `ValkeyDataSession(client, ownsClient)` constructor takes:
 
 ```csharp
 using NextORM.Core;
 using NextORM.Valkey;
 using Valkey.Glide;
 
-var builder = new DataContextBuilder().UseValkey(client, ownsClient: false);
-using var ctx = builder.CreateDataContext();   // ValkeyDataContext over the registered client
+var builder = new DataSessionBuilder().UseValkey(client, ownsClient: false);
+using var ctx = builder.CreateDataSession();   // ValkeyDataSession over the registered client
 ```
 
 With dependency injection, register `services.AddNextOrmContext(builder => builder.UseValkey(client, ownsClient: false))`
-and resolve `IDataContext` from the scope. Direct construction remains available and unchanged.
+and resolve `IDataSession` from the scope. Direct construction remains available and unchanged.
 
 Builder options for the Valkey context:
 
@@ -291,9 +291,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="dcx-001-valkey"></a>[`DCX-001-VALKEY`](#dcx-001-valkey) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002-valkey"></a>[`DCX-002-VALKEY`](#dcx-002-valkey) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003-valkey"></a>[`DCX-003-VALKEY`](#dcx-003-valkey) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Register the provider](#register-the-provider) |
+| <a id="dcx-001-valkey"></a>[`DCX-001-VALKEY`](#dcx-001-valkey) | [`IDataSession` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-valkey"></a>[`DCX-002-VALKEY`](#dcx-002-valkey) | [`IDataSession` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-valkey"></a>[`DCX-003-VALKEY`](#dcx-003-valkey) | [Data source configuration with `DataSessionBuilder`](../features/index.md#dcx-003) | [Register the provider](#register-the-provider) |
 
 ### Data mapping
 
@@ -306,7 +306,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="spe-001-valkey"></a>[`SPE-001-VALKEY`](#spe-001-valkey) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001-valkey"></a>[`SPE-001-VALKEY`](#spe-001-valkey) | [`IDataSession` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 
 ### Extension package operators
 

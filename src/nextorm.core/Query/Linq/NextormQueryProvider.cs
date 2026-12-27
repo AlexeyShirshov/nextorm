@@ -250,7 +250,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         if (command.IncompatibleCastFailure() is { } failure)
             throw failure;
 
-        var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var context = command.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
         var source = context.From(WithoutPresentationOrder(command));
         if (predicate is not null)
             source = source.Where(predicate);
@@ -368,7 +368,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
 
     private IQueryable<TResult> CreateCommandQuery<TResult>(MethodCallExpression call)
     {
-        if (IsSqlGroupJoinCarrier(call) || (_source.DataProvider is not InMemoryDataContext && IsOperator(call, GroupJoinDefinition)
+        if (IsSqlGroupJoinCarrier(call) || (_source.DataSession is not InMemoryDataSession && IsOperator(call, GroupJoinDefinition)
             && call.Arguments[4] is UnaryExpression { Operand: LambdaExpression selector } && IsGroupJoinCollectionResult(selector)))
             return new SqlGroupJoinCarrier<TResult>(this, call);
 
@@ -381,7 +381,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
 
     private QueryCommand<TResult> TranslateCommand<TResult>(MethodCallExpression call, out bool isEmpty)
     {
-        if (_source.DataProvider is not InMemoryDataContext && !IsOperator(call, GroupJoinDefinition)
+        if (_source.DataSession is not InMemoryDataSession && !IsOperator(call, GroupJoinDefinition)
             && MoveBufferedGroupJoinOperators(call) is { } groupJoin)
         {
             isEmpty = false;
@@ -577,7 +577,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             // The source is known to produce no rows; the selection over it is empty-valued (an
             // incompatible Cast over zero rows does not fail), so materialize the emptiness into the
             // shape instead of carrying the provider-only flag onto the selection command.
-            var context = source.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+            var context = source.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
             var empty = context.From(source).Where(static _ => false).ToCommand();
             isEmpty = false;
             return ofType ? empty.OfType<TResult>() : empty.Cast<TResult>();
@@ -763,7 +763,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         var direction = IsOperator(call, OrderByDescendingDefinition) || IsOperator(call, ThenByDescendingDefinition)
             ? OrderDirection.Desc
             : OrderDirection.Asc;
-        var isSql = _source.DataProvider is not InMemoryDataContext;
+        var isSql = _source.DataSession is not InMemoryDataSession;
         var insertionIndex = IsSecondaryOrdering(call) ? GetPrimaryKeyCount(RequireCommand(input), isSql) : 0;
         var source = TranslateCommandSource<TResult>(input, out isEmpty);
         if (isEmpty)
@@ -921,7 +921,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         var projection = (Expression<Func<TInput, TResult>>)selector;
         if (isEmpty)
         {
-            var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+            var context = command.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
             return context.From(command).Select(projection);
         }
 

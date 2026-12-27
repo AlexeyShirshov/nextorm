@@ -3,7 +3,7 @@
 > Use a key upsert to insert a row when its declared key is absent or update it
 > when the key already exists. Use full `MERGE` when the operation needs multiple
 > conditional branches, such as deleting matched rows. Both forms use
-> [`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateMergeBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+> [`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateMergeBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 > and issue an explicit command; nextorm does not track changes or provide
 > `SaveChanges`. Provider support differs by form.
 
@@ -20,7 +20,7 @@ Two forms share the same builder:
 
 ## Upsert (key merge)
 
-[`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateMergeBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) writes a source row set into the table and lets the database decide, per declared key, whether to update the existing row or insert a new one. The source is a single mapped entity or a batch, the match key is resolved from the entity mapping with `OnKeys()`, and both branches — `WhenMatchedUpdate()` (set every non-key writable column from the source) and `WhenNotMatchedInsert()` — are required:
+[`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateMergeBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) writes a source row set into the table and lets the database decide, per declared key, whether to update the existing row or insert a new one. The source is a single mapped entity or a batch, the match key is resolved from the entity mapping with `OnKeys()`, and both branches — `WhenMatchedUpdate()` (set every non-key writable column from the source) and `WhenNotMatchedInsert()` — are required:
 
 ```csharp
 ctx.CreateMergeBuilder<ISimpleEntity>()
@@ -110,7 +110,7 @@ Otherwise reference only columns the `VALUES` source already carries.
 |---|---|---|---|---|---|
 | SQL Server | yes | yes | — | yes | yes |
 | PostgreSQL | yes (server 15+) | yes | yes | yes | — |
-| SQLite, MySQL, MariaDB | — (key upsert only) | — | — | — | — |
+| SQLite, libSQL, MySQL, MariaDB | — (key upsert only) | — | — | — | — |
 | In-memory | — (key upsert only) | — | — | — | — |
 | ClickHouse | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` |
 
@@ -367,6 +367,7 @@ isolation it guarantees — is described in [Runtime mapping variant](33-runtime
 | SQL Server | `MERGE ... USING (VALUES ...)` | yes | target + source (no proposed row) | `OUTPUT inserted.<col>` (key upsert and full); the batch capture writes `$action` plus the returning columns into a table variable | every branch, including `WHEN NOT MATCHED BY SOURCE` |
 | PostgreSQL | `ON CONFLICT ... DO UPDATE` | yes (server 15+) | target + source + `excluded` | `RETURNING` (key upsert 9.5+, full 17+) | `DO NOTHING`; no `BY SOURCE` |
 | SQLite | `ON CONFLICT ... DO UPDATE` | — | target + source + `excluded` | `RETURNING` (key upsert, 3.35+) | key upsert only |
+| libSQL | `ON CONFLICT ... DO UPDATE` | — | target + source + `excluded` | `RETURNING` (key upsert) | key upsert only |
 | MySQL | `ON DUPLICATE KEY UPDATE` | — | target + source + `VALUES(<col>)` | — | key upsert only; no `RETURNING` |
 | MariaDB | `ON DUPLICATE KEY UPDATE` | — | target + source + `VALUES(<col>)` | — | key upsert only; `RETURNING` is not used for `ON DUPLICATE KEY` |
 | In-memory | applied to the registered sequence | — | — (`NotSupportedException`; the no-argument upsert still applies) | — | key upsert only, no SQL |

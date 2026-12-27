@@ -19,7 +19,7 @@ public class Issue498ExceptBoundUntypedInTests
 {
     private static readonly string[] Columns = ["id", "value"];
 
-    private static (IDataContext Ctx, string Path) CreateDb()
+    private static (IDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-issue498-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -34,7 +34,7 @@ public class Issue498ExceptBoundUntypedInTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         using (var attach = ctx.CreateCommand(
             "attach database ':memory:' as archive;" +
@@ -47,16 +47,16 @@ public class Issue498ExceptBoundUntypedInTests
         return (ctx, path);
     }
 
-    private static QueryCommand<string> AllKeys(IDataContext db)
+    private static QueryCommand<string> AllKeys(IDataSession db)
         => db.From<Issue498Key>().Select(k => k.Id);
 
-    private static QueryCommand<string> Keys1And2(IDataContext db)
+    private static QueryCommand<string> Keys1And2(IDataSession db)
         => db.From<Issue498Key>().Where(k => k.Id != "3").Select(k => k.Id);
 
-    private static QueryCommand<string> Key1Only(IDataContext db)
+    private static QueryCommand<string> Key1Only(IDataSession db)
         => db.From<Issue498Key>().Where(k => k.Id == "1").Select(k => k.Id);
 
-    private static EntityBuilder<Issue498DynamicRow> LeftInSubquery(IDataContext db, QueryCommand<string> keys)
+    private static EntityBuilder<Issue498DynamicRow> LeftInSubquery(IDataSession db, QueryCommand<string> keys)
     {
         var column = "id";
         return db.From("t498")
@@ -65,7 +65,7 @@ public class Issue498ExceptBoundUntypedInTests
     }
 
     private static EntityBuilder<Issue498DynamicRow> RightInSubquery(
-        IDataContext db, QueryCommand<string> keys, bool qualified)
+        IDataSession db, QueryCommand<string> keys, bool qualified)
     {
         var column = "id";
         var source = qualified
@@ -76,7 +76,7 @@ public class Issue498ExceptBoundUntypedInTests
             .BindEntity<Issue498DynamicRow>(Columns);
     }
 
-    private static EntityBuilder<Issue498DynamicRow> LeftPlainEquality(IDataContext db, string id)
+    private static EntityBuilder<Issue498DynamicRow> LeftPlainEquality(IDataSession db, string id)
     {
         var column = "id";
         return db.From("t498")
@@ -84,7 +84,7 @@ public class Issue498ExceptBoundUntypedInTests
             .BindEntity<Issue498DynamicRow>(Columns);
     }
 
-    private static EntityBuilder<Issue498DynamicRow> RightPlainEquality(IDataContext db, string id)
+    private static EntityBuilder<Issue498DynamicRow> RightPlainEquality(IDataSession db, string id)
     {
         var column = "id";
         return db.From("t498")
@@ -92,7 +92,7 @@ public class Issue498ExceptBoundUntypedInTests
             .BindEntity<Issue498DynamicRow>(Columns);
     }
 
-    private static EntityBuilder<Issue498DynamicRow> LeftInArray(IDataContext db, params string[] ids)
+    private static EntityBuilder<Issue498DynamicRow> LeftInArray(IDataSession db, params string[] ids)
     {
         var column = "id";
         return db.From("t498")
@@ -100,7 +100,7 @@ public class Issue498ExceptBoundUntypedInTests
             .BindEntity<Issue498DynamicRow>(Columns);
     }
 
-    private static EntityBuilder<Issue498DynamicRow> RightInArray(IDataContext db, params string[] ids)
+    private static EntityBuilder<Issue498DynamicRow> RightInArray(IDataSession db, params string[] ids)
     {
         var column = "id";
         return db.From("t498")
@@ -117,7 +117,7 @@ public class Issue498ExceptBoundUntypedInTests
         var (ctx, path) = CreateDb();
         try
         {
-            IDataContext db = ctx;
+            IDataSession db = ctx;
 
             // Left picks {1,2,3} through the subquery, right picks {1,2} through the
             // subquery: only row 3 survives. Dropping either filter changes this set.
@@ -140,7 +140,7 @@ public class Issue498ExceptBoundUntypedInTests
         var (ctx, path) = CreateDb();
         try
         {
-            IDataContext db = ctx;
+            IDataSession db = ctx;
 
             // Left picks {1,2} through the subquery, right picks {1} by plain equality.
             var rows = LeftInSubquery(db, Keys1And2(db))
@@ -162,7 +162,7 @@ public class Issue498ExceptBoundUntypedInTests
         var (ctx, path) = CreateDb();
         try
         {
-            IDataContext db = ctx;
+            IDataSession db = ctx;
 
             // Left picks {1,2} through the (already working) array form, right picks
             // {1} through the subquery: only row 2 survives.
@@ -185,7 +185,7 @@ public class Issue498ExceptBoundUntypedInTests
         var (ctx, path) = CreateDb();
         try
         {
-            IDataContext db = ctx;
+            IDataSession db = ctx;
 
             // The reported shape: both sides pick the same rows through the subquery,
             // the right source database-qualified (`archive.t498`, same rows).
@@ -208,7 +208,7 @@ public class Issue498ExceptBoundUntypedInTests
         var (ctx, path) = CreateDb();
         try
         {
-            IDataContext db = ctx;
+            IDataSession db = ctx;
 
             // The same branch defect in its typed form: the right operand's `@in`
             // subquery picks {1} out of keys {1,2,3}; resolving it against the left
@@ -234,7 +234,7 @@ public class Issue498ExceptBoundUntypedInTests
         var (ctx, path) = CreateDb();
         try
         {
-            IDataContext db = ctx;
+            IDataSession db = ctx;
 
             // The bound operand on its own (no set operation) executes and filters.
             IdsOf(LeftInSubquery(db, Keys1And2(db)).ToList())

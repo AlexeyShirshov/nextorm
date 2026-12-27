@@ -61,5 +61,5 @@ public sealed class PostgresRangeSetSubtractionLiveTests
     }
 
     private sealed class Pg19Context(NpgsqlConnection connection)
-        : PostgresDataContext(connection, new DataContextBuilder(), new Version(19, 0));
+        : PostgresDataSession(connection, new DataSessionBuilder(), new Version(19, 0));
 }

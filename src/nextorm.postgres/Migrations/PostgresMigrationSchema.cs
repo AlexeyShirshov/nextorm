@@ -9,7 +9,7 @@ internal static class PostgresMigrationSchema
 {
     private static readonly PostgresDialect Dialect = PostgresDialect.Instance;
 
-    internal static MigrationTable Project(Type type, DataContextBuilder options, MappingVariant? mappingVariant = null)
+    internal static MigrationTable Project(Type type, DataSessionBuilder options, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         var variant = mappingVariant ?? options.EntityVariantResolver.Resolve(type);

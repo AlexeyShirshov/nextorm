@@ -4,18 +4,18 @@ namespace NextORM.Benchmark;
 
 public class TestDataRepository
 {
-    private readonly IDataContext _dataProvider;
+    private readonly IDataSession _dataSession;
 
-    public TestDataRepository(IDataContext dataProvider)
+    public TestDataRepository(IDataSession dataSession)
     {
-        SimpleEntity = dataProvider.From<SimpleEntity>();
-        LargeEntity = dataProvider.From<LargeEntity>();
-        ComplexEntity = dataProvider.From<ComplexEntity>();
-        _dataProvider = dataProvider;
+        SimpleEntity = dataSession.From<SimpleEntity>();
+        LargeEntity = dataSession.From<LargeEntity>();
+        ComplexEntity = dataSession.From<ComplexEntity>();
+        _dataSession = dataSession;
     }
     public EntityBuilder<SimpleEntity> SimpleEntity { get; set; }
     public EntityBuilder<LargeEntity> LargeEntity { get; set; }
     public EntityBuilder<ComplexEntity> ComplexEntity { get; set; }
 
-    public IDataContext DataContext => _dataProvider;
+    public IDataSession DataSession => _dataSession;
 }

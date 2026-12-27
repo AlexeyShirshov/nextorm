@@ -102,10 +102,10 @@ public sealed partial class SqliteSharedPlanBindingTests
         }
     }
 
-    private static SqliteDataContext CreateNamingContext(SqliteConnection connection, INamingConvention naming)
-        => new(connection, new DataContextBuilder().UseNamingConvention(naming));
+    private static SqliteDataSession CreateNamingContext(SqliteConnection connection, INamingConvention naming)
+        => new(connection, new DataSessionBuilder().UseNamingConvention(naming));
 
-    private static QueryCommand<int> NamingQuery(SqliteDataContext context)
+    private static QueryCommand<int> NamingQuery(SqliteDataSession context)
         => context.From<NamingRow>().Where(row => row.Id == 1).OrderBy(row => row.Id).Select(row => row.ProbeValue);
 
     [SqlTable(TableName)]

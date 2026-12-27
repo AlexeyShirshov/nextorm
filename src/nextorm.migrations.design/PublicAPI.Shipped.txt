@@ -11,9 +11,9 @@ NextORM.Core.MigrationBucketSettings.GlobalMigrationDirectory.get -> string?
 NextORM.Core.MigrationBucketSettings.MigrationBucketSettings(NextORM.Core.MigrationBucketMode mode, int bucketId, string? globalMigrationDirectory = null) -> void
 NextORM.Core.MigrationBucketSettings.Mode.get -> NextORM.Core.MigrationBucketMode
 NextORM.Core.MigrationDesignTime
-NextORM.Core.MigrationDesignTime.MigrationDesignTime(NextORM.Core.DataContextBuilder! options, System.Collections.Generic.IReadOnlyList<System.Type!>! models, NextORM.Core.MigrationToolSettings! settings) -> void
+NextORM.Core.MigrationDesignTime.MigrationDesignTime(NextORM.Core.DataSessionBuilder! options, System.Collections.Generic.IReadOnlyList<System.Type!>! models, NextORM.Core.MigrationToolSettings! settings) -> void
 NextORM.Core.MigrationDesignTime.Models.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
-NextORM.Core.MigrationDesignTime.Options.get -> NextORM.Core.DataContextBuilder!
+NextORM.Core.MigrationDesignTime.Options.get -> NextORM.Core.DataSessionBuilder!
 NextORM.Core.MigrationDesignTime.Settings.get -> NextORM.Core.MigrationToolSettings!
 NextORM.Core.MigrationModels
 NextORM.Core.MigrationProviderKind

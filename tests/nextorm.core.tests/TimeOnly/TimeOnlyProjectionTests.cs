@@ -124,7 +124,7 @@ public class TimeOnlyProjectionTests
     [Fact]
     public void InMemory_TimeOnlyProjection_ShouldEvaluateClientSide()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<InMemoryTimeOnlyRow>().WithData(
         [
             new InMemoryTimeOnlyRow { Id = 1, T = new TimeOnly(13, 45, 7, 123).Add(TimeSpan.FromTicks(4_567)) },

@@ -99,7 +99,7 @@ public sealed class LobPerfHarnessTests
     private static double GrowthRatio(long small, long large)
         => small > 0 ? (double)large / small : double.NaN;
 
-    private static void SeedSmallBlob(IDataContext ctx)
+    private static void SeedSmallBlob(IDataSession ctx)
     {
         using (ctx.ExecuteRaw("delete from lob_entity where id = @id", [new ProcedureParameter("id", 2)]))
         {
@@ -116,7 +116,7 @@ public sealed class LobPerfHarnessTests
         }
     }
 
-    private static Allocations Measure(List<string> lines, string provider, IDataContext ctx, int rowId, int sizeBytes)
+    private static Allocations Measure(List<string> lines, string provider, IDataSession ctx, int rowId, int sizeBytes)
     {
         var blobStream = MeasureAlloc(() =>
         {

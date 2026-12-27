@@ -602,7 +602,7 @@ internal static class NormSqlTranslator
             return command;
 
         var elementType = GetQueryableElementType(operandType);
-        var expectedContext = (visitor.QueryProvider as QueryCommand)?.DataContext;
+        var expectedContext = (visitor.QueryProvider as QueryCommand)?.DataSession;
         return NativeQueryableSource.RequireCommand(value!, elementType, expectedContext, "source");
     }
 

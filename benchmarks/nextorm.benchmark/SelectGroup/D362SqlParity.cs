@@ -21,7 +21,7 @@ public static class D362SqlParity
     {
         D362ControlFixture.Seed(DbPath);
 
-        using var ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataContextBuilder());
+        using var ctx = new SqliteDataSession($"Data Source='{DbPath}'", new DataSessionBuilder());
 
         int captured = 5;
 

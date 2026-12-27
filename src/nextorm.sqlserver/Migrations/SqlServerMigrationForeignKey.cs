@@ -17,7 +17,7 @@ public sealed record SqlServerMigrationForeignKey(string Name, string DependentS
 
 internal static class SqlServerMigrationForeignKeys
 {
-    internal static void RejectCrossDatabase(DataContextBuilder options, Type[] models, SqlServerMigrationForeignKey key)
+    internal static void RejectCrossDatabase(DataSessionBuilder options, Type[] models, SqlServerMigrationForeignKey key)
     {
         if (options.ShardTopology is not { PlacementMode: BucketPlacementMode.SchemaPerBucket } topology)
             return;

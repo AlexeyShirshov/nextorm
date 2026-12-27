@@ -12,7 +12,7 @@ namespace NextORM.Integration.Tests;
 /// <c>src/nextorm.core/Query/Commands/QueryCommand.QueryPreparer.cs</c> <c>RawShape.Matches</c> and the
 /// reachable preparer helpers, and the live rows are asserted against the class-owned <c>pb4_*</c>
 /// marker tables (dropped, created and seeded by this class's own DDL in the constructor - no global
-/// seed-table writes, no global seed-table counts and no <c>InMemoryDataContext</c>).
+/// seed-table writes, no global seed-table counts and no <c>InMemoryDataSession</c>).
 ///
 /// <para>
 /// Targeted arms (each fact names a DIFFERENT one): <c>GroupingSetsEqual</c> 3867-3881 (arity 3870,
@@ -89,20 +89,20 @@ public sealed class PreparerBatteryBranchCoverage4Tests : ProviderTestSuite
 
     public PreparerBatteryBranchCoverage4Tests() => ExecuteRaw(Ddl);
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
 
     /// <summary>Prepares through the cached path (<c>storeInCache: true</c>), returning the plan holder.</summary>
     private IPreparedQueryCommand<TResult> Prepare<TResult>(QueryCommand<TResult> command)
-        => ((DataContext)Context).GetPreparedQueryCommand(
+        => ((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: true,

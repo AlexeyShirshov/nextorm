@@ -18,19 +18,19 @@ public class EagerLoadingStrategyTests
     private const string ConnectionString =
         "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True";
 
-    private static IDataContext Context(EagerLoadMode? mode = null)
+    private static IDataSession Context(EagerLoadMode? mode = null)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         if (mode is { } m)
             builder.UseEagerLoadMode(m);
-        return new SqlServerDataContext(ConnectionString, builder);
+        return new SqlServerDataSession(ConnectionString, builder);
     }
 
-    private static EntityBuilder<EagerStratParent> Parents(IDataContext ctx)
+    private static EntityBuilder<EagerStratParent> Parents(IDataSession ctx)
         => ctx.From<EagerStratParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
 
-    private static string SqlOf(IDataContext ctx, QueryCommand cmd)
-        => ((DbPreparedQueryCommand<object?>)((DataContext)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
+    private static string SqlOf(IDataSession ctx, QueryCommand cmd)
+        => ((DbPreparedQueryCommand<object?>)((DataSession)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     [Fact]
     public void ContextDefaultSplitQuery_KeepsTheSplitPath()
@@ -85,7 +85,7 @@ public class EagerLoadingStrategyTests
     // --- nested entities keeps the level-1 strategy fixtures scalar-only, so the existing projections
     // --- are untouched.
 
-    private static EntityBuilder<EagerStratNestedParent> NestedSingleParents(IDataContext ctx)
+    private static EntityBuilder<EagerStratNestedParent> NestedSingleParents(IDataSession ctx)
         => ctx.From<EagerStratNestedParent>(b => b.HasMany(p => p.Mids, m => m.ParentId))
             .LoadWith(
                 p => p.Mids,
@@ -167,26 +167,26 @@ public class EagerLoadingStrategyTests
     {
         var child = new EntityMetadataBuilder<MetaStratChild>();
         child.HasOne(c => c.Parent, c => new { c.TenantId, c.ParentId }, p => new { p.TenantId, p.Id });
-        DataContextCache.Metadata[typeof(MetaStratChild)] = child.Build();
+        DataSessionCache.Metadata[typeof(MetaStratChild)] = child.Build();
 
         var parent = new EntityMetadataBuilder<MetaStratParent>();
         parent.HasMany(p => p.Children, c => new { c.TenantId, c.ParentId }, p => new { p.TenantId, p.Id });
-        DataContextCache.Metadata[typeof(MetaStratParent)] = parent.Build();
+        DataSessionCache.Metadata[typeof(MetaStratParent)] = parent.Build();
 
         var tagParent = new EntityMetadataBuilder<MetaStratTagParent>();
         tagParent.HasManyThrough<MetaStratTag, MetaStratTagLink>(
             p => p.Tags, p => new { p.Id }, l => new { l.ParentId }, t => new { t.Id }, l => new { l.TagId });
-        DataContextCache.Metadata[typeof(MetaStratTagParent)] = tagParent.Build();
-        DataContextCache.Metadata[typeof(MetaStratTag)] = new EntityMetadataBuilder<MetaStratTag>().Build();
-        DataContextCache.Metadata[typeof(MetaStratTagLink)] = new EntityMetadataBuilder<MetaStratTagLink>().Build();
+        DataSessionCache.Metadata[typeof(MetaStratTagParent)] = tagParent.Build();
+        DataSessionCache.Metadata[typeof(MetaStratTag)] = new EntityMetadataBuilder<MetaStratTag>().Build();
+        DataSessionCache.Metadata[typeof(MetaStratTagLink)] = new EntityMetadataBuilder<MetaStratTagLink>().Build();
 
         var simpleParent = new EntityMetadataBuilder<MetaStratSimpleParent>();
         simpleParent.HasMany(p => p.Children, c => c.ParentId);
-        DataContextCache.Metadata[typeof(MetaStratSimpleParent)] = simpleParent.Build();
-        DataContextCache.Metadata[typeof(MetaStratSimpleChild)] = new EntityMetadataBuilder<MetaStratSimpleChild>().Build();
+        DataSessionCache.Metadata[typeof(MetaStratSimpleParent)] = simpleParent.Build();
+        DataSessionCache.Metadata[typeof(MetaStratSimpleChild)] = new EntityMetadataBuilder<MetaStratSimpleChild>().Build();
     }
 
-    private static EntityBuilder<MetaStratParent> MetaParents(IDataContext ctx)
+    private static EntityBuilder<MetaStratParent> MetaParents(IDataSession ctx)
     {
         RegisterMetadata();
         return ctx.From<MetaStratParent>();

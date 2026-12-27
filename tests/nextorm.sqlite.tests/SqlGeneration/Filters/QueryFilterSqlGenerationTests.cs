@@ -91,10 +91,10 @@ public class QueryFilterSqlGenerationTests
 
     private const string JoinTenantKey = "tenant_join";
 
-    private static Expression<Func<FilterTenantEntity, IDataContext, bool>> TenantFilter()
+    private static Expression<Func<FilterTenantEntity, IDataSession, bool>> TenantFilter()
         => (e, ctx) => e.TenantId == (int)ctx.Properties[TenantKey];
 
-    private static Expression<Func<FilterJoinRightEntity, IDataContext, bool>> JoinTenantFilter()
+    private static Expression<Func<FilterJoinRightEntity, IDataSession, bool>> JoinTenantFilter()
         => (e, ctx) => e.TenantId == (int)ctx.Properties[JoinTenantKey];
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
@@ -217,7 +217,7 @@ public class QueryFilterSqlGenerationTests
         clone.Joins![0].Should().NotBeSameAs(cmd.Joins![0]);
     }
 
-    private static void ConfigureSelective(IDataContext ctx)
+    private static void ConfigureSelective(IDataSession ctx)
     {
         ctx.Properties[SelectiveTenantKey] = 1;
         ctx.From<FilterSelectiveEntity>(b => b
@@ -225,7 +225,7 @@ public class QueryFilterSqlGenerationTests
             .HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[SelectiveTenantKey]));
     }
 
-    private static string PrepareSelectiveSql(IDataContext ctx, EntityBuilder<FilterSelectiveEntity> builder)
+    private static string PrepareSelectiveSql(IDataSession ctx, EntityBuilder<FilterSelectiveEntity> builder)
     {
         var prepared = (DbPreparedQueryCommand<int>)ctx.GetPreparedQueryCommand(
             builder.Select(x => x.Id), false, false, CancellationToken.None);
@@ -419,7 +419,7 @@ public class QueryFilterSqlGenerationTests
 
     private const string DmlTenantKey = "tenant_dml";
 
-    private static void ConfigureDmlTarget(IDataContext ctx)
+    private static void ConfigureDmlTarget(IDataSession ctx)
     {
         ctx.Properties[DmlTenantKey] = 1;
         ctx.From<FilterDmlTargetEntity>(b => b
@@ -428,7 +428,7 @@ public class QueryFilterSqlGenerationTests
 
     // The internal render seam is the only way to reach the generated SQL of the key form (the public
     // ToSql only exists on the predicate/all builder); the SQL text is what the row asserts.
-    private static string RenderMutation(IDataContext ctx, MutationCommand command)
+    private static string RenderMutation(IDataSession ctx, MutationCommand command)
         => ((IMutationExecutor)ctx).Render(command);
 
     [Fact]
@@ -712,13 +712,13 @@ public class QueryFilterSqlGenerationTests
         public void CommandExecuting(CommandEventData eventData, DbCommand command) => Executing++;
     }
 
-    private static (SqliteDataContext Ctx, CountingConnectionInterceptor Connection, CountingQueryInterceptor Query) CreateCountedContext()
+    private static (SqliteDataSession Ctx, CountingConnectionInterceptor Connection, CountingQueryInterceptor Query) CreateCountedContext()
     {
         var connection = new CountingConnectionInterceptor();
         var query = new CountingQueryInterceptor();
-        var ctx = new SqliteDataContext(
+        var ctx = new SqliteDataSession(
             "Data Source=:memory:",
-            new DataContextBuilder().AddInterceptor(connection).AddInterceptor(query));
+            new DataSessionBuilder().AddInterceptor(connection).AddInterceptor(query));
         ctx.Properties[DmlTenantKey] = 1;
         ctx.From<FilterDmlTargetEntity>(b => b
             .HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[DmlTenantKey]));
@@ -782,7 +782,7 @@ public class QueryFilterSqlGenerationTests
 
         try
         {
-            using var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+            using var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
             ctx.EnsureConnectionOpen();
             ConfigureDmlTarget(ctx);
 
@@ -873,7 +873,7 @@ public class QueryFilterSqlGenerationTests
         public int TenantId { get; set; }
     }
 
-    private static string FuncSelectSql(IDataContext ctx, EntityBuilder<QfFuncEntity> builder)
+    private static string FuncSelectSql(IDataSession ctx, EntityBuilder<QfFuncEntity> builder)
     {
         var prepared = (DbPreparedQueryCommand<int>)ctx.GetPreparedQueryCommand(
             builder.Select(x => x.Id), false, false, CancellationToken.None);

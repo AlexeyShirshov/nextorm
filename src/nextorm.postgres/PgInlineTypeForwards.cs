@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
 using NextORM.Postgres;
 
-[assembly: TypeForwardedTo(typeof(PgInlineDataContext))]
-[assembly: TypeForwardedTo(typeof(PgInlineDataContextOptionsBuilderExtensions))]
+[assembly: TypeForwardedTo(typeof(PgInlineDataSession))]
+[assembly: TypeForwardedTo(typeof(PgInlineDataSessionOptionsBuilderExtensions))]

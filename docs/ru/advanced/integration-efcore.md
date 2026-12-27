@@ -6,7 +6,7 @@
 
 ## Обзор
 
-Пакет `nextorm.entityframeworkcore` связывает EF Core `DbContext` с контекстом nextorm. `db.CreateNextOrmContext()` возвращает [`IDataContext`](xref:NextORM.Core.IDataContext), который:
+Пакет `nextorm.entityframeworkcore` связывает EF Core `DbContext` с контекстом nextorm. `db.CreateNextOrmContext()` возвращает [`IDataSession`](xref:NextORM.Core.IDataSession), который:
 
 - выполняет каждый запрос на том самом [`DbConnection`](https://learn.microsoft.com/dotnet/api/system.data.common.dbconnection), которым уже владеет `DbContext`;
 - встраивается в транзакцию, открытую EF (`db.Database.CurrentTransaction`), если она есть;
@@ -55,9 +55,9 @@ using var next = db.CreateNextOrmContext(builder => builder
 `UseNextOrm` сохраняет необязательную конфигурацию nextorm в опциях EF Core, поэтому каждый последующий вызов моста её подхватывает, не принимая делегат заново:
 
 ```csharp
-DbContextOptionsBuilder UseNextOrm(this DbContextOptionsBuilder optionsBuilder, Action<DataContextBuilder>? configure = null);
+DbContextOptionsBuilder UseNextOrm(this DbContextOptionsBuilder optionsBuilder, Action<DataSessionBuilder>? configure = null);
 
-DbContextOptionsBuilder<TContext> UseNextOrm<TContext>(this DbContextOptionsBuilder<TContext> optionsBuilder, Action<DataContextBuilder>? configure = null)
+DbContextOptionsBuilder<TContext> UseNextOrm<TContext>(this DbContextOptionsBuilder<TContext> optionsBuilder, Action<DataSessionBuilder>? configure = null)
     where TContext : DbContext;
 ```
 
@@ -83,13 +83,13 @@ var top = next.From<Order>()
 `GetNextOrmContext` не принимает аргументов — соединение, текущую транзакцию и модель он читает из `db`, а конфигурацию — из сохранённой `UseNextOrm`:
 
 ```csharp
-IDataContext GetNextOrmContext(this DbContext dbContext);
+IDataSession GetNextOrmContext(this DbContext dbContext);
 ```
 
-`AddNextOrmFromDbContext<TDbContext>` регистрирует `IDataContext` как **scoped**-сервис, построенный из `TDbContext` текущей области, поэтому его время жизни совпадает с EF-контекстом:
+`AddNextOrmFromDbContext<TDbContext>` регистрирует `IDataSession` как **scoped**-сервис, построенный из `TDbContext` текущей области, поэтому его время жизни совпадает с EF-контекстом:
 
 ```csharp
-IServiceCollection AddNextOrmFromDbContext<TDbContext>(this IServiceCollection services, Action<DataContextBuilder>? configure = null)
+IServiceCollection AddNextOrmFromDbContext<TDbContext>(this IServiceCollection services, Action<DataSessionBuilder>? configure = null)
     where TDbContext : DbContext;
 ```
 
@@ -101,7 +101,7 @@ services.AddDbContext<AppDbContext>(options => options
 services.AddNextOrmFromDbContext<AppDbContext>();
 ```
 
-После этого класс может получать `IDataContext` через конструктор. Колбэк `configure`, переданный в `AddNextOrmFromDbContext`, вызывается после делегата, сохранённого `UseNextOrm`, поэтому может переопределить его для конкретной регистрации.
+После этого класс может получать `IDataSession` через конструктор. Колбэк `configure`, переданный в `AddNextOrmFromDbContext`, вызывается после делегата, сохранённого `UseNextOrm`, поэтому может переопределить его для конкретной регистрации.
 
 ## Трансляция EF-запроса через `ToNextOrm`
 
@@ -220,7 +220,7 @@ next.From<Row>().Where(r => r.Name == "pending").ToList(); // пусто
 - **Импортируются** — глобальные фильтры запросов модели (именованные/keyed и анонимные) транслируются в фильтры nextorm, поэтому scoping soft-delete и мультитенантности сохраняется (см. [Глобальные фильтры запросов из EF-модели](#глобальные-фильтры-запросов-из-ef-модели)).
 - **Отклоняются** — формы модели, которые интеграция не может представить корректно и иначе отобразила бы неверно: таблица со схемой (в метаданных nextorm нет члена схемы) и любая иерархия наследования — TPH/TPT/TPC (nextorm не переносит дискриминатор). Каждая форма бросает `NotSupportedException`. Иерархию по-прежнему можно смоделировать для nextorm вручную — см. [Наследование и производные сущности](../guide/32-inheritance-and-derived-entities.md).
 
-Поскольку кэш метаданных nextorm процесс-глобальный и ключуется по `Type` (`DataContextCache.Metadata`), **на процесс существует не более одного маппинга на CLR-тип**. Повторная регистрация идентичного маппинга ничего не делает; регистрация *другого* макета таблицы/колонок для уже отображённого типа бросает `InvalidOperationException`. Очистите кэш (`DataContextCache.Clear()`), чтобы отобразить этот тип заново. Очистка кэша также удаляет глобальные фильтры запросов, импортированные мостом; тогда контекст, привязанный к мосту, **отказывает безопасно** документированным `InvalidOperationException` на следующем запросе или сборке DML — не неотфильтрованными строками, — а восстановление состоит в создании или пере-привязке контекста моста. См. [Жизненный цикл, восстановление и ограниченная конкурентность](#жизненный-цикл-восстановление-и-ограниченная-конкурентность).
+Поскольку кэш метаданных nextorm процесс-глобальный и ключуется по `Type` (`DataSessionCache.Metadata`), **на процесс существует не более одного маппинга на CLR-тип**. Повторная регистрация идентичного маппинга ничего не делает; регистрация *другого* макета таблицы/колонок для уже отображённого типа бросает `InvalidOperationException`. Очистите кэш (`DataSessionCache.Clear()`), чтобы отобразить этот тип заново. Очистка кэша также удаляет глобальные фильтры запросов, импортированные мостом; тогда контекст, привязанный к мосту, **отказывает безопасно** документированным `InvalidOperationException` на следующем запросе или сборке DML — не неотфильтрованными строками, — а восстановление состоит в создании или пере-привязке контекста моста. См. [Жизненный цикл, восстановление и ограниченная конкурентность](#жизненный-цикл-восстановление-и-ограниченная-конкурентность).
 
 ## Глобальные фильтры запросов из EF-модели
 
@@ -348,17 +348,17 @@ modelBuilder.Entity<Document>().HasQueryFilter(d => d.Value >= 100);
 
 Метаданные теряются при:
 
-- явном `DataContextCache.Clear()`, или
+- явном `DataSessionCache.Clear()`, или
 - скользящем вытеснении (`UseCacheSlidingExpiration`), которое удаляет запись, не прочитанную в течение её TTL, при следующем обращении.
 
 **Восстановление** — создать или пере-привязать контекст через мост: `CreateNextOrmContext`, `GetNextOrmContext`, `ToNextOrm` или `AddNextOrmFromDbContext`. Регистрация фильтров EF происходит при создании контекста, поэтому свежий/пере-привязанный контекст заново публикует импортированные фильтры и пере-записывает ожидание; уже созданный контекст починить на месте нельзя.
 
-Конкурентность ограничена, но не свободна: писатели метаданных сериализуются, однако атомарность снимка для параллельных читателей **не** гарантируется (см. [Fail-fast и атомарная регистрация](#fail-fast-и-атомарная-регистрация)). Не выполняйте `DataContextCache.Clear()` или импорт моста параллельно с запросами на контексте моста.
+Конкурентность ограничена, но не свободна: писатели метаданных сериализуются, однако атомарность снимка для параллельных читателей **не** гарантируется (см. [Fail-fast и атомарная регистрация](#fail-fast-и-атомарная-регистрация)). Не выполняйте `DataSessionCache.Clear()` или импорт моста параллельно с запросами на контексте моста.
 
 Идентичность импортированного фильтра защищают два предохранителя:
 
 - **Идентичность параметров.** Каждое чтение `DbContext` (`this.TenantId`, `this.CurrentTenant.Threshold`, вложенная цепочка) именуется по всей host-free цепочке членов, поэтому две различные цепочки, оканчивающиеся одним и тем же членом (`…TenantId` против `…Settings.TenantId`), связываются с разными параметрами. Схлопывание, которое переиспользовало бы одно имя параметра для двух разных цепочек владельца, отклоняется до генерации любого SQL, а не связывает молча одно значение вместо другого.
-- **Кэш аксессоров.** Скомпилированные аксессоры владельца принимают исполняющий контекст аргументом и ключуются host-free, поэтому кэш не удерживает живой `IDataContext`/`DbContext` (или его соединение) после завершения области вызывающего кода.
+- **Кэш аксессоров.** Скомпилированные аксессоры владельца принимают исполняющий контекст аргументом и ключуются host-free, поэтому кэш не удерживает живой `IDataSession`/`DbContext` (или его соединение) после завершения области вызывающего кода.
 
 ### Проброс IgnoreQueryFilters
 
@@ -416,22 +416,22 @@ var active = db.Documents
 
 | `Database.ProviderName` (точно) | Провайдер nextorm |
 |---|---|
-| `Npgsql.EntityFrameworkCore.PostgreSQL` | `nextorm.postgres` ([`PostgresDataContext`](xref:NextORM.Postgres.PostgresDataContext)) |
-| `Microsoft.EntityFrameworkCore.SqlServer` | `nextorm.sqlserver` ([`SqlServerDataContext`](xref:NextORM.SqlServer.SqlServerDataContext)) |
-| `Pomelo.EntityFrameworkCore.MySql` | `nextorm.mysql` ([`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext)) |
-| `MySql.EntityFrameworkCore` | `nextorm.mysql` ([`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext)) |
-| `Microsoft.EntityFrameworkCore.Sqlite` | `nextorm.sqlite` ([`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext)) |
+| `Npgsql.EntityFrameworkCore.PostgreSQL` | `nextorm.postgres` ([`PostgresDataSession`](xref:NextORM.Postgres.PostgresDataSession)) |
+| `Microsoft.EntityFrameworkCore.SqlServer` | `nextorm.sqlserver` ([`SqlServerDataSession`](xref:NextORM.SqlServer.SqlServerDataSession)) |
+| `Pomelo.EntityFrameworkCore.MySql` | `nextorm.mysql` ([`MySqlDataSession`](xref:NextORM.MySql.MySqlDataSession)) |
+| `MySql.EntityFrameworkCore` | `nextorm.mysql` ([`MySqlDataSession`](xref:NextORM.MySql.MySqlDataSession)) |
+| `Microsoft.EntityFrameworkCore.Sqlite` | `nextorm.sqlite` ([`SqliteDataSession`](xref:NextORM.Sqlite.SqliteDataSession)) |
 
 Имена провайдеров сопоставляются точно (ordinal), поэтому похожее имя отклоняется. Всё остальное — включая `Microsoft.EntityFrameworkCore.InMemory`, отсутствующее имя провайдера или EF-провайдер базы, которую nextorm не связывает (например ClickHouse или Oracle) — бросает `InvalidOperationException` до создания контекста. Оба имени MySQL-провайдера направляются в один и тот же контекст `nextorm.mysql`, который также обслуживает соединения MariaDB (проверено на живом сервере MariaDB `12.2.2-MariaDB-ubu2404` с Oracle `MySql.EntityFrameworkCore` 10.0.9). Колбэк `configure` не может добавить провайдера; постройте контекст nextorm сами поверх EF-соединения, если вам нужен другой провайдер nextorm.
 
 ## Ограничения
 
-- **Нет моста отслеживания изменений и `SaveChanges`.** Мост работает на соединении EF Core и, если EF открыл транзакцию, внутри неё: чтения и запись nextorm, выполненные там, участвуют в этой транзакции, поэтому `CreateInsertBuilder` nextorm внутри открытой транзакции EF виден EF и коммитится или откатывается вместе с ней (проверено на PostgreSQL, SQL Server и MySQL). Это по-прежнему не мост `SaveChanges` — DML nextorm идёт в обход трекера изменений EF, поэтому записанные им строки трекеру неизвестны. Пишите через EF Core, когда нужно отслеживание; возвращённый [`IDataContext`](xref:NextORM.Core.IDataContext) используйте для запросов и для DML, который должен встраиваться в ту же транзакцию.
+- **Нет моста отслеживания изменений и `SaveChanges`.** Мост работает на соединении EF Core и, если EF открыл транзакцию, внутри неё: чтения и запись nextorm, выполненные там, участвуют в этой транзакции, поэтому `CreateInsertBuilder` nextorm внутри открытой транзакции EF виден EF и коммитится или откатывается вместе с ней (проверено на PostgreSQL, SQL Server и MySQL). Это по-прежнему не мост `SaveChanges` — DML nextorm идёт в обход трекера изменений EF, поэтому записанные им строки трекеру неизвестны. Пишите через EF Core, когда нужно отслеживание; возвращённый [`IDataSession`](xref:NextORM.Core.IDataSession) используйте для запросов и для DML, который должен встраиваться в ту же транзакцию.
 - **`ToNextOrm` транслирует ограниченное подмножество операторов.** Любой оператор вне [поддерживаемого набора](#поддерживаемые-операторы) — `Select`/`SelectMany`, `Include`/навигации, `Join`/`GroupJoin`, `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, корни с сырым SQL, второй primary `OrderBy` после начала сортировки, `ThenBy` без primary и неверный порядок сортировки/`Distinct`/пагинации — бросает `NotSupportedException`. Вложенные подзапросы `DbSet` поддерживаются только в ограниченных формах из раздела [Вложенные запросы `DbSet`](#вложенные-запросы-dbset-в-предикатах-и-сортировке); любая другая вложенная форма отказывает на этапе конвертации. Неподдерживаемые вызовы `EF.Functions` в проверяемых лямбдах — предикате `Where` и селекторах сортировки (`OrderBy`/`OrderByDescending`/`ThenBy`/`ThenByDescending`) — отклоняются детерминированно во время конвертации самим `ToNextOrm`, а не проявляются позже как ошибка провайдера. Ничего не вычисляется в памяти молча; в отличие от `Select`, который в nextorm терминальный и должен применяться после `ToNextOrm(...)`. `IgnoreQueryFilters`/`IgnoreQueryFilters(keys)` **принимаются** и пробрасываются в query-local область фильтров nextorm (см. [Глобальные фильтры запросов из EF-модели](#глобальные-фильтры-запросов-из-ef-модели)).
-- **Один маппинг CLR на процесс.** Маппинг живёт в процесс-глобальном кэше метаданных nextorm с ключом по `Type`; повторная регистрация идентичного маппинга допустима, но второй `DbContext`, отображающий уже отображённый CLR-тип по-другому, бросает `InvalidOperationException` (очистите `DataContextCache.Metadata`, чтобы сбросить).
+- **Один маппинг CLR на процесс.** Маппинг живёт в процесс-глобальном кэше метаданных nextorm с ключом по `Type`; повторная регистрация идентичного маппинга допустима, но второй `DbContext`, отображающий уже отображённый CLR-тип по-другому, бросает `InvalidOperationException` (очистите `DataSessionCache.Metadata`, чтобы сбросить).
 - **EF InMemory не поддерживается.** У `Microsoft.EntityFrameworkCore.InMemory` нет `DbConnection`, и его имя провайдера отклоняется как неподдерживаемое до обращения к соединению. Связываются только реляционные EF-провайдеры.
 - **Неподдерживаемые формы модели отклоняются, а не отображаются молча.** Таблицы со схемой и наследование (TPH/TPT/TPC) бросают `NotSupportedException`, потому что в nextorm нет поддержки схем или дискриминаторов и иначе генерировался бы неверный SQL. Глобальные фильтры запросов не отклоняются: они импортируются и применяются (см. [Глобальные фильтры запросов из EF-модели](#глобальные-фильтры-запросов-из-ef-модели)). Owned-типы, table splitting, shadow-свойства, конвертеры значений и temporal-таблицы также не проецируются.
-- **Импортированные фильтры и жизненный цикл моста.** Импорт отказоустойчив (failure-atomic): отклонённая регистрация сохраняет ранее опубликованные метаданные (атомарность снимка для параллельных читателей не гарантируется). Контекст, привязанный к мосту, чьи импортированные метаданные фильтров позже удалены — через `DataContextCache.Clear()` или скользящее вытеснение, — отказывает безопасно документированным `InvalidOperationException` на следующем запросе или сборке DML вместо выполнения без фильтра; восстановление — свежий или пере-привязанный контекст моста. Импортированный фильтр — это процесс-глобальные метаданные, поэтому на контексте, созданном не через мост, поиск владельца отказывает безопасно с `InvalidOperationException`, а не просто отбрасывает фильтр. Некорректная подпись лямбды, несовместимый тип контекста и дублирующийся именованный ключ — это защитные предохранители транслятора, а не обещанные случаи воспроизведения через публичный EF: EF может перезаписать повторную регистрацию именованного ключа до импорта, поэтому проверка дубликата применяется только к дубликатам, наблюдаемым во входных данных после импорта/нормализации.
+- **Импортированные фильтры и жизненный цикл моста.** Импорт отказоустойчив (failure-atomic): отклонённая регистрация сохраняет ранее опубликованные метаданные (атомарность снимка для параллельных читателей не гарантируется). Контекст, привязанный к мосту, чьи импортированные метаданные фильтров позже удалены — через `DataSessionCache.Clear()` или скользящее вытеснение, — отказывает безопасно документированным `InvalidOperationException` на следующем запросе или сборке DML вместо выполнения без фильтра; восстановление — свежий или пере-привязанный контекст моста. Импортированный фильтр — это процесс-глобальные метаданные, поэтому на контексте, созданном не через мост, поиск владельца отказывает безопасно с `InvalidOperationException`, а не просто отбрасывает фильтр. Некорректная подпись лямбды, несовместимый тип контекста и дублирующийся именованный ключ — это защитные предохранители транслятора, а не обещанные случаи воспроизведения через публичный EF: EF может перезаписать повторную регистрацию именованного ключа до импорта, поэтому проверка дубликата применяется только к дубликатам, наблюдаемым во входных данных после импорта/нормализации.
 
 ## Фичи в этом гайде
 

@@ -19,8 +19,8 @@ var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
 ```
 
 Этот путь создаёт построитель внутри фабрики, вызывает `CreateDataSession()`
-и регистрирует `IDataSession`, а не `IDataContext` или отдельный
-`DataContextBuilder`. Для нескольких сессий используйте `AddKeyedNextOrmSession`
+и регистрирует `IDataSession`, а не `IDataSession` или отдельный
+`DataSessionBuilder`. Для нескольких сессий используйте `AddKeyedNextOrmSession`
 и разрешайте `IDataSession` по тому же ключу. Для типа, который контейнер может
 создать сам, `AddNextOrmSession<T>()` регистрирует `T` и `IDataSession` как один
 экземпляр в области DI. Освобождение такого `T` должно быть идемпотентным.
@@ -32,27 +32,27 @@ var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
 
 Выберите регистрацию через делегат настройки, если нужно настроить SQL-провайдер вызовами `Use…`.
 Регистрация по типу подходит, когда контейнер может сам создать контекст, например
-[`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext). Оба варианта доступны через
+[`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession). Оба варианта доступны через
 [`ServiceCollectionExtensions`](xref:NextORM.Core.ServiceCollectionExtensions) из
 [`NextORM.Core`](xref:NextORM.Core) и работают с любым контейнером
 `Microsoft.Extensions.DependencyInjection`.
 
 Регистрация через делегат настройки добавляет scoped
-[`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder) и фабрику
-[`IDataContext`](xref:NextORM.Core.IDataContext). Фабрика вызывает
-[`CreateDataContext`](xref:NextORM.Core.DataContextBuilder.CreateDataContext). Регистрация по типу
-добавляет конкретный контекст со сроком жизни scoped и направляет `IDataContext` на тот же экземпляр.
+[`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder) и фабрику
+[`IDataSession`](xref:NextORM.Core.IDataSession). Фабрика вызывает
+[`CreateDataSession`](xref:NextORM.Core.DataSessionBuilder.CreateDataSession). Регистрация по типу
+добавляет конкретный контекст со сроком жизни scoped и направляет `IDataSession` на тот же экземпляр.
 Контейнер создаёт `TContext`, поэтому должен уметь разрешить параметры его конструктора.
 
 Эти регистрации гарантируют:
 
 * конкретный тип контекста регистрируется **один раз на область**, и получение конкретного типа и
-  [`IDataContext`](xref:NextORM.Core.IDataContext) даёт **один и тот же экземпляр**;
+  [`IDataSession`](xref:NextORM.Core.IDataSession) даёт **один и тот же экземпляр**;
 * делегат настройки **обязателен** для регистрации на основе фабрики - передача `null` выбрасывает
   `ArgumentNullException` во время регистрации, а не во время разрешения;
-* сам [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder) является scoped, поэтому каждая область получает свежий построитель.
+* сам [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder) является scoped, поэтому каждая область получает свежий построитель.
 
-Keyed-варианты ([`AddKeyedNextOrmContext`](xref:NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmContext(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{NextORM.Core.DataContextBuilder},System.Object))) регистрируют построитель и [`IDataContext`](xref:NextORM.Core.IDataContext) под ключом сервиса, так что могут сосуществовать несколько по-разному настроенных контекстов.
+Keyed-варианты ([`AddKeyedNextOrmContext`](xref:NextORM.Core.ServiceCollectionExtensions.AddKeyedNextOrmContext(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{NextORM.Core.DataSessionBuilder},System.Object))) регистрируют построитель и [`IDataSession`](xref:NextORM.Core.IDataSession) под ключом сервиса, так что могут сосуществовать несколько по-разному настроенных контекстов.
 
 ## Регистрация контекста
 
@@ -81,7 +81,7 @@ services.AddNextOrmContext((sp, builder) =>
 
 ```csharp
 services.AddKeyedNextOrmContext(builder => builder.UsePostgres(reportingConnectionString), "reporting");
-services.AddKeyedNextOrmContext<InMemoryDataContext>("audit"); // generic keyed type path
+services.AddKeyedNextOrmContext<InMemoryDataSession>("audit"); // generic keyed type path
 ```
 
 Создайте провайдер после регистрации обоих контекстов и получайте контекст с ключом из области:
@@ -89,28 +89,28 @@ services.AddKeyedNextOrmContext<InMemoryDataContext>("audit"); // generic keyed 
 ```csharp
 using var provider = services.BuildServiceProvider();
 using var scope = provider.CreateScope();
-var reporting = scope.ServiceProvider.GetRequiredKeyedService<IDataContext>("reporting");
+var reporting = scope.ServiceProvider.GetRequiredKeyedService<IDataSession>("reporting");
 ```
 
-Путь параметров регистрирует только [`IDataContext`](xref:NextORM.Core.IDataContext) и scoped
-[`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder). Он не регистрирует конкретный тип
-провайдера, например [`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext),
-[`SqlServerDataContext`](xref:NextORM.SqlServer.SqlServerDataContext) или
-[`PostgresDataContext`](xref:NextORM.Postgres.PostgresDataContext). При такой регистрации получайте
-`IDataContext`.
+Путь параметров регистрирует только [`IDataSession`](xref:NextORM.Core.IDataSession) и scoped
+[`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder). Он не регистрирует конкретный тип
+провайдера, например [`SqliteDataSession`](xref:NextORM.Sqlite.SqliteDataSession),
+[`SqlServerDataSession`](xref:NextORM.SqlServer.SqlServerDataSession) или
+[`PostgresDataSession`](xref:NextORM.Postgres.PostgresDataSession). При такой регистрации получайте
+`IDataSession`.
 
 Для контекста, который контейнер может создать напрямую, используйте путь типа. В пределах одной
-области конкретный тип и `IDataContext` указывают на один экземпляр:
+области конкретный тип и `IDataSession` указывают на один экземпляр:
 
 ```csharp
 var typeServices = new ServiceCollection();
-typeServices.AddNextOrmContext<InMemoryDataContext>();
+typeServices.AddNextOrmContext<InMemoryDataSession>();
 
 using var typeProvider = typeServices.BuildServiceProvider();
 using var typeScope = typeProvider.CreateScope();
 
-var viaInterface = typeScope.ServiceProvider.GetRequiredService<IDataContext>();
-var viaConcrete = typeScope.ServiceProvider.GetRequiredService<InMemoryDataContext>();
+var viaInterface = typeScope.ServiceProvider.GetRequiredService<IDataSession>();
+var viaConcrete = typeScope.ServiceProvider.GetRequiredService<InMemoryDataSession>();
 // viaInterface and viaConcrete are the same instance
 ```
 
@@ -126,31 +126,31 @@ services.AddNextOrmContext(builder => builder
     .AddInterceptor<TimingInterceptor>()); // или .AddInterceptor(typeof(TimingInterceptor))
 ```
 
-Разрешение происходит один раз на создание контекста, поэтому scoped-, singleton- и transient-времена жизни соблюдаются, а владение освобождением остаётся за контейнером. Type-регистрация требует builder с DI — на отдельном builder она падает при `CreateDataContext()`, а незарегистрированный сервис — ошибкой `GetRequiredService` самого контейнера до вызова фабрики контекста. Порядок, дедупликацию и контракт ошибок см. в [«Интерцепторы»](../infrastructure/02-interceptors.md).
+Разрешение происходит один раз на создание контекста, поэтому scoped-, singleton- и transient-времена жизни соблюдаются, а владение освобождением остаётся за контейнером. Type-регистрация требует builder с DI — на отдельном builder она падает при `CreateDataSession()`, а незарегистрированный сервис — ошибкой `GetRequiredService` самого контейнера до вызова фабрики контекста. Порядок, дедупликацию и контракт ошибок см. в [«Интерцепторы»](../infrastructure/02-interceptors.md).
 
 ## Настройка построителя напрямую
 
-[`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder) можно также использовать без контейнера - именно это и вызывает DI-фабрика:
+[`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder) можно также использовать без контейнера - именно это и вызывает DI-фабрика:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSqlite("app.db")
     .UseLoggerFactory(loggerFactory)
     .LogSensitiveData(false);
 
-using var dataContext = builder.CreateDataContext();
-// Without a Use… call (or an assigned Factory) CreateDataContext() throws
-// InvalidOperationException("Context is not set").
+using var dataSession = builder.CreateDataSession();
+// Without a Use… call (or an assigned Factory) CreateDataSession() throws
+// InvalidOperationException("Session is not set").
 ```
 
 | Член | Назначение |
 |---|---|
-| [`Factory`](xref:NextORM.Core.DataContextBuilder.Factory) | `Func<DataContextBuilder, IDataContext>`; задаётся расширениями `Use…` или назначьте свой, чтобы обойти провайдеры. |
+| [`SessionFactory`](xref:NextORM.Core.DataSessionBuilder.SessionFactory) | `Func<DataSessionBuilder, IDataSession>`; задаётся расширениями `Use…` или назначьте свой, чтобы обойти провайдеры. |
 | `UseLoggerFactory(ILoggerFactory)` | Создаёт логгеры контекста, команды и перечислителя из фабрики. |
 | `LogSensitiveData(bool)` | Управляет тем, записываются ли значения параметров в логи. |
-| [`CreateDataContext`](xref:NextORM.Core.DataContextBuilder.CreateDataContext) | Вызывает [`Factory`](xref:NextORM.Core.DataContextBuilder.Factory); выбрасывает `InvalidOperationException("Context is not set")`, когда ни один провайдер не настроен. |
+| [`CreateDataSession`](xref:NextORM.Core.DataSessionBuilder.CreateDataSession) | Вызывает [`SessionFactory`](xref:NextORM.Core.DataSessionBuilder.SessionFactory); выбрасывает `InvalidOperationException("Session is not set")`, когда ни один провайдер не настроен. |
 
-Расширения провайдеров ([`UseSqlite`](xref:NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection))/[`UseSqlServer`](xref:NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServer(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection))/[`UsePostgres`](xref:NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgres(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)), в пакетах провайдеров) принимают либо строку подключения, либо `DbConnection`:
+Расширения провайдеров ([`UseSqlite`](xref:NextORM.Sqlite.SqliteDataSessionOptionsBuilderExtensions.UseSqlite(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection))/[`UseSqlServer`](xref:NextORM.SqlServer.SqlServerDataSessionOptionsBuilderExtensions.UseSqlServer(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection))/[`UsePostgres`](xref:NextORM.Postgres.PostgresDataSessionOptionsBuilderExtensions.UsePostgres(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)), в пакетах провайдеров) принимают либо строку подключения, либо `DbConnection`:
 
 ```csharp
 builder.UseSqlite("app.db");              // context creates and owns the connection
@@ -165,27 +165,28 @@ builder.UsePostgres("Host=localhost;Database=app");
 
 | Регистрация | Сервис | Время жизни | Примечания |
 |---|---|---|---|
-| [`AddNextOrmContext`](xref:NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{NextORM.Core.DataContextBuilder})) | `T` | scoped | один раз на область |
-| [`AddNextOrmContext`](xref:NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{NextORM.Core.DataContextBuilder})) | [`IDataContext`](xref:NextORM.Core.IDataContext) | scoped | перенаправляет на тот же экземпляр `T` |
-| `AddNextOrmContext(Action<…>)` | [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder) | scoped | создаётся заново для каждой области |
-| `AddNextOrmContext(Action<…>)` | [`IDataContext`](xref:NextORM.Core.IDataContext) | scoped | `builder.CreateDataContext()` |
-| `AddKeyedNextOrmContext(…, key)` | keyed [`IDataContext`](xref:NextORM.Core.IDataContext) / [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder) | scoped | разрешается по ключу |
+| [`AddNextOrmContext`](xref:NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{NextORM.Core.DataSessionBuilder})) | `T` | scoped | один раз на область |
+| [`AddNextOrmContext`](xref:NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{NextORM.Core.DataSessionBuilder})) | [`IDataSession`](xref:NextORM.Core.IDataSession) | scoped | перенаправляет на тот же экземпляр `T` |
+| `AddNextOrmContext(Action<…>)` | [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder) | scoped | создаётся заново для каждой области |
+| `AddNextOrmContext(Action<…>)` | [`IDataSession`](xref:NextORM.Core.IDataSession) | scoped | `builder.CreateDataSession()` |
+| `AddKeyedNextOrmContext(…, key)` | keyed [`IDataSession`](xref:NextORM.Core.IDataSession) / [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder) | scoped | разрешается по ключу |
 
-Поскольку [`IDataContext`](xref:NextORM.Core.IDataContext) является scoped и реализует `IDisposable`/`IAsyncDisposable`, освобождение области освобождает контекст (а для контекстов, владеющих им, - подключение). Не получайте контексты из корневого провайдера - всегда создавайте область.
+Поскольку [`IDataSession`](xref:NextORM.Core.IDataSession) является scoped и реализует `IDisposable`/`IAsyncDisposable`, освобождение области освобождает контекст (а для контекстов, владеющих им, - подключение). Не получайте контексты из корневого провайдера - всегда создавайте область.
 
 ## Различия провайдеров
 
-[`UseLoggerFactory`](xref:NextORM.Core.DataContextBuilder.UseLoggerFactory(Microsoft.Extensions.Logging.ILoggerFactory)) и [`LogSensitiveData`](xref:NextORM.Core.DataContextBuilder.LogSensitiveData(System.Boolean)) ведут себя одинаково во всех провайдерах; различается только расширение `Use…`, выбирающее провайдер.
+[`UseLoggerFactory`](xref:NextORM.Core.DataSessionBuilder.UseLoggerFactory(Microsoft.Extensions.Logging.ILoggerFactory)) и [`LogSensitiveData`](xref:NextORM.Core.DataSessionBuilder.LogSensitiveData(System.Boolean)) ведут себя одинаково во всех провайдерах; различается только расширение `Use…`, выбирающее провайдер.
 
 | Провайдер | Расширение | Перегрузки |
 |---|---|---|
-| SQLite | [`UseSqlite`](xref:NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `string filepath`, `DbConnection` |
-| SQL Server | [`UseSqlServer`](xref:NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServer(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `string connectionString`, `DbConnection` |
-| PostgreSQL | [`UsePostgres`](xref:NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgres(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `string connectionString`, `DbConnection` |
-| MySQL | [`UseMySql`](xref:NextORM.MySql.MySqlDataContextOptionsBuilderExtensions.UseMySql(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `string connectionString`, `DbConnection` |
-| MariaDB | [`UseMariaDb`](xref:NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDb(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `string connectionString`, `DbConnection` |
-| ClickHouse | [`UseClickHouse`](xref:NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(NextORM.Core.DataContextBuilder,System.Data.Common.DbConnection)) | `string connectionString`, `DbConnection` |
-| In-memory | нет | зарегистрируйте [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) напрямую или назначьте [`Factory`](xref:NextORM.Core.DataContextBuilder.Factory) |
+| SQLite | [`UseSqlite`](xref:NextORM.Sqlite.SqliteDataSessionOptionsBuilderExtensions.UseSqlite(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)) | `string filepath`, `DbConnection` |
+| libSQL | [`UseLibSql`](xref:NextORM.LibSql.LibSqlDataSessionOptionsBuilderExtensions.UseLibSql(NextORM.Core.DataSessionBuilder,System.String)) | `string connectionString`, без параметров (routed/sharded) |
+| SQL Server | [`UseSqlServer`](xref:NextORM.SqlServer.SqlServerDataSessionOptionsBuilderExtensions.UseSqlServer(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)) | `string connectionString`, `DbConnection` |
+| PostgreSQL | [`UsePostgres`](xref:NextORM.Postgres.PostgresDataSessionOptionsBuilderExtensions.UsePostgres(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)) | `string connectionString`, `DbConnection` |
+| MySQL | [`UseMySql`](xref:NextORM.MySql.MySqlDataSessionOptionsBuilderExtensions.UseMySql(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)) | `string connectionString`, `DbConnection` |
+| MariaDB | [`UseMariaDb`](xref:NextORM.MariaDb.MariaDbDataSessionOptionsBuilderExtensions.UseMariaDb(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)) | `string connectionString`, `DbConnection` |
+| ClickHouse | [`UseClickHouse`](xref:NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions.UseClickHouse(NextORM.Core.DataSessionBuilder,System.Data.Common.DbConnection)) | `string connectionString`, `DbConnection` |
+| In-memory | нет | зарегистрируйте [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) напрямую или назначьте [`SessionFactory`](xref:NextORM.Core.DataSessionBuilder.SessionFactory) |
 
 ## Фичи в этом гайде
 
@@ -193,7 +194,7 @@ builder.UsePostgres("Host=localhost;Database=app");
 
 | Код | Фича |
 | --- | --- |
-| [`DCX-002`](../features/index.md#dcx-002) | Регистрация `IDataContext` в DI |
+| [`DCX-002`](../features/index.md#dcx-002) | Регистрация `IDataSession` в DI |
 
 ## См. также
 
@@ -210,7 +211,7 @@ Source: `tests/nextorm.core.tests/DependencyInjection/DependencyInjectionTests.c
 `tests/nextorm.core.tests/DependencyInjection/DependencyInjectionTests.cs:58`,
 `tests/nextorm.core.tests/DependencyInjection/DependencyInjectionTests.cs:71`;
 `src/nextorm.core/DI/ServiceCollectionExtensions.cs:73`;
-`src/nextorm.core/DI/DataContextBuilder.cs:20`;
-`src/nextorm.sqlite/DI/SqliteDataContextOptionsBuilderExtensions.cs:8`;
-`src/nextorm.sqlserver/DI/SqlServerDataContextOptionsBuilderExtensions.cs:8`;
-`src/nextorm.postgres/DI/PostgresDataContextOptionsBuilderExtensions.cs:8`.
+`src/nextorm.core/DI/DataSessionBuilder.cs:20`;
+`src/nextorm.sqlite/DI/SqliteDataSessionOptionsBuilderExtensions.cs:8`;
+`src/nextorm.sqlserver/DI/SqlServerDataSessionOptionsBuilderExtensions.cs:8`;
+`src/nextorm.postgres/DI/PostgresDataSessionOptionsBuilderExtensions.cs:8`.

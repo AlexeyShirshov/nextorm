@@ -5,7 +5,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Builds the body of a row-materializer expression that is shared by the database
-/// (<see cref="DataContext"/>) and in-memory (<see cref="InMemoryDataContext"/>) contexts.
+/// (<see cref="DataSession"/>) and in-memory (<see cref="InMemoryDataSession"/>) contexts.
 /// The two providers differ only in the record type they read from and in how a single
 /// column is mapped, so the "result shape -> expression tree" knowledge lives here
 /// instead of being copied into both contexts (see docs/specs/design/solid-review.md, F4).

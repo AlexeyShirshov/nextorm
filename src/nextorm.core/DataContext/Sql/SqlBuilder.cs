@@ -1994,7 +1994,7 @@ internal readonly struct SqlBuilder
     /// </summary>
     private static SelectExpression[] BuildPerParentEntitySelectList(Type entityType)
     {
-        if (!DataContextCache.Metadata.TryGetValue(entityType, out var entityMeta))
+        if (!DataSessionCache.Metadata.TryGetValue(entityType, out var entityMeta))
             throw new BuildSqlCommandException("Per-parent paging requires a mapped entity source.");
 
         var (columns, _) = EntitySelectListBuilder.Build(entityType, entityMeta, CancellationToken.None);
@@ -2004,7 +2004,7 @@ internal readonly struct SqlBuilder
     private static string MakePerParentRankName(Type entityType)
     {
         const string seed = "__nextorm_rn";
-        if (!DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+        if (!DataSessionCache.Metadata.TryGetValue(entityType, out var metadata))
             return seed;
 
         var properties = metadata.Properties;
@@ -2753,7 +2753,7 @@ internal readonly struct SqlBuilder
             // side). Keeping the two in lockstep is what lets the parse-accepted slot render instead of
             // throwing only at ToSql()/Single().
             IReadOnlyList<IPropertyMetadata> slotProperties;
-            if (DataContextCache.Metadata.TryGetValue(entityTypes[slot], out var metadata) && metadata.Properties.Count > 0)
+            if (DataSessionCache.Metadata.TryGetValue(entityTypes[slot], out var metadata) && metadata.Properties.Count > 0)
             {
                 slotProperties = metadata.Properties;
             }

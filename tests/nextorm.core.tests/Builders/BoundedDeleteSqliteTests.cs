@@ -24,8 +24,8 @@ public sealed class BoundedDeleteSqliteTests
             """;
         command.ExecuteNonQuery();
         var tap = new RecordingInterceptor();
-        using var context = new SqliteDataContext(connection,
-            new DataContextBuilder().UseQuotedIdentifiers(quoted).AddInterceptor(tap));
+        using var context = new SqliteDataSession(connection,
+            new DataSessionBuilder().UseQuotedIdentifiers(quoted).AddInterceptor(tap));
 
         context.From<CollisionRow>().Where(x => x.Tenant == 1).OrderBy(x => x.Key)
             .Limit(1).Delete().Should().Be(1);
@@ -56,8 +56,8 @@ public sealed class BoundedDeleteSqliteTests
             """;
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         var commands = new RecordingInterceptor();
-        await using var context = new SqliteDataContext(connection,
-            new DataContextBuilder().AddInterceptor(commands));
+        await using var context = new SqliteDataSession(connection,
+            new DataSessionBuilder().AddInterceptor(commands));
 
         var rows = context.From<BoundedDeleteRow>().Where(row => row.Tenant == 1);
         var invalid = () => rows.Limit(2).Offset(1).Delete();
@@ -86,7 +86,7 @@ public sealed class BoundedDeleteSqliteTests
             insert into FilteredDeleteRow values (1, 1), (2, 0), (3, 0);
             """;
         command.ExecuteNonQuery();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var app = new DeleteContext(context);
 
         using (var transaction = ((ITransactionManager)context).BeginTransaction())
@@ -115,7 +115,7 @@ public sealed class BoundedDeleteSqliteTests
     public async Task RepositoryTruncatePreservesUnsupportedProviderBehavior()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
-        await using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        await using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var rows = new DeleteContext(context).Rows;
 
         FluentActions.Invoking(() => rows.Truncate()).Should().Throw<NotSupportedException>();
@@ -136,7 +136,7 @@ public sealed class BoundedDeleteSqliteTests
         command.ExecuteNonQuery();
 
         var commands = new RecordingInterceptor();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(commands));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(commands));
         var repo = new DeleteContext(context).UnfilteredRows;
 
         context.From(repo).ToList().Should().HaveCount(2);
@@ -151,7 +151,7 @@ public sealed class BoundedDeleteSqliteTests
         commands.Sql[2].Should().Contain("from (");
     }
 
-    private sealed class DeleteContext(IDataContext provider) : RepositoryContext(provider)
+    private sealed class DeleteContext(IDataSession dataSession) : RepositoryContext(dataSession)
     {
         public IRepository<FilteredDeleteRow> Rows =>
             Repository<FilteredDeleteRow>(builder => builder.HasQueryFilter(row => !row.Hidden));

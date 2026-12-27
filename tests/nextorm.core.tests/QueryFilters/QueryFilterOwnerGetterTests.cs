@@ -16,7 +16,7 @@ public class QueryFilterOwnerGetterTests
     [Fact]
     public void NativeStaticContextHelperIsNotOwnerGetter()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var host = new QueryFilterContext(ctx);
         var contextAccess = Expression.Property(Expression.Constant(host), nameof(QueryFilterContext.Context));
         var nativeHelper = typeof(QueryFilterOwnerGetterTests).GetMethod(
@@ -52,5 +52,5 @@ public class QueryFilterOwnerGetterTests
         public Probe Get() => this;
     }
 
-    private static int NativeHelper(IDataContext context) => context.Properties.Count;
+    private static int NativeHelper(IDataSession context) => context.Properties.Count;
 }

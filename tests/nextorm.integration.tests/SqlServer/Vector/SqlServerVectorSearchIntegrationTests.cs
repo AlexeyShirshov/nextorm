@@ -199,7 +199,7 @@ public sealed class SqlServerVectorSearchIntegrationTests(ITestOutputHelper outp
         output.WriteLine("SQL Server SERVERPROPERTY('ProductVersion'): " + Convert.ToString(reader.GetValue(1), CultureInfo.InvariantCulture));
     }
 
-    private static DbPreparedQueryCommand<T> Prepared<T>(SqlServerDataContext context, QueryCommand<T> command)
+    private static DbPreparedQueryCommand<T> Prepared<T>(SqlServerDataSession context, QueryCommand<T> command)
         => (DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(command, false, false, CancellationToken.None);
 
     private static void Execute(string connectionString, string sql)
@@ -237,12 +237,12 @@ public sealed class SqlServerVectorSearchIntegrationTests(ITestOutputHelper outp
             $"alter database [{database}] set single_user with rollback immediate; drop database [{database}];");
 
     private sealed class SqlServer17Context(string connectionString)
-        : SqlServerDataContext(new Version(17, 0), connectionString)
+        : SqlServerDataSession(new Version(17, 0), connectionString)
     {
     }
 
     private sealed class SqlServer16Context(string connectionString)
-        : SqlServerDataContext(new Version(16, 0), connectionString)
+        : SqlServerDataSession(new Version(16, 0), connectionString)
     {
     }
 }

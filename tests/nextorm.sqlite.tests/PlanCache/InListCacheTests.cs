@@ -9,7 +9,7 @@ namespace NextORM.Sqlite.Tests;
 /// Regression tests for the IN-list translation optimisations:
 /// <list type="bullet">
 /// <item>the value-extraction delegate is compiled once per collection shape and cached in
-/// <see cref="DataContextCache.InValuesCache"/>, so repeated builds do not call <c>Compile()</c> again;</item>
+/// <see cref="DataSessionCache.InValuesCache"/>, so repeated builds do not call <c>Compile()</c> again;</item>
 /// <item>an inline <c>new[] { ... }</c> list stays cacheable and a structurally equal call site hits
 /// the same plan cache entry.</item>
 /// </list>
@@ -86,8 +86,8 @@ public class InListCacheTests
         var key1 = new ExpressionKey(GetAtInValues(cmd1), cmd1);
         var key2 = new ExpressionKey(GetAtInValues(cmd2), cmd2);
 
-        DataContextCache.InValuesCache.TryGetValue(key1, out var accessor1).Should().BeTrue();
-        DataContextCache.InValuesCache.TryGetValue(key2, out var accessor2).Should().BeTrue();
+        DataSessionCache.InValuesCache.TryGetValue(key1, out var accessor1).Should().BeTrue();
+        DataSessionCache.InValuesCache.TryGetValue(key2, out var accessor2).Should().BeTrue();
 
         // The shape was compiled once: both builds must observe the same delegate instance.
         ReferenceEquals(accessor1, accessor2).Should().BeTrue();

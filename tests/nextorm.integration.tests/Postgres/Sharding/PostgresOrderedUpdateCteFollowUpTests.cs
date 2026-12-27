@@ -34,7 +34,7 @@ public sealed class PostgresOrderedUpdateCteFollowUpTests(ITestOutputHelper outp
             using var source = sourceBuilder.Build();
             var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
             topology.AddShard("one", settings.ConnectionString);
-            var builder = new DataContextBuilder().UseSharding(topology)
+            var builder = new DataSessionBuilder().UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", settings.ConnectionString));
             using var context = new ObservedContext(builder, source);
             RegisterMappings(context);
@@ -81,7 +81,7 @@ public sealed class PostgresOrderedUpdateCteFollowUpTests(ITestOutputHelper outp
             INSERT INTO "FollowUpDelta" VALUES (3,10);
             """;
         sql.ExecuteNonQuery();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder().UseQuotedIdentifiers(true));
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder().UseQuotedIdentifiers(true));
 
         QueryCommand<int> UpdatedRead()
         {
@@ -114,7 +114,7 @@ public sealed class PostgresOrderedUpdateCteFollowUpTests(ITestOutputHelper outp
             .Should().Throw<NotSupportedException>().WithMessage("*scoped table read*");
     }
 
-    private static void RegisterMappings(DataContext context)
+    private static void RegisterMappings(DataSession context)
     {
         _ = context.From<RoutedFollowUpTarget>(mapping =>
         {
@@ -138,7 +138,7 @@ public sealed class PostgresOrderedUpdateCteFollowUpTests(ITestOutputHelper outp
         command.ExecuteNonQuery();
     }
 
-    private sealed class ObservedContext(DataContextBuilder builder, NpgsqlDataSource source) : PostgresDataContext(builder)
+    private sealed class ObservedContext(DataSessionBuilder builder, NpgsqlDataSource source) : PostgresDataSession(builder)
     {
         protected override DbConnection CreateDbConnection(string? connectionString) => source.CreateConnection();
     }
