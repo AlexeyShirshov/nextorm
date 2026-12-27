@@ -7,5 +7,6 @@ override NextORM.Postgres.PgInlineDataContext.CreateDbConnection(string? connect
 override NextORM.Postgres.PgInlineDataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter! (forwarded, contained in nextorm.pginline)
 override NextORM.Postgres.PgInlineDataContext.Dialect.get -> NextORM.Core.ISqlDialect! (forwarded, contained in nextorm.pginline)
 override NextORM.Postgres.PgInlineDataContext.Dispose(bool disposing) -> void (forwarded, contained in nextorm.pginline)
+override NextORM.Postgres.PgInlineDataContext.MapColumnExpression(NextORM.Core.SelectExpression! column, System.Linq.Expressions.Expression! param) -> System.Linq.Expressions.Expression! (forwarded, contained in nextorm.pginline)
 NextORM.Postgres.PgInlineDataContextOptionsBuilderExtensions (forwarded, contained in nextorm.pginline)
 static NextORM.Postgres.PgInlineDataContextOptionsBuilderExtensions.UsePgInline(this NextORM.Core.DataContextBuilder! builder, string! dataDirectory) -> NextORM.Core.DataContextBuilder! (forwarded, contained in nextorm.pginline)

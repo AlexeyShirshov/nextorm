@@ -1,4 +1,6 @@
+using System.Data;
 using System.Data.Common;
+using System.Linq.Expressions;
 using NextORM.Core;
 
 namespace NextORM.Postgres;
@@ -22,6 +24,9 @@ namespace NextORM.Postgres;
 /// </summary>
 public class PgInlineDataContext : DataContext
 {
+    private static readonly System.Reflection.MethodInfo GetValueMethod = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetValue))!;
+    private static readonly System.Reflection.MethodInfo IsDBNullMethod = typeof(IDataRecord).GetMethod(nameof(IDataRecord.IsDBNull))!;
+
     private static readonly EngineRefCount<PgInlinePostgresExecutor> SharedExecutors = new(
         static dataDirectory => new PgInlinePostgresExecutor(dataDirectory),
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -67,6 +72,24 @@ public class PgInlineDataContext : DataContext
 
     /// <inheritdoc/>
     public override ISqlDialect Dialect => PostgresDialect.Instance;
+
+    /// <inheritdoc/>
+    [ContextIndependentColumnMapping]
+    public override Expression MapColumnExpression(SelectExpression column, Expression param)
+    {
+        var type = Nullable.GetUnderlyingType(column.PropertyType) ?? column.PropertyType;
+        var element = type.IsArray ? type.GetElementType()! : type;
+        if (column.Converter is not null || !element.IsGenericType
+            || element.GetGenericTypeDefinition() != typeof(Range<>))
+            return base.MapColumnExpression(column, param);
+
+        var ordinal = Expression.Constant(column.Index);
+        var getter = Expression.Convert(Expression.Call(param, GetValueMethod, ordinal), column.PropertyType);
+        if (column.Nullable || column.DefaultOnNull)
+            return Expression.Condition(Expression.Call(param, IsDBNullMethod, ordinal),
+                Expression.Default(column.PropertyType), getter);
+        return getter;
+    }
 
     /// <summary>Creates a new <c>PgInlineDbConnection</c> over this context's engine.</summary>
     /// <param name="connectionString">Ignored; the engine was opened by the constructor.</param>

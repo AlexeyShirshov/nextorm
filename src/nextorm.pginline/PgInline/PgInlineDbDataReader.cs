@@ -203,6 +203,8 @@ internal sealed class PgInlineDbDataReader : DbDataReader
             1186 => PgInlineInterval.Parse(_result.GetText(_rowIndex, ordinal)!),
             2950 => CurrentRow.GetGuid(ordinal),
             114 or 3802 => CurrentRow.GetJsonElement(ordinal),
+            var oid and (3904 or 3906 or 3908 or 3910 or 3912 or 3926 or 4451 or 4532 or 4533 or 4534 or 4535 or 4536)
+                => PgInlineRanges.Read(oid, _result.GetText(_rowIndex, ordinal)!),
             var oid => ReadArray(ordinal, oid, null) ?? _result.Get<object>(_rowIndex, ordinal),
         };
     }
@@ -409,6 +411,18 @@ internal sealed class PgInlineDbDataReader : DbDataReader
         2950 => "uuid",
         114 => "json",
         3802 => "jsonb",
+        3904 => "int4range",
+        3906 => "numrange",
+        3908 => "tsrange",
+        3910 => "tstzrange",
+        3912 => "daterange",
+        3926 => "int8range",
+        4451 => "int4multirange",
+        4532 => "nummultirange",
+        4533 => "tsmultirange",
+        4534 => "tstzmultirange",
+        4535 => "datemultirange",
+        4536 => "int8multirange",
         _ => "unknown",
     };
 
@@ -447,6 +461,6 @@ internal sealed class PgInlineDbDataReader : DbDataReader
         1183 => typeof(TimeOnly[]),
         1185 or 1270 => typeof(DateTimeOffset[]),
         2951 => typeof(Guid[]),
-        _ => typeof(object),
+        _ => PgInlineRanges.FieldType(typeOid) ?? typeof(object),
     };
 }

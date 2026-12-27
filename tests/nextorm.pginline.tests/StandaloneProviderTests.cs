@@ -157,6 +157,47 @@ public sealed class StandaloneProviderTests
         }
     }
 
+    [Fact]
+    public void StandaloneProvider_ShouldMaterializeRangesAndMultiranges()
+    {
+        var directory = Directory.CreateTempSubdirectory("nextorm-pginline-read-range-");
+        try
+        {
+            using var context = (PgInlineDataContext)new DataContextBuilder()
+                .UsePgInline(directory.FullName)
+                .CreateDataContext();
+            context.Engine.Scalar<int>("select pg_backend_pid()").Should().Be(Environment.ProcessId);
+            context.Engine.Execute("""
+                create table standalone_r4 (id integer primary key, span int4range, periods int4multirange);
+                insert into standalone_r4 values (1, '(,7)', '{[2,7),[9,)}'), (2, 'empty', '{}');
+                """);
+            var rows = context.From<RangeReadItem>().OrderBy(x => x.Id).ToList();
+            rows.Should().HaveCount(2);
+            rows[0].Span.Should().Be(new Range<int>(null, 7, false, false, true, false, false));
+            rows[0].Periods.Should().Equal(new Range<int>(2, 7), new Range<int>(9, null, true, false, false, true, false));
+            rows[1].Span.Should().Be(Range<int>.Empty);
+            rows[1].Periods.Should().BeEmpty();
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [SqlTable("standalone_r4")]
+    private sealed class RangeReadItem
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("span")]
+        public Range<int> Span { get; set; }
+
+        [Column("periods")]
+        public Range<int>[] Periods { get; set; } = [];
+    }
+
     [SqlTable("standalone_ranges")]
     private sealed class RangeItem
     {
