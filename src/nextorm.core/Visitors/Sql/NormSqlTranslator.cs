@@ -35,7 +35,8 @@ internal static class NormSqlTranslator
 
         if (node.Method.DeclaringType == typeof(SqlFunctions))
         {
-            if (node.Method.Name is nameof(SqlFunctions.VectorDistance) or nameof(SqlFunctions.VectorSearchDistance))
+            if (node.Method.Name is nameof(SqlFunctions.VectorDistance) or nameof(SqlFunctions.VectorSearchDistance)
+                or nameof(SqlFunctions.VectorSearchEuclideanProjection))
                 return ExtendedScalarFunctionTranslator.TryTranslate(visitor, node);
 
             TranslateNormParam(visitor, node);

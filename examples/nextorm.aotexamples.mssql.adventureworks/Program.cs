@@ -32,7 +32,11 @@ Console.WriteLine("[aot-mssql] using the provided connection string");
 
 // The AdventureWorks aggregations scan millions of rows and can pass the 30-second provider default on
 // a cold server; the timeout is set on the context so a bare connection string is enough to run it.
+#if NEXTORM_SOURCE_SESSION
+await using var ctx = new SqlServerDataSession(
+#else
 await using var ctx = new SqlServerDataContext(
+#endif
     connectionString, new DataContextBuilder().UseCommandTimeout(CommandTimeoutSeconds));
 
 var queries = new (string Name, Func<CancellationToken, Task<object>> Run)[]

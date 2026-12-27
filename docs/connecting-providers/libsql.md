@@ -79,6 +79,29 @@ Replace the example address with your sync endpoint. To verify publication, open
 
 `Sync` downloads changes without uploading local writes. `Push` uploads committed changes from an open replica without downloading. The driver handles conflicts with a last-write-wins policy on push. Use one context at a time per replica file.
 
+## Route and shard direct connections
+
+For [topology routing](../guide/34-routing-data-to-topologies.md#route-by-structure) and [sharding](../guide/35-sharding-and-horizontal-partitioning.md#route-a-single-row), register the provider without a connection string and let the topology supply one direct connection string per host or shard:
+
+```csharp
+using NextORM.Core;
+using NextORM.LibSql;
+
+var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
+topology.AddShard("server-a", "Data Source=http://127.0.0.1:8080");
+topology.AddShard("server-b", "Data Source=http://127.0.0.1:8081");
+
+await using var db = new DataContextBuilder()
+    .UseLibSql()
+    .UseSharding(topology)
+    .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=http://127.0.0.1:8080"))
+    .CreateDataContext();
+```
+
+The parameterless `UseLibSql()` overload creates the context from the builder alone. Register a topology with `UseDataRouting` (or shards with `UseSharding`) and select a default topology with `UseDefaultTopology` before creating the context; commands served by the default topology use its host connection string. The connection-string overload `UseLibSql(connectionString)` keeps its unrouted behavior for direct and replica contexts.
+
+Replica mode isn't available in a routed or sharded context. On a context built with the parameterless `UseLibSql()`, a host or shard connection string with `Replica Path` and `Sync` or `Push` on a routed context are refused with an error that names libSQL replica routing as unsupported, before any SQL runs. Passing a connection string to `UseLibSql(connectionString)` together with routing or sharding keeps the usual builder-alone error instead. Use direct host connection strings for routed and sharded contexts, or an unrouted replica context for `Sync` and `Push`.
+
 ## Connection settings
 
 Set these keys in the connection string passed to `UseLibSql`:
@@ -163,9 +186,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="qln-001-libsql"></a>[`QLN-001-LIBSQL`](#qln-001-libsql) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
-| <a id="qln-002-libsql"></a>[`QLN-002-LIBSQL`](#qln-002-libsql) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
-| <a id="qln-003-libsql"></a>[`QLN-003-LIBSQL`](#qln-003-libsql) | [LINQ `Join` on keys from two mapped sources](../features/index.md#qln-003) | [Compose with standard operators](../guide/41-linq-provider.md#compose-with-standard-operators) |
+| <a id="qln-001-libsql"></a>[`QLN-001-LIBSQL`](#qln-001-libsql) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/38-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-002-libsql"></a>[`QLN-002-LIBSQL`](#qln-002-libsql) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/38-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-003-libsql"></a>[`QLN-003-LIBSQL`](#qln-003-libsql) | [LINQ `Join` on keys from two mapped sources](../features/index.md#qln-003) | [Compose with standard operators](../guide/38-linq-provider.md#compose-with-standard-operators) |
 
 ### SQL in queries
 
@@ -191,6 +214,16 @@ For version and mode restrictions, see the [support requirements](../features/fe
 | <a id="dmp-002-libsql"></a>[`DMP-002-LIBSQL`](#dmp-002-libsql) | [Rename a source field in metadata](../features/index.md#dmp-002) | [Entities and metadata: attributes](../getting-started/03-entities-and-metadata.md#attributes) |
 | <a id="dmp-003-libsql"></a>[`DMP-003-LIBSQL`](#dmp-003-libsql) | [`MappingVariant` for a SQL source](../features/index.md#dmp-003) | [Runtime mapping variant: terms](../guide/33-runtime-mapping-variant.md#terms) |
 
+### Routing and sharding
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="drt-001-libsql"></a>[`DRT-001-LIBSQL`](#drt-001-libsql) | [Route queries by topology with `UseDataRouting`](../features/index.md#drt-001) | [Route by structure](../guide/34-routing-data-to-topologies.md#route-by-structure) |
+| <a id="drt-002-libsql"></a>[`DRT-002-LIBSQL`](#drt-002-libsql) | [Select a bucket by key with `WithShardKey` in a SQL context](../features/index.md#drt-002) | [Route a single row](../guide/35-sharding-and-horizontal-partitioning.md#route-a-single-row) |
+| <a id="drt-003-libsql"></a>[`DRT-003-LIBSQL`](#drt-003-libsql) | [Read across buckets with `AcrossBuckets`](../features/index.md#drt-003) | [Fan out over buckets](../guide/35-sharding-and-horizontal-partitioning.md#fan-out-over-buckets) |
+
+Routing and sharding use direct connections. Replica options in a routed or sharded context are refused by name; see [Route and shard direct connections](#route-and-shard-direct-connections).
+
 ### Diagnostics and access policies
 
 | Provider feature code | Feature | Guide |
@@ -213,6 +246,12 @@ For version and mode restrictions, see the [support requirements](../features/fe
 | <a id="dwr-009-libsql"></a>[`DWR-009-LIBSQL`](#dwr-009-libsql) | [Return rows after update (`Returning`)](../features/index.md#dwr-009) | [Returning the updated rows](../guide/19-update-statement.md#returning-the-updated-rows) |
 | <a id="dwr-010-libsql"></a>[`DWR-010-LIBSQL`](#dwr-010-libsql) | [Return rows after delete (`Returning`)](../features/index.md#dwr-010) | [Returning the removed rows](../guide/18-delete-statement.md#returning-the-removed-rows) |
 | <a id="dwr-012-libsql"></a>[`DWR-012-LIBSQL`](#dwr-012-libsql) | [`Portable` bulk insert](../features/index.md#dwr-012) | [Execution modes](../guide/22-bulk-insert.md#execution-modes) |
+
+### Schema and migrations
+
+| Provider feature code | Feature | Guide |
+| --- | --- | --- |
+| <a id="dsc-006-libsql"></a>[`DSC-006-LIBSQL`](#dsc-006-libsql) | [NextORM model migration history](../features/index.md#dsc-006) | [Providers and sharding](../migrations/providers.md) |
 
 ### Commands and batches
 
@@ -246,6 +285,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
+| <a id="pin-004-libsql"></a>[`PIN-004-LIBSQL`](#pin-004-libsql) | [Model migrations CLI (`nextorm-migrate`)](../features/index.md#pin-004) | [Generate the migration](../migrations/quickstart.md#generate-the-migration) |
 | <a id="pin-005-libsql"></a>[`PIN-005-LIBSQL`](#pin-005-libsql) | [Export EDM from a CLR model without a connection](../features/index.md#pin-005) | [Generate an EDM document from entity types](../advanced/edm-metadata-package.md#generate-an-edm-document-from-entity-types) |
 
 ## See also

@@ -45,8 +45,8 @@ public class SqliteBenchmarkJsonFixedCost
     public SqliteBenchmarkJsonFixedCost()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(BenchDb.FilePath);
+        _db = (IDataContext)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 

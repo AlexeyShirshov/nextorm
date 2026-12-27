@@ -3,17 +3,24 @@
 This guide shows how to set up an application context and use it to share named
 repositories and reusable queries across your services.
 
+## The context and repository session
+
+`app.Session` and `app.Orders.Session` expose the same borrowed `IDataSession`.
+Start an entity query with `app.Session.From<Order>()`. Explicit-provider
+prepared execution and the repository and builder overloads of `From` still
+require `app.DataContext`; see [Migrate to the Session API](../getting-started/06-data-session-migration.md).
+
 ## Why use a `RepositoryContext`?
 
 In the code that reads and writes your application's data, you can use the
-provider's `IDataContext` directly. Add a `RepositoryContext` subclass when several
+provider's `IDataSession` directly. Add a `RepositoryContext` subclass when several
 services need the same named entry points and reusable queries. For example,
 inject `AppRepositoryContext` so each service can start from `app.Orders` or call
 `app.QueryUnpaidOrders()` without restating what makes an order unpaid.
 
 NextORM provides the base class `NextORM.Core.Repositories.RepositoryContext`.
 Write `AppRepositoryContext` by hand or [generate it from an existing
-database](../getting-started/05-existing-database.md). The base class keeps the `IDataContext` you
+database](../getting-started/05-existing-database.md). The base class keeps the `IDataSession` you
 pass in and provides the protected `Repository<T>()` method, which creates and
 reuses the repository for an entity type. The provider still executes the queries.
 Adding this layer doesn't create another connection or transaction.
@@ -35,7 +42,7 @@ var countFromContext = await dataContext.From<Order>()
 var countFromRepository = await app.Orders.CountAsync(cancellationToken);
 ```
 
-Here, `dataContext` is the same instance as `app.DataContext`. `app.Orders` has
+Here, `dataContext` is the same instance as `app.Session`. `app.Orders` has
 type `IRepository<Order>`: it's neither a table nor a list of loaded orders.
 Accessing the property doesn't read any rows. In this example, `CountAsync()` runs
 the query.
@@ -61,7 +68,7 @@ and [Dependency injection](../getting-started/04-dependency-injection.md).
    using NextORM.Core;
    using NextORM.Core.Repositories;
 
-   public sealed class AppRepositoryContext(IDataContext provider)
+   public sealed class AppRepositoryContext(IDataSession provider)
        : RepositoryContext(provider)
    {
        public IRepository<Order> Orders => Repository<Order>();
@@ -72,7 +79,7 @@ and [Dependency injection](../getting-started/04-dependency-injection.md).
    }
    ```
 
-2. After registering your provider as a scoped `IDataContext`, register the
+2. After registering your provider as a scoped `IDataSession`, register the
    application context in the same service collection:
 
    ```csharp
@@ -84,7 +91,7 @@ and [Dependency injection](../getting-started/04-dependency-injection.md).
    returns the number of orders visible through the provider's filters.
 
 The application context borrows the provider. It neither executes commands itself
-nor disposes the provider. Access the same `IDataContext` through `app.DataContext`.
+nor disposes the provider. Access the same `IDataSession` through `app.Session`.
 Mapping, global filters, transactions, and caching still belong to the provider.
 
 ## Start independent queries
@@ -131,7 +138,7 @@ doesn't expose.
 `IRepository<T>` inherits `IQueryable<T>`, so a repository can be used directly
 wherever `repository.Query().AsQueryable()` could be used before. For the
 provider overview, roots, and execution rules, see
-[LINQ provider](41-linq-provider.md). Accessing the
+[LINQ provider](38-linq-provider.md). Accessing the
 property still reads no rows: the native root is created lazily and delegates to
 `Query().AsQueryable()`, with the same mapping, filters, and context ownership.
 With `System.Linq` in scope, standard calls such as `Where`, `Select`,
@@ -146,13 +153,16 @@ var unpaidIds = from o in app.Orders
                 orderby o.Id descending
                 select o.Id;
 
-var rows = await unpaidIds.ToQueryCommand().ToListAsync(cancellationToken);
+// Add using NextORM.Linq; at the top of the file to opt in.
+var rows = await unpaidIds.ToListAsync(cancellationToken);
 
 // The fluent builder remains one explicit call away:
 var fluentRows = await app.Orders.Query().Where(o => o.Amount > 100)
     .ToListAsync(cancellationToken);
 ```
 
+For explicit command control, use `unpaidIds.ToQueryCommand().ToListAsync(cancellationToken)`.
+See [async terminals and EF Core coexistence](38-linq-provider.md#async-terminals).
 Even the bare root exports its command without executing:
 `((IQueryable<Order>)app.Orders).ToQueryCommand()`. Independent chains do not
 share state, and an unmaterialized query can be enumerated repeatedly, exactly
@@ -276,8 +286,7 @@ On the first call, `LazyInitializer` prepares the query under a lock. Later call
 including calls from other dependency injection scopes, reuse the query and bind
 `customerId` to parameter `0`. The static field stores neither results nor a
 context. `this.DataContext` is the property inherited from `RepositoryContext`. It
-returns the `IDataContext` passed to the application context's constructor as
-`provider`. Pass that provider to `ToListAsync`, not `AppRepositoryContext`.
+returns the compatible `IDataContext` of the session passed to the constructor. Pass that provider to `ToListAsync`, not `AppRepositoryContext`.
 The method forwards the cancellation token to the initial preparation and to
 every execution.
 

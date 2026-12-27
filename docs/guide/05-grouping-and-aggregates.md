@@ -337,6 +337,14 @@ select nullableint as 'Int', count(*) as 'Count'
  having (count(*) > 1)
 ```
 
+Over OData, both operators lower the inferred keys to the same `$apply` pipeline as explicit
+`GroupBy(...)` with the same keys: `groupby((...),aggregate(...))`, and a `SelectGroupHaving`
+condition is appended as a `filter(...)` after the groupby, so it filters groups rather than detail
+rows. Only mapped scalar keys and the aggregates the OData translator supports (`count`, `sum`,
+`avg`, `min`, `max`, `count_distinct`) can be sent to the service; a non-mapped key, an unsupported
+aggregate, an invalid condition, or the constant (DISTINCT-like) projection is rejected before any
+request is sent. Grouping is evaluated by the service — detail rows are never grouped on the client.
+
 Both operators throw `NotSupportedException` (message contains `in-memory`) when executed against an
 `InMemoryDataContext`.
 
@@ -869,11 +877,13 @@ select nullableint, toInt32(countIf((id > 10))) as `Big`, sumIf(id, (b = true)) 
 ```
 
 `count`/`count_big`/`min`/`max`/`avg`/`sum` and `string_agg` take the filter. On ClickHouse
-`string_agg` becomes `arrayStringConcat(groupArrayIf(value, predicate), delimiter)`. MySQL/MariaDB,
-SQL Server and the in-memory provider have no filtered-aggregate form.
+`string_agg` becomes `arrayStringConcat(groupArrayIf(value, predicate), delimiter)`. MySQL/MariaDB
+and SQL Server have no filtered-aggregate form; the in-memory provider evaluates the filtered
+`string_agg` form in process (only rows passing the predicate contribute).
 
 `string_agg`/`array_agg` take a filter as well; `string_agg` is available on PostgreSQL, SQL Server
-2017+ and ClickHouse (as `arrayStringConcat(groupArray(x), delimiter)`), while `array_agg` is
+2017+ and ClickHouse (as `arrayStringConcat(groupArray(x), delimiter)`) and is evaluated in process
+by the in-memory provider, while `array_agg` is
 PostgreSQL-only (SQL Server has no array type). Both results are array columns, materialised by the
 row reader as a CLR `T[]`. ClickHouse additionally exposes its native array-returning aggregates
 `group_array`/`group_uniq_array` (`groupArray`/`groupUniqArray`).

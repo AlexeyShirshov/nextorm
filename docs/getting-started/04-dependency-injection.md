@@ -1,8 +1,32 @@
 # Dependency injection
 
-> Register NextORM contexts with [`AddNextOrmContext`](xref:NextORM.Core.ServiceCollectionExtensions.AddNextOrmContext``1(Microsoft.Extensions.DependencyInjection.IServiceCollection)), configure the provider and logging on a scoped [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder), and resolve a single context instance per scope.
+> Register a scoped NextORM session with `AddNextOrmSession`, or retain an existing `AddNextOrmContext` registration.
 
 **Prerequisites:** [Installation](01-installation.md) · [Quickstart](02-quickstart.md).
+
+## Register a session
+
+For SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse, or in-memory,
+use `AddNextOrmSession` to register a session. For an existing SQLite file:
+
+
+```csharp
+services.AddNextOrmSession(b => b.UseSqliteSession(databasePath));
+using var provider = services.BuildServiceProvider();
+using var scope = provider.CreateScope();
+var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+```
+
+This route creates the builder inside the factory, calls `CreateDataSession()`,
+and registers `IDataSession`, not `IDataContext` or a separate
+`DataContextBuilder`. For multiple sessions, use `AddKeyedNextOrmSession` and
+resolve `IDataSession` with the same key. If the container can construct `T`,
+`AddNextOrmSession<T>()` registers `T` and `IDataSession` as the same scoped
+instance. Disposal of `T` must be idempotent.
+
+The remaining sections describe the retained `AddNextOrmContext` API. Don't
+mix its factory settings with the Session API; see
+[Migrate to the Session API](06-data-session-migration.md).
 
 ## Overview
 

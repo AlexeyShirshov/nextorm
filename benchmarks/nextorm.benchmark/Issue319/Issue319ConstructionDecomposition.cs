@@ -9,7 +9,7 @@ namespace NextORM.Benchmark;
 /// <summary>
 /// Issue #319 decomposition harness: how much of a fresh cached query is collection and how much
 /// is preparation. Every arm builds the exact query shape of the frozen 2026-11-07 comparison
-/// arms on a real <see cref="SqliteDataContext"/>; nothing is executed and no database is opened
+/// arms on a real <see cref="SqliteDataSession"/>; nothing is executed and no database is opened
 /// (the context points at an in-memory file and preparation only renders SQL).
 /// <para>
 /// The <c>*_Construct</c> arms are the acceptance-relevant number: with a warm plan cache the
@@ -29,8 +29,8 @@ public class Issue319ConstructionDecomposition
     public Issue319ConstructionDecomposition()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite("Data Source=:memory:");
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession("Data Source=:memory:");
+        _db = (IDataContext)builder.CreateDataSession();
     }
 
     [GlobalSetup]

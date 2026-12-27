@@ -31,6 +31,9 @@ internal static class SqlMutationBuilder
     /// <param name="conflictPredicateSql">The translated conflict action condition, without the WHERE keyword.</param>
     /// <param name="conflictParameters">The parameters bound by the conflict action condition.</param>
     /// <param name="returningAliases">Optional names for the projected columns of a PostgreSQL INSERT CTE.</param>
+    /// <param name="expressionSql">Rendered fragments of the command's server-expression values, keyed by (column, row); <see langword="null"/> when the command carries none.</param>
+    /// <param name="expressionParameters">The parameters allocated while rendering <paramref name="expressionSql"/>, seeded into the statement's parameter list so the lowering projects them with the rest.</param>
+    /// <param name="sharedLowering">A lowering instance shared with the expression pre-render, or <see langword="null"/> to resolve one from <paramref name="renderKind"/>.</param>
     /// <returns>The rendered SQL and the parameters it references.</returns>
     internal static (string Sql, List<Parameter> Parameters) MakeInsert(
         ISqlDialect dialect,
@@ -47,10 +50,13 @@ internal static class SqlMutationBuilder
         SqlParameterTemplateCapture? capture = null,
         string? conflictPredicateSql = null,
         IReadOnlyList<Parameter>? conflictParameters = null,
-        IReadOnlyList<string?>? returningAliases = null)
+        IReadOnlyList<string?>? returningAliases = null,
+        IReadOnlyDictionary<(int Column, int Row), string>? expressionSql = null,
+        IReadOnlyList<Parameter>? expressionParameters = null,
+        MutationParameterLowering? sharedLowering = null)
     {
-        var parameters = new List<Parameter>();
-        var lowering = MutationParameterLowering.For(dialect, renderKind);
+        var parameters = expressionParameters is { Count: > 0 } ? new List<Parameter>(expressionParameters) : new List<Parameter>();
+        var lowering = sharedLowering ?? MutationParameterLowering.For(dialect, renderKind);
         var writer = StringBuilderPool.Shared.Get();
 
         try
@@ -94,7 +100,7 @@ internal static class SqlMutationBuilder
                 {
                     recorder = capture?.CreateFragment();
                 }
-                RenderValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, parameters, keywordCase, command.MappingVariant == MappingVariant.Default || parameterProvider is PrefixedParameterProvider ? parameterProvider : new PrefixedParameterProvider(parameterProvider ?? new DefaultParameterProvider(), command.MappingVariant.ParameterPrefix), overrideIdentity, emitConflictDoNothing, lowering, captureInto, metadataProvider, recorder, conflictPredicateSql);
+                RenderValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, parameters, keywordCase, command.MappingVariant == MappingVariant.Default || parameterProvider is PrefixedParameterProvider ? parameterProvider : new PrefixedParameterProvider(parameterProvider ?? new DefaultParameterProvider(), command.MappingVariant.ParameterPrefix), overrideIdentity, emitConflictDoNothing, lowering, captureInto, metadataProvider, recorder, conflictPredicateSql, expressionSql);
             }
 
             if (conflictParameters is not null)
@@ -211,7 +217,8 @@ internal static class SqlMutationBuilder
         OutputIntoClause? captureInto,
         IEntityMetadataProvider? metadataProvider,
         SqlParameterTemplateRecorder? recorder,
-        string? conflictPredicateSql)
+        string? conflictPredicateSql,
+        IReadOnlyDictionary<(int Column, int Row), string>? expressionSql = null)
     {
         parameterProvider ??= new DefaultParameterProvider();
         if (command.MappingVariant != MappingVariant.Default && parameterProvider is not PrefixedParameterProvider)
@@ -231,7 +238,7 @@ internal static class SqlMutationBuilder
 
         writer.Append(SqlKeywords.Of(keywordCase, " values "));
 
-        AppendValuesRows(writer, dialect, quoteIdentifiers, namingConvention, command.Columns, command.RowCount, parameters, keywordCase, parameterProvider, lowering, command.DynamicColumns, recorder);
+        AppendValuesRows(writer, dialect, quoteIdentifiers, namingConvention, command.Columns, command.RowCount, parameters, keywordCase, parameterProvider, lowering, command.DynamicColumns, recorder, expressionSql);
 
         if (emitConflictDoNothing)
             writer.Append(dialect.MakeOnConflictDoNothing(keywordCase));
@@ -1633,7 +1640,8 @@ internal static class SqlMutationBuilder
         IParameterProvider parameterProvider,
         MutationParameterLowering lowering,
         DynamicColumnSet? dynamicColumns = null,
-        SqlParameterTemplateRecorder? recorder = null)
+        SqlParameterTemplateRecorder? recorder = null,
+        IReadOnlyDictionary<(int Column, int Row), string>? expressionSql = null)
     {
         for (var r = 0; r < rowCount; r++)
         {
@@ -1657,6 +1665,16 @@ internal static class SqlMutationBuilder
                 else if (value.IsColumn)
                 {
                     AppendIdentifier(writer, dialect, quoteIdentifiers, ResolveColumnName(value.Column!, namingConvention));
+                }
+                else if (value.IsExpression)
+                {
+                    // A server-expression value (#653) is emitted as the fragment rendered by the
+                    // planner before this builder runs; without one there is no safe fallback, so
+                    // fail closed instead of silently binding the (null) constant.
+                    if (expressionSql is not null && expressionSql.TryGetValue((c, r), out var fragment))
+                        writer.Append(fragment);
+                    else
+                        throw new NotSupportedException("An INSERT server-expression value was not rendered by the query planner; render the insert through a data context.");
                 }
                 else
                 {

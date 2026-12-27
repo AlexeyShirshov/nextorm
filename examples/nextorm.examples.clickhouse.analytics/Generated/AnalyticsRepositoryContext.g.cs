@@ -34,8 +34,8 @@ public class HitsV1
     public byte IsNotBounce { get; set; }
 }
 
-public class AnalyticsRepositoryContext(global::NextORM.Core.IDataContext dataContext)
-    : global::NextORM.Core.Repositories.RepositoryContext(dataContext)
+public class AnalyticsRepositoryContext(global::NextORM.Core.IDataSession session)
+    : global::NextORM.Core.Repositories.RepositoryContext(session)
 {
     public global::NextORM.Core.IRepository<DailyUniqueUsersMv> DailyUniqueUsersMv => Repository<DailyUniqueUsersMv>();
     public global::NextORM.Core.IRepository<HitsV1> HitsV1 => Repository<HitsV1>();

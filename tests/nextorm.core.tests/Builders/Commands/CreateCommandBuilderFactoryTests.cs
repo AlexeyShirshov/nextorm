@@ -328,7 +328,7 @@ public class CreateCommandBuilderFactoryTests
     }
 
     [Fact]
-    public void DataContextCompositeInterface_ShouldBeUnchanged()
+    public void DataContextCompositeInterface_ShouldExposeOnlyItsExpectedRoles()
     {
         typeof(IDataContext).GetInterfaces().Should().BeEquivalentTo(new[]
         {
@@ -341,6 +341,7 @@ public class CreateCommandBuilderFactoryTests
             typeof(IRawCommandExecutor),
             typeof(IAsyncDisposable),
             typeof(IDisposable),
+            typeof(IDataSession),
         });
 
         // The factories are extension methods: none of them is a member of the composite interface.

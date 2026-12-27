@@ -39,8 +39,214 @@ client, counting canceled waits until the underlying client command completes.
 Reply limits apply after GLIDE receives the reply, not before it allocates.
 Use process memory limits if the endpoint or its data isn't under your control.
 
-See [Query a Valkey index](../guide/38-valkey-reader.md) for mapping and search
-examples, numeric semantics, and paging restrictions.
+## Query a Valkey index
+
+Map an existing HASH or JSON index and query it with Nextorm.
+
+### Map the index
+
+Configure the index and its properties together in `From<T>(cfg)`. Use
+`HasValkeyIndex` for the index name and storage format, and
+`Property(...).HasValkeyField(...)` for each indexed property.
+
+This example uses a connected standalone `GlideClient` named `client`. The
+external HASH index `books` has a `TEXT` attribute named `title` and a
+`NUMERIC SORTABLE` attribute named `year`, backed by hash fields with the same
+names:
+
+```csharp
+using NextORM.Core;
+using NextORM.Valkey;
+
+using var context = new ValkeyDataContext(client, ownsClient: false);
+var books = context.From<Book>(mapping =>
+{
+    mapping.HasValkeyIndex("books", ValkeyStorageKind.Hash);
+    mapping.Property(book => book.Title)
+        .HasValkeyField("title", "title", ValkeyFieldKind.Text);
+    mapping.Property(book => book.Year)
+        .HasValkeyField("year", "year", ValkeyFieldKind.Numeric, sortable: true);
+});
+
+var recent = await books
+    .Where(book => book.Year >= 2020)
+    .OrderByDescending(book => book.Year)
+    .Limit(20)
+    .Select(book => book.Title)
+    .ToListAsync();
+
+public sealed class Book
+{
+    public string Title { get; set; } = "";
+    public int Year { get; set; }
+}
+```
+
+With `ownsClient: false`, you dispose the client separately. Pass `true` to
+transfer that responsibility to the context.
+
+Pass the callback on the first `From<T>(cfg)` call for a type on this context.
+Later `From<T>()` calls reuse the configuration. Use the standard
+`HasConversion(...)` on the property builder to configure a converter.
+
+`alias` names the indexed attribute used in queries; `storagePath` names the
+source field or path used for reading. For a JSON index, use
+`ValkeyStorageKind.Json` and match the externally configured paths and aliases,
+for example `$.details.title` with alias `title`. A HASH field that is absent,
+a missing JSON path, and an explicit JSON `null` are distinct representations.
+Choose the matching `ValkeyNullSemantics` for materialization; a nullable
+mapping does not imply that a null predicate is translatable. Identity is
+opt-in: choose a `ValkeyKeyMode` and mark one property with `Key()`. For
+`ReturnedKey`, configure that property's converter from `string` or `byte[]`.
+
+### Search text
+
+Use the shared `SqlFunctions.Sql.contains` predicate to match a token in an
+indexed `TEXT` property. Use `ValkeySearch.Score()` to read the relevance
+score returned by Valkey:
+
+```csharp
+var hits = await context.From<Book>()
+    .Where(book => SqlFunctions.Sql.contains(book.Title, "database"))
+    .Select(book => new { book.Title, Score = ValkeySearch.Score() })
+    .Limit(20)
+    .ToListAsync();
+```
+
+Valkey accepts one literal token in `contains`. It escapes punctuation and
+rejects whitespace in the token. Use `ValkeySearch.Phrase` for a phrase and
+`ValkeySearch.Prefix` for a token prefix. Tokenization and
+matching follow the index configuration, not .NET string rules.
+`string.Contains` is not full-text search. `Score()` returns the native
+`double` from `WITHSCORES` on Search 1.3.0 GA. BM25STD is internal to the server
+path: the provider exposes no scorer selection or guarantee about score
+scale, stability, or equivalence to another implementation. Don't combine
+score projection with grouping or vector search.
+
+### Find the nearest vectors
+
+Use the shared `VectorSearch` API. This example assumes an existing HASH
+index named `vector-books` with a `TEXT` field named `title` and a
+two-dimensional `FLOAT32` vector field named `embedding` configured with
+`FLAT` and `L2`. Configure the index in `From<VectorBook>(cfg)` and query it:
+
+```csharp
+var vectorBooks = context.From<VectorBook>(mapping =>
+{
+    mapping.HasValkeyIndex("vector-books", ValkeyStorageKind.Hash);
+    mapping.Property(book => book.Title)
+        .HasValkeyField("title", "title", ValkeyFieldKind.Text);
+    mapping.Property(book => book.Embedding)
+        .HasValkeyField("embedding", "embedding", ValkeyFieldKind.Vector,
+            loadable: false,
+            vector: new ValkeyVectorOptions(2, "L2", "FLAT", "FLOAT32"));
+});
+
+var queryVector = new Vector([0.12f, -0.34f]);
+var neighbors = await vectorBooks
+    .VectorSearch(book => book.Embedding, queryVector,
+        VectorDistanceMetric.Euclidean, 10,
+        (book, distance) => new { book.Title, Distance = distance },
+        VectorSearchMode.Exact)
+    .ToListAsync();
+
+public sealed class VectorBook
+{
+    public string Title { get; set; } = "";
+    public Vector Embedding { get; set; } = new([]);
+}
+```
+
+Match `Cosine`, `Euclidean`, or `DotProduct` to the field's `COSINE`, `L2`,
+or `IP` metric, respectively. Use `Exact` with `FLAT` and
+`Approximate` with `HNSW`. Valkey rejects metric or mode mismatches.
+The shared API returns Euclidean distance instead of squared L2 and
+negative inner product instead of `1 - dot`.
+
+The server applies `Where` filters before selecting up to `topK` nearest
+neighbors, then returns them in ascending distance order. Paging and `Any`,
+`First`, and `Single` operate within that bounded set without changing K.
+KNN `Count`/`LongCount`,
+grouping, and conflicting sorts are excluded. `Last` is only meaningful if
+the server can reverse the order without changing the top-K set. A stored
+vector payload is distinct from an indexed vector or its distance; omit the
+payload from the projection unless the mapping declares a readable stored
+representation. The projection in the example reads only the title and
+distance, so `Embedding` can be mapped with `loadable: false`.
+
+### How Nextorm translates a query
+
+The fluent builder creates a `QueryCommand`. Nextorm prepares its expressions
+and uses the entity metadata to resolve the Valkey index and attribute aliases.
+For example, `book.Year >= 2020` becomes `@year:[2020 +inf]` with the `year`
+alias from the mapping.
+
+At execution, the provider binds parameter values and validates the index
+schema using `FT.INFO`. It sends ordinary reads and vector searches as
+`FT.SEARCH`, and grouping and aggregate projections as `FT.AGGREGATE`.
+Valkey performs the search and aggregation; Nextorm decodes the returned values
+into the requested result. Unsupported expressions fail with an error.
+
+### Query and consistency limits
+
+The server-side target includes mapped NUMERIC and TAG predicates,
+projections, schema-compatible sorting, paging, and ordinary `Any` and
+unpaged `Count`/`LongCount`. The aggregate target includes grouping by
+NUMERIC or TAG keys, `Count`, `Sum`, `Min`, `Max`, `Average`, and `Having`
+over aggregate results. Not every combination translates; in particular,
+don't assume scalar count over paging or grouping means LINQ
+count-of-sequence. Search comparisons, sorting, computed numeric
+projections, and numeric aggregates use `double` semantics. `decimal`
+values and `long` values beyond 2^53 can lose precision even when the stored
+value can be read exactly.
+Do not use NUMERIC equality as an exact identity or access-control boundary.
+Use an exact key or a TAG mapping with matching case and separator semantics.
+
+Use `Offset`, `Limit`, or `Page`. `Limit(0)` is unbounded, not an empty page;
+for KNN it's still bounded by K. For unchanged data, the target is to read
+all matching rows or report that server limits prevent complete enumeration,
+not silently return the default ten hits. There are no snapshots, read
+transactions, or locks: concurrent changes can cause skipped or duplicate
+rows between pages. Don't rely on order among equal sort keys.
+
+Queries use one index. Unsupported shapes fail before a data query; the
+provider doesn't filter, sort, group, or join data on the client. Writes,
+index administration, raw SQL and procedures, joins, user subqueries,
+`LoadWith`, set and window operations, `Distinct`, grouping sets and rollups,
+JSON/CSV export streaming, cluster use, `FT.HYBRID`, `ADDSCORES`, vector range,
+cursors, and half-precision vectors are outside the contract.
+
+## Register the provider
+
+<a id="dcx-003-valkey-registration"></a>
+Register the provider on a `DataContextBuilder` with `UseValkey`, passing the connected
+standalone GLIDE client and whether the created context owns it. This is the same client and
+ownership pair the direct `ValkeyDataContext(client, ownsClient)` constructor takes:
+
+```csharp
+using NextORM.Core;
+using NextORM.Valkey;
+using Valkey.Glide;
+
+var builder = new DataContextBuilder().UseValkey(client, ownsClient: false);
+using var ctx = builder.CreateDataContext();   // ValkeyDataContext over the registered client
+```
+
+With dependency injection, register `services.AddNextOrmContext(builder => builder.UseValkey(client, ownsClient: false))`
+and resolve `IDataContext` from the scope. Direct construction remains available and unchanged.
+
+Builder options for the Valkey context:
+
+| Option | Behavior |
+| --- | --- |
+| Logger factory (`UseLoggerFactory`), sensitive-data logging (`LogSensitiveData`), query cache (`UseQueryCache`) | **Applied** — snapshotted onto the created context. |
+| Interceptors and entity access policies (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Refused** — creation throws `InvalidOperationException`; the read-only Search provider has no SQL or connection pipeline to intercept. |
+| Command timeout (`UseCommandTimeout`) | **Refused** — set request and server-side query timeouts on the GLIDE client instead. |
+| Naming convention, identifier quoting, SQL keyword case, multiline batch SQL (`UseNamingConvention`, `UseQuotedIdentifiers`, `UseKeywordCase`, `UseMultilineBatchSql`) | **Refused** — Valkey mappings name index fields explicitly; no SQL is rendered. |
+| Non-default eager-load mode, custom metadata/variant providers, routing topologies, sharding | **Refused** — not supported by this context. |
+
+No configured option is silently ignored: a refused option fails context creation and names the
+option. Options left at their defaults never block registration.
 
 ## Supported features
 
@@ -78,8 +284,8 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="qln-001-valkey"></a>[`QLN-001-VALKEY`](#qln-001-valkey) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
-| <a id="qln-002-valkey"></a>[`QLN-002-VALKEY`](#qln-002-valkey) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-001-valkey"></a>[`QLN-001-VALKEY`](#qln-001-valkey) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/38-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-002-valkey"></a>[`QLN-002-VALKEY`](#qln-002-valkey) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/38-linq-provider.md#start-from-a-mapped-source) |
 
 ### Data contexts
 
@@ -87,6 +293,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 | --- | --- | --- |
 | <a id="dcx-001-valkey"></a>[`DCX-001-VALKEY`](#dcx-001-valkey) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
 | <a id="dcx-002-valkey"></a>[`DCX-002-VALKEY`](#dcx-002-valkey) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-valkey"></a>[`DCX-003-VALKEY`](#dcx-003-valkey) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Register the provider](#register-the-provider) |
 
 ### Data mapping
 

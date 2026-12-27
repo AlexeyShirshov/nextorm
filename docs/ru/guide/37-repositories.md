@@ -3,9 +3,17 @@
 В этом руководстве вы настроите контекст приложения, чтобы использовать
 одни и те же именованные репозитории и запросы в нескольких сервисах.
 
+## Сессия контекста и репозитория
+
+`app.Session` и `app.Orders.Session` предоставляют одну заимствованную сессию
+`IDataSession`. Начните запрос к сущности с `app.Session.From<Order>()`.
+Расширения для подготовки и выполнения с явным `IDataContext`, а также
+перегрузки `From` с репозиторием или построителем сохраняют путь `app.DataContext`.
+См. [переход на Session API](../getting-started/06-data-session-migration.md).
+
 ## Зачем нужен `RepositoryContext`?
 
-Код приложения может работать с `IDataContext` провайдера напрямую.
+Код приложения может работать с `IDataSession` провайдера напрямую.
 Свой класс на базе `RepositoryContext` пригодится, когда нескольким сервисам
 нужны одни и те же точки входа и запросы. Например, внедрите `AppRepositoryContext`, чтобы
 каждый сервис мог начать с `app.Orders` или вызвать `app.QueryUnpaidOrders()`,
@@ -14,7 +22,7 @@
 NextORM предоставляет базовый класс `NextORM.Core.Repositories.RepositoryContext`.
 Напишите `AppRepositoryContext` вручную или [сгенерируйте его из существующей
 базы](../getting-started/05-existing-database.md). Базовый класс хранит переданный
-`IDataContext` и предоставляет защищённый метод `Repository<T>()`, который
+`IDataSession` и предоставляет защищённый метод `Repository<T>()`, который
 создаёт и переиспользует репозиторий для типа сущности. Запросы по-прежнему
 выполняет провайдер. Этот слой не создаёт отдельного соединения или транзакции.
 
@@ -37,7 +45,7 @@ var countFromContext = await dataContext.From<Order>()
 var countFromRepository = await app.Orders.CountAsync(cancellationToken);
 ```
 
-Здесь `dataContext` — тот же экземпляр, что и `app.DataContext`. Свойство
+Здесь `dataContext` — тот же экземпляр, что и `app.Session`. Свойство
 `app.Orders` имеет тип `IRepository<Order>`: это не таблица и не список уже
 загруженных заказов. Обращение к свойству не читает строки. В этом примере
 запрос выполняет `CountAsync()`.
@@ -63,7 +71,7 @@ var countFromRepository = await app.Orders.CountAsync(cancellationToken);
    using NextORM.Core;
    using NextORM.Core.Repositories;
 
-   public sealed class AppRepositoryContext(IDataContext provider)
+   public sealed class AppRepositoryContext(IDataSession provider)
        : RepositoryContext(provider)
    {
        public IRepository<Order> Orders => Repository<Order>();
@@ -74,7 +82,7 @@ var countFromRepository = await app.Orders.CountAsync(cancellationToken);
    }
    ```
 
-2. После регистрации провайдера как `IDataContext` с временем жизни `scoped`
+2. После регистрации провайдера как `IDataSession` с временем жизни `scoped`
    зарегистрируйте контекст приложения в той же коллекции сервисов:
 
    ```csharp
@@ -87,8 +95,8 @@ var countFromRepository = await app.Orders.CountAsync(cancellationToken);
    доступных с учётом фильтров провайдера.
 
 Контекст приложения заимствует провайдер: он не выполняет команды сам и не
-освобождает провайдер. Через `app.DataContext` доступен тот же экземпляр
-`IDataContext`. Маппинг, глобальные фильтры, транзакции и кеш остаются у провайдера.
+освобождает провайдер. Через `app.Session` доступен тот же экземпляр
+`IDataSession`. Маппинг, глобальные фильтры, транзакции и кеш остаются у провайдера.
 
 ## Запускайте независимые запросы
 
@@ -133,7 +141,7 @@ var averageId = await app.Orders.AvgAsync(order => order.Id, cancellationToken);
 `IRepository<T>` наследует `IQueryable<T>`, поэтому репозиторий можно
 использовать напрямую везде, где раньше был нужен
 `repository.Query().AsQueryable()`. Обзор провайдера, его корни и правила
-выполнения см. в разделе [LINQ-провайдер](41-linq-provider.md). Обращение к
+выполнения см. в разделе [LINQ-провайдер](38-linq-provider.md). Обращение к
 свойству по-прежнему не читает
 строки: нативный корень создаётся лениво и делегирует в
 `Query().AsQueryable()` с тем же маппингом, фильтрами и владением контекстом.
@@ -150,7 +158,8 @@ var unpaidIds = from o in app.Orders
                 orderby o.Id descending
                 select o.Id;
 
-var rows = await unpaidIds.ToQueryCommand().ToListAsync(cancellationToken);
+// Для подключения добавьте using NextORM.Linq; в начало файла.
+var rows = await unpaidIds.ToListAsync(cancellationToken);
 
 // Fluent-построитель по-прежнему доступен одним явным вызовом:
 var fluentRows = await app.Orders.Query().Where(o => o.Amount > 100)
@@ -158,7 +167,10 @@ var fluentRows = await app.Orders.Query().Where(o => o.Amount > 100)
 ```
 
 Даже голый корень экспортирует свою команду без выполнения:
-`((IQueryable<Order>)app.Orders).ToQueryCommand()`. Независимые цепочки не
+`((IQueryable<Order>)app.Orders).ToQueryCommand()`. Для явной работы с командой
+используйте `unpaidIds.ToQueryCommand().ToListAsync(cancellationToken)`.
+См. [асинхронные терминалы и совместное использование с EF Core](38-linq-provider.md#async-terminals).
+Независимые цепочки не
 разделяют состояние, а нематериализованный запрос можно перечислять повторно —
 в точности как контрольный `.Query().AsQueryable()`. Запросы по-прежнему
 выполняет база данных через существующий нативный провайдер; клиентского
@@ -285,8 +297,8 @@ public Task<List<Order>> FindUnpaidByCustomer(
 Следующие вызовы, в том числе из других областей видимости DI, переиспользуют
 запрос и передают `customerId` как параметр `0`. В статическом поле нет ни
 результатов, ни контекста. `this.DataContext` — свойство, унаследованное от
-`RepositoryContext`. Оно возвращает тот экземпляр `IDataContext`, который конструктор
-контекста приложения получил в параметре `provider`. В `ToListAsync`
+`RepositoryContext`. Оно возвращает совместимый `IDataContext` сессии,
+переданной в конструктор. В `ToListAsync`
 передавайте провайдер, а не сам `AppRepositoryContext`. Метод передаёт токен отмены
 при первичной подготовке и при каждом выполнении.
 

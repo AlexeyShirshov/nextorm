@@ -542,7 +542,7 @@ Continue with [joins](04-joins.md) to combine values from related tables.
 
 Call `AsQueryable()` on a mapped NextORM builder to use the standard LINQ
 provider without Entity Framework. For the provider overview, its roots, and
-its execution rules, see [LINQ provider](41-linq-provider.md). Use a
+its execution rules, see [LINQ provider](38-linq-provider.md). Use a
 non-indexed `Queryable.Select`, optionally preceded by one or more
 non-indexed `Queryable.Where` calls:
 

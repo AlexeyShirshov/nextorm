@@ -37,6 +37,10 @@
     <PackageReference Include="nextorm.sqlserver" />
   </ItemGroup>
 
+  <PropertyGroup Condition="'$(NextormExamplesUseSource)' == 'true'">
+    <DefineConstants>$(DefineConstants);NEXTORM_SOURCE_SESSION</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(NextormExamplesUseSource)' == 'true'">
     <!-- The published package ships the join-alias generator as an analyzer; a project
          reference does not, so the source arm references it explicitly. -->

@@ -458,6 +458,8 @@ The limit is how a single row is enforced without a second round trip:
 These limits are part of the command's shape and of the query-plan cache key, and they are applied
 whether or not the query already had a [`Limit`](xref:NextORM.Core.Paging.Limit)/[`Offset`](xref:NextORM.Core.Paging.Offset).
 
+A SQL terminal such as `First` may leave its limit on the command, so if you switch terminals on the same instance, build a separate command for the new shape. See [Query command lifecycle](../engine/04-query-command-lifecycle.md).
+
 ## Any
 
 [`Any`](xref:NextORM.Core.EntityBuilderExtensions.Any``1(NextORM.Core.EntityBuilder{``0})) and [`AnyAsync`](xref:NextORM.Core.EntityBuilderExtensions.AnyAsync``1(NextORM.Core.EntityBuilder{``0},System.Object[])) are available on both [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1) and [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1). They
@@ -479,6 +481,8 @@ SQL Server has no boolean scalar, so it renders the same predicate as
 `select cast(case when exists(...) then 1 else 0 end as bit)`. Unlike [`First`](xref:NextORM.Core.EntityBuilderExtensions.First``1(NextORM.Core.EntityBuilder{``0})), [`Any`](xref:NextORM.Core.EntityBuilderExtensions.Any``1(NextORM.Core.EntityBuilder{``0})) does not need the
 row data, so the projection is discarded and only existence is tested.
 
+Because `Any` discards the projection, it may leave the command without the columns you selected; build a separate command if you need them afterwards. See [Query command lifecycle](../engine/04-query-command-lifecycle.md).
+
 ## Builder and command overloads
 
 [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1) supports expression-based and ordinal
@@ -492,7 +496,7 @@ After [`Select`](xref:NextORM.Core.EntityBuilder`1.Select``1(System.Linq.Express
 ordering, `Limit(int)`, `Offset(int)`, and `Page(int limit, int offset)`. See
 [Ordering and paging a projected command](#ordering-and-paging-a-projected-command) for an example.
 
-Each call returns a new immutable builder. Calling [`OrderBy`](xref:NextORM.Core.EntityBuilder`1.OrderBy(System.Int32)) again adds a
+Each call returns a new immutable builder; this describes the fluent builder calls, not terminal execution on a `QueryCommand`. Calling [`OrderBy`](xref:NextORM.Core.EntityBuilder`1.OrderBy(System.Int32)) again adds a
 tie-break key instead of replacing the first key. The query executes when you call a terminal method such
 as [`ToListAsync`](xref:NextORM.Core.EntityBuilderExtensions.ToListAsync``1(NextORM.Core.EntityBuilder{``0},System.Object[])),
 [`FirstAsync`](xref:NextORM.Core.EntityBuilderExtensions.FirstAsync``1(NextORM.Core.EntityBuilder{``0},System.Object[])), or [`AnyAsync`](xref:NextORM.Core.EntityBuilderExtensions.AnyAsync``1(NextORM.Core.EntityBuilder{``0},System.Object[])).

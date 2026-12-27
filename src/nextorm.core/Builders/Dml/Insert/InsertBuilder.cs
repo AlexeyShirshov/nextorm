@@ -261,7 +261,7 @@ public sealed partial class InsertBuilder<TEntity>
             var allConstants = true;
             for (var r = 0; r < accumulator.Values.Count; r++)
             {
-                if (accumulator.Values[r].IsDefault || accumulator.Values[r].IsColumn)
+                if (accumulator.Values[r].IsDefault || accumulator.Values[r].IsColumn || accumulator.Values[r].IsExpression)
                 {
                     allConstants = false;
                     break;

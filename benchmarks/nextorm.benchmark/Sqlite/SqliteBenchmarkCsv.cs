@@ -52,14 +52,14 @@ public class SqliteBenchmarkCsv
     public SqliteBenchmarkCsv()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(BenchDb.FilePath);
+        _db = (IDataContext)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         _manualWriter = new StreamWriter(_destination, new UTF8Encoding(false), 1 << 16, leaveOpen: true);
 
-        _conn = new SqliteConnection(((SqliteDataContext)_ctx.DataContext).ConnectionString);
+        _conn = new SqliteConnection(((SqliteDataSession)_ctx.DataContext).ConnectionString);
         _conn.Open();
 
         var efBuilder = new DbContextOptionsBuilder<EFDataContext>();

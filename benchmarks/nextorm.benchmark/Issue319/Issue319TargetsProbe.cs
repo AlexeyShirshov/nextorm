@@ -41,8 +41,8 @@ internal static class Issue319TargetsProbe
         Directory.CreateDirectory(outDir);
 
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
-        var context = builder.CreateDataContext();
+        builder.UseSqliteSession(BenchDb.FilePath);
+        var context = (IDataContext)builder.CreateDataSession();
         var ctx = new TestDataRepository(context);
         ((IConnectionManager)context).EnsureConnectionOpen();
 

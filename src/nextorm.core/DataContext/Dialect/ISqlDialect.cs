@@ -534,6 +534,14 @@ public interface ISqlDialect
     /// </summary>
     bool SupportsVectorSearch => false;
     /// <summary>
+    /// The provider-specific reason a vector-distance call is refused while
+    /// <see cref="SupportsVectorSearch"/> is <see langword="false"/>, or <see langword="null"/> for the
+    /// generic provider refusal. A version-gated provider (MariaDB 11.7+) names its gate and the
+    /// configured version here. Declared as a default interface method so that existing external
+    /// implementations keep compiling.
+    /// </summary>
+    string? VectorSearchUnsupportedReason => null;
+    /// <summary>
     /// True when the provider can set the seed of its session random generator as a separate side
     /// effect (<see cref="PostgresFunctions.setseed(double?)"/>). The safe default is <c>false</c>;
     /// only PostgreSQL has a standalone <c>setseed</c> (MySQL/MariaDB and SQL Server combine seeding

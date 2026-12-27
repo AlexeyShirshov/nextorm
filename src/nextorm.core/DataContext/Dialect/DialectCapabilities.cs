@@ -560,7 +560,7 @@ public interface ISqlServerFunctions
     /// <summary>
     /// True when the dialect also exposes the SQL Server session/server identity functions
     /// (<see cref="SqlServerFunctions.server_name"/>, <c>host_id</c>, <c>host_name</c>, <c>app_name</c>,
-    /// <c>suser_name</c>, <c>original_login</c>) through its
+    /// <c>suser_name</c>, <c>original_login</c>, <c>spid</c>) through its
     /// <see cref="ISqlDialect.SessionInfoFunctions"/> renderer. The default is <see langword="false"/>, so
     /// an external <see cref="ISqlServerFunctions"/> written for the T-SQL scalar library alone does not
     /// silently gain the identity surface.

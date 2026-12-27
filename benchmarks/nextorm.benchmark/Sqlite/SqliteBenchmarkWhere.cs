@@ -34,14 +34,14 @@ public class SqliteBenchmarkWhere
     {
         var builder = new DataContextBuilder();
         var filepath = BenchDb.FilePath;
-        builder.UseSqlite(filepath);
+        builder.UseSqliteSession(filepath);
         if (withLogging)
         {
             _logFactory = LoggerFactory.Create(config => config.AddConsole().SetMinimumLevel(LogLevel.Debug));
             builder.UseLoggerFactory(_logFactory);
             builder.LogSensitiveData(true);
         }
-        _db = builder.CreateDataContext();
+        _db = (IDataContext)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
@@ -60,7 +60,7 @@ public class SqliteBenchmarkWhere
 
         _efCtx = new EFDataContext(efBuilder.Options);
 
-        _conn = new SqliteConnection(((SqliteDataContext)_ctx.DataContext).ConnectionString);
+        _conn = new SqliteConnection(((SqliteDataSession)_ctx.DataContext).ConnectionString);
         _conn.Open();
 
         _linq2Db = new Linq2DbDataRepository();

@@ -7,7 +7,7 @@ namespace NextORM.Core;
 /// context and <see cref="IDataContext"/> returns the same instance. Factory-based registrations require a
 /// non-null options delegate.
 /// </summary>
-public static class ServiceCollectionExtensions
+public static partial class ServiceCollectionExtensions
 {
     /// <summary>
     /// Registers an unkeyed <see cref="IDataContext"/> (and its scoped <see cref="DataContextBuilder"/>)

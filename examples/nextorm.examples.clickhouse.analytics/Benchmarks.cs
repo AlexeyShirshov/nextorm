@@ -31,7 +31,7 @@ public class ClickHouseBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _nextorm = new AnalyticsRepositoryContext(new ClickHouseDataContext(ConnectionString, new DataContextBuilder()));
+        _nextorm = new AnalyticsRepositoryContext(new ClickHouseDataSession(ConnectionString, new DataContextBuilder()));
         _linq2db = new DataConnection(new DataOptions()
             .UseClickHouse(ConnectionString, ClickHouseProvider.ClickHouseDriver));
     }
@@ -39,7 +39,7 @@ public class ClickHouseBenchmarks
     [GlobalCleanup]
     public void Cleanup()
     {
-        _nextorm.DataContext.Dispose();
+        _nextorm.Session.Dispose();
         _linq2db.Dispose();
     }
 

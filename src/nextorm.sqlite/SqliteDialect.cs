@@ -45,6 +45,15 @@ public sealed class SqliteDialect : SqlDialectBase
 
     internal override StringComparer BatchTemporaryNameComparer => StringComparer.OrdinalIgnoreCase;
 
+    // Microsoft.Data.Sqlite binds parameter names case-sensitively (probed: @P=1 and @p=2 in one
+    // command sum to 3), unlike SQL Server/PostgreSQL.
+    internal override StringComparer BatchParameterNameComparer => StringComparer.Ordinal;
+
+    // Microsoft.Data.Sqlite also distinguishes prefixes: explicit @p/$p/:p descriptors bind
+    // independently (probed sum 123 for 1/2/3), cross-prefix descriptors do not bind, and an
+    // unprefixed descriptor is ambiguous across prefix forms.
+    internal override bool BatchRawPreservesParameterPrefix => true;
+
     internal override bool SupportsEmptyTempTables => true;
 
     internal override bool SupportsTempTableWithoutRowId => true;

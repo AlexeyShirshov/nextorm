@@ -17,7 +17,7 @@ namespace NextORM.Benchmark;
 /// <item>an in-memory key upsert over a target with an active filter — the refusal path (D4).</item>
 /// </list>
 /// SQL Server is used only to render SQL: the context carries a placeholder connection string and the
-/// benchmark never opens a connection. The in-memory arms use <see cref="InMemoryDataContext"/>.
+/// benchmark never opens a connection. The in-memory arms use <see cref="InMemoryDataSession"/>.
 /// <para>
 /// Pre-fix semantics (this file is added before the fix): the filtered full-<c>MERGE</c> arm renders the
 /// statement with the filter <b>ignored</b> (the gap #123 closes), and the in-memory active-filter arm
@@ -48,16 +48,16 @@ public class MergeTargetFilterBenchmark
 
     public MergeTargetFilterBenchmark()
     {
-        _sqlServer = new SqlServerDataContext(PlaceholderConnectionString, new DataContextBuilder());
+        _sqlServer = new SqlServerDataSession(PlaceholderConnectionString, new DataContextBuilder());
         _sqlServer.Properties[TenantKey] = 1;
         // Filters are registered in the process-wide metadata cache, so this single registration also
         // applies to the in-memory context below (same entity type).
         _sqlServer.From<MergeFilterBenchEntity>(b => b.HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey]));
 
-        _inMemory = new InMemoryDataContext();
+        _inMemory = new InMemoryDataSession();
         _inMemory.From<MergeNoFilterBenchEntity>().WithData(new List<MergeNoFilterBenchEntity>());
 
-        _inMemoryFiltered = new InMemoryDataContext();
+        _inMemoryFiltered = new InMemoryDataSession();
         _inMemoryFiltered.Properties[TenantKey] = 1;
         _inMemoryFiltered.From<MergeFilterBenchEntity>().WithData(new List<MergeFilterBenchEntity>());
     }

@@ -40,7 +40,7 @@ public class PostgresBatchExecutionBenchmark : BatchExecutionBenchmark
     }
 
     protected override DataContext CreateNextormContext(DbConnection connection, DataContextBuilder options)
-        => new PostgresDataContext(connection, options);
+        => new PostgresDataSession(connection, options);
 
     protected override IDataProvider GetLinq2DbProvider(DbConnection connection)
         => PostgreSQLTools.GetDataProvider(PostgreSQLVersion.AutoDetect, connection: connection);

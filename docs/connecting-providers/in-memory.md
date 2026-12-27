@@ -14,6 +14,30 @@ using NextORM.Core;
 services.AddNextOrmContext<InMemoryDataContext>();
 ```
 
+Or register the provider on a `DataContextBuilder` (`DCX-003-MEM`):
+
+```csharp
+using NextORM.Core;
+
+var builder = new DataContextBuilder().UseInMemoryContext();
+using var ctx = (InMemoryDataContext)builder.CreateDataContext();
+```
+
+Direct construction with `new InMemoryDataContext()` remains available and unchanged.
+
+Builder options for the in-memory context:
+
+| Option | Behavior |
+| --- | --- |
+| Logger factory (`UseLoggerFactory`), sensitive-data logging (`LogSensitiveData`), query cache (`UseQueryCache`) | **Applied** — snapshotted onto the created context. |
+| Interceptors and entity access policies (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Refused** — creation throws `InvalidOperationException`; the in-memory context evaluates expression trees in process and exposes no command or connection lifecycle to intercept. |
+| Command timeout (`UseCommandTimeout`) | **Refused** — there is no command to time out. |
+| Naming convention, identifier quoting, SQL keyword case, multiline batch SQL (`UseNamingConvention`, `UseQuotedIdentifiers`, `UseKeywordCase`, `UseMultilineBatchSql`) | **Refused** — no SQL is rendered; data is keyed by CLR entity type. |
+| Non-default eager-load mode, custom metadata/variant providers, routing topologies, sharding | **Refused** — not supported by this context. |
+
+No configured option is silently ignored: a refused option fails context creation and names the
+option. Options left at their defaults never block registration.
+
 To run a query, attach data to an in-memory context:
 
 ```csharp
@@ -137,6 +161,8 @@ The provider fails loudly instead of returning wrong results:
   computed for buffered `IEnumerable` sources.
 - **Filtered aggregates** (`SqlFunctions.Sql.count(e => filter)` and the `(value, filter)` overloads) and
   **grouped ordering by expression** throw `NotSupportedException`; order groups by column index instead.
+  The filtered [`string_agg`](../scalar-functions/05-aggregates.md) form is the exception: it is evaluated
+  in process, with only the rows passing the predicate contributing.
 - **Set operations over an `IAsyncEnumerable` source** throw `NotSupportedException`; operands are
   buffered.
 - **[`Last`](xref:NextORM.Core.EntityBuilderExtensions.Last``1(NextORM.Core.EntityBuilder{``0}))/[`LastOrDefault`](xref:NextORM.Core.EntityBuilderExtensions.LastOrDefault``1(NextORM.Core.EntityBuilder{``0})) without `ORDER BY`** throw `InvalidOperationException`: a query without
@@ -214,14 +240,15 @@ For version and mode restrictions, see the [support requirements](../features/fe
 | <a id="qfn-002-mem"></a>[`QFN-002-MEM`](#qfn-002-mem) | [`SqlFunctions.Sql.avg(x)` on a numeric field](../features/index.md#qfn-002) | [AVG result types and argument policy](../guide/05-grouping-and-aggregates.md#avg-result-types-and-argument-policy) |
 | <a id="qfn-003-mem"></a>[`QFN-003-MEM`](#qfn-003-mem) | [Standard deviation with `SqlFunctions.Sql.stdev(x)`](../features/index.md#qfn-003) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
 | <a id="qfn-004-mem"></a>[`QFN-004-MEM`](#qfn-004-mem) | [Variance with `SqlFunctions.Sql.var(x)`](../features/index.md#qfn-004) | [stdev / stdevp / var / varp](../guide/05-grouping-and-aggregates.md#stdev--stdevp--var--varp) |
+| <a id="qfn-006-mem"></a>[`QFN-006-MEM`](#qfn-006-mem) | [`SqlFunctions.Sql.string_agg`](../features/index.md#qfn-006) | [String and array aggregates](../scalar-functions/05-aggregates.md) |
 
 ### LINQ and repositories
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="qln-001-mem"></a>[`QLN-001-MEM`](#qln-001-mem) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
-| <a id="qln-002-mem"></a>[`QLN-002-MEM`](#qln-002-mem) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/41-linq-provider.md#start-from-a-mapped-source) |
-| <a id="qln-003-mem"></a>[`QLN-003-MEM`](#qln-003-mem) | [LINQ `Join` on keys from two mapped sources](../features/index.md#qln-003) | [Compose with standard operators](../guide/41-linq-provider.md#compose-with-standard-operators) |
+| <a id="qln-001-mem"></a>[`QLN-001-MEM`](#qln-001-mem) | [`AsQueryable().Where().Select()` with a simple projection](../features/index.md#qln-001) | [Start from a mapped source](../guide/38-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-002-mem"></a>[`QLN-002-MEM`](#qln-002-mem) | [`IRepository<T>` as the source of a simple LINQ query](../features/index.md#qln-002) | [Start from a mapped source](../guide/38-linq-provider.md#start-from-a-mapped-source) |
+| <a id="qln-003-mem"></a>[`QLN-003-MEM`](#qln-003-mem) | [LINQ `Join` on keys from two mapped sources](../features/index.md#qln-003) | [Compose with standard operators](../guide/38-linq-provider.md#compose-with-standard-operators) |
 
 ### Data contexts
 
@@ -229,6 +256,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 | --- | --- | --- |
 | <a id="dcx-001-mem"></a>[`DCX-001-MEM`](#dcx-001-mem) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
 | <a id="dcx-002-mem"></a>[`DCX-002-MEM`](#dcx-002-mem) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-mem"></a>[`DCX-003-MEM`](#dcx-003-mem) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registration and usage](#registration-and-usage) |
 
 ### Data mapping
 

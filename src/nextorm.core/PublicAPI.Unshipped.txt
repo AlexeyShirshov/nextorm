@@ -1,4 +1,5 @@
 #nullable enable
+*REMOVED*NextORM.Core.DataContext.ExecuteVariantBatch(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants, System.Action<NextORM.Core.VariantTemporaryBatch!>! configure) -> NextORM.Core.BatchResult!
 *REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMaxOld<TValue, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.QueryCommand<TResult>!
 *REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMaxOld<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.EntityBuilder<TEntity>!
 *REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMinOld<TValue, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.QueryCommand<TResult>!
@@ -44,6 +45,18 @@
 *REMOVED*NextORM.Core.PrepareOptions.Streaming.get -> bool
 *REMOVED*NextORM.Core.PrepareOptions.Streaming.init -> void
 *REMOVED*NextORM.Core.QueryCommand<TResult>.Prepare(NextORM.Core.PrepareOptions options = default(NextORM.Core.PrepareOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> NextORM.Core.IPreparedQueryCommand<TResult>!
+*REMOVED*NextORM.Core.VariantTemporaryBatch
+*REMOVED*NextORM.Core.VariantTemporaryBatch.AddQuery<TResult>(NextORM.Core.QueryCommand<TResult>! query) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Create<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.CreateView<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Drop(string! logicalName) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.From<TEntity>() -> NextORM.Core.EntityBuilder<TEntity>!
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Raw(string! sql) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Raw(string! sql, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Read<TEntity, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.ReadNested<TEntity, TIntermediate, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TIntermediate>!>! innerProjection, System.Linq.Expressions.Expression<System.Func<TIntermediate, TResult>!>! outerProjection) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Update<TEntity, TValue>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, TValue value, System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>! predicate) -> void
+*REMOVED*NextORM.Core.VariantTemporaryBatch.Variant.get -> NextORM.Core.MappingVariant
 *REMOVED*override NextORM.Core.ExtremeRowDescription.Equals(object? obj) -> bool
 *REMOVED*override NextORM.Core.ExtremeRowDescription.GetHashCode() -> int
 *REMOVED*override NextORM.Core.ExtremeRowDescription.ToString() -> string!

@@ -192,6 +192,8 @@ public abstract class SqlDialectBase : ISqlDialect
     public virtual bool SupportsExtendedScalarFunctions => false;
     /// <summary>Defaults to <c>false</c>; a provider must explicitly opt into vector-distance translation.</summary>
     public virtual bool SupportsVectorSearch => false;
+    /// <summary>Defaults to <c>null</c> (the generic refusal); a version-gated provider names its gate here.</summary>
+    public virtual string? VectorSearchUnsupportedReason => null;
     /// <summary>Only PostgreSQL has a standalone session random seed (<c>setseed</c>).</summary>
     public virtual bool SupportsRandomSeed => false;
     /// <summary>Only PostgreSQL has the <c>digest</c>/<c>sha256</c> hash surface.</summary>
@@ -1242,6 +1244,25 @@ public abstract class SqlDialectBase : ISqlDialect
     // Supply a comparer only when plain ASCII identifiers undergo no name normalization
     // that the comparer does not account for, such as truncation.
     internal virtual StringComparer? BatchTemporaryNameComparer => null;
+
+    /// <summary>
+    /// Compares effective batch parameter names for the parameterized-Raw collision guard,
+    /// following this provider's command binding rules: case-insensitive by default (SQL Server
+    /// and PostgreSQL bind case variants to one parameter); SQLite overrides with
+    /// <see cref="StringComparer.Ordinal"/> because Microsoft.Data.Sqlite binds case-distinct
+    /// names separately.
+    /// </summary>
+    internal virtual StringComparer BatchParameterNameComparer => StringComparer.OrdinalIgnoreCase;
+
+    /// <summary>
+    /// Whether this provider's driver distinguishes parameter prefixes (<c>@p</c> vs <c>$p</c> vs
+    /// <c>:p</c>) as separate bindings, so parameterized-Raw descriptors keep their written prefix
+    /// through binding and collision comparison instead of the usual one-prefix normalization.
+    /// SQLite/Microsoft.Data.Sqlite only (probed: explicit `@p`/`$p`/`:p` descriptors bind
+    /// independently, cross-prefix descriptors do not bind, and an unprefixed descriptor is
+    /// ambiguous across prefix forms).
+    /// </summary>
+    internal virtual bool BatchRawPreservesParameterPrefix => false;
 
     internal virtual bool SupportsEmptyTempTables => false;
 

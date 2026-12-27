@@ -8,6 +8,14 @@ NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(System.Version! s
 NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(System.Version! serverVersion, string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions
+NextORM.ClickHouse.ClickHouseDataSession
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(ClickHouse.Driver.ClickHouseClient! client, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(System.Version! serverVersion, System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(System.Version! serverVersion, string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.ClickHouse.ClickHouseDialect
 NextORM.ClickHouse.ClickHouseDialect.ClickHouseDialect() -> void
 NextORM.ClickHouse.ClickHouseDialect.ClickHouseDialect(System.Version! serverVersion) -> void
@@ -167,6 +175,7 @@ override NextORM.ClickHouse.ClickHouseDialect.SupportsTableValuedParameters.get 
 override NextORM.ClickHouse.ClickHouseDialect.SupportsTemporaryCreateTableAsSelect.get -> bool
 override NextORM.ClickHouse.ClickHouseDialect.SupportsTransactions.get -> bool
 override NextORM.ClickHouse.ClickHouseDialect.SupportsTruncate.get -> bool
+override NextORM.ClickHouse.ClickHouseDialect.SupportsVectorSearch.get -> bool
 override NextORM.ClickHouse.ClickHouseDialect.SupportsWindowFrameGroups.get -> bool
 override NextORM.ClickHouse.ClickHouseDialect.TopKAggregates.get -> NextORM.Core.ITopKAggregateRenderer!
 override NextORM.ClickHouse.ClickHouseDialect.Tuple.get -> NextORM.Core.ITupleRenderer?
@@ -186,6 +195,11 @@ static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClick
 static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder, ClickHouse.Driver.ClickHouseClient! client) -> NextORM.Core.DataContextBuilder!
 static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
 static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
+static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder, ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource) -> NextORM.Core.DataContextBuilder!
+static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder, ClickHouse.Driver.ClickHouseClient! client) -> NextORM.Core.DataContextBuilder!
+static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.AntiJoin(this NextORM.Core.EntityBuilder! builder, NextORM.Core.EntityBuilder! from, System.Linq.Expressions.Expression<System.Func<NextORM.Core.TableAlias!, NextORM.Core.TableAlias!, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.EntityBuilder!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.AntiJoin<TEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.EntityBuilder<TJoinEntity>! join, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.AntiJoin<TEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.QueryCommand<TJoinEntity>! query, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.EntityBuilder<TEntity>!

@@ -2,16 +2,10 @@
   items:
     - name: Query sources
       href: 01-query-sources.md
-    - name: Query a Valkey index
-      href: 38-valkey-reader.md
-    - name: Query a local CSV or Excel file
-      href: 39-file-queries.md
-    - name: OData
-      href: 40-odata.md
     - name: Repositories and application context
       href: 37-repositories.md
     - name: LINQ provider (`IQueryable` queries)
-      href: 41-linq-provider.md
+      href: 38-linq-provider.md
     - name: Projections
       href: 02-projections.md
     - name: Filtering (WHERE)

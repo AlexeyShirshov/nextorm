@@ -83,7 +83,7 @@ public class AotMaterializerBenchmarks
 {
     private const int RowCount = 500;
     private string _databasePath = string.Empty;
-    private SqliteDataContext _context = null!;
+    private SqliteDataSession _context = null!;
     private IPreparedQueryCommand<BenchRowDto> _preparedCtor = null!;
     private IPreparedQueryCommand<BenchRowFlat> _preparedMemberInit = null!;
     private IPreparedQueryCommand<BenchRowWide> _preparedWide = null!;
@@ -147,7 +147,7 @@ public class AotMaterializerBenchmarks
             }
         }
 
-        _context = new SqliteDataContext($"Data Source='{_databasePath}';Default Timeout=30", new DataContextBuilder());
+        _context = new SqliteDataSession($"Data Source='{_databasePath}';Default Timeout=30", new DataContextBuilder());
 
         // Prepared once: the timed body must not pay command construction, preparation or hashing.
         _preparedCtor = _context.From<BenchRow>()

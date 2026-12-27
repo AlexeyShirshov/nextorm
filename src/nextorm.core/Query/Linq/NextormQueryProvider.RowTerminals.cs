@@ -9,19 +9,6 @@ internal sealed partial class NextormQueryProvider<TEntity>
         ((MethodCallExpression)((Expression<Func<IQueryable<TEntity>, IQueryable<TEntity>>>)
             (rows => Queryable.Reverse(rows))).Body).Method.GetGenericMethodDefinition();
 
-    private enum RowTerminal
-    {
-        None,
-        First,
-        FirstOrDefault,
-        Single,
-        SingleOrDefault,
-        Last,
-        LastOrDefault,
-        ElementAt,
-        ElementAtOrDefault,
-    }
-
     private static RowTerminal GetRowTerminal(MethodCallExpression call)
     {
         if (call.Method.DeclaringType != typeof(Queryable))
@@ -80,8 +67,8 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (FindBufferedGroupJoin(input) is { } groupJoin)
             return ExecuteBufferedGroupJoinRow<TResult>(groupJoin, terminal, explicitDefault);
 
-        var command = TranslateCommandSource<TResult>(input, out var isEmpty);
-        if (isEmpty)
+        var (command, single) = PrepareRow<TResult>(input, terminal);
+        if (command is null)
         {
             if (terminal is RowTerminal.FirstOrDefault or RowTerminal.SingleOrDefault or RowTerminal.LastOrDefault)
                 return explicitDefault is null ? default : (TResult?)explicitDefault.Value;
@@ -89,14 +76,26 @@ internal sealed partial class NextormQueryProvider<TEntity>
             throw new InvalidOperationException("Sequence contains no elements");
         }
 
-        if (terminal is RowTerminal.Last or RowTerminal.LastOrDefault)
-        {
-            var reversed = ReverseOrdering(command, input);
-            if (explicitDefault is not null)
-                return ReadRowWithDefault(reversed.Limit(1), (TResult?)explicitDefault.Value, single: false);
+        if (explicitDefault is not null)
+            return ReadRowWithDefault(command, (TResult?)explicitDefault.Value, single);
 
-            return terminal == RowTerminal.LastOrDefault ? reversed.FirstOrDefault() : reversed.First();
-        }
+        return (single, AllowsEmpty(terminal)) switch
+        {
+            (true, true) => command.SingleOrDefault(),
+            (true, false) => command.Single(),
+            (false, true) => command.FirstOrDefault(),
+            _ => command.First(),
+        };
+    }
+
+    private (QueryCommand<TResult>? Command, bool Single) PrepareRow<TResult>(Expression input, RowTerminal terminal)
+    {
+        var command = TranslateCommandSource<TResult>(input, out var isEmpty);
+        if (isEmpty)
+            return default;
+
+        if (terminal is RowTerminal.Last or RowTerminal.LastOrDefault)
+            return (ReverseOrdering(command, input).Limit(1), false);
 
         if (command.UnionQuery is not null || command.Paging.HasWithTies)
         {
@@ -115,24 +114,20 @@ internal sealed partial class NextormQueryProvider<TEntity>
         // and preserve an existing one-row limit when checking for a single result.
         if (command.Paging.Limit == 1 || terminal is RowTerminal.First or RowTerminal.FirstOrDefault)
         {
-            var first = command.Limit(1);
-            if (explicitDefault is not null)
-                return ReadRowWithDefault(first, (TResult?)explicitDefault.Value, single: false);
-
-            return terminal is RowTerminal.FirstOrDefault or RowTerminal.SingleOrDefault
-                ? first.FirstOrDefault()
-                : first.First();
+            return (command.Limit(1), false);
         }
 
-        var single = command.Limit(2);
-        if (explicitDefault is not null)
-            return ReadRowWithDefault(single, (TResult?)explicitDefault.Value, single: true);
-
-        return terminal == RowTerminal.SingleOrDefault ? single.SingleOrDefault() : single.Single();
+        return (command.Limit(2), true);
     }
+
+    private static bool AllowsEmpty(RowTerminal terminal) =>
+        terminal is RowTerminal.FirstOrDefault or RowTerminal.SingleOrDefault or RowTerminal.LastOrDefault;
 
     private TResult? ExecuteBufferedGroupJoinRow<TResult>(MethodCallExpression groupJoin, RowTerminal terminal,
         ConstantExpression? explicitDefault)
+        => FinishBufferedRow(PrepareBufferedRow<TResult>(groupJoin, terminal).ToList(), terminal, explicitDefault);
+
+    private QueryCommand<TResult> PrepareBufferedRow<TResult>(MethodCallExpression groupJoin, RowTerminal terminal)
     {
         var outerType = groupJoin.Method.GetGenericArguments()[0];
         var outer = groupJoin.Arguments[0];
@@ -140,7 +135,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
             outer = Expression.Call(ReverseDefinition.MakeGenericMethod(outerType), outer);
 
         var single = terminal is RowTerminal.Single or RowTerminal.SingleOrDefault;
-        var rows = ReadBufferedGroupJoinPage<TResult>(groupJoin, outer, single ? 2 : 1);
+        return PrepareBufferedGroupJoinPage<TResult>(groupJoin, outer, single ? 2 : 1);
+    }
+
+    private static TResult? FinishBufferedRow<TResult>(List<TResult> rows, RowTerminal terminal,
+        ConstantExpression? explicitDefault)
+    {
         if (rows.Count > 1)
             throw new InvalidOperationException("Sequence contains more than one element");
 
@@ -257,11 +257,14 @@ internal sealed partial class NextormQueryProvider<TEntity>
     }
 
     private List<TResult> ReadBufferedGroupJoinPage<TResult>(MethodCallExpression groupJoin, Expression outer, int count)
+        => PrepareBufferedGroupJoinPage<TResult>(groupJoin, outer, count).ToList();
+
+    private QueryCommand<TResult> PrepareBufferedGroupJoinPage<TResult>(MethodCallExpression groupJoin, Expression outer, int count)
     {
         // Bound the outer rows before joining so each selected group retains all of its matches.
         var outerType = groupJoin.Method.GetGenericArguments()[0];
         var page = Expression.Call(TakeDefinition.MakeGenericMethod(outerType), outer, Expression.Constant(count));
-        return TranslateCollection<TResult>(groupJoin.Update(null, [page, .. groupJoin.Arguments.Skip(1)])).ToList();
+        return TranslateCollection<TResult>(groupJoin.Update(null, [page, .. groupJoin.Arguments.Skip(1)]));
     }
 
     private QueryCommand<TResult> TranslateTailToHeadRange<TResult>(Expression input, Range range, out bool isEmpty)

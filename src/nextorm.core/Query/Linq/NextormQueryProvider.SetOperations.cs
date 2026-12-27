@@ -224,4 +224,6 @@ internal sealed partial class NextormQueryProvider<TEntity>
 internal interface INextormQueryProvider : IQueryProvider
 {
     QueryCommand<TResult> TranslateOperand<TResult>(Expression expression, out bool isEmpty);
+    Task<bool> ExecuteAny<TResult>(Expression input, Expression<Func<TResult, bool>>? predicate, CancellationToken token);
+    Task<TResult?> ExecuteRow<TResult>(Expression input, Expression<Func<TResult, bool>>? predicate, RowTerminal terminal, CancellationToken token);
 }

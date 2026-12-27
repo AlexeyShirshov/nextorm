@@ -1116,6 +1116,61 @@ internal static class InMemoryIrInterpreter
             return Eval(program, selectorIndex, rowEnv2);
         }
 
+        // Merge #559: string_agg (#634) cannot fold through FoldAggregate, which sees only
+        // selector values: its delimiter and FILTER live in the remaining call operands and
+        // are evaluated here per row, mirroring the legacy Compute fold (nulls contribute
+        // nothing, a null delimiter or no contributing value yields null).
+        if (name == nameof(CommonFunctions.string_agg))
+        {
+            var argOffset = op.HasCallReceiver ? 1 : 0;
+            string? delimiter = null;
+            var delimiterEvaluated = false;
+            System.Text.StringBuilder? builder = null;
+            foreach (var row in groupRows)
+            {
+                if (operands.Length > argOffset + 2)
+                {
+                    var filterIndex = operands[argOffset + 2];
+                    var filterOp = program.Ops[filterIndex];
+                    if (filterOp.NodeType == ExpressionType.Quote && filterOp.ChildIndex is { } quoteChild)
+                    {
+                        filterIndex = quoteChild;
+                        filterOp = program.Ops[filterIndex];
+                    }
+
+                    var filterBodyIndex = filterOp.NodeType == ExpressionType.Lambda && filterOp.ChildIndex is { } lambdaBody
+                        ? lambdaBody
+                        : filterIndex;
+                    if (Eval(program, filterBodyIndex, CloneWithEntity(env, row)) is not true)
+                        continue;
+                }
+
+                if (!delimiterEvaluated)
+                {
+                    delimiterEvaluated = true;
+                    if (operands.Length > argOffset + 1)
+                    {
+                        var delimiterValue = Eval(program, operands[argOffset + 1], CloneWithEntity(env, row));
+                        delimiter = delimiterValue as string ?? delimiterValue?.ToString();
+                    }
+
+                    if (delimiter is null)
+                        return null;
+                }
+
+                var value = EvalRow(row);
+                if (value is null)
+                    continue;
+                var text = value as string ?? Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                if (builder is null)
+                    builder = new System.Text.StringBuilder(text);
+                else
+                    builder.Append(delimiter).Append(text);
+            }
+
+            return builder?.ToString();
+        }
+
         var values = groupRows.Select(EvalRow).ToList();
         return FoldAggregate(name, values);
     }

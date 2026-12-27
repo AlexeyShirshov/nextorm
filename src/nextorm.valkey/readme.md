@@ -27,5 +27,5 @@ index administration, transactions, raw SQL, or cluster use.
 server's internal scorer is not configurable through Nextorm, and the
 provider doesn't guarantee the algorithm or score scale.
 
-See [Query a Valkey index](https://github.com/AlexeyShirshov/nextorm/blob/main/docs/guide/38-valkey-reader.md)
+See [Query a Valkey index](https://github.com/AlexeyShirshov/nextorm/blob/main/docs/connecting-providers/valkey.md)
 for mapping, full-text score and vector distance examples, and query limits.

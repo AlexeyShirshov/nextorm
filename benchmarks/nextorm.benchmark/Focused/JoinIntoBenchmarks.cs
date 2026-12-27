@@ -32,7 +32,7 @@ public class JoinIntoBenchmarks
     private const int ChildrenPerParent = 4;
     private const int InternalIterations = 5;
 
-    private readonly InMemoryDataContext _ctx = new();
+    private readonly InMemoryDataSession _ctx = new();
 
     public JoinIntoBenchmarks()
     {
@@ -303,10 +303,10 @@ public class JoinIntoM2MBenchmarks
         }
 
         var builder = new DataContextBuilder();
-        builder.UseSqlite(path);
+        builder.UseSqliteSession(path);
         var counter = new CountingInterceptor();
         builder.AddInterceptor(counter);
-        var db = builder.CreateDataContext();
+        var db = (IDataContext)builder.CreateDataSession();
         ((IConnectionManager)db).EnsureConnectionOpen();
 
         return new M2MDataset(db, counter);

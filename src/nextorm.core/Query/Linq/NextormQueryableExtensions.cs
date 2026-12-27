@@ -152,7 +152,9 @@ internal static class NativeQueryableSource
     }
 }
 
-internal interface INextormCommandQuery<TResult>
+internal interface INextormLinqQuery;
+
+internal interface INextormCommandQuery<TResult> : INextormLinqQuery
 {
     QueryCommand<TResult> GetCommand();
 }

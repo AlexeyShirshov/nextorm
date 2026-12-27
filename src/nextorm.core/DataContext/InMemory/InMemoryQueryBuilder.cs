@@ -332,6 +332,14 @@ internal static class InMemoryQueryBuilder
             }
         }
 
+        // Merge #559: string_agg (#634) folds through the legacy aggregate path, which alone
+        // carries its delimiter and FILTER screening; the IR fold sees only selector values.
+        if (aggregate is { } detectedAggregate && detectedAggregate.Name == nameof(CommonFunctions.string_agg))
+        {
+            InMemoryIrFallbackCounters.Increment("aggregate");
+            return null;
+        }
+
         Func<object, object[]?, bool>? condition = conditionProgram is null
             ? null
             : (row, parameters) => InMemoryIrInterpreter.EvalBool(
@@ -686,7 +694,7 @@ internal static class InMemoryQueryBuilder
                 return new InMemoryScalarEnumerator<TResult>((TResult)InMemoryIrInterpreter.ConvertValue(folded, typeof(TResult))!);
             }
 
-            if (cacheEntry.IrState is null && InMemoryGrouping.TryGetAggregate(queryCommand, out var aggregateName, out var aggregateParam, out var aggregateBody))
+            if (cacheEntry.IrState is null && InMemoryGrouping.TryGetAggregate(queryCommand, out var aggregateName, out var aggregateParam, out var aggregateBody, out var aggregateDelimiterBody, out var aggregateFilterBody))
             {
                 if (cacheEntry.CompiledQuery is not InMemoryCompiledQuery<TResult, TEntity> aggregateCompiled)
                 {
@@ -704,7 +712,15 @@ internal static class InMemoryQueryBuilder
 
                 var aggregateValueType = aggregateBody?.Type ?? typeof(object);
                 var aggregateSelector = InMemoryGrouping.GetAggregateSelectorCore<TEntity>(context, aggregateBody, aggregateParam, aggregateValueType, queryCommand, context.AggregateSelectorCache);
-                var aggregateValue = InMemoryAggregates.Compute(aggregateSource, aggregateName!, aggregateSelector, new AggregateTypeInfo(typeof(TEntity), typeof(TResult), aggregateValueType));
+
+                // string_agg folds in query input order (Sorting above already ordered the source)
+                // screened by its FILTER; the delimiter comes from its expression position.
+                IEnumerable<TEntity> foldSource = aggregateSource;
+                string? aggregateDelimiter = null;
+                if (aggregateName == nameof(CommonFunctions.string_agg))
+                    foldSource = InMemoryGrouping.PrepareStringAggRows(aggregateSource, aggregateDelimiterBody, aggregateFilterBody, aggregateParam, out aggregateDelimiter);
+
+                var aggregateValue = InMemoryAggregates.Compute(foldSource, aggregateName!, aggregateSelector, new AggregateTypeInfo(typeof(TEntity), typeof(TResult), aggregateValueType), aggregateDelimiter);
 
                 return new InMemoryScalarEnumerator<TResult>((TResult)aggregateValue!);
             }
@@ -819,7 +835,7 @@ internal static class InMemoryQueryBuilder
 
         // An aggregate over a subquery (for example ctx.From(cmd).Count()) is not a per-row map: fold
         // the buffered subquery rows instead. Only a buffered subquery can be folded synchronously.
-        if (InMemoryGrouping.TryGetAggregate(queryCommand, out var aggregateName, out var aggregateParam, out var aggregateBody))
+        if (InMemoryGrouping.TryGetAggregate(queryCommand, out var aggregateName, out var aggregateParam, out var aggregateBody, out var aggregateDelimiterBody, out var aggregateFilterBody))
         {
             if (enumerator is not IEnumerator<TEntity> sync)
                 throw new NotSupportedException($"Aggregate '{aggregateName}' over an async subquery is not supported by the in-memory provider.");
@@ -839,7 +855,13 @@ internal static class InMemoryQueryBuilder
 
             var aggregateValueType = aggregateBody?.Type ?? typeof(object);
             var aggregateSelector = InMemoryGrouping.GetAggregateSelectorCore<TEntity>(context, aggregateBody, aggregateParam, aggregateValueType, queryCommand, context.AggregateSelectorCache);
-            var aggregateValue = InMemoryAggregates.Compute(rows, aggregateName!, aggregateSelector, new AggregateTypeInfo(typeof(TEntity), typeof(TResult), aggregateValueType));
+
+            IEnumerable<TEntity> foldSource = rows;
+            string? aggregateDelimiter = null;
+            if (aggregateName == nameof(CommonFunctions.string_agg))
+                foldSource = InMemoryGrouping.PrepareStringAggRows(rows, aggregateDelimiterBody, aggregateFilterBody, aggregateParam, out aggregateDelimiter);
+
+            var aggregateValue = InMemoryAggregates.Compute(foldSource, aggregateName!, aggregateSelector, new AggregateTypeInfo(typeof(TEntity), typeof(TResult), aggregateValueType), aggregateDelimiter);
 
             return new InMemoryScalarEnumerator<TResult>((TResult)aggregateValue!);
         }

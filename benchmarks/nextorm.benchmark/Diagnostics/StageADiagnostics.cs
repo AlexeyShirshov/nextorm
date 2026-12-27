@@ -95,8 +95,8 @@ internal static class StageADiagnostics
     private static (IDataContext Db, TestDataRepository Repo) Create()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
-        var db = builder.CreateDataContext();
+        builder.UseSqliteSession(BenchDb.FilePath);
+        var db = (IDataContext)builder.CreateDataSession();
         var repo = new TestDataRepository(db);
         ((IConnectionManager)db).EnsureConnectionOpen();
         return (db, repo);

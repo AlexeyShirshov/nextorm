@@ -52,19 +52,20 @@ Choose a statement shape through a factory on [`IDataContext`](xref:NextORM.Core
 
 The diagram traces the query from the fluent builder through plan lookup and SQL generation, then through execution and row mapping:
 
-![Command execution path: EntityBuilder → QueryCommand → QueryPlan → plan-cache lookup → QueryExecutor → DbDataReader → RowMapperFactory → buffered/streamed/scalar/serializing/raw terminals; on a cache miss QueryPreparer → SqlBuilder generate the SQL, and QueryPlanStore backs the lookup.](../assets/diagrams/nextorm-command-execution.svg)
+[![Command execution path: EntityBuilder → QueryCommand → QueryPlan → plan-cache lookup → QueryExecutor → DbDataReader → RowMapperFactory → buffered/streamed/scalar/serializing/raw terminals; on a cache miss QueryPreparer → SqlBuilder generate the SQL, and QueryPlanStore backs the lookup.](../assets/diagrams/nextorm-command-execution.svg)](../assets/diagrams/nextorm-command-execution.svg)
 
 ## Explicit `PrepareBuffered()`
 
 The second diagram shows explicit reuse: the query is compiled once into an [`IPreparedBufferedQueryCommand<TResult>`](xref:NextORM.Core.IPreparedBufferedQueryCommand`1), which you can execute repeatedly without using the implicit plan cache:
 
-![Explicit preparation: EntityBuilder → QueryCommand.PrepareBuffered() → GetPreparedQueryCommand → QueryPreparer → SqlBuilder, which forks into RowMapperFactory and CreateCommand, both merged into IPreparedBufferedQueryCommand<TResult>; the compiled command is then executed N times through prepared.ToList(db)/First(db) → QueryExecutor → DbDataReader → result rows, while QueryPlanStore is bypassed.](../assets/diagrams/nextorm-command-execution-prepared.svg)
+[![Explicit preparation: EntityBuilder → QueryCommand.PrepareBuffered() → GetPreparedQueryCommand → QueryPreparer → SqlBuilder, which forks into RowMapperFactory and CreateCommand, both merged into IPreparedBufferedQueryCommand<TResult>; the compiled command is then executed N times through prepared.ToList(db)/First(db) → QueryExecutor → DbDataReader → result rows, while QueryPlanStore is bypassed.](../assets/diagrams/nextorm-command-execution-prepared.svg)](../assets/diagrams/nextorm-command-execution-prepared.svg)
 
 ## In this section
 
 * [Query pipeline: fluent to SQL](01-query-pipeline.md) — trace query intent through preparation, the plan key, and SQL generation.
 * [Execution and rows](02-execution-and-rows.md) — follow command execution and choose how to consume its result.
 * [Plan cache and reuse: `PrepareBuffered`](03-plan-cache-and-reuse.md) — compare automatic plan reuse with explicit prepared commands.
+* [Query command lifecycle](04-query-command-lifecycle.md) — how terminals mutate a command and when to build a separate one.
 
 ## See also
 

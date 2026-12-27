@@ -32,7 +32,11 @@ Console.WriteLine("[aot-clickhouse] using the provided connection string");
 
 // The analytics queries aggregate over all 8.8 M hits and can pass the provider default on a cold
 // server; the timeout is set on the context so a bare connection string is enough to run the probe.
+#if NEXTORM_SOURCE_SESSION
+await using var ctx = new ClickHouseDataSession(
+#else
 await using var ctx = new ClickHouseDataContext(
+#endif
     connectionString, new DataContextBuilder().UseCommandTimeout(CommandTimeoutSeconds));
 
 var queries = new (string Name, Func<CancellationToken, Task<object>> Run)[]

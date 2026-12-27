@@ -250,9 +250,9 @@ MySQL 8.0.31 и новее поддерживает `INTERSECT`/`EXCEPT`; диа
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="qln-001-mysql"></a>[`QLN-001-MYSQL`](#qln-001-mysql) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
-| <a id="qln-002-mysql"></a>[`QLN-002-MYSQL`](#qln-002-mysql) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/41-linq-provider.md#начните-с-сопоставленного-источника) |
-| <a id="qln-003-mysql"></a>[`QLN-003-MYSQL`](#qln-003-mysql) | [LINQ `Join` по ключам двух сопоставленных источников](../features/index.md#qln-003) | [Составляйте запрос стандартными операторами](../guide/41-linq-provider.md#составляйте-запрос-стандартными-операторами) |
+| <a id="qln-001-mysql"></a>[`QLN-001-MYSQL`](#qln-001-mysql) | [`AsQueryable().Where().Select()` с простой проекцией](../features/index.md#qln-001) | [Начните с сопоставленного источника](../guide/38-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-002-mysql"></a>[`QLN-002-MYSQL`](#qln-002-mysql) | [`IRepository<T>` как корень простого LINQ-запроса](../features/index.md#qln-002) | [Начните с сопоставленного источника](../guide/38-linq-provider.md#начните-с-сопоставленного-источника) |
+| <a id="qln-003-mysql"></a>[`QLN-003-MYSQL`](#qln-003-mysql) | [LINQ `Join` по ключам двух сопоставленных источников](../features/index.md#qln-003) | [Составляйте запрос стандартными операторами](../guide/38-linq-provider.md#составляйте-запрос-стандартными-операторами) |
 
 ### SQL в запросах
 

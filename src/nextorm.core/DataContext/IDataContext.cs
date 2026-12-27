@@ -20,8 +20,11 @@ public interface IDataContext :
     IContextEnvironment,
     IRawCommandExecutor,
     IAsyncDisposable,
-    IDisposable
+    IDisposable,
+    IDataSession
 {
+    IDataContext IDataSession.QueryContext => this;
+
     /// <summary>
     /// Prepares <paramref name="queryCommand"/> for execution using the selected command-reuse policy.
     /// </summary>

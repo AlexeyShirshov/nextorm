@@ -77,8 +77,8 @@ public class SqliteBenchmarkWriteJson
         }
 
         var builder = new DataContextBuilder();
-        builder.UseSqlite(_path);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(_path);
+        _db = (IDataContext)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         Seed(RowCount);

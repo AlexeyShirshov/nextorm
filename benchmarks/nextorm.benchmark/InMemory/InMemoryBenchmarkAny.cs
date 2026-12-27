@@ -25,7 +25,7 @@ public class InMemoryBenchmarkAny
             data.Add(new SimpleEntity { Id = 1 });
         _data = data;
 
-        var provider = new InMemoryDataContext();
+        var provider = new InMemoryDataSession();
         _ctx = new InMemoryDataRepository(provider);
         _ctx.SimpleEntity.WithData(_data);
 

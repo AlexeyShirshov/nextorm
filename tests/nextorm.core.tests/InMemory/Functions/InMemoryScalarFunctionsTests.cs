@@ -495,6 +495,146 @@ public class InMemoryScalarFunctionsTests
         intersected.Should().HaveCount(1);
         intersected[0].Inter.IsEmpty.Should().BeTrue();
     }
+
+    // #634 (QFN-006-MEM): string_agg in the in-memory provider, ungrouped and grouped,
+    // with SQL semantics (nulls contribute nothing, empty/all-null input yields null).
+
+    private static StringAggRow634 Row634(int id, string group, string? name) =>
+        new() { Id = id, Group = group, Name = name };
+
+    private EntityBuilder<StringAggRow634> StringAggRows(params StringAggRow634[] rows)
+    {
+        var repo = _sut.DataProvider.From<StringAggRow634>();
+        repo.WithData(rows);
+        return repo;
+    }
+
+    [Fact]
+    public void Ungrouped_StringAgg_ConcatenatesValuesInInputOrder()
+    {
+        var repo = StringAggRows(Row634(1, "x", "a"), Row634(2, "x", "b"), Row634(3, "y", "c"));
+
+        repo.Select(row => SqlFunctions.Sql.string_agg(row.Name, ","))
+            .ToList().Should().Equal("a,b,c");
+    }
+
+    [Fact]
+    public void Ungrouped_StringAgg_SkipsNullValuesWithoutExtraDelimiter()
+    {
+        var repo = StringAggRows(
+            Row634(1, "x", null), Row634(2, "x", "a"), Row634(3, "x", null),
+            Row634(4, "x", "b"), Row634(5, "x", null));
+
+        repo.Select(row => SqlFunctions.Sql.string_agg(row.Name, ","))
+            .ToList().Should().Equal("a,b");
+    }
+
+    [Fact]
+    public void Ungrouped_StringAgg_EmptyInput_ReturnsSingleNull()
+    {
+        var repo = StringAggRows();
+
+        var value = repo.Select(row => SqlFunctions.Sql.string_agg(row.Name, ",")).First();
+
+        value.Should().BeNull();
+    }
+
+    [Fact]
+    public void Ungrouped_StringAgg_AllNullInput_ReturnsNullNotEmptyString()
+    {
+        var repo = StringAggRows(Row634(1, "x", null), Row634(2, "x", null));
+
+        var value = repo.Select(row => SqlFunctions.Sql.string_agg(row.Name, ",")).First();
+
+        value.Should().BeNull();
+    }
+
+    [Fact]
+    public void Ungrouped_StringAgg_CapturedDelimiter_UsesCapturedValue()
+    {
+        var repo = StringAggRows(Row634(1, "x", "a"), Row634(2, "x", "b"));
+        var separator = "|";
+
+        repo.Select(row => SqlFunctions.Sql.string_agg(row.Name, separator))
+            .ToList().Should().Equal("a|b");
+    }
+
+    [Fact]
+    public void Ungrouped_StringAgg_FollowsQueryOrdering()
+    {
+        var repo = StringAggRows(Row634(1, "x", "a"), Row634(2, "x", "b"), Row634(3, "x", "c"));
+
+        repo.OrderByDescending(row => row.Id)
+            .Select(row => SqlFunctions.Sql.string_agg(row.Name, ","))
+            .ToList().Should().Equal("c,b,a");
+    }
+
+    [Fact]
+    public void Ungrouped_StringAgg_FilteredForm_OnlyPassingRowsContribute()
+    {
+        var repo = StringAggRows(
+            Row634(1, "x", "a"), Row634(2, "x", "b"), Row634(3, "x", null), Row634(4, "x", "d"));
+
+        repo.Select(row => SqlFunctions.Sql.string_agg(row.Name, ",", () => row.Id > 1))
+            .ToList().Should().Equal("b,d");
+    }
+
+    [Fact]
+    public void Grouped_StringAgg_AggregatesEachGroupInEncounterOrderWithInterleavedRows()
+    {
+        var repo = StringAggRows(
+            Row634(1, "x", "a1"), Row634(2, "y", "b1"), Row634(3, "x", "a2"), Row634(4, "y", "b2"));
+
+        var rows = repo.GroupBy(row => row.Group)
+            .Select(row => new { row.Group, Names = SqlFunctions.Sql.string_agg(row.Name, ",") })
+            .ToList();
+
+        rows.Should().HaveCount(2);
+        rows[0].Group.Should().Be("x");
+        rows[0].Names.Should().Be("a1,a2");
+        rows[1].Group.Should().Be("y");
+        rows[1].Names.Should().Be("b1,b2");
+    }
+
+    [Fact]
+    public void Grouped_StringAgg_EmptyInput_CreatesNoGroup()
+    {
+        var repo = StringAggRows();
+
+        repo.GroupBy(row => row.Group)
+            .Select(row => new { row.Group, Names = SqlFunctions.Sql.string_agg(row.Name, ",") })
+            .ToList().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Grouped_StringAgg_AllNullGroup_ReturnsNull()
+    {
+        var repo = StringAggRows(Row634(1, "x", null), Row634(2, "y", "b"));
+
+        var rows = repo.GroupBy(row => row.Group)
+            .Select(row => new { row.Group, Names = SqlFunctions.Sql.string_agg(row.Name, ",") })
+            .ToList();
+
+        rows.Should().HaveCount(2);
+        rows[0].Group.Should().Be("x");
+        rows[0].Names.Should().BeNull();
+        rows[1].Names.Should().Be("b");
+    }
+
+    [Fact]
+    public void Grouped_StringAgg_FilteredForm_AppliesPredicatePerGroup()
+    {
+        var repo = StringAggRows(
+            Row634(1, "x", "a"), Row634(2, "x", "b"), Row634(1, "y", "c"));
+
+        var rows = repo.GroupBy(row => row.Group)
+            .Select(row => new { row.Group, Names = SqlFunctions.Sql.string_agg(row.Name, ",", () => row.Id > 1) })
+            .ToList();
+
+        rows.Should().HaveCount(2);
+        rows[0].Names.Should().Be("b");
+        rows[1].Names.Should().BeNull();
+    }
 }
 
 public class RangeAggEntity
@@ -502,4 +642,11 @@ public class RangeAggEntity
     public int Id { get; set; }
     public Range<int> Span { get; set; }
     public Range<int>[] Spans { get; set; } = [];
+}
+
+public class StringAggRow634
+{
+    public int Id { get; set; }
+    public string Group { get; set; } = "";
+    public string? Name { get; set; }
 }

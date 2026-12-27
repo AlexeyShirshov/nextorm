@@ -1044,6 +1044,14 @@ public sealed partial class MergeBuilder<TEntity>
     /// <summary>Builds the command whose <c>RETURNING</c>/<c>OUTPUT</c> clause returns <paramref name="returningColumns"/>.</summary>
     internal MergeCommand BuildReturningCommand(IReadOnlyList<IPropertyMetadata> returningColumns) => BuildCommand(returningColumns);
 
+    /// <summary>Builds the merge command for use as a side-effecting step of a batch.</summary>
+    /// <returns>The merge command, with no returning columns.</returns>
+    internal MergeCommand BuildBatchCommand()
+    {
+        ValidateFilters();
+        return BuildCommand();
+    }
+
     internal void ValidateStandaloneOutput()
     {
         if (_dataContext is not DataContext { Dialect.SupportsOutputInto: true, Dialect.SupportsMergeStatement: true })

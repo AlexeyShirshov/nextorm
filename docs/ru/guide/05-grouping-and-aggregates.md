@@ -340,6 +340,15 @@ select nullableint as 'Int', count(*) as 'Count'
  having (count(*) > 1)
 ```
 
+Для OData оба оператора понижают выведенные ключи в тот же конвейер `$apply`, что и явный
+`GroupBy(...)` с теми же ключами: `groupby((...),aggregate(...))`, а условие `SelectGroupHaving`
+добавляется как `filter(...)` после `groupby`, то есть фильтрует группы, а не строки деталей.
+Сервису можно отправить только отображаемые скалярные ключи и агрегаты, поддерживаемые
+транслятором OData (`count`, `sum`, `avg`, `min`, `max`, `count_distinct`); неотображаемый ключ,
+неподдерживаемый агрегат, недопустимое условие или проекция-константа (DISTINCT-подобная)
+отклоняются до отправки любого запроса. Группировку выполняет сервис — строки деталей никогда не
+группируются на клиенте.
+
 Оба оператора бросают `NotSupportedException` (сообщение содержит `in-memory`) при выполнении на
 `InMemoryDataContext`.
 
@@ -878,11 +887,13 @@ select nullableint, toInt32(countIf((id > 10))) as `Big`, sumIf(id, (b = true)) 
 ```
 
 Фильтр принимают `count`/`count_big`/`min`/`max`/`avg`/`sum` и `string_agg`. В ClickHouse `string_agg`
-становится `arrayStringConcat(groupArrayIf(value, predicate), delimiter)`. У MySQL/MariaDB, SQL Server
-и in-memory провайдера фильтрованной формы нет.
+становится `arrayStringConcat(groupArrayIf(value, predicate), delimiter)`. У MySQL/MariaDB и SQL Server
+фильтрованной формы нет; провайдер in-memory вычисляет фильтрованную форму `string_agg` in process
+(вклад дают только строки, прошедшие предикат).
 
 `string_agg`/`array_agg` тоже принимают фильтр; `string_agg` доступен в PostgreSQL, SQL Server
-2017+ и ClickHouse (как `arrayStringConcat(groupArray(x), delimiter)`), а `array_agg` — только в
+2017+ и ClickHouse (как `arrayStringConcat(groupArray(x), delimiter)`) и вычисляется in process
+провайдером in-memory, а `array_agg` — только в
 PostgreSQL (в SQL Server нет типа-массива). Оба результата — колонки-массивы, которые материализуются
 как CLR-массивы `T[]`. В ClickHouse дополнительно доступны нативные возвращающие массивы агрегаты
 `group_array`/`group_uniq_array` (`groupArray`/`groupUniqArray`). Подробности — в разделе

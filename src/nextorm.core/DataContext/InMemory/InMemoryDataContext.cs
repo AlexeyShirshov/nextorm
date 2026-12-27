@@ -54,7 +54,31 @@ public partial class InMemoryDataContext : IDataContext
     /// supplied through <see cref="Data"/>.
     /// </summary>
     public InMemoryDataContext()
+        : this(options: null)
     {
+    }
+
+    /// <summary>
+    /// Creates an in-memory context from builder options (the <c>UseInMemoryContext</c> registration
+    /// path). The logger factory, sensitive-data logging and the query-cache switch are snapshotted;
+    /// every other configured builder option the in-memory context cannot apply is refused (see
+    /// <see cref="InMemoryDataContextBuilderExtensions.UseInMemoryContext"/>).
+    /// </summary>
+    /// <param name="options">The options collected from <c>DataContextBuilder</c>, or <see langword="null"/>
+    /// for the direct-construction defaults.</param>
+    internal InMemoryDataContext(DataContextBuilder? options)
+    {
+        if (options is not null)
+            DataContextBuilderOptionGuard.ThrowIfUnsupportedOptions(options, "in-memory");
+
+        _environment = new ContextEnvironment(
+            options?.LoggerFactory,
+            typeof(InMemoryDataContext),
+            needMapping: false,
+            options?.ShouldLogSensitiveData ?? false);
+        if (options is not null)
+            QueryCacheEnabled = options.QueryCacheEnabled;
+
         _data[typeof(TableAlias)] = new TableAlias?[] { null };
         _queryCache = new QueryCache(_cmdIdx.Clear);
     }
@@ -64,7 +88,7 @@ public partial class InMemoryDataContext : IDataContext
     // }
     // Ambient state and the plan cache use the same collaborators as the SQL contexts, so the
     // in-memory provider no longer re-declares these members inline (F1 environment/cache axis).
-    private readonly ContextEnvironment _environment = new(null, typeof(InMemoryDataContext), needMapping: false, logSensitiveData: false);
+    private readonly ContextEnvironment _environment;
     private readonly QueryCache _queryCache;
     private readonly InMemoryQueryExecutor _executor = new();
     /// <summary>Logger for the context's diagnostic messages, or <see langword="null"/> (the in-memory context has no logger factory).</summary>

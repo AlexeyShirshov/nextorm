@@ -22,8 +22,8 @@ internal static class T333R3AllocProbe
     public static int Run(string outputPath)
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
-        using var db = builder.CreateDataContext();
+        builder.UseSqliteSession(BenchDb.FilePath);
+        using var db = (IDataContext)builder.CreateDataSession();
 
         var repo = new TestDataRepository(db);
         ((IConnectionManager)db).EnsureConnectionOpen();

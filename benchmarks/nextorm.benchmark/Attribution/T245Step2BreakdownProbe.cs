@@ -58,8 +58,8 @@ internal static class T245Step2BreakdownProbe
             : "missing";
 
         var builder = new DataContextBuilder();
-        builder.UseSqlite(dbPath);
-        var context = builder.CreateDataContext();
+        builder.UseSqliteSession(dbPath);
+        var context = (IDataContext)builder.CreateDataSession();
         var ctx = new TestDataRepository(context);
         ((IConnectionManager)context).EnsureConnectionOpen();
 

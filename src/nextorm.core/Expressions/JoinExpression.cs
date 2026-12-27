@@ -183,6 +183,7 @@ public class JoinExpression(LambdaExpression? joinCondition, JoinType joinType =
         _applySource = null;
         ApplyLeftSlots = null;
     }
+    internal JoinExpression ShallowCloneForVariant() => (JoinExpression)MemberwiseClone();
     /// <summary>
     /// Whether this join was added by <c>JoinInto</c> (as opposed to an explicit <c>Join</c>). The flag
     /// lets the non-list terminals build a parent-only command that excludes the stitching join.

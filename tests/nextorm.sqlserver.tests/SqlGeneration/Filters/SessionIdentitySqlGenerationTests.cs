@@ -31,6 +31,7 @@ public class SessionIdentitySqlGenerationTests
     [InlineData("sqlserver.app_name", "APP_NAME()")]
     [InlineData("sqlserver.suser_name", "SUSER_NAME()")]
     [InlineData("sqlserver.original_login", "ORIGINAL_LOGIN()")]
+    [InlineData("sqlserver.spid", "@@SPID")]
     [InlineData("pg_backend_pid", null)]
     [InlineData("inet_server_addr", null)]
     [InlineData("inet_server_port", null)]
@@ -67,6 +68,7 @@ public class SessionIdentitySqlGenerationTests
     [InlineData("sqlserver.app_name", "APP_NAME()")]
     [InlineData("sqlserver.suser_name", "SUSER_NAME()")]
     [InlineData("sqlserver.original_login", "ORIGINAL_LOGIN()")]
+    [InlineData("sqlserver.spid", "@@SPID")]
     [InlineData("pg_backend_pid", null)]
     [InlineData("inet_server_addr", null)]
     [InlineData("inet_server_port", null)]
@@ -89,6 +91,7 @@ public class SessionIdentitySqlGenerationTests
             "sqlserver.app_name" => () => SqlOf(ctx, e.Select(x => new { V = SqlFunctions.SqlServer.app_name() })),
             "sqlserver.suser_name" => () => SqlOf(ctx, e.Select(x => new { V = SqlFunctions.SqlServer.suser_name() })),
             "sqlserver.original_login" => () => SqlOf(ctx, e.Select(x => new { V = SqlFunctions.SqlServer.original_login() })),
+            "sqlserver.spid" => () => SqlOf(ctx, e.Select(x => new { V = SqlFunctions.SqlServer.spid() })),
             "pg_backend_pid" => () => SqlOf(ctx, e.Select(x => new { V = SqlFunctions.Sql.pg_backend_pid() })),
             "inet_server_addr" => () => SqlOf(ctx, e.Select(x => new { V = SqlFunctions.Sql.inet_server_addr() })),
             "inet_server_port" => () => SqlOf(ctx, e.Select(x => new { V = SqlFunctions.Sql.inet_server_port() })),

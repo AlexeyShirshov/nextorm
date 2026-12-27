@@ -12,28 +12,22 @@ public sealed class VariantVariableSqlTests
     {
         using var context = (DataContext)SqlServerTestContext.Create();
         const string raw = "INSERT INTO #audit VALUES (@@SPID)";
-        var steps = new List<BatchStepSpec>();
-        foreach (var variant in new[] { 3, 5 })
-        {
-            var batch = new VariantTemporaryBatch(context, new(variant.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            var variables = SqlServerVariantVariables.For(batch);
-            variables.DeclareInt("value", variant * 100 + 3);
-            variables.DeclareIntTable("rows");
-            variables.InsertInt("rows", "value");
-            batch.Raw(raw);
-            variables.SetInt("value", variant * 100 + 13);
-            variables.UpdateIntTable("rows", "value");
-            variables.ReadInt("value");
-            variables.ReadIntTable("rows");
-            steps.AddRange(batch.Steps);
-        }
+        var batch = context.CreateBatchBuilder();
+        var variables = SqlServerVariantVariables.For(batch);
+        variables.DeclareInt("value", 303);
+        variables.DeclareIntTable("rows");
+        variables.InsertInt("rows", "value");
+        batch.Raw(raw);
+        variables.SetInt("value", 313);
+        variables.UpdateIntTable("rows", "value");
+        variables.ReadInt("value");
+        variables.ReadIntTable("rows");
 
-        var renderer = typeof(DataContext).GetMethod("RenderVariantBatch", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var plan = (BatchPlan)renderer.Invoke(context, [steps, (IConnectionManager)context, Type.Missing, Type.Missing])!;
+        var plan = RenderScoped(context, batch.AcrossBuckets([new("3"), new("5")]));
         plan.UseJoinedCommand.Should().BeTrue();
-        plan.Statements.SelectMany(s => s.Parameters).Select(p => p.Value).Should().Equal(303, 313, 503, 513);
+        plan.Statements.SelectMany(s => s.Parameters).Select(p => p.Value).Should().Equal(303, 313, 303, 313);
         plan.Results.Should().HaveCount(4);
-        var declarations = Regex.Matches(plan.ToSql(), @"DECLARE (@__nv_[a-f0-9]+_[01])")
+        var declarations = Regex.Matches(plan.ToSql(), @"DECLARE (@__nv_[A-Za-z0-9_]+)")
             .Select(match => match.Groups[1].Value).ToArray();
         declarations.Should().HaveCount(4).And.OnlyHaveUniqueItems();
         foreach (var groupStart in new[] { 0, 8 })
@@ -42,5 +36,15 @@ public sealed class VariantVariableSqlTests
             plan.Statements[groupStart + 4].Sql.Should().StartWith("SET ");
             plan.Statements[groupStart + 5].Sql.Should().StartWith("UPDATE ");
         }
+    }
+
+    private static BatchPlan RenderScoped(DataContext context, BatchBuilder scoped)
+    {
+        var prepare = typeof(DataContext).GetMethod("PrepareVariantGroups", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var variants = new[] { new MappingVariant("3"), new MappingVariant("5") };
+        var prepared = prepare.Invoke(context, [scoped.DeclarationSteps, scoped.DeclarationFactories, variants])!;
+        var renders = (System.Collections.IList)prepared.GetType().GetField("Item1")!.GetValue(prepared)!;
+        var batch = renders[0]!.GetType().GetProperty("Batch")!.GetValue(renders[0])!;
+        return (BatchPlan)batch.GetType().GetField("Item2")!.GetValue(batch)!;
     }
 }

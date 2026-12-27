@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using NextORM.Core;
 using NextORM.ClickHouse;
+using NextORM.LibSql;
 using NextORM.MariaDb;
 using NextORM.MySql;
 using NextORM.Postgres;
@@ -207,6 +208,9 @@ internal static class MigrationToolRunner
                     MigrationProviderKind.ClickHouse => snapshotVersion is { } clickHouseVersion
                         ? ClickHouseMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, clickHouseVersion, models)
                         : ClickHouseMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, models),
+                    MigrationProviderKind.LibSql => snapshotVersion is { } libSqlVersion
+                        ? LibSqlMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, libSqlVersion, models)
+                        : LibSqlMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, models),
                     _ => throw new InvalidOperationException($"Unsupported migration provider '{settings.Provider}'."),
                 };
 
@@ -254,6 +258,8 @@ internal static class MigrationToolRunner
                     : MariaDbMigrationHistory.Generate(
                         designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
                 MigrationProviderKind.ClickHouse => ClickHouseMigrationHistory.Generate(
+                    designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
+                MigrationProviderKind.LibSql => LibSqlMigrationHistory.Generate(
                     designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
                 _ => throw new InvalidOperationException($"Unsupported migration provider '{settings.Provider}'."),
             };

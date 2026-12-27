@@ -4,6 +4,44 @@
 
 **Предварительные требования:** [Быстрый старт](../getting-started/02-quickstart.md) · [Внедрение зависимостей](../getting-started/04-dependency-injection.md)
 
+## Создание сессии
+
+Для SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse и in-memory
+используйте соответствующий `Use…Session` вместе с `CreateDataSession()`
+или `AddNextOrmSession`. Для существующего файла SQLite:
+
+
+```csharp
+using var session = new DataContextBuilder()
+    .UseSqliteSession(databasePath)
+    .CreateDataSession();
+```
+
+## Совместимая регистрация провайдера
+
+MongoDB и Valkey используют прежнюю фабрику. Передайте базу из общего клиента
+MongoDB или подключённый standalone-клиент GLIDE соответственно:
+
+
+```csharp
+using IDataSession mongo = new DataContextBuilder()
+    .UseMongoDB(database)
+    .CreateDataContext();
+
+using IDataSession valkey = new DataContextBuilder()
+    .UseValkey(client, ownsClient: false)
+    .CreateDataContext();
+```
+
+`CreateDataContext()` возвращает `IDataContext`, который уже реализует
+`IDataSession`: преобразование не создаёт ни второй провайдер, ни владельца
+клиента. MongoDB не освобождает клиент; для Valkey `ownsClient: false`
+оставляет клиента у вызывающего кода. В DI сохраняйте `AddNextOrmContext`,
+разрешайте `IDataContext` в области и передавайте тот же объект как `IDataSession`.
+`UseMongoDB` и `UseValkey` не заполняют `SessionFactory`: они не работают
+с `CreateDataSession()` и не дают прямого разрешения через `AddNextOrmSession`.
+См. [переход на Session API](../getting-started/06-data-session-migration.md).
+
 ## Обзор
 
 Пакет `nextorm` включает движок запросов и провайдер для работы в памяти.
@@ -51,6 +89,9 @@
 Каждый пакет SQL-провайдера добавляет методы расширения `UseXxx` для [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder).
 SQLite, PostgreSQL, SQL Server, MySQL, MariaDB и ClickHouse также принимают существующий
 `DbConnection`. Для [libSQL](libsql.md#регистрация-провайдера) передайте строку подключения в `UseLibSql`.
+Для [Valkey](valkey.md#регистрация-провайдера) передайте подключённый клиент GLIDE и признак владения
+им в `UseValkey`; для [in-memory провайдера](in-memory.md#регистрация-и-использование) вызовите
+`UseInMemoryContext`.
 
 Например, настройте контекст SQLite через построитель:
 
@@ -78,7 +119,7 @@ services.AddNextOrmContext(builder => builder.UseSqlite("app.db"));
 Valkey читает документы HASH и JSON через существующий индекс Valkey Search.
 Провайдер поддерживает фильтры и проекции по сопоставленным полям.
 Поддерживаемые варианты группировки и агрегирования
-описаны в разделе [Ограничения запросов и согласованности](../guide/38-valkey-reader.md#ограничения-запросов-и-согласованности).
+описаны в разделе [Ограничения запросов и согласованности](valkey.md#ограничения-запросов-и-согласованности).
 Пометка «не применимо» в столбце Valkey относится к возможностям, специфичным для SQL.
 
 | Возможность | SQLite | [libSQL](libsql.md) | SQL Server | PostgreSQL | MySQL | MariaDB | ClickHouse | [MongoDB](mongodb.md) | [Valkey](valkey.md) | In-memory |
@@ -106,6 +147,7 @@ Valkey читает документы HASH и JSON через существу�
 | Потоковое чтение LOB (`ToStream`/`ToTextReader`) | поддерживается (одна колонка `byte[]`/`string`; источник должен раскрывать `rowid`) | не поддерживается | поддерживается (одна колонка `byte[]`/`string`) | поддерживается (одна колонка `byte[]`/`string`) | бросает `NotSupportedException` | бросает `NotSupportedException` | бросает `NotSupportedException` | не поддерживается | не поддерживается | поддерживается (одна колонка `byte[]`/`string`; возвращает принадлежащий вызывающему `MemoryStream`/`StringReader`) |
 | Объект чтения нескольких колонок (`ToDataReader`/`ToDataReaderAsync`) | поддерживается (буферизованный, без локатора; LOB читается не частями) | не поддерживается | поддерживается | поддерживается | бросает `NotSupportedException` | бросает `NotSupportedException` | бросает `NotSupportedException` | не поддерживается | не поддерживается | бросает `NotSupportedException` |
 | Материализация запроса (`ToTempTable`/`ToTable`) | `CREATE [TEMPORARY] TABLE ... AS SELECT` | не поддерживается | `SELECT ... INTO` (`ToTable`; уровня сессии через `#name`) | `CREATE [TEMPORARY] TABLE ... AS SELECT` | `CREATE [TEMPORARY] TABLE ... AS SELECT` | `CREATE [TEMPORARY] TABLE ... AS SELECT` | `CREATE TABLE ... ENGINE = MergeTree ... AS SELECT` (`ToTable`) | не поддерживается | не поддерживается | бросает `NotSupportedException` |
+| История модельных миграций (`MigrationProviderKind`, `nextorm-migrate`) | поддерживается (обычный и шардированный режимы) | поддерживается (только обычный режим; шардированная генерация отклоняется) | поддерживается (обычный и шардированный режимы) | поддерживается (обычный и шардированный режимы) | поддерживается (обычный и шардированный режимы) | поддерживается (обычный и шардированный режимы) | поддерживается (обычный и шардированный режимы) | не поддерживается | не поддерживается | не поддерживается |
 | Батч (`Batch`) | `;`-склеенная команда | не поддерживается | `;`-склеенная команда (не `SqlBatch`) | `NpgsqlBatch` | `MySqlBatch` | `MySqlBatch` | бросает `NotSupportedException` | не поддерживается | не поддерживается | бросает `NotSupportedException` |
 | `DELETE ... USING`/join (`From<T>().Join(...).Delete()`, INNER) | бросает `NotSupportedException` | не поддерживается | `DELETE <a> FROM ... JOIN ...` | `DELETE FROM ... USING ...` | `DELETE <a> FROM ... JOIN ...` | `DELETE <a> FROM ... JOIN ...` | бросает `NotSupportedException` | не поддерживается | не поддерживается | бросает `NotSupportedException` |
 | Сгенерированный ключ (`ReturningIdentity`/`ReturningKey`) | `RETURNING` | `RETURNING` | `OUTPUT inserted.<col>` | `RETURNING` | запасной вариант `LAST_INSERT_ID()` | запасной вариант `LAST_INSERT_ID()` | бросает `NotSupportedException` | не поддерживается | не поддерживается | бросает `NotSupportedException` |
@@ -127,7 +169,7 @@ Valkey читает документы HASH и JSON через существу�
 | `date_trunc` | бросает | не поддерживается | `datetrunc(...)` (2022+) | поддерживается | бросает | бросает | `dateTrunc(...)` | не поддерживается | не применимо | бросает |
 | Арифметика дат (`date_add`, `date_diff`, `end_of_month`, `date_from_parts`, `DateTime.Add*`) | `datetime(x, n \|\| ' days')` / `date(...)` / разность `strftime` | не поддерживается | поддерживается | поддерживается | поддерживается | поддерживается | `addDays(...)` … / `toLastDayOfMonth(...)` | не поддерживается | не применимо | бросает |
 | Приведение / части даты (`SqlFunctions.ClickHouse.to_*`) | бросает | не поддерживается | бросает | бросает | бросает | бросает | `toDate`/`toDateTime`/`toDate32`, `toYear`/…, `toStartOf*`, `toMonday`, `toYYYYMM`/`toYYYYMMDD`, `toUnixTimestamp` | не поддерживается | не применимо | бросает |
-| `string_agg` | `group_concat(x, delimiter)` | не поддерживается | поддерживается (2017+) | поддерживается | `group_concat(x separator delimiter)` | `group_concat(x separator delimiter)` | `arrayStringConcat(groupArray(...), ...)` | не поддерживается | не применимо | бросает |
+| `string_agg` | `group_concat(x, delimiter)` | не поддерживается | поддерживается (2017+) | поддерживается | `group_concat(x separator delimiter)` | `group_concat(x separator delimiter)` | `arrayStringConcat(groupArray(...), ...)` | не поддерживается | не применимо | поддерживается (вычисляется in process) |
 | Полнотекст `contains` / `freetext` (кросс-провайдерные) | бросает | не поддерживается | `contains` / `freetext` | `to_tsvector(...) @@ ...tsquery(...)` | `match(...) against(...)` | `match(...) against(...)` | бросает | не поддерживается | `contains` для одного токена; `ValkeySearch.Phrase` / `Prefix` для других вариантов поиска | бросает |
 | Полнотекстовое ранжирование / score | бросает | не поддерживается | `containstable` / `freetexttable` (`RANK`, табличная функция) | `ts_rank` / `ts_rank_cd` | бросает | бросает | бросает | не поддерживается | `ValkeySearch.Score()` (`WITHSCORES`) | бросает |
 | Полнотекстовый поиск только в SQLite (FTS3/FTS4/FTS5) | функции запросов `SqlFunctions.Sqlite` (`Match`, FTS5 `FTS5bm25`/`Highlight`/`Snippet`/`Rank`, помощники FTS3/4, табличный `MatchTable` FTS5; для FTS3/4 `Rank` нужна зарегистрированная на соединении UDF `rank`) | не поддерживается | бросает | бросает | бросает | бросает | бросает | не поддерживается | не применимо | бросает |
@@ -160,7 +202,7 @@ Valkey читает документы HASH и JSON через существу�
 | Провайдерная библиотека скалярных функций (`SqlFunctions.<Provider>`) | `SqlFunctions.Sqlite` (core-скаляры, JSON1, дата, математика, запросы FTS3/4/5) | нет отдельной библиотеки | `SqlFunctions.SqlServer` (T-SQL-библиотека, XML-методы, JSON-как-текст, `string_split`/`openjson`) | `SqlFunctions.Postgres` (массивы, JSON/JSONB, ranges, семейства агрегатов, full-text `ts_*`, настройки/последовательности, `regexp_*`) | `SqlFunctions.MySql` (строки/дата/хэши/inet/JSON) | наследует `SqlFunctions.MySql` + добавки MariaDB (`nvl`, `add_months`, `to_char`, `xxh3`, последовательности, …); `months_between`/`to_date`/`to_number`, `xxh3`/`xxh32` и генераторы UUID зависят от версии (12.2.1 / 12.3 / 12.2.1; 13.1; 11.7) и отклоняются контекстом без версии | `SqlFunctions.ClickHouse` (quantile/uniq/topK/sequence-агрегаты, массивы, map, хэши, словари, табличные функции) | не поддерживается | не применимо | нет (`SqlFunctions.Sql` вычисляет in-process) |
 | Row values / кортежи (`(a, b)`, доступ к элементу, сравнение строк) | плоский конструктор `(a, b)` как прямой операнд предиката `==`/`!=` (`.ItemN` inline сворачивается; проекция/сортировка/группировка/аргументы функций и серверный `.ItemN` бросают `NotSupportedException`) | не указано | бросает `NotSupportedException` | `ROW(a, b)`, `(row).fN`, `ROW(...) = ROW(...)`; одна сырая колонка `ROW(...)` (арность 1..7) материализуется в `System.Tuple<...>` через `ExecuteRaw(...).Read<T>()` по обычной строке подключения, а зарегистрированный вызывающим именованный composite — в именованный тип, когда вызывающий предоставляет настроенный `NpgsqlDataSource`; `ValueTuple`, арность ≥8, вложенный/пустой `ROW`, несколько/смешанные колонки-записи, незарегистрированный composite и composite, объявленный как `System.Tuple`, бросают `NotSupportedException` | плоский конструктор `(a, b)` как прямой операнд предиката `==`/`!=` (`.ItemN` inline сворачивается; серверный `.ItemN` бросает) | как в MySQL | `tuple(a, b)`, `tupleElement`, сравнение | не поддерживается | не применимо | бросает `NotSupportedException` |
 | Tuple `IN`/`Contains` по списку значений (арность 1..7) | `(a, b) IN (VALUES (@p0, @p1), ...)` | не поддерживается | бросает `NotSupportedException` для **любой** формы кортежа (включая null-коллекцию/элемент, арность ≥8 и вложенные кортежи) — `SQL Server does not support tuple IN/Contains translation.` | `ROW(a, b) IN (ROW(@p0, @p1), ...)` | `(a, b) IN ((@p0, @p1), ...)` | как в MySQL | `tuple(a, b) IN (tuple(@p0, @p1), ...)`; `global_in` формирует SQL `GLOBAL IN` | не поддерживается | не применимо | вычисляет в памяти по строкам таблицы (`Enumerable.Contains`; не отклоняет запрос) |
-| Поиск ближайших векторов (`VectorSearch`) | не указано | не указано | [SQL Server 2025+](sqlserver.md#поиск-по-векторам) | [pgvector](postgres.md#pgvector) | не указано | не указано | не указано | не указано | [Существующий векторный индекс](../guide/38-valkey-reader.md#найдите-ближайшие-векторы), `FLAT` (точный поиск) или `HNSW` (приближённый) | не указано |
+| Поиск ближайших векторов (`VectorSearch`) | не указано | не указано | [SQL Server 2025+](sqlserver.md#поиск-по-векторам) | [pgvector](postgres.md#pgvector) | не указано | не указано | [ClickHouse 25.8](clickhouse.md#поиск-по-векторам) | не указано | [Существующий векторный индекс](valkey.md#найдите-ближайшие-векторы), `FLAT` (точный поиск) или `HNSW` (приближённый) | не указано |
 
 Явное размещение NULL ([`NullsPosition`](xref:NextORM.Core.NullsPosition)) поддерживается напрямую в SQLite, libSQL,
 PostgreSQL и ClickHouse (`NULLS FIRST`/`NULLS LAST`) и **портируемая эмуляция `CASE`** в SQL Server, MySQL
@@ -212,7 +254,7 @@ MySQL и MariaDB отклоняют формы `DISTINCT`/`DISTINCT ON`, кот�
 MariaDB оставляет `UPDATE ... RETURNING` и нативные функции после 11.4 отключёнными. Фильтрующие
 агрегаты PostgreSQL требуют 9.4+ и бросают `NotSupportedException` ниже; `UPDATE ... RETURNING` в MariaDB
 требует явной версии 13.0+, а `months_between`/`to_number` (12.2.1), `to_date` (12.3) и генераторы UUID
-(11.7) — каждый своего минимума.
+(11.7) — каждый своего минимума, а поиск по векторам требует явной 11.7+ (метрика `DotProduct` отклоняется по имени при любой версии).
 PostgreSQL закрепляет одну неизменяемую версию сервера за **конкретным типом контекста** на всё время
 жизни процесса, поскольку закэшированный SQL `SELECT` зависит от наличия `FILTER`: второй контекст
 PostgreSQL того же конкретного типа, запрашивающий другую версию, бросает `InvalidOperationException`,

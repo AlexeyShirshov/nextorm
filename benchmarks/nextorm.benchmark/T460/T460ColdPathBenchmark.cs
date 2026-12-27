@@ -29,7 +29,7 @@ public class T460ColdPathBenchmark
 
     public T460ColdPathBenchmark()
     {
-        _db = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        _db = new SqliteDataSession("Data Source=:memory:", new DataContextBuilder());
         _repo = new TestDataRepository(_db);
 
         // Fail loudly on a broken harness, outside the measured path: every cold arm must prepare,

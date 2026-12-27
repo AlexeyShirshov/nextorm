@@ -18,8 +18,8 @@ public class SqliteBenchmarkMakeSelect
     public SqliteBenchmarkMakeSelect()
     {
         var builder = new DataContextBuilder();
-        builder.UseSqlite(BenchDb.FilePath);
-        _ctx = new TestDataRepository(builder.CreateDataContext());
+        builder.UseSqliteSession(BenchDb.FilePath);
+        _ctx = new TestDataRepository((IDataContext)builder.CreateDataSession());
 
         _provider = (DataContext)_ctx.DataContext;
 

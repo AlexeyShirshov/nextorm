@@ -67,8 +67,8 @@ public class ProcedureResultSetsBenchmark
         }
 
         var builder = new DataContextBuilder();
-        builder.UseSqlite(_connection);
-        _db = builder.CreateDataContext();
+        builder.UseSqliteSession(_connection);
+        _db = (IDataContext)builder.CreateDataSession();
 
         VerifyChecksumsAgree();
     }

@@ -8,6 +8,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../nextorm.core/nextorm.core.csproj" />
+    <ProjectReference Include="../nextorm.sqlite/nextorm.sqlite.csproj" />
+    <InternalsVisibleTo Include="nextorm.libsql.tests" />
     <PackageReference Include="Turso.Data.Sqlite.Provider" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />

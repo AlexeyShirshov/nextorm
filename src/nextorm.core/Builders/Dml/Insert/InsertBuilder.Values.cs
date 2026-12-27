@@ -83,15 +83,29 @@ public sealed partial class InsertBuilder<TEntity>
     }
 
     /// <summary>
-    /// Adds a column and copies the value of another mapped column of the same entity into it, or writes
-    /// a parameter-free expression (for example <c>x =&gt; DateTime.Now</c>) folded into a parameter.
+    /// Adds a column and writes an expression value. The rule is deterministic:
+    /// a member read off the lambda parameter (<c>x =&gt; x.Description</c>) copies that mapped column;
+    /// an expression that calls <c>SqlFunctions.*</c> and does not read the lambda parameter
+    /// (<c>x =&gt; SqlFunctions.SqlServer.spid()</c>) is a server expression, rendered inline by the
+    /// shared expression pipeline in the same statement — no client fold and no extra round trip,
+    /// with the same type conversions as an update assignment. Two members are excluded from this
+    /// server-expression discrimination and do not by themselves make an expression a server
+    /// expression: <c>SqlFunctions.Parameter&lt;T&gt;</c> is the runtime placeholder that references a
+    /// positional command parameter, and <c>SqlFunctions.Column&lt;T&gt;</c> is a column-by-name
+    /// reference; both are only valid inside a query expression (<c>Column&lt;T&gt;</c> throws when
+    /// evaluated on the client), so an expression built only from them follows the remaining rules
+    /// below instead of being inlined as a server expression; any other parameter-free expression
+    /// (<c>x =&gt; DateTime.Now</c>, <c>x =&gt; holder.Name</c>) is evaluated on the client and folded
+    /// into a bound parameter, exactly as before this overload gained the server-expression kind.
+    /// An expression that reads the lambda parameter any other way is rejected, because a
+    /// <c>VALUES</c> row cannot reference the target table's columns.
     /// </summary>
     /// <typeparam name="TValue">The column's CLR type.</typeparam>
     /// <param name="column">Selects the mapped column to write.</param>
-    /// <param name="value">Selects the mapped column to copy, or a parameter-free expression folded into a bound value.</param>
+    /// <param name="value">Selects the mapped column to copy, a server expression to render inline, or a parameter-free expression folded into a bound value.</param>
     /// <returns>This builder, for chaining.</returns>
     /// <exception cref="InvalidOperationException">The builder already uses <see cref="Values(TEntity)"/>.</exception>
-    /// <exception cref="NotSupportedException">The value expression is neither a mapped property nor a constant.</exception>
+    /// <exception cref="NotSupportedException">The value expression reads the entity parameter other than as a simple mapped-column reference.</exception>
     public InsertBuilder<TEntity> Value<TValue>(Expression<Func<TEntity, TValue>> column, Expression<Func<TEntity, TValue>> value)
     {
         ArgumentNullException.ThrowIfNull(column);
@@ -112,6 +126,12 @@ public sealed partial class InsertBuilder<TEntity>
                 throw RangeColumnPairs.NotSingleColumn(mapped);
             GetOrAddColumn(ResolveWritableColumn(column, nameof(column))).Values.Add(InsertValue.FromColumn(mapped));
         }
+        else if (!ReferencesParameter(body, value.Parameters[0]) && IsServerExpression(body))
+        {
+            // A SqlFunctions.* call is the server marker: marker methods return default on the client,
+            // so folding would silently write that default. Everything else keeps the fold below.
+            GetOrAddColumn(ResolveWritableColumn(column, nameof(column))).Values.Add(InsertValue.FromExpression(body));
+        }
         else if (!body.Has<ParameterExpression>())
         {
             var constant = Expression.Lambda<Func<object?>>(Expression.Convert(body, typeof(object))).Compile()();
@@ -119,12 +139,64 @@ public sealed partial class InsertBuilder<TEntity>
         }
         else
         {
-            throw new NotSupportedException("An INSERT value expression must be a mapped property reference or a parameter-free expression.");
+            throw new NotSupportedException("An INSERT value expression must be a mapped column reference, a SqlFunctions server expression that does not read the entity parameter, or a parameter-free expression folded into a bound value.");
         }
 
         _rowCount = 1;
         UseColumnValidation();
         return this;
+    }
+
+    // Whether the (convert-unwrapped) body reads the given lambda parameter anywhere, including as a
+    // captured outer reference inside a nested lambda.
+    private static bool ReferencesParameter(Expression body, ParameterExpression parameter)
+    {
+        var probe = new ParameterProbe(parameter);
+        probe.Visit(body);
+        return probe.Found;
+    }
+
+    // The deterministic server marker (#653): a call on the SqlFunctions surface — the CommonFunctions
+    // family and its provider subclasses, the static SqlFunctions helpers other than the runtime
+    // Parameter/Column placeholders (which keep the update precedent of folding), and the
+    // Postgres array-element extensions over that surface.
+    private static bool IsServerExpression(Expression body)
+    {
+        var probe = new ServerCallProbe();
+        probe.Visit(body);
+        return probe.Found;
+    }
+
+    private sealed class ParameterProbe(ParameterExpression parameter) : ExpressionVisitor
+    {
+        public bool Found { get; private set; }
+
+        protected override Expression VisitParameter(ParameterExpression node)
+        {
+            if (node == parameter)
+                Found = true;
+            return base.VisitParameter(node);
+        }
+    }
+
+    private sealed class ServerCallProbe : ExpressionVisitor
+    {
+        public bool Found { get; private set; }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            var declaring = node.Method.DeclaringType;
+            if (declaring is not null && !Found
+                && (typeof(CommonFunctions).IsAssignableFrom(declaring)
+                    || declaring == typeof(PostgresArrayElementExtensions)
+                    || (declaring == typeof(SqlFunctions) && node.Method.Name is not ("Parameter" or "Column"))))
+            {
+                Found = true;
+                return node;
+            }
+
+            return base.VisitMethodCall(node);
+        }
     }
 
     /// <summary>

@@ -60,8 +60,8 @@ public class BridgeFilterBenchmark
         _bridge = _owner.CreateNextOrmContext();
 
         var nativeBuilder = new DataContextBuilder();
-        nativeBuilder.UseSqlite(_connection);
-        _native = nativeBuilder.CreateDataContext();
+        nativeBuilder.UseSqliteSession(_connection);
+        _native = (IDataContext)nativeBuilder.CreateDataSession();
         _native.Properties[TenantKey] = 1;
         _nativeFiltered = _native.From<NativeFilterBenchEntity>(
             b => b.HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey]!));

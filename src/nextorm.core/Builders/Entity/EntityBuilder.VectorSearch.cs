@@ -12,6 +12,9 @@ public partial class EntityBuilder<TEntity>
         typeof(SqlFunctions).GetMethod(nameof(SqlFunctions.VectorSearchDistance), BindingFlags.Static | BindingFlags.NonPublic)!;
     private static readonly MethodInfo ColumnMethod =
         typeof(SqlFunctions).GetMethod(nameof(SqlFunctions.Column))!;
+    private static readonly MethodInfo VectorSearchEuclideanProjectionMethod =
+        typeof(SqlFunctions).GetMethod(
+            nameof(SqlFunctions.VectorSearchEuclideanProjection), BindingFlags.Static | BindingFlags.NonPublic)!;
 
     /// <summary>Searches for the nearest rows using exact distance.</summary>
     /// <typeparam name="TVector">The vector property type.</typeparam>
@@ -46,6 +49,13 @@ public partial class EntityBuilder<TEntity>
     /// uses <c>VECTOR_DISTANCE</c> for exact search or the context's explicitly selected
     /// <c>VECTOR_SEARCH</c> grammar for approximate search.
     /// Valkey uses the indexed field's metric and algorithm and requires them to match the request.
+    /// ClickHouse uses <c>cosineDistance</c>/<c>L2Distance</c>/negated <c>dotProduct</c>; exact search
+    /// wraps the native call so it cannot engage a <c>vector_similarity</c> index, approximate search
+    /// keeps the bare call for an unfiltered direct-table query with a matching index, and a filtered
+    /// or <c>DotProduct</c> approximate request is refused by metric and mode. For an approximate
+    /// Euclidean custom selector referencing only key columns, the projection (never the ORDER BY)
+    /// recomputes the true distance in Float64 so it is correct whether or not the L2 index
+    /// substitutes its internal squared distance.
     /// The mode does not rewrite the query into a different metric or result semantics.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="vectorSelector"/> or <paramref name="queryVector"/> is null.</exception>
@@ -101,6 +111,35 @@ public partial class EntityBuilder<TEntity>
         var dialect = (DataProvider as DataContext)?.Dialect;
         var sqlServerApproximate = mode == VectorSearchMode.Approximate
             && dialect?.SqlServerFunctions is not null;
+        var clickHouseApproximate = mode == VectorSearchMode.Approximate
+            && dialect is not null
+            && SqlSourceRenderer.IsClickHouseDialect(dialect);
+
+        if (clickHouseApproximate)
+        {
+            if (metric == VectorDistanceMetric.DotProduct)
+                throw new NotSupportedException(
+                    $"ClickHouse vector search metric '{metric}' with mode '{mode}' is not supported: " +
+                    "the ClickHouse 25.8 vector_similarity index supports only cosineDistance and L2Distance, " +
+                    "so a dotProduct index search has no eligible ANN form on the pinned baseline. Use mode 'Exact' for DotProduct.");
+
+            var hasSourceFilter = _condition is not null
+                || _preWhere is not null
+                || (_dataProvider is not null && QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataProvider).Count > 0);
+            var hasComplexSource = _query is not null
+                || _joins is { Count: > 0 }
+                || _group is not null
+                || _having is not null
+                || IsDistinct
+                || (_from is not null && (_from.SubQuery is not null || _from.TableFunction is not null
+                    || _from.RawSqlSource is not null || _from.Pivot is not null || _from.TableExpressionOverride is not null));
+            if (hasSourceFilter || hasComplexSource)
+                throw new NotSupportedException(
+                    $"ClickHouse vector search metric '{metric}' with mode '{mode}' is not supported with source filters or a complex source: " +
+                    "ClickHouse would post-filter the ANN candidates or fall back to a brute-force pre-filter scan, neither of which is " +
+                    "approximate support with filters applied before topK. Use mode 'Exact' for a filtered search, or run the unfiltered " +
+                    "approximate search against a table with a matching vector_similarity index.");
+        }
 
         if (sqlServerApproximate)
         {
@@ -161,15 +200,120 @@ public partial class EntityBuilder<TEntity>
             search._serverOverride = null;
         }
 
-        return SelectVectorResults(search, parameter, distance, resultSelector);
+        // ClickHouse approximate Euclidean correction (defects
+        // 631-ANN-EUCLIDEAN-SELECTOR-DISTANCE / 631-ANN-EUCLIDEAN-SELECTOR-NOSUBSTITUTION):
+        // when the vector_similarity L2 index serves an approximate query, an index-only
+        // projection (custom selector referencing only key columns, plus the distance) returns
+        // the index-internal SQUARED distance for the bare L2Distance projection. The earlier
+        // sqrt(...) correction fixed that indexed shape but corrupted the same query when no
+        // index substituted (plain table: sqrt(true L2)). The projection occurrence therefore
+        // uses the exact Float64 form (VectorSearchEuclideanProjection marker, rendered as
+        // L2Distance over toFloat64(arrayMap(...)) operands), which ClickHouse always evaluates
+        // as true L2 — indexed or not. The ORDER BY occurrence stays the bare parameterized
+        // call so the index still engages. The default result selector never takes this branch
+        // (full entity projection recomputes true L2 already), and selectors touching non-key
+        // columns likewise keep the bare projection, so correct values are never transformed.
+        Expression? projectionDistance = null;
+        if (clickHouseApproximate
+            && metric == VectorDistanceMetric.Euclidean
+            && !IsDefaultVectorSearchSelector(resultSelector)
+            && SelectorReferencesOnlyKeyProperties(resultSelector))
+        {
+            projectionDistance = Expression.Call(
+                VectorSearchEuclideanProjectionMethod.MakeGenericMethod(typeof(TVector)),
+                vectorSelector.Body,
+                queryVectorParameter.Body);
+        }
+
+        return SelectVectorResults(search, parameter, distance, resultSelector, projectionDistance);
+    }
+
+    // True when the selector is the library's own default `(entity, distance) => new
+    // VectorSearchResult<TEntity>(entity, distance)` shape (see the overload without a
+    // selector): the full entity is projected, so ClickHouse recomputes the distance from
+    // the fetched row and no index-distance correction applies.
+    private static bool IsDefaultVectorSearchSelector<TResult>(
+        Expression<Func<TEntity, double?, TResult>> resultSelector)
+        => resultSelector.Body is NewExpression
+        {
+            Type: var type,
+            Arguments: [var entityArg, var distanceArg],
+        }
+        && type == typeof(VectorSearchResult<TEntity>)
+        && entityArg == resultSelector.Parameters[0]
+        && distanceArg == resultSelector.Parameters[1];
+
+    // True when a custom selector references no entity property besides key properties (or
+    // no entity property at all): the projection can then be served from the primary-key /
+    // vector index without reading the embedding column, which is exactly the shape in
+    // which ClickHouse returns the L2 index-internal squared distance. A selector touching
+    // any non-key property (including the vector column) forces a row read and recomputation
+    // of the true distance, so no correction applies. Unprovable shapes (missing metadata,
+    // entity-rooted method calls) conservatively return false.
+    private static bool SelectorReferencesOnlyKeyProperties<TResult>(
+        Expression<Func<TEntity, double?, TResult>> resultSelector)
+    {
+        var collector = new EntityAccessCollector(resultSelector.Parameters[0]);
+        collector.Visit(resultSelector.Body);
+        if (collector.HasOtherAccess)
+            return false;
+
+        if (!DataContextCache.Metadata.TryGetValue(typeof(TEntity), out var metadata))
+            return false;
+
+        var keyProperties = metadata.Properties
+            .Where(property => property.IsKey)
+            .Select(property => property.PropertyInfo)
+            .ToArray();
+        return collector.Properties.All(property =>
+            keyProperties.Any(key => MemberInfoExtensions.SameProperty(key, property)));
+    }
+
+    private sealed class EntityAccessCollector(ParameterExpression entity) : ExpressionVisitor
+    {
+        public HashSet<PropertyInfo> Properties { get; } = [];
+
+        public bool HasOtherAccess { get; private set; }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            if (RootIsEntity(node))
+            {
+                if (node.Member is PropertyInfo property)
+                    Properties.Add(property);
+                else
+                    HasOtherAccess = true;
+            }
+
+            return base.VisitMember(node);
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node.Object is not null && RootIsEntity(node.Object))
+                HasOtherAccess = true;
+
+            return base.VisitMethodCall(node);
+        }
+
+        private bool RootIsEntity(Expression expression)
+        {
+            while (expression is MemberExpression member)
+                expression = member.Expression!;
+
+            while (expression is MethodCallExpression call && call.Object is not null)
+                expression = call.Object;
+
+            return expression == entity;
+        }
     }
 
     private static QueryCommand<TResult> SelectVectorResults<TResult>(
         EntityBuilder<TEntity> search, ParameterExpression entity, Expression distance,
-        Expression<Func<TEntity, double?, TResult>> resultSelector)
+        Expression<Func<TEntity, double?, TResult>> resultSelector, Expression? projectionDistance = null)
     {
         var body = JoinIntoSpecHelpers.ReplaceParameter(resultSelector.Body, resultSelector.Parameters[0], entity);
-        body = JoinIntoSpecHelpers.ReplaceParameter(body, resultSelector.Parameters[1], distance);
+        body = JoinIntoSpecHelpers.ReplaceParameter(body, resultSelector.Parameters[1], projectionDistance ?? distance);
         var order = Expression.Lambda<Func<TEntity, object?>>(Expression.Convert(distance, typeof(object)), entity);
         return search.OrderBy(order).Select(Expression.Lambda<Func<TEntity, TResult>>(body, entity));
     }
