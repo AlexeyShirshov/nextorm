@@ -14,14 +14,18 @@ internal sealed class PgInlineDbDataReader : DbDataReader
     private readonly global::PgInline.PgResult _result;
     private readonly PgInlineDbConnection? _connection;
     private readonly bool _closeConnectionOnDispose;
+    private readonly Func<uint, global::PgInline.PgTypeInfo>? _resolveType;
+    private Dictionary<uint, ResultType>? _resultTypes;
     private int _rowIndex = -1;
     private bool _closed;
 
-    internal PgInlineDbDataReader(global::PgInline.PgResult result, PgInlineDbConnection? connection, bool closeConnectionOnDispose)
+    internal PgInlineDbDataReader(global::PgInline.PgResult result, PgInlineDbConnection? connection,
+        bool closeConnectionOnDispose, Func<uint, global::PgInline.PgTypeInfo>? resolveType = null)
     {
         _result = result ?? throw new ArgumentNullException(nameof(result));
         _connection = connection;
         _closeConnectionOnDispose = closeConnectionOnDispose;
+        _resolveType = resolveType;
     }
 
     /// <inheritdoc/>
@@ -138,7 +142,22 @@ internal sealed class PgInlineDbDataReader : DbDataReader
     public override double GetDouble(int ordinal) => CurrentRow.GetDouble(ordinal);
 
     /// <inheritdoc/>
-    public override Type GetFieldType(int ordinal) => TypeOidToFieldType(GetTypeOid(ordinal));
+    public override Type GetFieldType(int ordinal)
+    {
+        var oid = GetTypeOid(ordinal);
+        var type = TypeOidToFieldType(oid);
+        if (type != typeof(object))
+            return type;
+
+        return ResolveResultType(oid) switch
+        {
+            ResultType.Vector => typeof(PgVector),
+            ResultType.HalfVector => typeof(PgHalfVector),
+            ResultType.SparseVector => typeof(PgSparseVector),
+            ResultType.Enum => typeof(string),
+            _ => type,
+        };
+    }
 
     /// <inheritdoc/>
     public override float GetFloat(int ordinal) => CurrentRow.GetSingle(ordinal);
@@ -175,7 +194,15 @@ internal sealed class PgInlineDbDataReader : DbDataReader
     }
 
     /// <inheritdoc/>
-    public override string GetString(int ordinal) => CurrentRow.GetString(ordinal);
+    public override string GetString(int ordinal)
+    {
+        var oid = GetTypeOid(ordinal);
+        if (TypeOidToFieldType(oid) == typeof(object) && ResolveResultType(oid) == ResultType.Enum
+            && !CurrentRow.IsDBNull(ordinal))
+            return _result.GetText(_rowIndex, ordinal)!;
+
+        return CurrentRow.GetString(ordinal);
+    }
 
     /// <inheritdoc/>
     public override object GetValue(int ordinal)
@@ -201,11 +228,12 @@ internal sealed class PgInlineDbDataReader : DbDataReader
             1114 => CurrentRow.GetDateTime(ordinal),
             1184 => CurrentRow.GetDateTimeOffset(ordinal),
             1186 => PgInlineInterval.Parse(_result.GetText(_rowIndex, ordinal)!),
+            1560 or 1562 => PgBit.Parse(_result.GetText(_rowIndex, ordinal)!),
             2950 => CurrentRow.GetGuid(ordinal),
             114 or 3802 => CurrentRow.GetJsonElement(ordinal),
             var oid and (3904 or 3906 or 3908 or 3910 or 3912 or 3926 or 4451 or 4532 or 4533 or 4534 or 4535 or 4536)
                 => PgInlineRanges.Read(oid, _result.GetText(_rowIndex, ordinal)!),
-            var oid => ReadArray(ordinal, oid, null) ?? _result.Get<object>(_rowIndex, ordinal),
+            var oid => ReadArray(ordinal, oid, null) ?? ReadOther(ordinal, oid),
         };
     }
 
@@ -216,8 +244,50 @@ internal sealed class PgInlineDbDataReader : DbDataReader
             && ReadArray(ordinal, GetTypeOid(ordinal), typeof(T)) is T array)
             return array;
 
+        var target = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
+        if (target.IsEnum && !CurrentRow.IsDBNull(ordinal) && TypeOidToFieldType(GetTypeOid(ordinal)) == typeof(object)
+            && ResolveResultType(GetTypeOid(ordinal)) == ResultType.Enum)
+            return (T)Enum.Parse(target, _result.GetText(_rowIndex, ordinal)!);
+
         return base.GetFieldValue<T>(ordinal);
     }
+
+    private object ReadOther(int ordinal, uint oid)
+        => ResolveResultType(oid) switch
+        {
+            ResultType.Vector => PgVector.Parse(_result.GetText(_rowIndex, ordinal)!),
+            ResultType.HalfVector => PgHalfVector.Parse(_result.GetText(_rowIndex, ordinal)!),
+            ResultType.SparseVector => PgSparseVector.Parse(_result.GetText(_rowIndex, ordinal)!),
+            ResultType.Enum => _result.GetText(_rowIndex, ordinal)!,
+            _ => _result.Get<object>(_rowIndex, ordinal),
+        };
+
+    private ResultType ResolveResultType(uint oid)
+    {
+        if (_resolveType is null && _connection is null)
+            return ResultType.Other;
+        if (_resultTypes?.TryGetValue(oid, out var cached) == true)
+            return cached;
+
+        // The OID belongs to this result's engine, not to a process-wide type registry.
+        var info = _resolveType is null ? _connection!.Engine.GetTypeInfo(oid) : _resolveType(oid);
+        var type = info.Kind switch
+        {
+            global::PgInline.PgTypeKind.Enum => ResultType.Enum,
+            global::PgInline.PgTypeKind.Base => info.Name switch
+            {
+                "vector" => ResultType.Vector,
+                "halfvec" => ResultType.HalfVector,
+                "sparsevec" => ResultType.SparseVector,
+                _ => ResultType.Other,
+            },
+            _ => ResultType.Other,
+        };
+        (_resultTypes ??= [])[oid] = type;
+        return type;
+    }
+
+    private enum ResultType { Other, Vector, HalfVector, SparseVector, Enum }
 
     /// <summary>
     /// Reads a JSON column as a <see cref="JsonElement"/>, matching the buffered-row accessor the
@@ -444,6 +514,7 @@ internal sealed class PgInlineDbDataReader : DbDataReader
         1114 => typeof(DateTime),
         1184 => typeof(DateTimeOffset),
         1186 => typeof(TimeSpan),
+        1560 or 1562 => typeof(PgBit),
         2950 => typeof(Guid),
         114 or 3802 => typeof(JsonElement),
         791 or 1231 => typeof(decimal[]),

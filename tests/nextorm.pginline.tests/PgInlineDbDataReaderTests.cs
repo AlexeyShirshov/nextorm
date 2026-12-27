@@ -13,6 +13,103 @@ namespace NextORM.PgInline.Tests;
 /// </summary>
 public class PgInlineDbDataReaderTests
 {
+    private enum ReaderState { Ready = 7 }
+
+    [Fact]
+    public void Read_DynamicText_ShouldUseOidMetadataNotTheTextShape()
+    {
+        const uint vector = 51001, half = 51002, sparse = 51003, state = 51004;
+        var result = new global::PgInline.PgResult(["v", "h", "s", "e", "text"],
+            [["[1,2]", "[3,4]", "{1:2}/2", "Ready", "Ready"], ["[5,6]", "[3,4]", "{1:2}/2", "7", "7"]])
+        {
+            Fields = [Field("v", vector), Field("h", half), Field("s", sparse), Field("e", state), Field("text", 25)],
+        };
+        var lookups = new List<uint>();
+        using var reader = new PgInlineDbDataReader(result, connection: null, closeConnectionOnDispose: false, oid =>
+        {
+            lookups.Add(oid);
+            var name = oid switch { vector => "vector", half => "halfvec", sparse => "sparsevec", state => "s4_state", _ => "text" };
+            var kind = oid == state ? global::PgInline.PgTypeKind.Enum : global::PgInline.PgTypeKind.Base;
+            return new global::PgInline.PgTypeInfo(oid, "public", name, kind, 0, 0, 0, ',', 0, 0, 0, 0);
+        });
+        reader.GetFieldType(0).Should().Be(typeof(PgVector));
+        reader.GetFieldType(3).Should().Be(typeof(string));
+        reader.Read().Should().BeTrue();
+        reader.GetFieldValue<PgVector>(0).ToString().Should().Be("[1,2]");
+        reader.GetFieldValue<PgHalfVector>(1).ToString().Should().Be("[3,4]");
+        reader.GetFieldValue<PgSparseVector>(2).ToString().Should().Be("{1:2}/2");
+        reader.GetFieldValue<ReaderState>(3).Should().Be(ReaderState.Ready);
+        FluentActions.Invoking(() => reader.GetFieldValue<ReaderState>(4)).Should().Throw<InvalidCastException>();
+        reader.Read().Should().BeTrue();
+        reader.GetFieldValue<PgVector>(0).ToString().Should().Be("[5,6]");
+        reader.GetFieldValue<ReaderState?>(3).Should().Be(ReaderState.Ready);
+        lookups.Should().OnlyHaveUniqueItems();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmbeddedReader_ShouldUseSessionOidsForVectorAndEnum(bool enlisted)
+    {
+        var directory = Directory.CreateTempSubdirectory("nextorm-pginline-s4-");
+        try
+        {
+            using var context = (PgInlineDataContext)new DataContextBuilder()
+                .UsePgInline(directory.FullName).CreateDataContext();
+            context.Engine.Scalar<int>("select pg_backend_pid()").Should().Be(Environment.ProcessId);
+            context.Engine.Execute("create extension vector");
+            using var connection = new PgInlineDbConnection(context.Executor);
+            connection.Open();
+            using var transaction = enlisted ? connection.BeginTransaction() : null;
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "create type s4_state as enum ('Ready', '7')";
+            command.ExecuteNonQuery();
+            command.CommandText = """
+                select pg_typeof(null::s4_state)::oid::bigint, '[1,2]'::vector, '[3,4]'::halfvec,
+                       '{1:2}/2'::sparsevec, B'101', B'110'::varbit, 'Ready'::s4_state, '7'::s4_state
+                """;
+            using var reader = command.ExecuteReader();
+            reader.Read().Should().BeTrue();
+            var type = context.Engine.GetTypeInfo((uint)reader.GetInt64(0));
+            type.Name.Should().Be("s4_state");
+            type.Kind.Should().Be(global::PgInline.PgTypeKind.Enum);
+            reader.GetValue(1).Should().BeOfType<PgVector>().Which.ToString().Should().Be("[1,2]");
+            reader.GetFieldValue<PgHalfVector>(2).ToString().Should().Be("[3,4]");
+            reader.GetFieldValue<PgSparseVector>(3).ToString().Should().Be("{1:2}/2");
+            reader.GetFieldValue<PgBit>(4).ToString().Should().Be("101");
+            reader.GetFieldValue<PgBit>(5).ToString().Should().Be("110");
+            reader.GetString(6).Should().Be("Ready");
+            reader.GetFieldValue<ReaderState>(6).Should().Be(ReaderState.Ready);
+            new EnumToStringConverter<ReaderState>().ConvertFromProvider(reader.GetString(6)).Should().Be(ReaderState.Ready);
+            reader.GetString(7).Should().Be("7");
+            reader.GetFieldValue<ReaderState?>(7).Should().Be(ReaderState.Ready);
+            reader.Close();
+
+            command.CommandText = "select '[5,6]'::vector";
+            command.ExecuteScalar().Should().BeOfType<PgVector>().Which.ToString().Should().Be("[5,6]");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(1560u)]
+    [InlineData(1562u)]
+    public void Read_Bit_ShouldReturnTypedValue(uint oid)
+    {
+        var result = new global::PgInline.PgResult(["bits"], [["10110"]])
+        {
+            Fields = [Field("bits", oid)],
+        };
+        using var reader = new PgInlineDbDataReader(result, connection: null, closeConnectionOnDispose: false);
+        reader.Read().Should().BeTrue();
+        reader.GetFieldValue<PgBit>(0).ToString().Should().Be("10110");
+        reader.GetValue(0).Should().BeOfType<PgBit>().Which.ToString().Should().Be("10110");
+    }
+
     private static PgInlineDbDataReader CreateReader()
     {
         var result = new global::PgInline.PgResult(
