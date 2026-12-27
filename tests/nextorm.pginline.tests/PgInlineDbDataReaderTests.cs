@@ -37,6 +37,60 @@ public class PgInlineDbDataReaderTests
     private static global::PgInline.PgField Field(string name, uint typeOid)
         => new(name, typeOid, TableOid: 0, AttributeNumber: 0, TypeSize: -1, TypeModifier: -1, global::PgInline.PgFormat.Text);
 
+    private static PgInlineDbDataReader CreateIntervalReader(string? text)
+    {
+        var result = new global::PgInline.PgResult(["duration"], [[text!]])
+        {
+            Fields = [Field("duration", 1186)],
+        };
+        return new PgInlineDbDataReader(result, connection: null, closeConnectionOnDispose: false);
+    }
+
+    [Theory]
+    [InlineData("-1 day -02:03:04.123456", -937841234560L)]
+    [InlineData("-1 2:03:04.123456", -937841234560L)]
+    [InlineData("@ 1 day 2 hours 3 mins 4.123456 secs ago", -937841234560L)]
+    [InlineData("P-1DT-2H-3M-4.123456S", -937841234560L)]
+    [InlineData("-1 day +02:03:04.123456", -790158765440L)]
+    [InlineData("+0-0 -1 +2:03:04.123456", -790158765440L)]
+    [InlineData("27:00:00", 972000000000L)]
+    [InlineData("00:00:00", 0L)]
+    [InlineData("@ 0", 0L)]
+    [InlineData("PT0S", 0L)]
+    public void Read_Interval_ShouldReturnFixedDuration(string text, long ticks)
+    {
+        using var reader = CreateIntervalReader(text);
+        reader.Read().Should().BeTrue();
+        reader.GetFieldType(0).Should().Be(typeof(TimeSpan));
+        reader.GetValue(0).Should().BeOfType<TimeSpan>().Which.Ticks.Should().Be(ticks);
+        reader.GetFieldValue<TimeSpan>(0).Ticks.Should().Be(ticks);
+    }
+
+    [Theory]
+    [InlineData("not an interval")]
+    [InlineData("1 mon")]
+    [InlineData("P1M")]
+    [InlineData("1-2")]
+    [InlineData("@ 1 mon")]
+    [InlineData("20000000 days")]
+    public void Read_IntervalWithoutRepresentableDuration_ShouldThrow(string text)
+    {
+        using var reader = CreateIntervalReader(text);
+        reader.Read().Should().BeTrue();
+        FluentActions.Invoking(() => reader.GetFieldValue<TimeSpan>(0)).Should().Throw<Exception>()
+            .Which.Should().Match<Exception>(e => e is FormatException || e is OverflowException);
+    }
+
+    [Fact]
+    public void Read_IntervalSqlNull_ShouldThrowForNonNullableTarget()
+    {
+        using var reader = CreateIntervalReader(null);
+        reader.Read().Should().BeTrue();
+        reader.IsDBNull(0).Should().BeTrue();
+        reader.GetValue(0).Should().Be(DBNull.Value);
+        FluentActions.Invoking(() => reader.GetFieldValue<TimeSpan>(0)).Should().Throw<InvalidCastException>();
+    }
+
     [Fact]
     public void Read_TypedAccessors_ShouldReturnBufferedValuesPerRow()
     {

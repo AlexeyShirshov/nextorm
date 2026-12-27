@@ -10,6 +10,39 @@ namespace NextORM.PgInline.Tests;
 public sealed class StandaloneProviderTests
 {
     [Fact]
+    public void StandaloneProvider_ShouldReadFixedIntervalsAcrossOutputStyles()
+    {
+        var directory = Directory.CreateTempSubdirectory("nextorm-pginline-interval-");
+        try
+        {
+            using var context = (PgInlineDataContext)new DataContextBuilder()
+                .UsePgInline(directory.FullName)
+                .CreateDataContext();
+            context.Engine.Scalar<int>("select pg_backend_pid()").Should().Be(Environment.ProcessId);
+            foreach (var style in new[] { "postgres", "postgres_verbose", "sql_standard", "iso_8601" })
+            {
+                context.Engine.Execute($"set intervalstyle = '{style}'");
+                context.Engine.Scalar<string>("show intervalstyle").Should().Be(style);
+                var result = context.Engine.Query("""
+                    select interval '-1 day -2 hours -3 minutes -4.123456 seconds' as negative,
+                           interval '-1 day +2 hours +3 minutes +4.123456 seconds' as mixed,
+                           interval '0' as zero, null::interval as missing
+                    """);
+                using var reader = new PgInlineDbDataReader(result, connection: null, closeConnectionOnDispose: false);
+                reader.Read().Should().BeTrue();
+                reader.GetValue(0).Should().BeOfType<TimeSpan>().Which.Ticks.Should().Be(-937841234560L, style);
+                reader.GetFieldValue<TimeSpan>(1).Ticks.Should().Be(-790158765440L, style);
+                reader.GetFieldValue<TimeSpan>(2).Should().Be(TimeSpan.Zero, style);
+                FluentActions.Invoking(() => reader.GetFieldValue<TimeSpan>(3)).Should().Throw<InvalidCastException>();
+            }
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void StandaloneProvider_ShouldRunParameterizedQueryAndMutationInTheConsumerProcess()
     {
         var dataDirectory = Directory.CreateTempSubdirectory("nextorm-pginline-");
