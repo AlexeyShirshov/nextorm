@@ -12068,8 +12068,6 @@ internal static class IrSqlCompiler
         var position = cursor.Index - 1;
         var prepared = prep.WhereValueRuntime?.TryGetPreparedMembership(program, position, out membership) == true
             || prep.PreWhereValueRuntime?.TryGetPreparedMembership(program, position, out membership) == true;
-        if (!prepared && analysis.CommandRef.Cache)
-            return false;
         var end = cursor;
         if (!IrOperationDecoder.TryDecodeOperand(program, ref end, analysis.Captures, node, out var operations)
             || operations[0] is not { Symbol: MethodInfo method, CallOperands: { } operands })
@@ -12089,6 +12087,14 @@ internal static class IrSqlCompiler
             throw new NotSupportedException("The GLOBAL IN predicate is not supported by this provider.");
         var column = operations[operands[1]];
         var negated = common && !global && method.Name == nameof(CommonFunctions.not_in);
+        if (global && !prepared
+            && TryCompileGlobalInSubquery(visitor, analysis, operations, operands, column, emit))
+        {
+            cursor = end;
+            return true;
+        }
+        if (!prepared && analysis.CommandRef.Cache)
+            return false;
         if (!prepared)
         {
             // An explicitly uncached clause owns this collection evaluation. Never
@@ -12159,6 +12165,54 @@ internal static class IrSqlCompiler
                 membership.Capture, membership.Computed, negated, enumerable, global);
             QueryIrDiagnostics.OnDecodedSqlCallEmitted(analysis.CommandRef, analysis);
         }
+        return true;
+    }
+
+    // #588 (FU-C6): the ClickHouse global_in subquery overload. Its operand arrives as a
+    // registry index (ReferencedQueries[key]) behind an optional conversion, and no prepared
+    // membership exists for it (InValues excludes QueryCommand operands), so the value-list
+    // paths above can never claim it. Only the in-scope shape is compiled here: a single
+    // Column left operand in predicate context (the caller is the predicate dispatch, and
+    // TryEmitFromCursor refuses parameter mode); every other shape returns false and keeps
+    // the authored fallback. Rendering mirrors the authored subquery branch: the subquery
+    // text is produced by SqlBuilder over the shared options and tracked as a fragment, so
+    // parameter occurrences inside it stay relocatable for the template capture.
+    private static bool TryCompileGlobalInSubquery(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        IrOperation[] operations, int[] operands, IrOperation column, bool emit)
+    {
+        if (operations[0].Symbol is not MethodInfo method
+            || method.GetParameters() is not [_, var valuesParameter]
+            || !typeof(QueryCommand).IsAssignableFrom(valuesParameter.ParameterType))
+            return false;
+        var subqueryOperand = operations[operands[2]];
+        if (subqueryOperand.NodeType == ExpressionType.Convert
+            && subqueryOperand.ChildIndex is int converted)
+            subqueryOperand = operations[converted];
+        if (subqueryOperand.NodeType != ExpressionType.Index
+            || subqueryOperand.LookupKeyIndex is not int keyIndex
+            || operations[keyIndex].Operand is not { Kind: IrOperandKind.Literal, LiteralValue: int queryIndex }
+            || analysis.CommandRef.ReferencedQueries is not { } referenced
+            || (uint)queryIndex >= (uint)referenced.Count)
+            return false;
+        var subquery = referenced[queryIndex];
+        if (!operations[operands[2]].ResultType.IsInstanceOfType(subquery)
+            || column.Operand.Kind != IrOperandKind.Column
+            || !TryRenderPureOperand(visitor, operations, column, out var columnSql))
+            return false;
+        if (!emit)
+            return true;
+        var subquerySql = new SqlBuilder(visitor.Options).MakeSelect(subquery);
+        if (subquerySql is null)
+            return false;
+        using var inVisitor = new BaseExpressionVisitor(visitor.Options with { Dim = 0 });
+        inVisitor.Builder!.Append(columnSql);
+        inVisitor.Builder.Append(" global in (");
+        inVisitor.AppendSql(subquerySql);
+        inVisitor.Builder.Append(')');
+        var predicate = inVisitor.ToString();
+        var rendered = visitor.Dialect.MakeBooleanPredicate(predicate, visitor.IsPredicateContext);
+        visitor.AppendTransformed(rendered, predicate, inVisitor.Recorder);
+        QueryIrDiagnostics.OnDecodedSqlCallEmitted(analysis.CommandRef, analysis);
         return true;
     }
 

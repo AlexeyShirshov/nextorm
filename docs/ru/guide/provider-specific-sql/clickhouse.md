@@ -179,6 +179,25 @@ select id
  from simple_entity where global in (@p0, @p1)
 ```
 
+Перегрузка с подзапросом принимает команду подзапроса в качестве правой части:
+
+```csharp
+var ids = dataContext.From<ISimpleEntity>()
+    .Where(x => SqlFunctions.ClickHouse.global_in(
+        x.Id,
+        dataContext.From<ISimpleEntity>().Where(y => y.Id > 1).Select(y => y.Id)))
+    .Select(x => new { x.Id })
+    .ToList();
+```
+
+```sql
+select id
+ from simple_entity
+ where id global in (select id
+ from simple_entity
+ where (id > 1))
+```
+
 См. [Фильтрация](../03-filtering-where.md#global-in-clickhouse)
 ([`SupportsGlobalPredicates`](xref:NextORM.Core.ISqlDialect.SupportsGlobalPredicates)).
 
