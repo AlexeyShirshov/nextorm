@@ -170,6 +170,52 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
         }
     }
 
+    // Packed fingerprints are bucket selectors, not equality proofs. In particular, an arbitrary
+    // descriptor or constant may have process-local equality/hash state. Leave those payloads
+    // to the existing token comparison instead of feeding their runtime hashes into the bucket.
+    internal void AddToPackedFingerprint(ref int hash)
+    {
+        Mix(ref hash, (int)Kind);
+        if (Kind is not (RawShapeTokenKind.Constant or RawShapeTokenKind.Reference
+            or RawShapeTokenKind.EqualityReference or RawShapeTokenKind.Descriptor
+            or RawShapeTokenKind.TextIgnoreCase))
+        {
+            Mix(ref hash, unchecked((int)(Bits ^ (Bits >> 32))));
+        }
+
+        switch (Kind)
+        {
+            case RawShapeTokenKind.Text:
+                AddText(ref hash, (string?)Payload);
+                break;
+            case RawShapeTokenKind.Node:
+            case RawShapeTokenKind.OwnerType:
+            case RawShapeTokenKind.Parameter:
+            case RawShapeTokenKind.Type:
+            case RawShapeTokenKind.AppliedChildConsumed:
+            case RawShapeTokenKind.NavigationParameter:
+                AddText(ref hash, (Payload as Type)?.Name);
+                break;
+            case RawShapeTokenKind.Symbol:
+                if (Payload is MemberInfo member)
+                {
+                    AddText(ref hash, member.DeclaringType?.Name);
+                    AddText(ref hash, member.Name);
+                }
+                break;
+        }
+    }
+
+    private static void AddText(ref int hash, string? value)
+    {
+        Mix(ref hash, value?.Length ?? -1);
+        if (value is not null)
+            foreach (var character in value)
+                Mix(ref hash, character);
+    }
+
+    private static void Mix(ref int hash, int value) => hash = unchecked((hash ^ value) * 16777619);
+
     public override string ToString() => $"{Kind}:{Payload}:{Bits}";
 
     // The default-arm payload equality: object.Equals resolved without the call for the cases it
@@ -298,6 +344,7 @@ internal sealed partial class ShapeTokenWriter
     // captured constant, so a capture slot records the full read path.
     private readonly List<MemberExpression> _chain = new(4);
     private XxHash32 _hash;
+    private int _packedFingerprint;
     private int _cursor;
     private bool _mismatch;
     private bool _collect;
@@ -332,6 +379,7 @@ internal sealed partial class ShapeTokenWriter
         _tokens = materialize ? new List<RawShapeToken>(64) : null;
         _hash = new XxHash32();
         _hash.Add(0x459);
+        _packedFingerprint = 0x459;
     }
 
     /// <summary>Creates a writer that materialises the stream (the miss/publish path).</summary>
@@ -593,6 +641,7 @@ internal sealed partial class ShapeTokenWriter
         _chain.Clear();
         _hash = new XxHash32();
         _hash.Add(0x459);
+        _packedFingerprint = 0x459;
         _cursor = 0;
         _mismatch = false;
         _collect = collect;
@@ -1051,7 +1100,7 @@ internal sealed partial class ShapeTokenWriter
                     _packedPayloadIndices!.Add(index);
                 }
             }
-            _hash.Add(token.GetHashCode());
+            token.AddToPackedFingerprint(ref _packedFingerprint);
         }
         _cursor++;
     }
@@ -1188,12 +1237,13 @@ internal sealed partial class ShapeTokenWriter
             _packedLongs?.ToArray() ?? [],
             _packedPayloadIndices?.ToArray() ?? [],
             _packedPayloads?.ToArray() ?? [],
-            _hash.ToHashCode());
+            _packedFingerprint);
         if (_buildingAnalysis)
         {
             ResetPackedBuilders();
             _hash = new XxHash32();
             _hash.Add(0x459);
+            _packedFingerprint = 0x459;
         }
         else
         {

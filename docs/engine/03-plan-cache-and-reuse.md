@@ -6,6 +6,13 @@
 
 ## Overview
 
+In IR fusion, independent processes using the same NextORM build and platform compute the
+same internal fingerprint for equivalent query shapes with identical ordered slot descriptors
+and other plan identity inputs. A matching fingerprint alone does not establish plan equality:
+the cache still compares the shape. The cache remains process-local; the fingerprint is not a
+portable plan format or a guarantee across versions, platforms, or preparation paths outside
+IR fusion.
+
 Every terminal such as [`ToListAsync`](xref:NextORM.Core.EntityBuilderExtensions.ToListAsync``1(NextORM.Core.EntityBuilder{``0},System.Object[])) does more than read rows. It turns the fluent [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1) into SQL and a row mapper, prepares a `DbCommand`, and reads the result. The two mechanisms below let NextORM reuse the preparation work:
 
 * the **implicit plan cache** - automatic, keyed by the structural shape of the query; for an APPLY join that shape includes the APPLY source expression, so two queries with the same projection type but different APPLY sources are different plans;
