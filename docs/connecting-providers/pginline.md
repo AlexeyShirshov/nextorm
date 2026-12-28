@@ -91,12 +91,13 @@ shared session at a time.
 
 ## Limitations
 
-Results are buffered (no streaming or LOB streaming), and the surface is the ordinary context API
-over the buffered engine results: `COPY` bulk paths and stored-procedure-specific driver features
-of the Npgsql provider are not part of it. Parameter binding covers the scalar value types
-(integral, floating-point, decimal, boolean, string, Guid, date/time, `byte[]` and JSON values);
-unsupported parameter or result types fail loudly instead of being silently converted. One
-transaction is active at a time; nested or concurrent transactions are refused.
+PgInline `0.1.13` buffers results in the engine before the context reads them. `WriteJson` and `WriteCsv` export flat projections to an output stream, but don't read rows from the engine without buffering. LOB streaming and PostgreSQL bulk loading through `COPY` aren't supported. Use `Portable` mode for bulk inserts.
+
+Use named `@name` parameters for the verified `FromSql` and `WithSql` forms. Direct positional `$n` parameters are outside the contract. Numeric `AVG` is supported; the pinned PostgreSQL 17.5 engine has no native `avg(timestamp)` overload.
+
+Npgsql-specific stored procedure features aren't part of the PgInline contract. PgInline rejects unsupported parameter types. Don't assume an arbitrary PostgreSQL result type maps to the CLR type you need. Only one transaction can be active on the engine session at a time.
+
+See the [feature matrix](../features/feature-matrix.md) for the verified forms. PgInline marks don't imply full parity with the Npgsql-based PostgreSQL provider.
 
 ## See also
 
