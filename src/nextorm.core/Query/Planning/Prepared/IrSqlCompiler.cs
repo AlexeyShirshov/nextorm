@@ -11457,6 +11457,30 @@ internal static class IrSqlCompiler
                 && header.Method.Name == (op == ExpressionType.Equal ? "op_Equality" : "op_Inequality"))
             && TryCompileCapturedNullableComparison(visitor, analysis, program, ref cursor, op, emit))
             return true;
+        // String concatenation (issue #583, defect 583-TVF-JOIN-IR-STRING-CONCAT-NUMERIC-ADD):
+        // a string-typed Add must keep string semantics through the dialect concat form
+        // (authored PredicateTranslator contract) — the numeric `+` infix would silently
+        // change meaning on SQLite/Postgres (`||`) and MySQL/ClickHouse (`concat(...)`).
+        // Operands are rendered separately so MakeConcat owns the operator/form.
+        if (op == ExpressionType.Add && node.Payload is Type concatResult && concatResult == typeof(string))
+        {
+            using var leftVisitor = visitor.Clone();
+            var concatFirst = cursor.Next(program);
+            if (!TryCompileComparisonOperand(leftVisitor, analysis, program, ref cursor, concatFirst, predicate: false, comparison: false, emit))
+                return false;
+            using var rightVisitor = visitor.Clone();
+            var concatSecond = cursor.Next(program);
+            if (!TryCompileComparisonOperand(rightVisitor, analysis, program, ref cursor, concatSecond, predicate: false, comparison: false, emit))
+                return false;
+            if (emit)
+            {
+                visitor.NeedAliasForColumn = true;
+                visitor.Builder!.Append('(');
+                visitor.Builder!.Append(visitor.Dialect.MakeConcat([leftVisitor.ToString(), rightVisitor.ToString()]));
+                visitor.Builder!.Append(')');
+            }
+            return true;
+        }
         var wrap = !predicate || op is not (ExpressionType.Equal or ExpressionType.NotEqual);
         if (emit && wrap)
         {

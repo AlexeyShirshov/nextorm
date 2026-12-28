@@ -154,6 +154,11 @@ internal sealed class QueryAnalysis
     internal PackedShapeTokens.Cursor?[] SortingCursors { get; private set; } = [];
     internal PackedShapeTokens.Cursor?[] ArrayJoinCursors { get; private set; } = [];
     internal PackedShapeTokens.Cursor?[] TableFunctionArgCursors { get; private set; } = [];
+    // Joined table-function argument cursors aligned by Roots.Joins index (issue #583):
+    // a null entry marks a non-table-function join; otherwise the entry holds that
+    // join source's per-argument cursors, so a joined argument never resolves to the
+    // root source's cursor at the same position.
+    internal PackedShapeTokens.Cursor?[]?[] JoinedTableFunctionArgCursors { get; private set; } = [];
     internal PackedShapeTokens.Cursor?[] JoinConditionCursors { get; private set; } = [];
     internal PackedShapeTokens.Cursor? PivotAggregateCursor { get; private set; }
     internal PackedShapeTokens.Cursor? PivotForCursor { get; private set; }
@@ -289,6 +294,83 @@ internal sealed class QueryAnalysis
         return TryGetExpression(conditionBody, out cursor);
     }
 
+    // Owner-bound table-function argument resolution (issue #583): the cursor for an
+    // argument must belong to the source that owns that argument. The root source and
+    // each joined source are matched by owner identity first; the argument-identity
+    // fallback covers a cloned source wrapper whose argument instances carry over, and
+    // the registered-root fallback follows the sorting/array-join resolvers above. A
+    // positional lookup into the root array alone would silently emit the root
+    // argument's cursor for a joined source whose argument happens to share its index.
+    internal bool TryGetTableFunctionArgCursor(
+        FromExpression from,
+        int index,
+        System.Linq.Expressions.Expression argument,
+        out PackedShapeTokens.Cursor cursor)
+    {
+        if (ReferenceEquals(from, Roots.From)
+            && (uint)index < (uint)TableFunctionArgCursors.Length
+            && Roots.From?.TableFunction?.Arguments is { } rootArguments
+            && (uint)index < (uint)rootArguments.Count
+            && ReferenceEquals(rootArguments[index], argument)
+            && TableFunctionArgCursors[index] is { } rootCursor)
+        {
+            cursor = rootCursor;
+            return true;
+        }
+
+        if (Roots.Joins is { } joins)
+        {
+            for (var j = 0; j < joins.Length; j++)
+            {
+                if (!ReferenceEquals(from, joins[j].From)
+                    || !(j < JoinedTableFunctionArgCursors.Length && JoinedTableFunctionArgCursors[j] is { } joinedCursors)
+                    || !(joins[j].From.TableFunction?.Arguments is { } joinedArguments)
+                    || (uint)index >= (uint)joinedArguments.Count
+                    || !ReferenceEquals(joinedArguments[index], argument)
+                    || !(index < joinedCursors.Length && joinedCursors[index] is { } joinedCursor))
+                    continue;
+                cursor = joinedCursor;
+                return true;
+            }
+        }
+
+        if (Roots.From?.TableFunction?.Arguments is { } identityRootArguments)
+        {
+            for (var i = 0; i < identityRootArguments.Count; i++)
+            {
+                if (ReferenceEquals(identityRootArguments[i], argument)
+                    && i < TableFunctionArgCursors.Length
+                    && TableFunctionArgCursors[i] is { } identityRootCursor)
+                {
+                    cursor = identityRootCursor;
+                    return true;
+                }
+            }
+        }
+
+        if (Roots.Joins is { } identityJoins)
+        {
+            for (var j = 0; j < identityJoins.Length; j++)
+            {
+                if (!(j < JoinedTableFunctionArgCursors.Length && JoinedTableFunctionArgCursors[j] is { } identityCursors)
+                    || !(identityJoins[j].From.TableFunction?.Arguments is { } identityArguments))
+                    continue;
+                for (var i = 0; i < identityArguments.Count; i++)
+                {
+                    if (ReferenceEquals(identityArguments[i], argument)
+                        && i < identityCursors.Length
+                        && identityCursors[i] is { } identityCursor)
+                    {
+                        cursor = identityCursor;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return TryGetExpression(argument, out cursor);
+    }
+
     internal bool TryGetPivotCursor(System.Linq.Expressions.Expression expression, out PackedShapeTokens.Cursor cursor)
     {
         if (ReferenceEquals(expression, Roots.From?.Pivot?.AggregateColumn) && PivotAggregateCursor is { } aggregate)
@@ -335,6 +417,17 @@ internal sealed class QueryAnalysis
             JoinConditionCursors = new PackedShapeTokens.Cursor?[joins.Length];
             for (var i = 0; i < joins.Length; i++)
                 JoinConditionCursors[i] = CursorOf(joins[i].JoinCondition);
+            JoinedTableFunctionArgCursors = new PackedShapeTokens.Cursor?[]?[joins.Length];
+            for (var j = 0; j < joins.Length; j++)
+            {
+                if (joins[j].From?.TableFunction?.Arguments is { Count: > 0 } joinedArguments)
+                {
+                    var cursors = new PackedShapeTokens.Cursor?[joinedArguments.Count];
+                    for (var i = 0; i < joinedArguments.Count; i++)
+                        cursors[i] = CursorOf(joinedArguments[i]);
+                    JoinedTableFunctionArgCursors[j] = cursors;
+                }
+            }
         }
         if (Roots.GroupingList is { Length: > 0 } grouping)
         {

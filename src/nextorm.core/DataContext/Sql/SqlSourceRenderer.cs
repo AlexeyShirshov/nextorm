@@ -1384,8 +1384,7 @@ internal static class SqlSourceRenderer
                 {
                     using var visitor = new BaseExpressionVisitor(new VisitorOptions(entityType ?? typeof(object), ctx.Dialect, ctx.ColumnsProvider, 0, ctx.AliasProvider, ctx.ParameterProvider, ctx.QueryProvider, true, false, ctx.Params, ctx.Logger) { QuoteIdentifiers = ctx.QuoteIdentifiers, NamingConvention = ctx.NamingConvention, KeywordCase = ctx.KeywordCase, ParameterNamePrefix = ctx.ParameterNamePrefix });
                     if (!(AnalysisOf(in ctx) is { } argAnalysis
-                        && (uint)i < (uint)argAnalysis.TableFunctionArgCursors.Length
-                        && argAnalysis.TableFunctionArgCursors[i] is { } argCursor
+                        && argAnalysis.TryGetTableFunctionArgCursor(from, i, arguments[i], out var argCursor)
                         && IrSqlCompiler.TryEmitFromCursor(visitor, argAnalysis, argCursor, predicate: false)))
                         visitor.Visit(arguments[i]);
                     renderedArgument = visitor.ToString();
