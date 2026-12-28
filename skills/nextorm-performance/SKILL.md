@@ -1,11 +1,25 @@
 ---
 name: nextorm-performance
-description: "Write or review efficient NextORM C# queries. Use for slow reads, N+1, plan caching, PrepareBuffered, allocations, streaming, оптимизация запросов and повторное использование планов NextORM."
+description: "NextORM 1.3.1 Session API. Write or review efficient NextORM C# queries. Use for slow reads, N+1, plan caching, PrepareBuffered, allocations, streaming, оптимизация запросов and повторное использование планов NextORM."
 ---
 
 # Optimize a NextORM read
 
 Identify resolved NextORM version, provider, runtime, mapping, expected result and workload. Inspect the actual terminal and SQL before changing the code. Keep tenant and transaction boundaries, cancellation, ordering, duplicates and null behavior intact.
+
+## Session and command lifetime in 1.3.1
+
+Examples receive an existing IDataSession session. Borrow the scoped session. Do not dispose an injected session or open a second one for a prepared read. Use the provider session for explicit execution. Keep the application's existing scope and connection ownership.
+
+A QueryCommand<TResult> is mutable. If two independent reads are required, reuse the builder and create a fresh command for each terminal:
+
+```csharp
+var ordered = session.From<IOrder>().OrderBy(o => o.Id);
+var first = await ordered.Select(o => o.Id).FirstOrDefaultAsync();
+var all = await ordered.Select(o => o.Id).ToListAsync();
+```
+
+Do not run both terminals on a single projected command. A row limit can survive the first call. If all rows are needed from the same snapshot, read once and take the first item from that list.
 
 ## Start with database work
 
@@ -19,7 +33,7 @@ Identify resolved NextORM version, provider, runtime, mapping, expected result a
 Assume quickstart IOrder and a non-null captured status. This loads every matching ID:
 
 ```csharp
-var ids = await ctx.From<IOrder>().Where(o => o.Status == status)
+var ids = await session.From<IOrder>().Where(o => o.Status == status)
     .Select(o => o.Id).ToListAsync();
 bool found = ids.Count != 0;
 ```
@@ -27,7 +41,7 @@ bool found = ids.Count != 0;
 If the caller only needs the boolean:
 
 ```csharp
-bool found = await ctx.From<IOrder>()
+bool found = await session.From<IOrder>()
     .Where(o => o.Status == status).AnyAsync();
 ```
 
@@ -40,14 +54,31 @@ Start with the implicit structural plan cache. Capture changing scalar values in
 For repeated independent reads of the same shape, benchmark explicit preparation against that warm baseline. Avoid preparing inside the loop. Example for a small customer directory that must be re-read after each update:
 
 ```csharp
-var directory = ctx.From<ICustomer>().OrderBy(c => c.Id)
+var directory = session.From<ICustomer>().OrderBy(c => c.Id)
     .Select(c => c.Id).PrepareBuffered();
-var before = await directory.ToListAsync(ctx);
+var before = await directory.ToListAsync(session);
 // The application updates the directory here.
-var after = await directory.ToListAsync(ctx);
+var after = await directory.ToListAsync(session);
 ```
 
-Expect SELECT id FROM customers ORDER BY id twice. Preparation reuses work, not rows. Explicit preparation bypasses implicit plan storage. Keep command use sequential within the supported context lifetime. Verify version-specific parameter binding and concurrency before sharing. Do not introduce a global context or change cache settings without measurements.
+Expect SELECT id FROM customers ORDER BY id twice. Preparation reuses work, not rows. Explicit preparation bypasses implicit plan storage. Keep command use sequential within the supported session lifetime. Verify version-specific parameter binding and concurrency before sharing. Do not introduce a global session or change cache settings without measurements.
+
+## Parameterized repeated reads
+
+For repeated reads with changing status, compare the implicit cache against a single explicitly prepared command. Bind slot zero at execution. Keep preparation outside the loop.
+
+```csharp
+var byStatus = session.From<IOrder>()
+    .Where(o => o.Status == SqlFunctions.Parameter<string>(0))
+    .OrderBy(o => o.Id)
+    .Select(o => o.Id)
+    .PrepareBuffered();
+var paid = await byStatus.ToListAsync(session, "Paid");
+var pending = await byStatus.ToListAsync(session, "Pending");
+var again = await byStatus.ToListAsync(session, "Paid");
+```
+
+Expect three executions with the same SQL shape and new bound values. Check the first and last sequences against the original SQL and verify that the middle result differs on seeded data. The default PreparedCommandCache.Connection reuses a command per connection. Measure preparation separately.
 
 ## Verify
 
