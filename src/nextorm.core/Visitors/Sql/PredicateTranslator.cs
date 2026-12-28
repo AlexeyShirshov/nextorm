@@ -35,9 +35,7 @@ internal static class PredicateTranslator
         {
             visitor.NeedAliasForColumn = true;
 
-            visitor.Builder!.Append(visitor.Kw("cast("));
-            visitor.Visit(node.Operand);
-            visitor.Builder!.Append(visitor.Kw(" as ")).Append(visitor.Dialect.MakeTypeName(target)).Append(')');
+            AppendNumericConversionCast(visitor, node.Operand, target);
 
             return node;
         }
@@ -61,6 +59,51 @@ internal static class PredicateTranslator
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Renders one numeric CLR conversion as a SQL cast. A PostgreSQL <c>ulong</c> operand converted
+    /// to <see cref="long"/> cannot use the direct cast: a captured ulong binds as <c>xid8</c> and
+    /// PostgreSQL has no <c>xid8 → bigint</c> cast (and no <c>bigint = xid8</c> operator), so the
+    /// direct form fails on the server. The two-step I/O cast through <c>text</c> to <c>numeric</c>
+    /// is exact for every ulong value and compares against a <c>bigint</c> operand through the native
+    /// <c>bigint = numeric</c> operator, including values above <see cref="long.MaxValue"/> (no match,
+    /// no wrap). The parameter itself keeps its fixed <c>xid8</c> wire type; only the rendered cast
+    /// changes. Every other source/target/dialect keeps the single direct cast.
+    /// </summary>
+    internal static void AppendNumericConversionCast(BaseExpressionVisitor visitor, Expression operand, Type target)
+    {
+        var source = Nullable.GetUnderlyingType(operand.Type) ?? operand.Type;
+        var builder = visitor.Builder!;
+
+        if (source == typeof(ulong) && target == typeof(long) && IsPostgresDialect(visitor.Dialect))
+        {
+            builder.Append(visitor.Kw("cast("));
+            builder.Append(visitor.Kw("cast("));
+            visitor.Visit(operand);
+            builder.Append(visitor.Kw(" as ")).Append(visitor.Dialect.MakeTypeName(typeof(string))).Append(')');
+            builder.Append(visitor.Kw(" as ")).Append(visitor.Dialect.MakeTypeName(typeof(decimal))).Append(')');
+            return;
+        }
+
+        builder.Append(visitor.Kw("cast("));
+        visitor.Visit(operand);
+        builder.Append(visitor.Kw(" as ")).Append(visitor.Dialect.MakeTypeName(target)).Append(')');
+    }
+
+    /// <summary>
+    /// True only for the built-in PostgreSQL dialect, resolved by exact assembly/type identity so
+    /// Core never references a provider assembly (that reference would be circular), mirroring
+    /// <c>SqlStringLiteralPolicies.For</c>. A custom dialect or a user subclass keeps the direct cast.
+    /// </summary>
+    private static bool IsPostgresDialect(ISqlDialect dialect)
+    {
+        var type = dialect.GetType();
+        return (type.Assembly.GetName().Name, type.FullName) switch
+        {
+            ("nextorm.postgres.sql", "NextORM.Postgres.PostgresDialect") => true,
+            _ => false,
+        };
     }
 
     /// <summary>
