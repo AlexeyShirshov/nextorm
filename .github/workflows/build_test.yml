@@ -381,6 +381,72 @@ jobs:
             ${{ runner.temp }}/nextorm-aot.*/evidence/
           if-no-files-found: ignore
 
+  pginline:
+    # Separate visible live route for tests/nextorm.pginline.tests: the solution-wide
+    # `build` job also executes this project, but buried in its total, with no glibc
+    # gate and no executed/skipped/engine-open classification. This job makes the
+    # embedded-engine outcome separately visible; it does not replace the supplemental
+    # PostgreSQL 19 service route in `build` or the PgInline RID matrix workflow.
+    name: PgInline live tests
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 11.0.x
+      # ubuntu-latest floats: the image name alone proves nothing about glibc, and
+      # PgInline refuses to open its engine below glibc 2.39. Assert the ACTUAL
+      # version before any live test and fail loudly with version+reason instead
+      # of letting every live test fail (or silently skip) downstream.
+      - name: Assert glibc >= 2.39
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pgglm"
+          python3 tools/integration/classify_pginline_ci.py --check-glibc \
+            --glibc-version-file "$RUNNER_TEMP/pgglm/glibc-version.txt" \
+            --output-file "$RUNNER_TEMP/pgglm/glibc-check.json"
+      - name: Build PgInline tests
+        run: dotnet build tests/nextorm.pginline.tests -c Debug
+      # Capture the exit code instead of failing here: the classification step
+      # below owns the verdict, so an ordinary test failure, a general exit and
+      # an engine-open refusal are reported as distinct outcomes, never guessed
+      # from the process exit code alone. No -failSkips: skips are classified.
+      - name: Run PgInline live tests
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/pgglm"
+          set +e
+          dotnet run --project tests/nextorm.pginline.tests -c Debug --no-build -- \
+            -result-xml "$RUNNER_TEMP/pgglm/results.xml" \
+            -parallelMode none -culture invariant -noColor \
+            > "$RUNNER_TEMP/pgglm/pginline-test.log" 2>&1
+          echo $? > "$RUNNER_TEMP/pgglm/test-exit-code.txt"
+          cat "$RUNNER_TEMP/pgglm/pginline-test.log"
+      - name: Classify PgInline outcome
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/pgglm/classification"
+          python3 tools/integration/classify_pginline_ci.py \
+            --glibc-version-file "$RUNNER_TEMP/pgglm/glibc-version.txt" \
+            --log "$RUNNER_TEMP/pgglm/pginline-test.log" \
+            --results-xml "$RUNNER_TEMP/pgglm/results.xml" \
+            --exit-code-file "$RUNNER_TEMP/pgglm/test-exit-code.txt" \
+            --output-dir "$RUNNER_TEMP/pgglm/classification"
+      - name: Upload PgInline classification
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pginline-classification
+          path: ${{ runner.temp }}/pgglm/
+          if-no-files-found: ignore
+
   close-milestone:
     # Merging a release branch into main closes the corresponding milestone: every open
     # issue gets the Done planning status and is closed as completed, then the milestone
