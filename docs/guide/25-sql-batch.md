@@ -512,7 +512,7 @@ For a batch with a single result the `Query<TResult>` terminal still renders wit
 ## Prepare a batch for repeated execution
 
 Call `Prepare()` after `AddQuery(...)` or on the `BatchQuery<TResult>` returned by `Query(...)`.
-In an ordinary batch, NextORM renders SQL and builds the row mappers at preparation time. A deferred bulk-insert CTE with entity access policies is an exception: NextORM prepares the shape, then checks access and renders the batch again on each execution. Execution uses the context's current transaction when one is active. `Prepare()` isn't available on a builder scoped with `AcrossBuckets(...)`.
+In an ordinary batch, NextORM renders SQL and builds the row mappers at preparation time. A deferred bulk-insert CTE with entity access policies is an exception: NextORM prepares the shape, then checks access and renders the batch again on each execution. Execution uses the context's current transaction when one is active. For a batch scoped with `AcrossBuckets(...)`, use `AddQuery(...)` and follow the [parameter order for mapping variants](#run-one-declaration-for-several-mapping-variants).
 
 Use `SqlFunctions.Parameter<T>(index)` in result queries to pass values that change between
 executions. Indices are zero-based and shared across the batch:
@@ -532,8 +532,8 @@ var ids = results.Read<int>();
 var totals = results.Read<decimal>();
 ```
 
-Pass one value for each position through the highest index. Reusing an index passes the same value
-to every query that uses it. Nextorm evaluates captured values at `Prepare()` time; runtime
+For an unscoped batch, pass one value for each position through the highest index. Reusing an
+index passes the same value to every query that uses it. Nextorm evaluates captured values at `Prepare()` time; runtime
 placeholders are available only in result queries. For a single result, use `Query(...).Prepare()`
 with `ToList`, `ToListAsync`, or `ToAsyncEnumerable`.
 
@@ -556,8 +556,9 @@ names; each bucket keeps its own result set. If the group can't be batched, the 
 ### Run one declaration for several mapping variants
 
 Use `AcrossBuckets(variants)` on the batch builder to run one declaration for several mapping
-variants. Declare the chain once with ordinary `CreateBatchBuilder()` steps: the declaration does
-not know the variants, and every captured input is the same for all variants of one call. NextORM
+variants. Declare the chain once with ordinary `CreateBatchBuilder()` steps. Values captured by
+the declaration are shared across variants. If you prepare the batch, you can pass different
+runtime parameter values for each variant when you execute it. NextORM
 scopes each step to the current variant at execution, groups variants by connection, and executes
 one physical batch in one session per group. Groups on different connections run in parallel;
 steps within each variant run in declaration order. `Execute()` (and `ExecuteAsync()`) buffers a
@@ -567,6 +568,11 @@ after the earlier variants have already been yielded. There is no transaction ac
 An empty variant list, duplicate variants, or steps that route to different connections within a
 variant are rejected before any SQL runs. A variant on a step's source does not pin that step to
 its original connection: `AcrossBuckets(...)` applies the current variant when routing the batch.
+
+Declare typed `Insert`, `Update`, `Delete`, `Merge`, and `Truncate` steps without passing a
+`MappingVariant` to each mutation builder. The batch supplies the current bucket before validating
+the mutation target. Without `AcrossBuckets(...)`, a sharded write whose bucket cannot be resolved
+is rejected before sending SQL, both as a standalone write and as a batch step.
 Without `AcrossBuckets(...)`, `Execute()` runs the ordinary one-session batch.
 
 For an entity with a shard key in a sharding-enabled context, the ordinary typed query builder
@@ -594,8 +600,12 @@ parameter names of parameterized `Raw` steps are made unique per variant copy in
 batch, so same-named temporary objects and parameters of different variants do not conflict.
 `Raw` may appear anywhere in the step sequence — before, between, or after result queries — in
 scoped and unscoped batches. A scoped copy is returned by `AcrossBuckets(...)`; the original
-builder stays unscoped. `Prepare()` and `ToSql()` are not available on a scoped builder — use
-`Execute()`/`ExecuteAsync()`/`AsAsyncEnumerable()`. To use `OutputIntoTableVariable(...)`, typed
+builder stays unscoped. Call `AcrossBuckets(variants).Prepare()` to reuse the same scoped batch.
+Pass runtime values in `SqlFunctions.Parameter<T>(index)` order, then in variant order for each
+index. For example, with variants `[3, 5]` and one parameter at index `0`, `prepared.Execute(11, 22)`
+binds `11` for bucket 3 and `22` for bucket 5. Preparation sends no SQL, and each execution still
+sends one physical batch per connection. `ToSql()` remains unavailable for scoped batches.
+To use `OutputIntoTableVariable(...)`, typed
 table variables, or empty typed batch temporary tables across several variants, run a separate
 unscoped batch for each variant.
 

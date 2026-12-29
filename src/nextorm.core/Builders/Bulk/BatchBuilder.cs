@@ -676,10 +676,14 @@ public sealed partial class BatchBuilder
     public PreparedBatch Prepare()
     {
         RequireExecutable();
-        if (_variants is not null)
-            throw new NotSupportedException("A batch scoped with AcrossBuckets(...) cannot be prepared; execute it with Execute()/ExecuteAsync() or stream it with AsAsyncEnumerable().");
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
         var steps = _steps.ToArray();
+        if (_variants is { } variants)
+        {
+            if (_context is not DataSession session)
+                throw new NotSupportedException("AcrossBuckets(...) requires a database-backed data context.");
+            return new PreparedBatch(session.PrepareVariantBatch(steps, _resultFactories.ToArray(), variants));
+        }
         var plan = Executor.RenderPreparedBatch(steps);
         return new PreparedBatch(Executor, steps, plan, BuildMaterializers(plan));
     }
@@ -849,7 +853,7 @@ public sealed partial class BatchBuilder
     private BatchBuilder AddMutation(IDataSession context, MutationCommand command, string parameterName)
     {
         RequireMutationSlot(context, parameterName);
-        _steps.Add(BatchStepSpec.ForMutation(command));
+        _steps.Add(BatchStepSpec.ForTypedMutation(command));
         return this;
     }
 

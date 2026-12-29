@@ -333,12 +333,13 @@ public sealed class UpdateBuilder<TEntity>
         return BuildCommand(keys);
     }
 
-    private UpdateCommand BuildCommand(IReadOnlyList<KeyValue>? keys = null)
+    private UpdateCommand BuildCommand(IReadOnlyList<KeyValue>? keys = null, bool forBatch = false)
     {
         if (_assignments.Count == 0 && _dynamicColumns is null)
             throw new InvalidOperationException("An update needs at least one assignment; call Set(...) or Set(entity).");
 
-        var source = FilterSource().ToCommand();
+        var filter = FilterSource();
+        var source = forBatch ? filter.ToBatchMutationSource() : filter.ToCommand();
         return CreateCommand(source, keys);
     }
 
@@ -365,7 +366,7 @@ public sealed class UpdateBuilder<TEntity>
 
     /// <summary>Builds the update command for use as a side-effecting step of a batch.</summary>
     /// <returns>The update command.</returns>
-    internal MutationCommand BuildBatchCommand() => BuildCommand();
+    internal MutationCommand BuildBatchCommand() => BuildCommand(forBatch: true);
 
     /// <summary>Builds the update command carrying the columns to return through <c>RETURNING</c>/<c>OUTPUT</c>.</summary>
     /// <param name="returningColumns">The mapped columns to return.</param>

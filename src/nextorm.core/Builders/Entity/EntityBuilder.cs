@@ -821,7 +821,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// sharded entity is routed by the shard-key equality found in the predicate, and an unroutable
     /// sharded query fails before any SQL is rendered.
     /// </summary>
-    private MappingVariant ResolveCommandScope()
+    private MappingVariant ResolveCommandScope(bool allowUnresolvedMutationScope = false)
     {
         if (_mappingVariant != MappingVariant.Default)
             return _mappingVariant;
@@ -837,10 +837,13 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             ShardKeyPredicateExtractor.TryGetValues(_condition, router.GetShardKey(entityType), out var values))
             return router.ResolveShard(entityType, values);
 
+        if (allowUnresolvedMutationScope)
+            return MappingVariant.Default;
+
         throw new InvalidOperationException(
             $"Entity '{entityType}' is sharded. Add an equality on the shard key to the predicate or call WithShardKey(...) before building the query.");
     }
-    private void ApplyCommandOptions(QueryCommand cmd)
+    private void ApplyCommandOptions(QueryCommand cmd, bool allowUnresolvedMutationScope = false)
     {
         cmd.GroupingType = GroupingType;
         cmd.TableHints = TableHints;
@@ -873,7 +876,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         // Structural identity of the collection-valued projection slot graph this entity query materializes
         // (#249 / T353). Empty for every ordinary command, so unrelated plan keys are untouched.
         cmd.CollectionSlotShape = _collectionSlotShape;
-        cmd.MappingVariant = ResolveCommandScope();
+        cmd.MappingVariant = ResolveCommandScope(allowUnresolvedMutationScope);
         cmd.RouteEntityType = _sourceEntityType ?? typeof(TEntity);
         if (SourceQueryOptions is not null)
             cmd.CustomData = SourceQueryOptions;
@@ -944,6 +947,12 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// </summary>
     /// <returns>The command that produces <typeparamref name="TEntity"/> rows.</returns>
     public QueryCommand<TEntity> ToCommand()
+        => BuildCommand(false);
+
+    internal QueryCommand<TEntity> ToBatchMutationSource()
+        => BuildCommand(true);
+
+    private QueryCommand<TEntity> BuildCommand(bool allowUnresolvedMutationScope)
     {
         var cmd = RequireContext.CreateCommand<TEntity>(new QueryShape
         {
@@ -984,7 +993,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (Ctes is not null)
             cmd.Ctes = Ctes;
 
-        ApplyCommandOptions(cmd);
+        ApplyCommandOptions(cmd, allowUnresolvedMutationScope);
 
         // OnCommandCreated(cmd);
         //RaiseCommandCreated(cmd);

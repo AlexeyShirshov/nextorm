@@ -143,6 +143,8 @@ internal sealed class BatchStepSpec
     /// <summary>The side-effecting DML command of the step, or <see langword="null"/> for a result, materialisation, capture or raw step.</summary>
     public MutationCommand? Mutation { get; }
 
+    internal bool ValidateTypedMutationScope { get; private init; }
+
     /// <summary>The verbatim SQL supplied by a caller, or <see langword="null"/> for the other step kinds.</summary>
     public string? RawSql { get; }
 
@@ -192,6 +194,9 @@ internal sealed class BatchStepSpec
     /// <param name="command">The DML command.</param>
     /// <returns>The step.</returns>
     public static BatchStepSpec ForMutation(MutationCommand command) => new(null, null, command, null, null);
+
+    internal static BatchStepSpec ForTypedMutation(MutationCommand command)
+        => new(null, null, command, null, null) { ValidateTypedMutationScope = true };
 
     /// <summary>Creates a verbatim side-effecting SQL step. The SQL carries no parameters.</summary>
     /// <param name="sql">The statement text.</param>

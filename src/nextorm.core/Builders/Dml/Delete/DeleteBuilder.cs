@@ -272,7 +272,7 @@ public sealed class DeleteBuilder<TEntity>
         return ExecuteAsync(command, cancellationToken);
     }
 
-    private DeleteCommand BuildCommand()
+    private DeleteCommand BuildCommand(bool forBatch = false)
     {
         if (_ordered && _limit is null)
             throw new InvalidOperationException("DELETE ordering requires a positive limit.");
@@ -281,7 +281,7 @@ public sealed class DeleteBuilder<TEntity>
             if (_all)
                 throw new NotSupportedException("A bounded DELETE cannot be combined with All().");
             var source = _filter ?? _dataSession.From<TEntity>(_mappingVariant);
-            return BuildQueryCommand(ApplyFilterScope(source).Limit(limit));
+            return BuildQueryCommand(ApplyFilterScope(source).Limit(limit), forBatch);
         }
 
         if (!_hasPredicate && !_all)
@@ -290,9 +290,10 @@ public sealed class DeleteBuilder<TEntity>
         // The predicate reuses the SELECT pipeline: the command's prepared condition (user predicate
         // plus the injected target filter) is rendered as a standalone WHERE by the planner. All()
         // deletes the whole table (no condition, no keys).
-        var condition = _filter is null ? null : ApplyFilterScope(_filter).ToCommand();
+        var filter = _filter is null ? null : ApplyFilterScope(_filter);
+        var condition = forBatch ? filter?.ToBatchMutationSource() : filter?.ToCommand();
 
-        return CreateCommand(condition, null);
+        return CreateCommand(condition, null, forBatch: forBatch);
     }
 
     internal int DeleteQuery(EntityBuilder<TEntity> filter) => Execute(BuildQueryCommand(filter));
@@ -300,11 +301,11 @@ public sealed class DeleteBuilder<TEntity>
     internal Task<int> DeleteQueryAsync(EntityBuilder<TEntity> filter, CancellationToken cancellationToken) =>
         ExecuteAsync(BuildQueryCommand(filter), cancellationToken);
 
-    private DeleteCommand BuildQueryCommand(EntityBuilder<TEntity> filter)
+    private DeleteCommand BuildQueryCommand(EntityBuilder<TEntity> filter, bool forBatch = false)
     {
-        var condition = filter.ToCommand();
+        var condition = forBatch ? filter.ToBatchMutationSource() : filter.ToCommand();
         if (filter.Paging.Limit == 0)
-            return CreateCommand(condition, null);
+            return CreateCommand(condition, null, forBatch: forBatch);
 
         var metadata = condition.MappingVariant != MappingVariant.Default && _dataSession is DataSession scoped
             ? scoped.EntityMetadataProvider.GetMetadata(typeof(TEntity), condition.MappingVariant)
@@ -321,7 +322,7 @@ public sealed class DeleteBuilder<TEntity>
                 throw new InvalidOperationException("A bounded DELETE requires a declared unique non-null key.");
         }
 
-        return CreateCommand(condition, null, boundedKeys: keys);
+        return CreateCommand(condition, null, boundedKeys: keys, forBatch: forBatch);
     }
 
     internal DeleteCommand BuildKeyCommand(TEntity entity)
@@ -348,7 +349,7 @@ public sealed class DeleteBuilder<TEntity>
 
     /// <summary>Builds the delete command for use as a side-effecting step of a batch.</summary>
     /// <returns>The delete command.</returns>
-    internal MutationCommand BuildBatchCommand() => BuildCommand();
+    internal MutationCommand BuildBatchCommand() => BuildCommand(forBatch: true);
 
     /// <summary>Builds the delete command carrying the columns to return through <c>RETURNING</c>/<c>OUTPUT</c>.</summary>
     /// <param name="returningColumns">The mapped columns to return.</param>
@@ -379,7 +380,7 @@ public sealed class DeleteBuilder<TEntity>
         return CreateCommand(condition, null, null, outputInto);
     }
 
-    private DeleteCommand CreateCommand(QueryCommand? condition, IReadOnlyList<KeyValue>? keys, IReadOnlyList<IPropertyMetadata>? returningColumns = null, OutputIntoClause? outputInto = null, IPropertyMetadata[]? boundedKeys = null)
+    private DeleteCommand CreateCommand(QueryCommand? condition, IReadOnlyList<KeyValue>? keys, IReadOnlyList<IPropertyMetadata>? returningColumns = null, OutputIntoClause? outputInto = null, IPropertyMetadata[]? boundedKeys = null, bool forBatch = false)
     {
         // The condition command resolves the shard scope from the predicate when the builder carries no
         // explicit scope; the DELETE target has to follow it, because the renderer reads the command's
@@ -388,7 +389,8 @@ public sealed class DeleteBuilder<TEntity>
             ? condition.MappingVariant
             : _mappingVariant;
 
-        EnsureShardScopeResolved(scope);
+        if (!forBatch)
+            EnsureShardScopeResolved(scope);
 
         var useTargetSchema = scope != MappingVariant.Default || boundedKeys is not null ||
             _dataSession is DataSession { Dialect: SqlDialectBase { UsesMappedSchemaForDefaultDelete: true } };

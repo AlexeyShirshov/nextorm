@@ -2789,6 +2789,11 @@ public abstract class DataSession : IDataSession, IConnectionManager, ITransacti
         IReadOnlyList<MappingVariant> variants)
     {
         var (renders, grant, total) = PrepareVariantGroups(steps, factories, variants);
+        return ExecuteVariantGroups(renders, grant, total);
+    }
+
+    private BatchResult ExecuteVariantGroups(VariantBatchRender[] renders, EntityAccessRequirements.Grant? grant, int total)
+    {
         if (renders.Length == 1)
         {
             var batch = renders[0].Batch;
@@ -2814,6 +2819,12 @@ public abstract class DataSession : IDataSession, IConnectionManager, ITransacti
         IReadOnlyList<MappingVariant> variants, CancellationToken cancellationToken)
     {
         var (renders, grant, total) = PrepareVariantGroups(steps, factories, variants);
+        return await ExecuteVariantGroupsAsync(renders, grant, total, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<BatchResult> ExecuteVariantGroupsAsync(VariantBatchRender[] renders,
+        EntityAccessRequirements.Grant? grant, int total, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         if (renders.Length == 1)
             return await RunVariantGroupAsync(renders[0], grant, cancellationToken).ConfigureAwait(false);
@@ -2862,11 +2873,74 @@ public abstract class DataSession : IDataSession, IConnectionManager, ITransacti
             : _executor.RunPreflightedBatchMultipleAsync(batch.Plan, batch.Materializers, accessGrant, cancellationToken);
     }
 
-    private sealed class VariantBatchRender
+    internal sealed class VariantBatchRender
     {
         public required (IBatchExecutor Executor, BatchPlan Plan, IBatchResultMaterializer[] Materializers) Batch { get; init; }
         public required IReadOnlyList<int> ResultPositions { get; init; }
         public required IReadOnlyList<(int VariantIndex, int Offset, int Count)> VariantSlices { get; init; }
+    }
+
+    internal PreparedVariantBatch PrepareVariantBatch(IReadOnlyList<BatchStepSpec> steps,
+        IReadOnlyList<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>> factories,
+        IReadOnlyList<MappingVariant> variants)
+    {
+        var (renders, _, total) = PrepareVariantGroups(steps, factories, variants, prepare: true);
+        return new PreparedVariantBatch(this, renders, total);
+    }
+
+    internal sealed class PreparedVariantBatch
+    {
+        private readonly DataSession _session;
+        private readonly VariantBatchRender[] _templates;
+        private readonly PreparedBatchPlan[] _plans;
+        private readonly long _parameterCount;
+        private readonly int _total;
+
+        internal PreparedVariantBatch(DataSession session, VariantBatchRender[] templates, int total)
+        {
+            _session = session;
+            _templates = templates;
+            _plans = templates.Select(static template => new PreparedBatchPlan(template.Batch.Plan)).ToArray();
+            _parameterCount = _plans.Max(static plan => plan.ParameterCount);
+            _total = total;
+        }
+
+        internal BatchResult Execute(object?[] parameters)
+        {
+            var (renders, grant) = Bind(parameters);
+            return _session.ExecuteVariantGroups(renders, grant, _total);
+        }
+
+        internal Task<BatchResult> ExecuteAsync(object?[] parameters, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (renders, grant) = Bind(parameters);
+            return _session.ExecuteVariantGroupsAsync(renders, grant, _total, cancellationToken);
+        }
+
+        private (VariantBatchRender[], EntityAccessRequirements.Grant?) Bind(object?[] parameters)
+        {
+            ArgumentNullException.ThrowIfNull(parameters);
+            if (parameters.Length != _parameterCount)
+                throw new ArgumentException($"The prepared batch requires {_parameterCount} runtime values, but received {parameters.Length}.", nameof(parameters));
+
+            var grant = _session.HasEntityAccessPolicy
+                ? _session.PreflightAccess(_templates.Select(static template => template.Batch.Plan.AccessRequirements))
+                : null;
+            var renders = new VariantBatchRender[_templates.Length];
+            for (var i = 0; i < renders.Length; i++)
+            {
+                var template = _templates[i];
+                renders[i] = new VariantBatchRender
+                {
+                    Batch = (template.Batch.Executor, _plans[i].BindValidated(parameters), template.Batch.Materializers),
+                    ResultPositions = template.ResultPositions,
+                    VariantSlices = template.VariantSlices,
+                };
+            }
+
+            return (renders, grant);
+        }
     }
 
     private sealed class VariantFragment
@@ -2897,7 +2971,7 @@ public abstract class DataSession : IDataSession, IConnectionManager, ITransacti
     private (VariantBatchRender[] Renders, EntityAccessRequirements.Grant? Grant, int TotalResults) PrepareVariantGroups(
         IReadOnlyList<BatchStepSpec> steps,
         IReadOnlyList<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>> factories,
-        IReadOnlyList<MappingVariant> variants)
+        IReadOnlyList<MappingVariant> variants, bool prepare = false)
     {
         ArgumentNullException.ThrowIfNull(variants);
         if (!SupportsOrderedVariantBatch)
@@ -3009,7 +3083,7 @@ public abstract class DataSession : IDataSession, IConnectionManager, ITransacti
         }
 
         EntityAccessRequirements.Grant? accessGrant = null;
-        if (interceptors.Length != 0)
+        if (!prepare && interceptors.Length != 0)
         {
             var allSteps = fragments.SelectMany(static fragment => fragment.Steps).ToArray();
             accessGrant = EntityAccessRequirements.Preflight(this, interceptors, [EntityAccessRequirements.ForBatch(allSteps)]);
@@ -3038,12 +3112,16 @@ public abstract class DataSession : IDataSession, IConnectionManager, ITransacti
         // Rendering and mapper construction use context-owned planning state. Only already
         // prepared batches run concurrently, and each worker owns a distinct connection.
         var renders = new VariantBatchRender[groupOrder.Count];
+        var runtimeVariants = prepare
+            ? variants.Select(static (variant, index) => (variant, index)).ToDictionary(static entry => entry.variant, static entry => entry.index)
+            : null;
         for (var g = 0; g < groupOrder.Count; g++)
         {
             var group = groupOrder[g];
             renders[g] = new VariantBatchRender
             {
-                Batch = BindVariantBatch(RenderVariantBatch(group.Steps, group.Manager, deferredSourcesExpanded: true),
+                Batch = BindVariantBatch(RenderVariantBatch(group.Steps, group.Manager,
+                        deferredSourcesExpanded: true, prepare: prepare, runtimeVariants: runtimeVariants),
                     (executor, plan, index) => group.Factories[index](executor, plan, index)),
                 ResultPositions = group.ResultPositions,
                 VariantSlices = group.VariantSlices,
@@ -3163,7 +3241,9 @@ public abstract class DataSession : IDataSession, IConnectionManager, ITransacti
                 return step;
             }
             if (step.Mutation is { } mutation)
-                return BatchStepSpec.ForMutation(CloneMutation(mutation));
+                return step.ValidateTypedMutationScope
+                    ? BatchStepSpec.ForTypedMutation(CloneMutation(mutation))
+                    : BatchStepSpec.ForMutation(CloneMutation(mutation));
             if (step.DeferredTableDrop is { } deferred)
                 return BatchStepSpec.ForDeferredTableDrop(new CreateTableAsCommand(
                     deferred.Create.EntityType, deferred.Create.TargetName, deferred.Create.Temporary,
@@ -3466,16 +3546,18 @@ public abstract class DataSession : IDataSession, IConnectionManager, ITransacti
             read.ReferencedQueries is not { Count: > 0 };
 
     private BatchPlan RenderVariantBatch(IReadOnlyList<BatchStepSpec> steps, IConnectionManager manager,
-        bool deferredSourcesExpanded = false, bool prepare = false)
+        bool deferredSourcesExpanded = false, bool prepare = false, IReadOnlyDictionary<MappingVariant, int>? runtimeVariants = null)
         => RenderBatch(steps, null, manager, prepare: prepare, orderedEffects: SupportsOrderedVariantBatch,
-            forceJoinedCommand: VariantBatchUsesJoinedCommand, deferredSourcesExpanded: deferredSourcesExpanded);
+            forceJoinedCommand: VariantBatchUsesJoinedCommand, deferredSourcesExpanded: deferredSourcesExpanded,
+            runtimeVariants: runtimeVariants);
 
     private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources,
         IConnectionManager? resolvedManager = null, bool explicitBatch = false, bool prepare = false,
         bool orderedEffects = false, bool forceJoinedCommand = false, bool deferredSourcesExpanded = false,
         EntityAccessRequirements.Grant? accessGrant = null, bool skipDeferredAccess = false,
         bool keepExecutionGrant = false, bool deferBulkBodyMaterialization = false,
-        IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null)
+        IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null,
+        IReadOnlyDictionary<MappingVariant, int>? runtimeVariants = null)
     {
         if (!Dialect.SupportsBatch)
             throw new NotSupportedException(
@@ -3484,6 +3566,17 @@ public abstract class DataSession : IDataSession, IConnectionManager, ITransacti
 
         if (steps.Count == 0)
             throw new InvalidOperationException("A batch must contain at least one statement.");
+
+        if (EntityVariantResolver is IShardRouter router)
+        {
+            foreach (var step in steps)
+            {
+                if (step.ValidateTypedMutationScope && step.Mutation is { } mutation &&
+                    mutation.MappingVariant == MappingVariant.Default && router.IsSharded(mutation.EntityType))
+                    throw new InvalidOperationException(
+                        $"Entity '{mutation.EntityType}' is sharded. Resolve the bucket on the mutation builder or scope the batch with AcrossBuckets(...).");
+            }
+        }
 
         CheckBatchRawSql(steps, CancellationToken.None);
 
@@ -3757,7 +3850,13 @@ public abstract class DataSession : IDataSession, IConnectionManager, ITransacti
                     memberPrefix += variantPrefix;
                     // Keep generated names separate from captured members, including a member named p0.
                     generatedPrefix = "v" + variantPrefix;
-                    statementProvider = new PrefixedParameterProvider(provider, generatedPrefix);
+                    statementProvider = runtimeVariants is null
+                        ? new PrefixedParameterProvider(provider, generatedPrefix)
+                        : new PrefixedParameterProvider(provider, generatedPrefix)
+                        {
+                            RuntimeVariantCount = runtimeVariants.Count,
+                            RuntimeVariantIndex = runtimeVariants[query.MappingVariant],
+                        };
                 }
 
                 var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(query, statementProvider, accumulator,

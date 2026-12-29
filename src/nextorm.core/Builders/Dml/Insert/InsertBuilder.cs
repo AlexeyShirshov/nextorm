@@ -658,7 +658,7 @@ public sealed partial class InsertBuilder<TEntity>
     internal MutationCommand BuildBatchCommand()
     {
         ValidateFilters();
-        return BuildCommand(null);
+        return BuildCommand(null, forBatch: true);
     }
 
     /// <summary>Builds the command for a <see cref="Returning()"/> terminal. Internal so the returning builder can reach the parent's state.</summary>
@@ -769,7 +769,7 @@ public sealed partial class InsertBuilder<TEntity>
             $"Entity '{typeof(TEntity)}' is sharded. Insert entity values, call WithShardKey(...), or pass a variant to CreateInsertBuilder(...).");
     }
 
-    private InsertCommand BuildCommand(IPropertyMetadata? identityColumn, IReadOnlyList<IPropertyMetadata>? returningColumns = null, OutputIntoClause? outputInto = null, InsertConflictSelect? conflict = null)
+    private InsertCommand BuildCommand(IPropertyMetadata? identityColumn, IReadOnlyList<IPropertyMetadata>? returningColumns = null, OutputIntoClause? outputInto = null, InsertConflictSelect? conflict = null, bool forBatch = false)
     {
         if (_acrossBucketGroups is not null)
             throw new InvalidOperationException(
@@ -777,7 +777,8 @@ public sealed partial class InsertBuilder<TEntity>
                 "Use InsertAcrossBuckets or InsertAcrossBucketsAsync to execute it.");
 
         ReadPendingEntityValues();
-        EnsureShardScopeResolved();
+        if (!forBatch)
+            EnsureShardScopeResolved();
 
         if (_onConflictDoNothing)
         {

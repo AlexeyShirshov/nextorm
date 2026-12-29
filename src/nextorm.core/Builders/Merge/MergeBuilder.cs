@@ -716,9 +716,10 @@ public sealed partial class MergeBuilder<TEntity>
             $"Entity '{typeof(TEntity)}' is sharded. Pass a shard mapping variant to CreateMergeBuilder(...) before executing the merge.");
     }
 
-    private MergeCommand BuildCommand(IReadOnlyList<IPropertyMetadata>? returningColumns = null)
+    private MergeCommand BuildCommand(IReadOnlyList<IPropertyMetadata>? returningColumns = null, bool forBatch = false)
     {
-        EnsureShardScopeResolved();
+        if (!forBatch)
+            EnsureShardScopeResolved();
         EnsureAssignmentFormSupported();
         EnsureFilteredFormSupported();
         EnsureAssignmentFilterSupported();
@@ -1049,7 +1050,7 @@ public sealed partial class MergeBuilder<TEntity>
     internal MergeCommand BuildBatchCommand()
     {
         ValidateFilters();
-        return BuildCommand();
+        return BuildCommand(forBatch: true);
     }
 
     internal void ValidateStandaloneOutput()

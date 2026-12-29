@@ -65,11 +65,12 @@ public sealed class TruncateBuilder<TEntity>
 
     /// <summary>Builds the truncate command for use as a side-effecting step of a batch.</summary>
     /// <returns>The truncate command.</returns>
-    internal MutationCommand BuildBatchCommand() => BuildCommand();
+    internal MutationCommand BuildBatchCommand() => BuildCommand(forBatch: true);
 
-    private TruncateCommand BuildCommand()
+    private TruncateCommand BuildCommand(bool forBatch = false)
     {
-        EnsureShardScopeResolved();
+        if (!forBatch)
+            EnsureShardScopeResolved();
         return new(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, _mappingVariant);
     }
 
