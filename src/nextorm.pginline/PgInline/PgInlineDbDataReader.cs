@@ -245,7 +245,9 @@ internal sealed class PgInlineDbDataReader : DbDataReader
     /// <inheritdoc/>
     public override T GetFieldValue<T>(int ordinal)
     {
-        if (typeof(T).IsArray && !CurrentRow.IsDBNull(ordinal)
+        if ((typeof(T).IsArray || typeof(T) == typeof(PgInline.PgArray<int>)
+            || typeof(T) == typeof(PgInline.PgArray<long>) || typeof(T) == typeof(PgInline.PgArray<string>))
+            && !CurrentRow.IsDBNull(ordinal)
             && ReadArray(ordinal, GetTypeOid(ordinal), typeof(T)) is T array)
             return array;
 
@@ -294,6 +296,14 @@ internal sealed class PgInlineDbDataReader : DbDataReader
 
     private enum ResultType { Other, Vector, HalfVector, SparseVector, Enum }
 
+    internal object ReadMappedArray(int ordinal, Type target)
+    {
+        if (CurrentRow.IsDBNull(ordinal))
+            throw new InvalidCastException($"The PgInline column is SQL NULL and cannot be read as {target}.");
+        return ReadArray(ordinal, GetTypeOid(ordinal), target)
+            ?? throw new InvalidCastException($"The PgInline column cannot be read as {target}.");
+    }
+
     /// <summary>
     /// Reads a JSON column as a <see cref="JsonElement"/>, matching the buffered-row accessor the
     /// column mapping calls for a JSON target.
@@ -326,9 +336,10 @@ internal sealed class PgInlineDbDataReader : DbDataReader
         1000 => ParseValueArray(ordinal, target, static element => element is "t" or "true"),
         1001 => ParseArray<byte[]?>(ordinal, ParseBytea),
         1005 => ParseValueArray(ordinal, target, static element => short.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
-        1007 => ParseValueArray(ordinal, target, static element => int.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
-        1009 or 1015 => ParseArray<string?>(ordinal, static element => element),
-        1016 => ParseValueArray(ordinal, target, static element => long.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
+        1007 => PgInlineArrays.Project(_result.Get(_rowIndex, ordinal, PgInlineArrays.Int32), target),
+        1009 => PgInlineArrays.Project(_result.Get(_rowIndex, ordinal, PgInlineArrays.Text), target),
+        1015 => PgInlineArrays.Project(_result.Get(_rowIndex, ordinal, PgInlineArrays.Varchar), target),
+        1016 => PgInlineArrays.Project(_result.Get(_rowIndex, ordinal, PgInlineArrays.Int64), target),
         1021 => ParseValueArray(ordinal, target, static element => float.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
         1022 => ParseValueArray(ordinal, target, static element => double.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
         1028 => ParseValueArray(ordinal, target, static element => uint.Parse(element, System.Globalization.CultureInfo.InvariantCulture)),
@@ -350,7 +361,6 @@ internal sealed class PgInlineDbDataReader : DbDataReader
         if (target == typeof(T?[]))
             return ParseArray<T?>(ordinal, element => parseElement(element));
 
-        // Preserve the legacy value-array shape for targets that cannot express NULL.
         return ParseArray(ordinal, parseElement);
     }
 
@@ -394,6 +404,8 @@ internal sealed class PgInlineDbDataReader : DbDataReader
         for (var i = 0; i < elements.Length; i++)
             if (elements[i] is { } element)
                 result[i] = parseElement(element);
+            else if (typeof(T).IsValueType && Nullable.GetUnderlyingType(typeof(T)) is null)
+                throw new InvalidCastException($"The PgInline array contains NULL elements that cannot be projected into {typeof(T[])}.");
 
         return result;
     }
@@ -430,7 +442,11 @@ internal sealed class PgInlineDbDataReader : DbDataReader
             {
                 var elementStart = index;
                 while (index < end && trimmed[index] != ',')
+                {
+                    if (trimmed[index] is '{' or '}')
+                        throw new InvalidCastException("The PgInline reader cannot project this multidimensional array into a vector.");
                     index++;
+                }
 
                 var token = trimmed[elementStart..index];
                 elements.Add(string.Equals(token, "NULL", StringComparison.Ordinal) ? null : token);

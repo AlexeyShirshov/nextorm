@@ -78,6 +78,17 @@ public class PgInlineSqlTranslatorTests
     }
 
     [Fact]
+    public void ToPgParameter_ShouldBindNullableAndRectangularArrayShape()
+    {
+        Check(new long?[] { 4294967296, null, -7 }, 1016, "{\"4294967296\",NULL,\"-7\"}");
+        Check(new[,] { { 3, 1 }, { -4, 9 } }, 1007, "{{\"3\",\"1\"},{\"-4\",\"9\"}}");
+        var bounded = (long[,])Array.CreateInstance(typeof(long), [1, 2], [-2, 0]);
+        bounded[-2, 0] = 7;
+        bounded[-2, 1] = -9;
+        Check(bounded, 1016, "[-2:-2][0:1]={{\"7\",\"-9\"}}");
+    }
+
+    [Fact]
     public void ToPgParameter_ShouldBindPgInlineArraysWithElementTypesAndValues()
     {
         Check(new long[] { long.MinValue }, 1016, "{\"-9223372036854775808\"}");

@@ -278,6 +278,18 @@ public class PgInlineDbDataReaderTests
     }
 
     [Fact]
+    public void GetValue_BoundedArray_ShouldRetainPgDimensionsAndNulls()
+    {
+        using var reader = CreateArrayReader(1016, "[-2:-2][0:1]={{4294967296,NULL}}");
+        reader.Read().Should().BeTrue();
+        var array = reader.GetValue(0).Should().BeOfType<global::PgInline.PgArray<long>>().Which;
+        array.Dimensions.Should().Equal(new global::PgInline.PgArrayDimension(1, -2), new global::PgInline.PgArrayDimension(2, 0));
+        array.GetValue(-2, 0).Value.Should().Be(4294967296);
+        array.GetValue(-2, 1).HasValue.Should().BeFalse();
+        FluentActions.Invoking(() => reader.GetFieldValue<long[,]>(0)).Should().Throw<InvalidCastException>().WithMessage("*bound*");
+    }
+
+    [Fact]
     public void GetFieldValue_SqlNull_ShouldRejectNonNullableValueType()
     {
         using var reader = CreateArrayReader(1007, null);

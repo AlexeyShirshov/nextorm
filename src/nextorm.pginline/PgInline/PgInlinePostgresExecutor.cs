@@ -71,7 +71,7 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     private static readonly MethodInfo OpenStreamMI = typeof(IPgInlineRow).GetMethod(nameof(IPgInlineRow.OpenStream))!;
     private static readonly MethodInfo OpenTextReaderMI = typeof(IPgInlineRow).GetMethod(nameof(IPgInlineRow.OpenTextReader))!;
     private static readonly MethodInfo ToInt32MI = typeof(Convert).GetMethod(nameof(Convert.ToInt32), [typeof(long)])!;
-    private static readonly MethodInfo ParseInt32ArrayMI = typeof(PgInlinePostgresExecutor).GetMethod(nameof(ParseInt32Array), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo ReadArrayMI = typeof(PgInlinePostgresExecutor).GetMethod(nameof(ReadArray), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     private readonly global::PgInline.PgInline _engine;
     private readonly Func<string, global::PgInline.PgTypeInfo> _resolveParameterType;
@@ -1391,9 +1391,9 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
             var raw = Expression.Call(param, GetInt64MI, index);
             getter = Expression.Call(ToInt32MI, raw);
         }
-        else if (realType == typeof(int[]))
+        else if (PgInlineArrays.SupportsProjection(realType))
         {
-            getter = Expression.Call(ParseInt32ArrayMI, Expression.Call(param, GetTextMI, index));
+            getter = MapArray(realType, param, index);
         }
         else if (TryVectorGetter(realType, param, index, out var vectorGetter))
         {
@@ -1455,35 +1455,17 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
     }
 
 
-    private static int[] ParseInt32Array(string? text)
+    private static Expression MapArray(Type type, Expression row, Expression index) =>
+        Expression.Convert(Expression.Call(ReadArrayMI, row, index, Expression.Constant(type)), type);
+
+    private static object ReadArray(IPgInlineRow row, int ordinal, Type type) => row.TypeOid(ordinal) switch
     {
-        if (text is null)
-            throw new InvalidOperationException(
-                "The PgInline query path cannot materialise a null integer[] text value; SQL NULL columns are handled by the null policy before this getter runs.");
-
-        var trimmed = text.Trim();
-        if (trimmed.Length < 2 || trimmed[0] != '{' || trimmed[^1] != '}')
-            throw new FormatException($"The PgInline query path cannot parse the integer[] text value '{text}'.");
-
-        var inner = trimmed[1..^1];
-        if (inner.Length == 0)
-            return Array.Empty<int>();
-
-        if (inner.Contains('{') || inner.Contains('}'))
-            throw new FormatException("The PgInline query path materialises one-dimensional integer[] values only; multidimensional arrays are not supported.");
-
-        var parts = inner.Split(',');
-        var result = new int[parts.Length];
-        for (var i = 0; i < parts.Length; i++)
-        {
-            var token = parts[i].Trim().Trim('"');
-            if (string.Equals(token, "NULL", StringComparison.OrdinalIgnoreCase))
-                throw new FormatException("The PgInline query path cannot materialise an integer[] containing a NULL element into int[].");
-            result[i] = int.Parse(token, CultureInfo.InvariantCulture);
-        }
-
-        return result;
-    }
+        1007 => PgInlineArrays.Project(row.Get(ordinal, PgInlineArrays.Int32), type),
+        1016 => PgInlineArrays.Project(row.Get(ordinal, PgInlineArrays.Int64), type),
+        1009 => PgInlineArrays.Project(row.Get(ordinal, PgInlineArrays.Text), type),
+        1015 => PgInlineArrays.Project(row.Get(ordinal, PgInlineArrays.Varchar), type),
+        _ => throw new InvalidCastException($"The PgInline column cannot be read as {type}."),
+    };
 
     private static Expression MapConvertedColumn(SelectExpression column, Expression param, IPropertyValueConverter converter, PostgresDialect dialect)
     {
@@ -1494,9 +1476,9 @@ internal sealed partial class PgInlinePostgresExecutor : IDisposable, IAsyncDisp
         var realProviderType = Nullable.GetUnderlyingType(providerType) ?? providerType;
         var index = Expression.Constant(column.Index);
         Expression providerGetter;
-        if (realProviderType == typeof(int[]))
+        if (PgInlineArrays.SupportsProjection(realProviderType))
         {
-            providerGetter = Expression.Call(ParseInt32ArrayMI, Expression.Call(param, GetTextMI, index));
+            providerGetter = MapArray(realProviderType, param, index);
         }
         else if (TryVectorGetter(realProviderType, param, index, out var vectorGetter))
         {

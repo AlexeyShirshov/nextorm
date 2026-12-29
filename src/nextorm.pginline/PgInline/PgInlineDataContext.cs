@@ -25,6 +25,9 @@ namespace NextORM.Postgres;
 public class PgInlineDataContext : DataContext
 {
     private static readonly System.Reflection.MethodInfo GetValueMethod = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetValue))!;
+    private static readonly System.Reflection.MethodInfo ReadMappedArrayMethod =
+        typeof(PgInlineDbDataReader).GetMethod(nameof(PgInlineDbDataReader.ReadMappedArray),
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
     private static readonly System.Reflection.MethodInfo IsDBNullMethod = typeof(IDataRecord).GetMethod(nameof(IDataRecord.IsDBNull))!;
     private static readonly System.Reflection.MethodInfo GetInt32Method = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetInt32))!;
     private static readonly System.Reflection.MethodInfo GetInt64Method = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetInt64))!;
@@ -116,6 +119,18 @@ public class PgInlineDataContext : DataContext
                 return Expression.Condition(Expression.Call(param, IsDBNullMethod, vectorOrdinal),
                     Expression.Default(column.PropertyType), vectorGetter);
             return vectorGetter;
+        }
+
+        if (column.Converter is null && PgInlineArrays.SupportsProjection(type))
+        {
+            var arrayOrdinal = Expression.Constant(column.Index);
+            var reader = Expression.Convert(param, typeof(PgInlineDbDataReader));
+            var value = Expression.Convert(Expression.Call(reader, ReadMappedArrayMethod, arrayOrdinal,
+                Expression.Constant(type)), column.PropertyType);
+            return column.Nullable || column.DefaultOnNull
+                ? Expression.Condition(Expression.Call(param, IsDBNullMethod, arrayOrdinal),
+                    Expression.Default(column.PropertyType), value)
+                : value;
         }
 
         if (column.Converter is not null || (type != typeof(ushort)

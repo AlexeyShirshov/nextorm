@@ -165,10 +165,16 @@ internal static class PgInlineSqlTranslator
         Range<DateOnly> range => BindRange(3912, range, "yyyy-MM-dd"),
         // The CLR permits signed/unsigned (and enum/underlying) array casts.
         int[] int32Array when value.GetType() == typeof(int[]) => PgParameter.FromText(PgInline.PgType.Unknown, FormatInt32Array(int32Array)),
-        long[] values when value.GetType() == typeof(long[]) => ArrayParameters.Bind(ArrayParameters.Int64, values),
+        long[] values when value.GetType() == typeof(long[]) => ArrayParameters.Bind(PgInlineArrays.Int64, values),
         short[] values when value.GetType() == typeof(short[]) => ArrayParameters.Bind(ArrayParameters.Int16, values),
         uint[] values when value.GetType() == typeof(uint[]) => ArrayParameters.Bind(ArrayParameters.Oid, values),
-        string[] values => ArrayParameters.Bind(ArrayParameters.Text, values),
+        string[] values => ArrayParameters.Bind(PgInlineArrays.Text, values),
+        Array values when values.GetType().GetElementType() is { } element && (element == typeof(int) || element == typeof(int?))
+            => PgInlineArrays.Bind(PgInlineArrays.Int32, values),
+        Array values when values.GetType().GetElementType() is { } element && (element == typeof(long) || element == typeof(long?))
+            => PgInlineArrays.Bind(PgInlineArrays.Int64, values),
+        Array values when values.GetType().GetElementType() == typeof(string)
+            => PgInlineArrays.Bind(PgInlineArrays.Text, values),
         Guid[] values => ArrayParameters.Bind(ArrayParameters.Uuid, values),
         bool[] values => ArrayParameters.Bind(ArrayParameters.Boolean, values),
         float[] values => ArrayParameters.Bind(ArrayParameters.Float32, values),
@@ -218,10 +224,8 @@ internal static class PgInlineSqlTranslator
 
     private static class ArrayParameters
     {
-        internal static readonly PgCodec<PgArray<long>> Int64 = Create(1016, "_int8", PgCodecs.Int64);
         internal static readonly PgCodec<PgArray<short>> Int16 = Create(1005, "_int2", PgCodecs.Int16);
         internal static readonly PgCodec<PgArray<uint>> Oid = Create(1028, "_oid", PgCodecs.Oid);
-        internal static readonly PgCodec<PgArray<string>> Text = Create(1009, "_text", PgCodecs.Text);
         internal static readonly PgCodec<PgArray<Guid>> Uuid = Create(2951, "_uuid", PgCodecs.Uuid);
         internal static readonly PgCodec<PgArray<bool>> Boolean = Create(1000, "_bool", PgCodecs.Boolean);
         internal static readonly PgCodec<PgArray<float>> Float32 = Create(1021, "_float4", PgCodecs.Float32);

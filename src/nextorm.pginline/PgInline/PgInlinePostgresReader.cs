@@ -11,6 +11,9 @@ internal sealed class PgInlineStreamRow(PgRowReader reader) : IPgInlineRow
 {
     private readonly PgRowReader _reader = reader ?? throw new ArgumentNullException(nameof(reader));
 
+    public T Get<T>(int ordinal, global::PgInline.PgCodec<T> codec) => _reader.Get(ordinal, codec);
+    public uint TypeOid(int ordinal) => _reader.Fields[ordinal].TypeOid;
+
     /// <inheritdoc/>
     public bool IsDBNull(int ordinal) => _reader.IsNull(ordinal);
 
