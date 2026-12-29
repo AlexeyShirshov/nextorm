@@ -783,6 +783,7 @@ internal static class InMemoryQueryBuilder
 
         if (cacheEntry.IrState is { } adapterState)
         {
+            var (map, condition, correlation) = BindIrRowPrograms(context, queryCommand, cacheEntry, adapterState);
             if (adapterState.Aggregate is { } adapterAggregate)
             {
                 if (enumerator is not IEnumerator<TEntity> syncAdapter)
@@ -794,12 +795,13 @@ internal static class InMemoryQueryBuilder
                     while (syncAdapter.MoveNext())
                     {
                         var boxed = (object)syncAdapter.Current!;
-                        if (adapterState.Condition is { } adapterCondition && !adapterCondition(boxed, null))
+                        if (condition is not null && !condition(boxed, null))
                             continue;
+                        var env = InMemoryIrInterpreter.NewEnv(adapterState.Analysis, boxed, context);
+                        env.Correlation = correlation;
                         foldedValues.Add(adapterAggregate.SelectorIndex < 0
                             ? boxed
-                            : InMemoryIrInterpreter.Eval(adapterAggregate.Program, adapterAggregate.SelectorIndex,
-                                InMemoryIrInterpreter.NewEnv(adapterState.Analysis, boxed, context)));
+                            : InMemoryIrInterpreter.Eval(adapterAggregate.Program, adapterAggregate.SelectorIndex, env));
                     }
                 }
                 finally
@@ -813,8 +815,8 @@ internal static class InMemoryQueryBuilder
 
             return new InMemoryIrAdapterEnumerator<TResult, TEntity>(
                 enumerator,
-                adapterState.Condition,
-                adapterState.Map,
+                condition,
+                map,
                 @params,
                 queryCommand.IsDistinct);
         }
@@ -996,9 +998,43 @@ internal static class InMemoryQueryBuilder
         InMemoryDataContext context, QueryCommand<TResult> cmd, InMemoryPreparedQueryCommand<TResult> prepared, object[]? @params, CancellationToken cancellationToken)
         => context.CreateEnumeratorForBuilder<TResult, TEntity>(cmd, prepared, @params!, cancellationToken);
 
-    // Object-row core for the interpreter path (issue #551): sync in-memory sources only, no
-    // runtime generic dispatch — joins go through the existing reflective invoker (rooted
-    // instantiations), grouping/sorting/aggregation evaluate decoded programs over boxed rows.
+    private static (Func<object, object[]?, object?> Map, Func<object, object[]?, bool>? Condition,
+        InMemoryIrInterpreter.CorrelationScope? Correlation) BindIrRowPrograms<TResult>(
+        InMemoryDataContext context, QueryCommand<TResult> queryCommand,
+        InMemoryPreparedQueryCommand<TResult> prepared, InMemoryIrState state)
+    {
+        if (!prepared.BypassOperandCache)
+            return (state.Map, state.Condition, null);
+
+        // Keep the ordinary inner-plan builder, but memoize its products only for
+        // this enumerator. Cached delegates never capture an invocation's memo.
+        var map = state.Map;
+        var filter = state.Condition;
+        InMemoryIrInterpreter.CorrelationScope? correlation = null;
+        if (state.MapPrograms is { } programs && programs.Any(static program => program.SubqueriesByOp is { Count: > 0 }))
+        {
+            correlation = new(correlatedSort: false);
+            if (state.Aggregate is null)
+                map = InMemoryRowMaterializer.BuildBoxedMap(context, state.Analysis, programs, state.MapSelectList!,
+                    queryCommand.BoxedResultType ?? typeof(TResult), correlation);
+        }
+
+        if (!state.CorrelatedFilterWithIndependentSorting
+            && state.ConditionProgram is { SubqueriesByOp.Count: > 0 } correlatedFilter)
+        {
+            var scope = correlation ??= new(correlatedSort: false);
+            filter = (row, parameters) =>
+            {
+                var env = InMemoryIrInterpreter.NewEnv(state.Analysis, row, context, parameters: parameters);
+                env.Correlation = scope;
+                return InMemoryIrInterpreter.EvalBool(correlatedFilter, env);
+            };
+        }
+        return (map, filter, correlation);
+    }
+
+    // The packed interpreter avoids generic dispatch, except for joins through the existing
+    // reflective invoker (rooted instantiations). Other clauses evaluate programs over boxed rows.
     // Returns null for async sources (legacy generic path handles them, AOT boundary).
     private static IAsyncEnumerator<TResult>? CreateIrEnumeratorCore<TResult>(
         InMemoryDataContext context,
@@ -1022,6 +1058,8 @@ internal static class InMemoryQueryBuilder
         var entityType = queryCommand.EntityType!;
         context.Data.TryGetValue(entityType, out var stored);
         var analysis = state.Analysis;
+        var (map, filter, correlation) = BindIrRowPrograms(context, queryCommand, cacheEntry, state);
+
         if (cancellationToken.CanBeCanceled && stored is IEnumerable deferredSource
             && queryCommand.Joins is not { Length: > 0 }
             && queryCommand.JunctionChildFilter is null
@@ -1033,9 +1071,9 @@ internal static class InMemoryQueryBuilder
         {
             // A cancellable async read must check the token before advancing the source.
             // Delay both buffering and ORDER BY; delaying the second buffer alone is too late.
-            var rows = ReadAndOrderCorrelatedRows(context, deferredSource, queryCommand, state, @params,
+            var rows = ReadAndOrderCorrelatedRows(context, deferredSource, queryCommand, map, @params,
                 cacheEntry.BypassOperandCache || cacheEntry.InvocationLocalCorrelation, cancellationToken);
-            return new InMemoryIrEnumerator<TResult>(rows, state.Condition, state.Map, @params,
+            return new InMemoryIrEnumerator<TResult>(rows, filter, map, @params,
                 queryCommand.IsDistinct, cancellationToken);
         }
 
@@ -1082,11 +1120,11 @@ internal static class InMemoryQueryBuilder
         }
 
         if (state.GroupKeyPrograms is not null)
-            return InMemoryGrouping.CreateGroupedEnumerator<TResult, object>(context, queryCommand, cacheEntry, data, @params);
+            return InMemoryGrouping.CreateGroupedEnumerator<TResult, object>(context, queryCommand, cacheEntry, data, @params, filter);
 
         if (analysis.SortingCursors.Length > 0)
             data = InMemoryOrdering.ApplyOrdering(context, data, queryCommand, context.SortingSelectorCache,
-                row => state.Map(row, @params), @params,
+                row => map(row, @params), @params,
                 cacheEntry.BypassOperandCache || cacheEntry.InvocationLocalCorrelation).Cast<object>().ToList();
 
         if (state.Aggregate is { } aggregate)
@@ -1094,18 +1132,22 @@ internal static class InMemoryQueryBuilder
             var values = new List<object?>();
             foreach (var row in data)
             {
-                if (state.Condition is { } condition && !condition(row, @params))
+                if (filter is not null && !filter(row, @params))
                     continue;
-                values.Add(aggregate.SelectorIndex < 0
-                    ? row
-                    : InMemoryIrInterpreter.Eval(aggregate.Program, aggregate.SelectorIndex,
-                        InMemoryIrInterpreter.NewEnv(analysis, row, context, parameters: @params)));
+                if (aggregate.SelectorIndex < 0)
+                {
+                    values.Add(row);
+                    continue;
+                }
+
+                var env = InMemoryIrInterpreter.NewEnv(analysis, row, context, parameters: @params);
+                env.Correlation = correlation;
+                values.Add(InMemoryIrInterpreter.Eval(aggregate.Program, aggregate.SelectorIndex, env));
             }
             var folded = InMemoryIrInterpreter.FoldAggregate(aggregate.Name, values);
             return new InMemoryScalarEnumerator<TResult>((TResult)InMemoryIrInterpreter.ConvertValue(folded, typeof(TResult))!);
         }
 
-        var filter = state.Condition;
         if (state.CorrelatedFilterWithIndependentSorting && state.ConditionProgram is { } filterProgram)
         {
             var scope = cacheEntry.BypassOperandCache || cacheEntry.InvocationLocalCorrelation
@@ -1125,20 +1167,20 @@ internal static class InMemoryQueryBuilder
         return new InMemoryIrEnumerator<TResult>(
             data,
             filter,
-            state.Map,
+            map,
             @params,
             queryCommand.IsDistinct,
             cancellationToken);
     }
 
     private static IEnumerable<object> ReadAndOrderCorrelatedRows(InMemoryDataContext context,
-        IEnumerable source, QueryCommand command, InMemoryIrState state, object[]? parameters,
+        IEnumerable source, QueryCommand command, Func<object, object[]?, object?> map, object[]? parameters,
         bool bypassCache, CancellationToken cancellationToken)
     {
         var data = source.Cast<object>().ToList();
         var cancelledWhileReading = cancellationToken.IsCancellationRequested;
         foreach (var row in InMemoryOrdering.ApplyOrdering(context, data, command, context.SortingSelectorCache,
-            item => state.Map(item, parameters), parameters, bypassCache))
+            item => map(item, parameters), parameters, bypassCache))
         {
             // Preserve the in-flight move when advancing the source caused cancellation,
             // but do not emit a row when cancellation was first observed during key evaluation.

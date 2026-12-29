@@ -164,10 +164,12 @@ internal static class InMemoryRowMaterializer
         QueryAnalysis analysis,
         InMemoryIrInterpreter.Program[] programs,
         SelectExpression[] selectList,
-        Type resultType)
+        Type resultType,
+        InMemoryIrInterpreter.CorrelationScope? correlation = null)
         => (row, parameters) =>
         {
             var env = InMemoryIrInterpreter.NewEnv(analysis, row, context, parameters: parameters);
+            env.Correlation = correlation;
             var values = new object?[programs.Length];
             for (var i = 0; i < programs.Length; i++)
                 values[i] = InMemoryIrInterpreter.EvalRoot(programs[i], env);

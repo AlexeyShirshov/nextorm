@@ -288,9 +288,9 @@ internal static class InMemoryIrInterpreter
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<QueryCommand, Program[]> OuterValuePrograms = new();
 
-    // Memoization within one sort execution only. Neither a prepared command nor
+    // Memoization within one execution only. Neither a prepared command nor
     // the context caches retain this scope, its commands or their captures.
-    internal sealed class CorrelationScope
+    internal sealed class CorrelationScope(bool correlatedSort = true)
     {
         private readonly Dictionary<QueryCommand, InMemoryCorrelatedPlan> _plans = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<QueryCommand, Program[]> _descriptors = new(ReferenceEqualityComparer.Instance);
@@ -298,7 +298,7 @@ internal static class InMemoryIrInterpreter
         internal InMemoryCorrelatedPlan GetPlan(InMemoryDataContext context, QueryCommand command)
         {
             if (!_plans.TryGetValue(command, out var plan))
-                _plans.Add(command, plan = context.BuildCorrelatedPlan(command, correlatedSort: true));
+                _plans.Add(command, plan = context.BuildCorrelatedPlan(command, correlatedSort));
             return plan;
         }
 
@@ -331,7 +331,12 @@ internal static class InMemoryIrInterpreter
 
         var values = new object?[programs.Length];
         for (var i = 0; i < programs.Length; i++)
-            values[i] = EvalRoot(programs[i], NewEnv(program.Analysis, env.Entity, env.Context, parameters: env.Params));
+        {
+            var outer = NewEnv(program.Analysis, env.Entity, env.Context, parameters: env.Params);
+            outer.Correlation = env.Correlation;
+            outer.CorrelatedSort = env.CorrelatedSort;
+            values[i] = EvalRoot(programs[i], outer);
+        }
         return values;
     }
 

@@ -140,7 +140,8 @@ internal static class InMemoryGrouping
         QueryCommand<TResult> queryCommand,
         InMemoryPreparedQueryCommand<TResult> cacheEntry,
         IEnumerable<TEntity> data,
-        object[]? @params)
+        object[]? @params,
+        Func<object, object[]?, bool>? boundCondition = null)
     {
         if ((queryCommand.EnsureAnalysis().Roots.ProjectionExpression ?? queryCommand.ProjectionExpression) is not LambdaExpression projection)
             throw new NotSupportedException("GroupBy requires a projection in the in-memory provider.");
@@ -152,7 +153,7 @@ internal static class InMemoryGrouping
             throw new NotSupportedException("The GROUP BY ... WITH TOTALS modifier is not supported by the in-memory provider.");
 
         Func<TEntity, bool>? predicate;
-        if (cacheEntry.IrState?.Condition is { } irCondition)
+        if ((boundCondition ?? cacheEntry.IrState?.Condition) is { } irCondition)
         {
             predicate = row => irCondition((object)row!, @params);
         }
