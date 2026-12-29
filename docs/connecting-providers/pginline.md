@@ -34,7 +34,38 @@ The statement text and parameter values come through the same PostgreSQL planner
 path, but execution reaches only the PgInline engine API — no Npgsql connection participates,
 and `nextorm.core` has no PgInline dependency. Queries, terminals (`Any`, `Count`, `First`,
 `Single`), inserts, updates and deletes — with or without `RETURNING` — all run through the
-context, and results are buffered by the engine rather than streamed.
+context. Ordinary queries, including `ToList()`, buffer their results.
+
+## Read a large field in chunks
+
+With `UsePgInline`, select one `bytea` or text column. Use `ToStream()` or
+`ToStreamAsync(cancellationToken)` for binary data, and `ToTextReader()` or
+`ToTextReaderAsync(cancellationToken)` for text. Read the field before issuing
+another command on the same engine session. Dispose the stream or text reader
+even if you stop reading early.
+
+For example, to copy the binary field of one row to a caller-owned stream:
+
+```csharp
+using var field = await ctx.From("attachments")
+    .Where(row => row.GetInt32("id") == attachmentId)
+    .Select(row => row.GetBytes("content"))
+    .ToStreamAsync(cancellationToken);
+await field.CopyToAsync(destination, cancellationToken);
+```
+
+The stream is forward-only. A SQL `NULL` isn't an empty stream: the fluent
+terminal rejects `NULL`, while an empty non-null value yields no bytes or
+characters. With a sequential data reader, use `IsDBNull` before opening
+the field. Dispose the reader after cancellation before using the session
+again. Releasing a field reader doesn't commit, roll back, or dispose a
+transaction owned by the caller.
+
+The provider's native executor uses `Stream` and `StreamAsync` with a
+`GetStream` or `GetTextReader` projection. Put the single streamed field last
+if the projection also contains scalar columns. Unsupported shapes aren't
+retried as buffered queries. Row streaming without a LOB projection retains
+its ordinary behavior.
 
 ## Insert, update and delete with RETURNING
 
@@ -91,7 +122,10 @@ shared session at a time.
 
 ## Limitations
 
-PgInline `0.1.13` buffers results in the engine before the context reads them. `WriteJson` and `WriteCsv` export flat projections to an output stream, but don't read rows from the engine without buffering. LOB streaming and PostgreSQL bulk loading through `COPY` aren't supported. Use `Portable` mode for bulk inserts.
+PgInline `0.1.13` buffers ordinary query results before the context reads them.
+`WriteJson` and `WriteCsv` export flat projections to an output stream, but
+don't opt into sequential field reading. The context doesn't support
+PostgreSQL bulk loading through `COPY`; use `Portable` mode for bulk inserts.
 
 Use named `@name` parameters for the verified `FromSql` and `WithSql` forms. Direct positional `$n` parameters are outside the contract. Numeric `AVG` is supported; the pinned PostgreSQL 17.5 engine has no native `avg(timestamp)` overload.
 

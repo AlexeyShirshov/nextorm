@@ -99,9 +99,48 @@ internal sealed class PgInlineDbCommand : DbCommand
     /// <inheritdoc/>
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
+        if (behavior.HasFlag(CommandBehavior.SequentialAccess))
+            return OpenSequentialReaderAsync(behavior, default).GetAwaiter().GetResult();
         var result = ExecuteQuery();
         var connection = _connection as PgInlineDbConnection;
         return new PgInlineDbDataReader(result, connection, closeConnectionOnDispose: behavior.HasFlag(CommandBehavior.CloseConnection));
+    }
+
+    protected override Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
+        => behavior.HasFlag(CommandBehavior.SequentialAccess)
+            ? OpenSequentialReaderAsync(behavior, cancellationToken)
+            : base.ExecuteDbDataReaderAsync(behavior, cancellationToken);
+
+    private async Task<DbDataReader> OpenSequentialReaderAsync(CommandBehavior behavior, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var (connection, sql, values) = BindQuery();
+        var options = new global::PgInline.PgCommandOptions(token, null);
+        var traceId = PgInlineFieldEvents.NextId();
+        if (traceId != 0)
+            PgInlineFieldEvents.Log.Start(traceId);
+        global::PgInline.PgRowReader reader;
+        if (_transaction is PgInlineDbTransaction transaction)
+        {
+            transaction.ThrowIfCompleted("execute a command in");
+            reader = await transaction.Inner.OpenReaderAsync(sql, options, values).ConfigureAwait(false);
+        }
+        else
+        {
+            reader = await connection.Engine.OpenReaderAsync(sql, options, values).ConfigureAwait(false);
+        }
+
+        try
+        {
+            PgInlineSequentialField.Validate(reader);
+            return new PgInlineSequentialDbDataReader(reader,
+                behavior.HasFlag(CommandBehavior.CloseConnection) ? connection : null, traceId);
+        }
+        catch
+        {
+            await reader.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -146,6 +185,18 @@ internal sealed class PgInlineDbCommand : DbCommand
 
     private global::PgInline.PgResult ExecuteQuery()
     {
+        var (connection, sql, values) = BindQuery();
+        if (_transaction is PgInlineDbTransaction transaction)
+        {
+            transaction.ThrowIfCompleted("execute a command in");
+            return transaction.Inner.Query(sql, values);
+        }
+
+        return connection.Engine.Query(sql, values);
+    }
+
+    private (PgInlineDbConnection Connection, string Sql, global::PgInline.PgParameter[] Values) BindQuery()
+    {
         if (_disposed)
             throw new ObjectDisposedException(nameof(PgInlineDbCommand));
 
@@ -163,14 +214,6 @@ internal sealed class PgInlineDbCommand : DbCommand
             values[i] = connection.Executor.BindParameter(parameter.Value);
         }
 
-        var sql = PgInlineSqlTranslator.Translate(_commandText, names);
-
-        if (_transaction is PgInlineDbTransaction transaction)
-        {
-            transaction.ThrowIfCompleted("execute a command in");
-            return transaction.Inner.Query(sql, values);
-        }
-
-        return connection.Engine.Query(sql, values);
+        return (connection, PgInlineSqlTranslator.Translate(_commandText, names), values);
     }
 }

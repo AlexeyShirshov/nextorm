@@ -1085,8 +1085,10 @@ internal sealed partial class PgInlinePostgresExecutor
         var (names, pgParameters) = ConvertParameters(neutral.Parameters);
         var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
         var mapper = BuildMapper<TResult>(neutral.SelectList, neutral.OneColumn, dialect, streaming: true);
+        var field = FindSequentialField(neutral);
+        var traceId = StartFieldTrace(field);
         var reader = _engine.OpenReader(sql, new global::PgInline.PgCommandOptions(), pgParameters);
-        return new PgInlinePostgresReader<TResult>(reader, mapper);
+        return CreateStreamingReader(reader, mapper, field, traceId);
     }
 
     /// <summary>Asynchronously opens a row-by-row streaming reader for a parameterized Nextorm query.</summary>
@@ -1111,10 +1113,12 @@ internal sealed partial class PgInlinePostgresExecutor
         var (names, pgParameters) = ConvertParameters(neutral.Parameters);
         var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
         var mapper = BuildMapper<TResult>(neutral.SelectList, neutral.OneColumn, dialect, streaming: true);
+        var field = FindSequentialField(neutral);
+        var traceId = StartFieldTrace(field);
         var reader = await _engine
             .OpenReaderAsync(sql, new global::PgInline.PgCommandOptions(cancellationToken, null), pgParameters)
             .ConfigureAwait(false);
-        return new PgInlinePostgresReader<TResult>(reader, mapper);
+        return CreateStreamingReader(reader, mapper, field, traceId);
     }
 
     /// <summary>Asynchronously opens a row-by-row streaming reader without cancellation.</summary>
@@ -1143,8 +1147,10 @@ internal sealed partial class PgInlinePostgresExecutor
         var (names, pgParameters) = ConvertParameters(neutral.Parameters);
         var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
         var mapper = BuildMapper<TResult>(neutral.SelectList, neutral.OneColumn, dialect, streaming: true);
+        var field = FindSequentialField(neutral);
+        var traceId = StartFieldTrace(field);
         var reader = transaction.Inner.OpenReader(sql, new global::PgInline.PgCommandOptions(), pgParameters);
-        return new PgInlinePostgresReader<TResult>(reader, mapper);
+        return CreateStreamingReader(reader, mapper, field, traceId);
     }
 
     /// <summary>Asynchronously opens a row-by-row streaming reader inside the active asynchronous native transaction.</summary>
@@ -1167,10 +1173,49 @@ internal sealed partial class PgInlinePostgresExecutor
         var (names, pgParameters) = ConvertParameters(neutral.Parameters);
         var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
         var mapper = BuildMapper<TResult>(neutral.SelectList, neutral.OneColumn, dialect, streaming: true);
+        var field = FindSequentialField(neutral);
+        var traceId = StartFieldTrace(field);
         var reader = await transaction.Inner
             .OpenReaderAsync(sql, new global::PgInline.PgCommandOptions(cancellationToken, null), pgParameters)
             .ConfigureAwait(false);
-        return new PgInlinePostgresReader<TResult>(reader, mapper);
+        return CreateStreamingReader(reader, mapper, field, traceId);
+    }
+
+    private static SelectExpression? FindSequentialField(NeutralPreparedQuery query)
+    {
+        foreach (var column in query.SelectList)
+        {
+            if (!column.IsLobStreaming)
+                continue;
+            if (column.Index != query.SelectList.Length - 1)
+                throw new NotSupportedException("PgInline Stream and StreamAsync can stream one LOB, which must be the last projected column.");
+            return column;
+        }
+        return null;
+    }
+
+    private static int StartFieldTrace(SelectExpression? column)
+    {
+        if (column is null)
+            return 0;
+        var id = PgInlineFieldEvents.NextId();
+        if (id != 0)
+            PgInlineFieldEvents.Log.Start(id);
+        return id;
+    }
+
+    private static PgInlinePostgresReader<TResult> CreateStreamingReader<TResult>(
+        global::PgInline.PgRowReader reader, Func<IPgInlineRow, TResult> mapper, SelectExpression? field, int traceId)
+    {
+        try
+        {
+            return new PgInlinePostgresReader<TResult>(reader, mapper, field, traceId);
+        }
+        catch
+        {
+            reader.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Asynchronously opens a row-by-row streaming reader inside the active asynchronous native transaction without cancellation.</summary>

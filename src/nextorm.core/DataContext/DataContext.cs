@@ -1331,6 +1331,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     }
 
     private const string CsvTerminalName = "WriteCsv/WriteCsvAsync";
+    internal virtual bool UseSequentialCsvReader => Dialect.SupportsSequentialAccess;
 
     // The CSV-local result reader seam. Unlike the general OpenResultReader it asks the planner for
     // sequential access when the provider supports it (so a direct binary column can be read with
@@ -1346,7 +1347,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             queryCommand,
             cancellationToken,
             CsvTerminalName,
-            sequentialAccess: Dialect.SupportsSequentialAccess,
+            sequentialAccess: UseSequentialCsvReader,
             suppressLobLocator: true);
         var owner = _executor.OpenResultReader(prepared, @params);
         return new CsvResultReader(owner, IsSequential(prepared));
@@ -1359,7 +1360,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             queryCommand,
             cancellationToken,
             CsvTerminalName,
-            sequentialAccess: Dialect.SupportsSequentialAccess,
+            sequentialAccess: UseSequentialCsvReader,
             suppressLobLocator: true);
         var owner = await _executor.OpenResultReaderAsync(prepared, @params, cancellationToken).ConfigureAwait(false);
         return new CsvResultReader(owner, IsSequential(prepared));

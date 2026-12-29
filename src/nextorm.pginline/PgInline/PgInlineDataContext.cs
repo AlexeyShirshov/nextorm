@@ -80,6 +80,9 @@ public class PgInlineDataContext : DataContext
     /// <inheritdoc/>
     public override ISqlDialect Dialect => PostgresDialect.Instance;
 
+    // The field reader accepts a single LOB. CSV keeps its ordinary multi-column buffered reader.
+    internal override bool UseSequentialCsvReader => false;
+
     /// <inheritdoc/>
     [ContextIndependentColumnMapping]
     public override Expression MapColumnExpression(SelectExpression column, Expression param)
