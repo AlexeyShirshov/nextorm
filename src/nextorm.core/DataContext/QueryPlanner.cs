@@ -1335,6 +1335,13 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         var dynamicAccessEnabled = _context is DataContext { HasEntityAccessPolicy: true };
         var entityAccessEnabled = DataContext.StaticEntityAccessPolicies is { Length: > 0 } || dynamicAccessEnabled;
 
+        // Keep the authored fields before preparation mutates the command, but only walk the
+        // raw expression graph if this call actually publishes a normalized holder.
+        using var rawPublication = storeInCache && !queryCommand.IsPrepared && ext is null && !entityAccessEnabled
+            && NativeProjectionRoute.IsPlainProjection(queryCommand)
+            ? QueryCommand.BeginRawPublication(queryCommand)
+            : default;
+
         // No pre-IR raw/native bypass and no plan search during preparation: every command builds its
         // IR (shape, fingerprint, captures, handles and slots) first; the first factual plan search
         // happens below, after EnsureAnalysis has completed and emitted IR readiness.
@@ -1714,6 +1721,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 var (storedKey, holder) = QueryPlanStore.Set(_contextType, cacheVersion, compiledQuery, out var published);
                 if (published)
                 {
+                    if (!needsParamRefresh && rawPublication.Materialize() is { } rawShape)
+                        QueryPlanStore.SetRaw(_contextType, storedKey, holder, rawShape, queryCommand);
                     QueryIrDiagnostics.OnPlanPublish(queryCommand);
                     metrics?.Record(QueryPreparationEvents.Publication, null, publishStarted);
                 }

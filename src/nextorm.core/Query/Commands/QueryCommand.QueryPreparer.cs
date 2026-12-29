@@ -5171,7 +5171,11 @@ public partial class QueryCommand
         private RawShape? FinalizeReplay(RawShape replay)
         {
             // A probe shape carries only its fingerprint; publishing a replay snapshot requires the
-            // materialised stream. Rebuild for every replay clone (its fields may have been rewritten).
+            // materialised stream. An unchanged closure-free capture already owns that stream.
+            if (ReferenceEquals(replay, this) && Tokens is not null && Closures is not { Length: > 0 })
+                return replay;
+
+            // Rebuild for every replay clone (its fields may have been rewritten).
             return replay.TryBuildTokens() ? replay : null;
         }
 
@@ -5254,6 +5258,42 @@ public partial class QueryCommand
     /// statement without changing this shape).
     /// </remarks>
     internal static RawShape? CaptureRawShape(QueryCommand cmd) => CaptureRawShape(cmd, 0, materializeTokens: true);
+
+    // The caller has already applied the strict plain projection guard (no nested command
+    // or components). Lease just the authored fields; the ordinary IR path makes the cache decision.
+    internal static RawPublicationCapture BeginRawPublication(QueryCommand cmd)
+    {
+        if (cmd._customData is not null || cmd._referencedQueries is { Count: > 0 }
+            || cmd._outerRefs is { Count: > 0 } || !IsPlainTableSource(cmd._from))
+            return default;
+
+        var shape = RawShape.RentOwnedProbeShape();
+        shape.FillFromCapture(cmd, default, null, null, cloneArrays: true);
+        shape.HasContext = cmd._dataContext is not null;
+        return new RawPublicationCapture(shape);
+    }
+
+    internal readonly struct RawPublicationCapture(RawShape shape) : IDisposable
+    {
+        internal RawShape? Materialize()
+        {
+            if (shape is null)
+                return null;
+
+            // SetRaw can retain this copy; returning the lease must not reset published fields.
+            var owned = shape.ToOwnedProbeShape();
+            if (!owned.TryBuildTokens(captureClosures: true) || owned.ScanFlags != RawScanFlags.None
+                || owned.Closures is { Length: > 0 })
+                return null;
+
+            // The closure-free publication path supplies no invocation parameters or binder.
+            // Record the empty slot set instead of scanning the same graph again in SetRaw.
+            owned.Captures = [];
+            return owned;
+        }
+
+        public void Dispose() => RawShape.RecycleOwnedProbeShape(shape);
+    }
 
     /// <summary>
     /// Captures the probe form of a fresh command: the structural fingerprint is computed in one
