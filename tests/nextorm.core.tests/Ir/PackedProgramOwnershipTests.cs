@@ -44,6 +44,61 @@ public sealed class PackedProgramOwnershipTests
         }
     }
 
+    private sealed class MutablePayload
+    {
+        public int Value { get; set; }
+    }
+
+    [Fact]
+    public void PayloadOwnership_ForCacheIsolatesArraySlotsButBorrowsObjectsAndLists()
+    {
+        var payload = new MutablePayload { Value = 1 };
+        var list = new List<int> { 2 };
+        var array = new object[] { payload, list, "initial" };
+        var writer = ShapeTokenWriter.CreatePackedBuild();
+        writer.AddObject(payload);
+        writer.AddObject(list);
+        writer.AddObject(array);
+        var packed = writer.ToPacked();
+        var cached = packed.ForCache(new QueryCommand.SqlKeyExpressionRewriter());
+        var packedBefore = TakeSnapshot(packed);
+        var cachedBefore = TakeSnapshot(cached);
+        var cachedArray = (object[])cachedBefore.Tokens[2].Payload!;
+
+        packedBefore.Tokens[0].Payload.Should().BeSameAs(payload);
+        packedBefore.Tokens[1].Payload.Should().BeSameAs(list);
+        packedBefore.Tokens[2].Payload.Should().BeSameAs(array);
+        cachedBefore.Tokens[0].Payload.Should().BeSameAs(payload);
+        cachedBefore.Tokens[1].Payload.Should().BeSameAs(list);
+        cachedArray.Should().NotBeSameAs(array);
+        cachedArray[0].Should().BeSameAs(payload);
+        cachedArray[1].Should().BeSameAs(list);
+        array[2].Should().Be("initial");
+        cachedArray[2].Should().Be("initial");
+        ((MutablePayload)packedBefore.Tokens[0].Payload!).Value.Should().Be(1);
+        ((MutablePayload)cachedBefore.Tokens[0].Payload!).Value.Should().Be(1);
+        ((List<int>)packedBefore.Tokens[1].Payload!).Should().Equal(2);
+        ((List<int>)cachedBefore.Tokens[1].Payload!).Should().Equal(2);
+
+        // Neither fixture is published or read concurrently. The direct write to the
+        // derived clone is a test probe, not a permitted write to a published key.
+        payload.Value = 3;
+        list.Add(4);
+        array[2] = "source";
+        cachedArray[2].Should().Be("initial");
+        cachedArray[2] = "derivative";
+        array[2].Should().Be("source");
+        ((MutablePayload)TakeSnapshot(packed).Tokens[0].Payload!).Value.Should().Be(3);
+        ((MutablePayload)TakeSnapshot(cached).Tokens[0].Payload!).Value.Should().Be(3);
+        ((List<int>)TakeSnapshot(packed).Tokens[1].Payload!).Should().Equal(2, 4);
+        ((List<int>)TakeSnapshot(cached).Tokens[1].Payload!).Should().Equal(2, 4);
+        ((MutablePayload)cachedArray[0]).Value.Should().Be(3);
+        ((List<int>)cachedArray[1]).Should().Equal(2, 4);
+
+        AssertSnapshotUnchanged(packed, packedBefore);
+        AssertSnapshotUnchanged(cached, cachedBefore);
+    }
+
     private static List<PackedShapeTokens> ChildPrograms(PackedShapeTokens packed)
         => TakeSnapshot(packed).Tokens
             .Select(t => t.Payload)
