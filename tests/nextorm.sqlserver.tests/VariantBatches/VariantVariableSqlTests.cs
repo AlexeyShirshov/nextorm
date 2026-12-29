@@ -42,7 +42,7 @@ public sealed class VariantVariableSqlTests
     {
         var prepare = typeof(DataSession).GetMethod("PrepareVariantGroups", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var variants = new[] { new MappingVariant("3"), new MappingVariant("5") };
-        var prepared = prepare.Invoke(context, [scoped.DeclarationSteps, scoped.DeclarationFactories, variants])!;
+        var prepared = prepare.Invoke(context, [scoped.DeclarationSteps, scoped.DeclarationFactories, variants, Type.Missing])!;
         var renders = (System.Collections.IList)prepared.GetType().GetField("Item1")!.GetValue(prepared)!;
         var batch = renders[0]!.GetType().GetProperty("Batch")!.GetValue(renders[0])!;
         return (BatchPlan)batch.GetType().GetField("Item2")!.GetValue(batch)!;
