@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
+<Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <!-- NextORM 1.3.1 (#658): intentional DataContext-to-DataSession API changes. -->
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:NextORM.Sqlite.SqliteDataContext</Target>
+    <Left>lib/net10.0/nextorm.sqlite.dll</Left>
+    <Right>lib/net10.0/nextorm.sqlite.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions</Target>
+    <Left>lib/net10.0/nextorm.sqlite.dll</Left>
+    <Right>lib/net10.0/nextorm.sqlite.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:NextORM.Sqlite.SqliteDataContext</Target>
+    <Left>lib/net11.0/nextorm.sqlite.dll</Left>
+    <Right>lib/net11.0/nextorm.sqlite.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions</Target>
+    <Left>lib/net11.0/nextorm.sqlite.dll</Left>
+    <Right>lib/net11.0/nextorm.sqlite.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+</Suppressions>

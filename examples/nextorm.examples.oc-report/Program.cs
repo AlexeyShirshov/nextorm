@@ -26,7 +26,7 @@ var connectionString = new SqliteConnectionStringBuilder
 
 using var connection = new SqliteConnection(connectionString);
 connection.Open();
-using var db = new DataSessionBuilder().UseSqlite(connection).CreateDataSession();
+using var db = new DataContextBuilder().UseSqlite(connection).CreateDataContext();
 var openCode = new OpenCodeRepositoryContext(db);
 
 var query = openCode.SessionV2.Query().Where(s => s.TimeCreated >= since);

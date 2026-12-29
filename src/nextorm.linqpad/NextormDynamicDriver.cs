@@ -1,7 +1,7 @@
 using System.Data;
 using System.Reflection;
 using ClickHouse.Driver.ADO;
-using LINQPad.Extensibility.DataSession;
+using LINQPad.Extensibility.DataContext;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using MySqlConnector;
@@ -25,7 +25,7 @@ namespace NextORM.LINQPad;
 /// returns the Schema Explorer items built from the same schema. The provider is chosen in
 /// the connection dialog, so the driver name carries no provider.
 /// </summary>
-public sealed class NextormDynamicDriver : DynamicDataSessionDriver
+public sealed class NextormDynamicDriver : DynamicDataContextDriver
 {
     private const string Mode = "dynamic";
 

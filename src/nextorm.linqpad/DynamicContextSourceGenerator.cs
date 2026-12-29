@@ -6,7 +6,7 @@ namespace NextORM.LINQPad;
 /// Generates the C# source of the dynamic typed context: one mapped entity interface per table
 /// and a context class exposing <c>Db</c> plus one <c>EntityBuilder&lt;T&gt;</c> property per
 /// table. The source is compiled in the LINQPad driver process via
-/// <c>DataSessionDriver.CompileSource</c>.
+/// <c>DataContextDriver.CompileSource</c>.
 /// </summary>
 internal static class DynamicContextSourceGenerator
 {

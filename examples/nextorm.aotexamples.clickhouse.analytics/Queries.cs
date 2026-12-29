@@ -3,6 +3,10 @@ using NextORM.Core;
 using NextORM.Extensions;
 using NextORM.Generated.nextorm_aotexamples_clickhouse_analytics;
 
+#if !NEXTORM_SOURCE_SESSION
+using IDataSession = NextORM.Core.IDataContext;
+#endif
+
 namespace NextORM.AotExamples.ClickHouse.Analytics;
 
 /// <summary>

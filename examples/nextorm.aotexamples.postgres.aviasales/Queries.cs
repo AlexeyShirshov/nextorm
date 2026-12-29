@@ -4,6 +4,10 @@ using NextORM.Core;
 using NextORM.Extensions;
 using NextORM.Generated.nextorm_aotexamples_postgres_aviasales;
 
+#if !NEXTORM_SOURCE_SESSION
+using IDataSession = NextORM.Core.IDataContext;
+#endif
+
 namespace NextORM.AotExamples.Postgres.Aviasales;
 
 /// <summary>

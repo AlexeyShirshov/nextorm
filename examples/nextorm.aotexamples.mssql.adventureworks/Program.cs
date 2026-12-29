@@ -34,10 +34,11 @@ Console.WriteLine("[aot-mssql] using the provided connection string");
 // a cold server; the timeout is set on the context so a bare connection string is enough to run it.
 #if NEXTORM_SOURCE_SESSION
 await using var ctx = new SqlServerDataSession(
-#else
-await using var ctx = new SqlServerDataSession(
-#endif
     connectionString, new DataSessionBuilder().UseCommandTimeout(CommandTimeoutSeconds));
+#else
+await using var ctx = new SqlServerDataContext(
+    connectionString, new DataContextBuilder().UseCommandTimeout(CommandTimeoutSeconds));
+#endif
 
 var queries = new (string Name, Func<CancellationToken, Task<object>> Run)[]
 {

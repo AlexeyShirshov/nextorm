@@ -1,5 +1,5 @@
 using System.Data;
-using LINQPad.Extensibility.DataSession;
+using LINQPad.Extensibility.DataContext;
 using Microsoft.Data.Sqlite;
 
 namespace NextORM.LINQPad;
@@ -12,7 +12,7 @@ namespace NextORM.LINQPad;
 /// <c>Nextorm*ContextFactory</c>), exposes an <c>IDataSession</c> property or field, and is
 /// disposed through <c>TearDownContext</c> when it implements <see cref="IDisposable"/>.
 /// </summary>
-public sealed class NextormStaticDriver : StaticDataSessionDriver
+public sealed class NextormStaticDriver : StaticDataContextDriver
 {
     private const string Mode = "static";
 

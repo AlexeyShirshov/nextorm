@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- **The Session API replaces the DataContext API in 1.3.1.** Update provider
+  types, builder calls, and repository access, then rebuild dependent
+  assemblies. See [Migrate to the Session API](docs/getting-started/06-data-session-migration.md)
+  ([#658](https://github.com/AlexeyShirshov/nextorm/issues/658)).
+
 ## 1.3.0
 
 Nextorm 1.3.0 unifies SQL batches, adds a provider Session API and async

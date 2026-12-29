@@ -2,7 +2,7 @@ using System.Data.Common;
 using System.Reflection;
 using ClickHouse.Driver;
 using ClickHouse.Driver.ADO;
-using LINQPad.Extensibility.DataSession;
+using LINQPad.Extensibility.DataContext;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using MySqlConnector;
@@ -125,7 +125,7 @@ internal static class NextormDriverSupport
 
     internal static bool ShowConnectionDialog(IConnectionInfo cxInfo, string mode, ConnectionDialogOptions options)
     {
-        if (DataSessionDriver.IsAutomated)
+        if (DataContextDriver.IsAutomated)
         {
             var configured = ReadConfig(cxInfo) is not null;
             Log($"ShowConnectionDialog({mode}) automated: configured={configured}");
@@ -685,8 +685,8 @@ internal static class NextormDriverSupport
     // callees, an unavailable host assembly faults at the call site — inside the
     // try — and is swallowed like any other logging failure.
     private static void WriteLogCore(string message)
-        => DataSessionDriver.WriteToLog(message, LogFileName);
+        => DataContextDriver.WriteToLog(message, LogFileName);
 
     private static void WriteSqlLogCore(string sql)
-        => DataSessionDriver.WriteToLog(sql, "nextorm-linqpad-sql.log");
+        => DataContextDriver.WriteToLog(sql, "nextorm-linqpad-sql.log");
 }

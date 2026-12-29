@@ -34,10 +34,11 @@ Console.WriteLine("[aot-clickhouse] using the provided connection string");
 // server; the timeout is set on the context so a bare connection string is enough to run the probe.
 #if NEXTORM_SOURCE_SESSION
 await using var ctx = new ClickHouseDataSession(
-#else
-await using var ctx = new ClickHouseDataSession(
-#endif
     connectionString, new DataSessionBuilder().UseCommandTimeout(CommandTimeoutSeconds));
+#else
+await using var ctx = new ClickHouseDataContext(
+    connectionString, new DataContextBuilder().UseCommandTimeout(CommandTimeoutSeconds));
+#endif
 
 var queries = new (string Name, Func<CancellationToken, Task<object>> Run)[]
 {

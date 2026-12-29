@@ -1,8 +1,9 @@
 # Переход на Session API
 
-Если приложение уже использует NextORM, это руководство поможет перевести
-регистрацию провайдера и доступ через репозитории на Session API. Схема базы
-данных при этом не меняется.
+Если приложение использует API `DataContext`, это руководство поможет перейти
+на NextORM 1.3.1. В этом выпуске удалены прежние имена типов и изменены
+публичные сигнатуры. Обновите исходный код и пересоберите зависимые сборки.
+Схема базы данных при этом не меняется.
 
 ## Перед началом
 
@@ -12,21 +13,20 @@
 
 ## Соответствие имён
 
-| API совместимости | Session API |
+| Прежний API | Session API |
 |---|---|
-| `IDataSession`, `DataSession` | `IDataSession`, `DataSession` |
-| `SqliteDataSession`, `PostgresDataSession`, `SqlServerDataSession` | `SqliteDataSession`, `PostgresDataSession`, `SqlServerDataSession` |
-| `MySqlDataSession`, `MariaDbDataSession`, `ClickHouseDataSession` | `MySqlDataSession`, `MariaDbDataSession`, `ClickHouseDataSession` |
-| `InMemoryDataSession` | `InMemoryDataSession` |
-| `RepositoryContext.DataSession`, `IRepository<T>.DataSession` | `RepositoryContext.Session`, `IRepository<T>.Session` |
+| `IDataContext`, `DataContext` | `IDataSession`, `DataSession` |
+| `DataContextBuilder` | `DataSessionBuilder` |
+| `SqliteDataContext`, `PostgresDataContext`, `SqlServerDataContext` | `SqliteDataSession`, `PostgresDataSession`, `SqlServerDataSession` |
+| `MySqlDataContext`, `MariaDbDataContext`, `ClickHouseDataContext` | `MySqlDataSession`, `MariaDbDataSession`, `ClickHouseDataSession` |
+| `InMemoryDataContext` | `InMemoryDataSession` |
+| `RepositoryContext.DataContext`, `IRepository<T>.DataContext` | `RepositoryContext.Session`, `IRepository<T>.Session` |
 | `AddNextOrmContext`, `AddKeyedNextOrmContext` | `AddNextOrmSession`, `AddKeyedNextOrmSession` |
-| `CreateDataSession` | `CreateDataSession` |
+| `CreateDataContext` | `CreateDataSession` |
 
-Имена `RepositoryContext` и `DataSessionBuilder` не меняются. Таблица показывает
-соответствие точек входа, а не взаимозаменяемость сигнатур: запрос к сущности
-начинается с `IDataSession.From<T>()`, а расширения, например выполнение
-подготовленной команды с явно переданным провайдером, по-прежнему принимают
-`IDataSession`.
+Имя `RepositoryContext` не меняется. Используйте `IDataSession` в сигнатурах
+методов, принимающих провайдер, в том числе при передаче сессии подготовленной
+команде.
 
 ## Переведите регистрацию и вызовы
 
@@ -44,14 +44,11 @@
    services.AddNextOrmSession(b => b.UseSqliteSession(databasePath));
    ```
 
-   Вне DI используйте `UseSqliteSession(databasePath)` в паре с `CreateDataSession()`.
-   Не сочетайте старые `Use…` с `CreateDataSession`: методы создания читают
-   разные фабрики. Для MongoDB и Valkey см.
-   [совместимую регистрацию](../connecting-providers/overview.md#совместимая-регистрация-провайдера).
+   Вне DI используйте `new DataSessionBuilder().UseSqliteSession(databasePath).CreateDataSession()`.
+   Другие провайдеры перечислены в разделе [Подключение провайдеров](../connecting-providers/overview.md).
 2. Принимайте `IDataSession` в конструкторе контекста приложения и передавайте
    его в `base(session)`. Начинайте запрос с `app.Session.From<Customer>()` или
-   именованного репозитория, например `app.Customers.Query()`. Для операций,
-   требующих прежний контракт, сохраните обращение через `DataSession`.
+   именованного репозитория, например `app.Customers.Query()`.
 3. Проверьте переход в активной области DI. Разрешите `IDataSession`, убедитесь,
    что это тот же объект, что `app.Session` и `app.Customers.Session`, и выполните
    типичный запрос чтения. Контекст и репозитории заимствуют сессию; её
@@ -63,13 +60,7 @@
 
 ## Совместимость и откат
 
-Слой дополняет прежний API. Исходный код может сохранить старые регистрации,
-конструкторы и свойства; скомпилированный код может по-прежнему обращаться к
-этим членам. Слой не меняет протоколы обмена, хранимые данные или схему и сам
-по себе не требует повышения версии как для несовместимого изменения.
-Этот слой не устанавливает срок удаления старого API.
-
-Для отката восстановите прежнюю регистрацию вместе с прежними параметрами
-провайдера. Не регистрируйте оба пути в расчёте получить один экземпляр:
-`IDataSession` и `IDataSession` — разные типы службы, и независимые регистрации
-могут создать два провайдера.
+NextORM 1.3.1 несовместим с прежним API на уровне исходного кода и сборок.
+После обновления исходников пересоберите все сборки, которые используют
+прежний API. Для отката восстановите предыдущие версии пакетов вместе
+с соответствующим им кодом приложения.

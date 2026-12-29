@@ -5,6 +5,10 @@ using NextORM.Extensions;
 using NextORM.Generated.nextorm_aotexamples_mssql_adventureworks;
 using NextORM.SqlServer;
 
+#if !NEXTORM_SOURCE_SESSION
+using IDataSession = NextORM.Core.IDataContext;
+#endif
+
 namespace NextORM.AotExamples.SqlServer.AdventureWorks;
 
 /// <summary>
