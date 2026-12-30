@@ -1,9 +1,9 @@
 ```
 
 BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
-AMD EPYC 7763 3.24GHz, 1 CPU, 4 logical and 2 physical cores
+INTEL XEON PLATINUM 8573C 3.00GHz, 1 CPU, 4 logical and 2 physical cores
 .NET SDK 11.0.101
-  [Host] : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  [Host] : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
 
 Job=ShortRun  Toolchain=InProcessEmitToolchain  IterationCount=3  
 LaunchCount=1  WarmupCount=3  
@@ -11,17 +11,17 @@ LaunchCount=1  WarmupCount=3
 ```
 | Method                            | Categories | Mean       | Gen0    | Gen1    | Allocated  |
 |---------------------------------- |----------- |-----------:|--------:|--------:|-----------:|
-| Nextorm_Prepared_ToListAsync      |            |   916.1 μs |  5.8594 |       - |  102.58 KB |
-| Nextorm_Prepared_AsyncStream      |            |   946.8 μs |  6.8359 |       - |   118.2 KB |
-| Nextorm_CachedForLoop_ToListAsync |            |   999.9 μs |  5.8594 |  1.9531 |  114.71 KB |
-| Dapper_Async                      |            | 1,369.6 μs |  9.7656 |       - |  179.23 KB |
-| Dapper_AsyncStream                |            | 1,375.7 μs | 11.7188 |       - |  202.51 KB |
-| Linq2Db_Compiled_ToList           |            | 1,379.1 μs | 13.6719 |       - |  252.74 KB |
-| Nextorm_Cached_AsyncStream        |            | 2,035.0 μs | 35.1563 |       - |  580.28 KB |
-| Linq2Db_ToListAsync               |            | 2,424.9 μs | 31.2500 |       - |  548.06 KB |
-| Linq2Db_AsyncStream               |            | 2,685.2 μs | 31.2500 |       - |  546.11 KB |
-| EFCore_Compiled_AsyncStream       |            | 3,279.6 μs | 42.9688 | 19.5313 |  745.41 KB |
-| EFCore_AsyncStream                |            | 7,279.9 μs | 78.1250 | 39.0625 | 1386.08 KB |
-| EFCore_ToListAsync                |            | 7,306.3 μs | 78.1250 | 39.0625 |  1399.1 KB |
+| Nextorm_Prepared_ToListAsync      |            |   458.9 μs |  0.9766 |       - |  102.58 KB |
+| Nextorm_Prepared_AsyncStream      |            |   470.3 μs |  0.9766 |       - |   118.2 KB |
+| Nextorm_CachedForLoop_ToListAsync |            |   525.9 μs |  0.9766 |       - |  114.86 KB |
+| Dapper_Async                      |            |   768.1 μs |  1.9531 |       - |  179.22 KB |
+| Dapper_AsyncStream                |            |   768.8 μs |  1.9531 |       - |   202.5 KB |
+| Linq2Db_Compiled_ToList           |            |   824.3 μs |  2.9297 |       - |  252.74 KB |
+| Nextorm_Cached_AsyncStream        |            | 1,028.9 μs |  3.9063 |       - |  596.68 KB |
+| Linq2Db_ToListAsync               |            | 1,301.0 μs |  5.8594 |       - |  558.99 KB |
+| Linq2Db_AsyncStream               |            | 1,362.0 μs |  5.8594 |       - |  557.04 KB |
+| EFCore_Compiled_AsyncStream       |            | 2,602.7 μs |  7.8125 |  3.9063 |  745.41 KB |
+| EFCore_ToListAsync                |            | 3,927.0 μs | 15.6250 |  7.8125 | 1398.32 KB |
+| EFCore_AsyncStream                |            | 3,950.0 μs | 15.6250 | 11.7188 | 1385.28 KB |
 |                                   |            |            |         |         |            |
-| Nextorm_Cached_ToListAsync        | acceptance | 1,537.5 μs | 21.4844 |       - |   362.3 KB |
+| Nextorm_Cached_ToListAsync        | acceptance |   858.7 μs |  3.9063 |       - |  376.36 KB |
