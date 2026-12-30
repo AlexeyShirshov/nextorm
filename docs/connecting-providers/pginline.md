@@ -61,11 +61,12 @@ the field. Dispose the reader after cancellation before using the session
 again. Releasing a field reader doesn't commit, roll back, or dispose a
 transaction owned by the caller.
 
-The provider's native executor uses `Stream` and `StreamAsync` with a
-`GetStream` or `GetTextReader` projection. Put the single streamed field last
-if the projection also contains scalar columns. Unsupported shapes aren't
-retried as buffered queries. Row streaming without a LOB projection retains
-its ordinary behavior.
+For application code, use the fluent terminals in the `UsePgInline` example
+above. The native executor's `Stream` and `StreamAsync` methods are internal
+implementation details, not public entry points. The executor requires the
+single streamed field to come last in projections that also contain scalar
+columns. It doesn't retry unsupported shapes as buffered queries. Row
+streaming without a LOB projection retains its ordinary behavior.
 
 ## Insert, update and delete with RETURNING
 
