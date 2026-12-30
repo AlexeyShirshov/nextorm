@@ -43,7 +43,7 @@ opt in throws `NotSupportedException` instead of emitting SQL it cannot execute.
 > or a raw SQL fragment.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new
     {
         Label = SqlFunctions.Sqlite.printf("%d-%s", c.Id, c.String),
@@ -91,7 +91,7 @@ Scalar access, construction and mutation:
 The JSON1 functions are built into SQLite since 3.38 (opt-in `SQLITE_ENABLE_JSON1` before that).
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new
     {
         Name = SqlFunctions.Sqlite.json_extract<string>(c.String, "$.name"),
@@ -111,7 +111,7 @@ select json_extract(somestring, '$.name') as 'Name',
 Aggregates turn a group into a JSON array/object:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new
     {
         Array = SqlFunctions.Sqlite.json_group_array(c.String),
@@ -128,7 +128,7 @@ shape returned by the call; the columns are `key`, `value`, `type`, `fullkey` an
 for `json_tree`).
 
 ```csharp
-var values = dataContext
+var values = dataSession
     .From(() => SqlFunctions.Sqlite.json_each("[\"a\",\"b\",\"c\"]"))
     .Select(r => r.Value)
     .ToList();
@@ -146,7 +146,7 @@ all-null group yields `0.0`, nulls inside a mixed group are ignored, and large i
 in floating point instead of overflowing the way `sum` can.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new { Total = SqlFunctions.Sqlite.total(c.NullableInt) })
     .ToList();
 ```
@@ -162,7 +162,7 @@ select total(nullableint)
 1970-01-01 (3.38+), and `julianday(value)` the Julian day number.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new
     {
         Seconds = SqlFunctions.Sqlite.unixepoch(c.Datetime),
@@ -181,7 +181,7 @@ SQLite build shipped with `nextorm.sqlite`. The surface exposes `acos`, `acosh`,
 ([`SqlFunctions.Sql`](../../scalar-functions/02-math-functions.md)) rather than SQLite-only.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new
     {
         Pi = SqlFunctions.Sql.pi(),
@@ -230,7 +230,7 @@ argument; `query` is the FTS5 match expression (`hel*`, `"hello world"`, `hello 
 ```csharp
 var query = "hello";
 
-var rows = dataContext.From<Article>()
+var rows = dataSession.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", query))
     .OrderBy(x => x.RowId)
     .Select(x => new
@@ -257,7 +257,7 @@ order by rowid
 better match). Pass weights to `FTS5bm25` to score a specific column:
 
 ```csharp
-var weighted = dataContext.From<Article>()
+var weighted = dataSession.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", query))
     .Select(x => new { x.RowId, Score = SqlFunctions.Sqlite.FTS5bm25("article_fts", 1.0, 2.0) })
     .ToList();
@@ -266,7 +266,7 @@ var weighted = dataContext.From<Article>()
 The table-valued form filters in `FROM`, so it composes with the rest of the builder:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.Sqlite.MatchTable<Article>("article_fts", query))
     .Where(x => x.RowId > 0)
     .OrderBy(x => x.RowId)
@@ -283,7 +283,7 @@ select rowid, title
 
 The FTS5 maintenance/control statements (`automerge`, `crisismerge`, `merge`, `optimize`, `rebuild`,
 `integrity-check`) are available through the SQLite-only command builder returned by
-`IDataContext.CreateSqliteFts5CommandBuilder(tableName)`. Calling `AutoMerge`/`CrisisMerge`/`Merge`
+`IDataSession.CreateSqliteFts5CommandBuilder(tableName)`. Calling `AutoMerge`/`CrisisMerge`/`Merge`
 renders the two-column `"rank"` form, while `Optimize`/`Rebuild` (and `IntegrityCheck` with the flag
 omitted) render the one-column form:
 
@@ -301,7 +301,7 @@ The builder is immutable — each operation returns a new builder — and its te
 `ExecuteAsync(CancellationToken = default)` (`Task<int>`):
 
 ```csharp
-var builder = ctx.CreateSqliteFts5CommandBuilder("article_fts");
+var builder = session.CreateSqliteFts5CommandBuilder("article_fts");
 
 // Render without touching the database.
 var statement = builder.AutoMerge(4).ToSql();
@@ -355,9 +355,9 @@ connection.CreateFunction<byte[]?, long>("rank", static matchInfo =>
     return score;
 });
 
-using var dataContext = new DataContextBuilder().UseSqlite(connection).CreateDataContext();
+using var dataSession = new DataSessionBuilder().UseSqliteSession(connection).CreateDataSession();
 
-var rows = dataContext.From<Article>()
+var rows = dataSession.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", "hello"))
     .Select(x => new
     {

@@ -82,7 +82,7 @@ internal static class CompositeJunctionLinkFactory
 
     /// <summary>
     /// Resolves (emitting on first use) the flat carrier for the given junction foreign-key members and
-    /// (re)publishes its metadata into <see cref="DataContextCache.Metadata"/> so both the derived link
+    /// (re)publishes its metadata into <see cref="DataSessionCache.Metadata"/> so both the derived link
     /// subquery and the outer pair command expand it. The check and write run under the shared
     /// registration gate, mirroring <see cref="JunctionLinkSourceFactory"/>'s scalar link publication.
     /// </summary>
@@ -138,12 +138,12 @@ internal static class CompositeJunctionLinkFactory
     internal static bool TryGet(Type itemType, out CarrierInfo carrier)
         => CarrierByType.TryGetValue(itemType, out carrier!);
 
-    /// <summary>(Re)publishes the carrier metadata, e.g. after a <see cref="DataContextCache.Clear"/>.</summary>
+    /// <summary>(Re)publishes the carrier metadata, e.g. after a <see cref="DataSessionCache.Clear"/>.</summary>
     internal static void Publish(CarrierInfo carrier)
     {
         EntityMetadataStartup.NoteResolution(carrier.LinkType);
         using var publicationLock = EntityMetadataStartup.AcquirePublicationLock(carrier.LinkType, "junction-carrier", MappingVariant.Default);
-        if (DataContextCache.Metadata.TryGetValue(carrier.LinkType, out var registered) && registered is not null)
+        if (DataSessionCache.Metadata.TryGetValue(carrier.LinkType, out var registered) && registered is not null)
             return;
 
         // Build and configure outside the process-wide registration gate: the startup delegate is
@@ -151,10 +151,10 @@ internal static class CompositeJunctionLinkFactory
         // candidate single, and the gated recheck below preserves any concurrently published entry.
         var metadata = EntityMetadataStartup.ApplyToCandidate(BuildMetadata(carrier.LinkType), carrier.LinkType);
 
-        lock (DataContextCache.MetadataRegistrationGate)
+        lock (DataSessionCache.MetadataRegistrationGate)
         {
-            if (!DataContextCache.Metadata.ContainsKey(carrier.LinkType))
-                DataContextCache.Metadata[carrier.LinkType] = metadata;
+            if (!DataSessionCache.Metadata.ContainsKey(carrier.LinkType))
+                DataSessionCache.Metadata[carrier.LinkType] = metadata;
         }
     }
 

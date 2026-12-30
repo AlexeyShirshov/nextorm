@@ -42,7 +42,7 @@ public sealed class T407StandaloneMergeOutputTests
     [Fact]
     public void RejectsPostgresAtRegistrationWithoutOpeningAConnection()
     {
-        using var ctx = new PostgresDataContext(new DataContextBuilder());
+        using var ctx = new PostgresDataSession(new DataSessionBuilder());
         var result = ctx.CreateMergeBuilder<IMergeEntity>().Returning(x => x.Id);
 
         FluentActions.Invoking(() => result.OutputInto("merge_audit"))

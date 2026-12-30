@@ -17,13 +17,13 @@ public sealed class MariaDbEagerPagingTests : IDisposable
 {
     private const int ParentBase = -550_000_000;
 
-    private readonly MariaDbDataContext _ctx;
+    private readonly MariaDbDataSession _ctx;
 
     public MariaDbEagerPagingTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 

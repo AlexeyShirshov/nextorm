@@ -110,7 +110,7 @@ public class JoinedDeleteReturningApiCompilationTests
         + "public sealed class E8 { public int Id { get; set; } }\n"
         + "public static class Cases\n"
         + "{\n"
-        + "    public static void Run(IDataContext ctx)\n"
+        + "    public static void Run(IDataSession ctx)\n"
         + "    {\n"
         + "        " + body + "\n"
         + "    }\n"

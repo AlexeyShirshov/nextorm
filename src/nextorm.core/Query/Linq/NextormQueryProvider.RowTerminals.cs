@@ -278,7 +278,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (!command.Paging.HasWithTies && command.Paging.Limit is > 0 && command.Paging.Limit <= fromStart)
             return TranslateCommandSource<TResult>(ExpandRange<TResult>(input, range.Start..Index.End), out isEmpty);
 
-        if (command.DataContext is not { } context || context is InMemoryDataContext
+        if (command.DataSession is not { } context || context is InMemoryDataSession
             || command.Sorting is not { Length: > 0 } keys)
             throw new NotSupportedException(
                 "NextORM LINQ Take with a start from the end and an end from the start requires an ordered SQL query.");
@@ -343,7 +343,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var body = JoinIntoSpecHelpers.ReplaceParameter(template.Body, template.Parameters[1], order);
         body = JoinIntoSpecHelpers.ReplaceParameter(body, template.Parameters[0], valueSelector.Body);
         var numbered = source.Select(Expression.Lambda<Func<TInput, RangeRow<TResult>>>(body, row));
-        var context = source.DataProvider;
+        var context = source.DataSession;
         // Keep the last rows by position, then discard those beyond the exclusive end.
         var tail = context.From(numbered).OrderByDescending(static row => row.Position).Limit(fromEnd).ToCommand();
         var selected = context.From(tail).Where(RangeEndPredicate<RangeRow<TResult>>(static row => row.Position, fromStart));
@@ -391,7 +391,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private static QueryCommand<T> BuildRowTailToHeadRange<T>(
         QueryCommand<T> command, Sorting[] sorting, int fromEnd, int fromStart)
     {
-        var context = command.DataContext!;
+        var context = command.DataSession!;
         var numbered = ReadDerived(context.From(WithoutPresentationOrder(command)), command);
         AddRangePosition(numbered, sorting);
 

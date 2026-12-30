@@ -6,7 +6,7 @@ namespace NextORM.Core;
 /// Projection axis of the in-memory join pipeline: compiles the join condition and materialises the
 /// <c>Projection&lt;T1..T8&gt;</c> rows a multi-table join accumulates. Pure static helpers — no
 /// instance state and no reflection-addressed entry points (those stay on
-/// <see cref="InMemoryDataContext"/>). Bodies are moved verbatim from <see cref="InMemoryDataContext"/>
+/// <see cref="InMemoryDataSession"/>). Bodies are moved verbatim from <see cref="InMemoryDataSession"/>
 /// (F13 follow-up).
 /// </summary>
 internal static class InMemoryProjectionFactory
@@ -17,7 +17,7 @@ internal static class InMemoryProjectionFactory
     public static Type CreateProjectionType(Type firstType, Type secondType, int dim)
     {
         var typeName = $"NextORM.Core.Projection`{dim}";
-        var t = typeof(InMemoryDataContext).Assembly.GetType(typeName) ?? throw new InvalidOperationException($"Cannot create type {typeName}");
+        var t = typeof(InMemoryDataSession).Assembly.GetType(typeName) ?? throw new InvalidOperationException($"Cannot create type {typeName}");
         var types = dim switch
         {
             2 => new List<Type> { firstType, secondType },

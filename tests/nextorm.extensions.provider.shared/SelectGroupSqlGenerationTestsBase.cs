@@ -17,10 +17,10 @@ namespace NextORM.Extensions.ProviderTests;
 public abstract class SelectGroupSqlGenerationTestsBase
 {
     /// <summary>Creates the default placeholder-connection context of the dialect under test.</summary>
-    protected abstract IDataContext CreateContext();
+    protected abstract IDataSession CreateContext();
 
     /// <summary>Creates a placeholder-connection context with quoted identifiers.</summary>
-    protected abstract IDataContext CreateQuotedContext();
+    protected abstract IDataSession CreateQuotedContext();
 
     /// <summary>The complete expected SQL string of each scenario, as this dialect renders it.</summary>
     protected abstract SelectGroupSqlExpectations Expected { get; }
@@ -53,7 +53,7 @@ public abstract class SelectGroupSqlGenerationTestsBase
         public string? Code { get; set; }
     }
 
-    private static (string Sql, string Parameters) Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static (string Sql, string Parameters) Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         var invocation = ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
         var prepared = BoundQueryInvocation<T>.GetPlan(invocation)!;

@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using NextORM.Core;
 using NextORM.Sqlite;
-using IDataContext = NextORM.Core.IDataContext;
+using IDataSession = NextORM.Core.IDataSession;
 
 namespace NextORM.Benchmark;
 
@@ -32,9 +32,9 @@ namespace NextORM.Benchmark;
 [Config(typeof(NextormConfig))]
 public class SqliteBenchmarkStreaming
 {
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _ctx;
-    private readonly EFDataContext _efCtx;
+    private readonly EFDataSession _efCtx;
     private readonly SqliteConnection _conn;
     private readonly Linq2DbDataRepository _linq2Db;
 
@@ -49,9 +49,9 @@ public class SqliteBenchmarkStreaming
 
     public SqliteBenchmarkStreaming()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
@@ -67,19 +67,19 @@ public class SqliteBenchmarkStreaming
             .Select(e => new ProjectionDto { Id = e.Id, Str = e.Str });
         _ = _nextormReader.PrepareBuffered();
 
-        var efBuilder = new DbContextOptionsBuilder<EFDataContext>();
+        var efBuilder = new DbContextOptionsBuilder<EFDataSession>();
         efBuilder.UseSqlite($"Filename={BenchDb.FilePath}");
         efBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
-        _efCtx = new EFDataContext(efBuilder.Options);
+        _efCtx = new EFDataSession(efBuilder.Options);
 
-        _conn = new SqliteConnection(((SqliteDataSession)_ctx.DataContext).ConnectionString);
+        _conn = new SqliteConnection(((SqliteDataSession)_ctx.DataSession).ConnectionString);
         _conn.Open();
 
         _linq2Db = new Linq2DbDataRepository();
     }
 
-    private static readonly Func<EFDataContext, IAsyncEnumerable<ProjectionDto>> _efCompiled =
-        EF.CompileAsyncQuery((EFDataContext ctx) => ctx.LargeEntities
+    private static readonly Func<EFDataSession, IAsyncEnumerable<ProjectionDto>> _efCompiled =
+        EF.CompileAsyncQuery((EFDataSession ctx) => ctx.LargeEntities
             .Select(e => new ProjectionDto { Id = e.Id, Str = e.Str }));
 
     [GlobalSetup]

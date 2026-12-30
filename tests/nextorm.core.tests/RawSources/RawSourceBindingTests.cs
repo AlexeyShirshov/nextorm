@@ -36,7 +36,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_NullColumns_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.FromSql("select 1 as Id");
 
         var act = () => source.BindEntity<BoundEntity>(null!);
@@ -49,7 +49,7 @@ public class RawSourceBindingTests
     [InlineData("   ")]
     public void BindEntity_BlankColumn_ShouldThrow(string blank)
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.FromSql("select 1 as Id");
 
         var act = () => source.BindEntity<BoundEntity>(["Id", blank]);
@@ -60,7 +60,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_NullColumnEntry_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.FromSql("select 1 as Id");
 
         var act = () => source.BindEntity<BoundEntity>(["Id", null!]);
@@ -71,7 +71,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_EmptyColumns_ShouldBeAllowed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.FromSql("select 1 as Id");
 
         var bound = source.BindEntity<BoundEntity>(Array.Empty<string>());
@@ -82,7 +82,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_TableAlias_ShouldThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.FromSql("select 1 as Id");
 
         var act = () => source.BindEntity<TableAlias>(["Id"]);
@@ -93,7 +93,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_MappedTableAliasSubclass_ShouldSucceed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.FromSql("select 1 as Id");
 
         var bound = source.BindEntity<BoundTableAlias>(["Id"]);
@@ -107,7 +107,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_CteOnlySource_ShouldSucceed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var body = ctx.From<BoundEntity>().Where(x => x.Id > 0).Select(x => new { x.Id });
         var source = ctx.With("recent", body).From("recent");
 
@@ -119,7 +119,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_SubQueryHintOnly_ShouldSucceed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.FromSql("select 1 as Id");
         source.SubQueryHint = "NestLoop(t1)";
 
@@ -131,7 +131,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_CteAndSubQueryHint_ShouldSucceed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var body = ctx.From<BoundEntity>().Where(x => x.Id > 0).Select(x => new { x.Id });
         var source = ctx.FromSql("select 1 as Id");
         source.Ctes = ctx.With("recent", body).Ctes;
@@ -145,7 +145,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_CteWithComposedPredicate_ShouldSucceedAndCarryPredicate()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var body = ctx.From<BoundEntity>().Where(x => x.Id > 0).Select(x => new { x.Id });
         var source = ctx.With("recent", body).From("recent").Where(_ => true);
 
@@ -158,7 +158,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_NonRawSource_ShouldThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = new EntityBuilder<TableAlias>(ctx) { SourceFrom = new FromExpression(typeof(BoundEntity)) };
 
         var act = () => source.BindEntity<BoundEntity>(["Id"]);
@@ -169,7 +169,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_AfterWhere_ShouldBindAndCarryCondition()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.FromSql("select 1 as Id").Where(_ => true);
 
         var bound = source.BindEntity<BoundEntity>(["Id"]);
@@ -183,7 +183,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_AfterOrderBy_ShouldBindAndCarrySorting()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.FromSql("select 1 as Id").OrderBy(t => t["Id"].AsInt);
 
         var bound = source.BindEntity<BoundEntity>(["Id"]);
@@ -196,7 +196,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_AfterWindow_ShouldThrowInvalidOperation()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.From("t").Window("w", partitionBy: [t => t["Id"].AsInt]);
 
         var act = () => source.BindEntity<BoundEntity>(["Id"]);
@@ -208,7 +208,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_ShouldReturnTypedBuilder_AndCarryBinding()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.FromSql("select 1 as Id");
 
         var bound = source.BindEntity<BoundEntity>(["Id", "Name"]);
@@ -222,7 +222,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_ShouldNotMutateOriginal()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.FromSql("select 1 as Id");
 
         _ = source.BindEntity<BoundEntity>(["Id"]);
@@ -233,7 +233,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_ShouldDeduplicateSortAndIgnoreCase()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.FromSql("select 1 as Id");
 
         var bound = source.BindEntity<BoundEntity>(["Name", "id", "ID", "name", "Extra"]);
@@ -244,7 +244,7 @@ public class RawSourceBindingTests
     [Fact]
     public void BindEntity_FromNamedTable_ShouldCarryBindingAndTable()
     {
-        IDataContext ctx = new InMemoryDataContext();
+        IDataSession ctx = new InMemoryDataSession();
         var source = ctx.From("some_table");
 
         var bound = source.BindEntity<BoundEntity>(["Id"]);

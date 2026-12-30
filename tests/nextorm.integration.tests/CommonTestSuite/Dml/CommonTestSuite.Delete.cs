@@ -10,7 +10,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Delete_ByPredicate_ShouldRemoveMatchingRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var keep = DeleteKey();
         var remove = keep + 1;
 
@@ -29,7 +29,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Delete_ByEntity_ShouldRemoveByKey()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = DeleteKey();
 
         ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -45,7 +45,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Delete_NoMatch_ShouldReturnZero()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         ctx.CreateDeleteBuilder<IDeleteEntity>().Where(x => x.Id == DeleteKey()).Delete().Should().Be(0);
     }
@@ -53,7 +53,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Delete_SecondCall_ShouldReturnZero()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = DeleteKey();
 
         ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -67,7 +67,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Delete_All_ShouldRemoveEveryRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         ctx.CreateInsertBuilder<IDeleteEntity>().Values([
             new DeleteEntity { Id = DeleteKey(), Name = "a", Age = 1 },
@@ -83,7 +83,7 @@ public abstract partial class CommonTestSuite
     public void Delete_Returning_ShouldReturnRemovedRows()
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return removed rows.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = DeleteKey();
 
         ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -104,7 +104,7 @@ public abstract partial class CommonTestSuite
     public async Task Delete_ReturningAsync_ShouldReturnRemovedRows()
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return removed rows.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = DeleteKey();
 
         await ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -124,7 +124,7 @@ public abstract partial class CommonTestSuite
     public void Truncate_ShouldRemoveEveryRow()
     {
         Assert.SkipUnless(Provider.SupportsTruncate, "This provider has no TRUNCATE.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         ctx.CreateInsertBuilder<IDeleteEntity>().Values([
             new DeleteEntity { Id = DeleteKey(), Name = "t1", Age = 1 },
@@ -140,7 +140,7 @@ public abstract partial class CommonTestSuite
     public void DeleteJoin_ShouldRemoveRowsMatchingAnotherTable()
     {
         Assert.SkipUnless(Provider.SupportsDeleteJoin, "This provider has no native multi-table DELETE.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "delete-join-" + Guid.NewGuid().ToString("N");
         var remove = DeleteKey();
         var keep = remove + 1;
@@ -168,7 +168,7 @@ public abstract partial class CommonTestSuite
     public void DeleteJoin_FromCte_ShouldRemoveRowsFromCte()
     {
         Assert.SkipUnless(Provider.SupportsDeleteJoin, "This provider has no native multi-table DELETE.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var remove = DeleteKey();
         var keep = remove + 1;
 
@@ -192,7 +192,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Delete_ToSql_ShouldRenderDelete()
     {
-        var sql = _sut.DataProvider.CreateDeleteBuilder<IDeleteEntity>().Where(x => x.Id == 1).ToSql();
+        var sql = _sut.DataSession.CreateDeleteBuilder<IDeleteEntity>().Where(x => x.Id == 1).ToSql();
 
         sql.Should().ContainEquivalentOf("delete");
     }
@@ -200,7 +200,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task DeleteAsync_Builder_ShouldRemoveRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = DeleteKey();
 
         await ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -219,7 +219,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return removed rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = DeleteKey();
 
         ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -236,7 +236,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Delete_WithoutFilter_ShouldThrow()
     {
-        var act = () => _sut.DataProvider.CreateDeleteBuilder<IDeleteEntity>().Delete();
+        var act = () => _sut.DataSession.CreateDeleteBuilder<IDeleteEntity>().Delete();
 
         act.Should().Throw<InvalidOperationException>();
     }
@@ -244,7 +244,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Delete_AllThenWhere_ShouldThrow()
     {
-        var act = () => _sut.DataProvider.CreateDeleteBuilder<IDeleteEntity>().All().Where(x => x.Id == 1).Delete();
+        var act = () => _sut.DataSession.CreateDeleteBuilder<IDeleteEntity>().All().Where(x => x.Id == 1).Delete();
 
         act.Should().Throw<InvalidOperationException>();
     }
@@ -252,7 +252,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Delete_WhereThenAll_ShouldThrow()
     {
-        var act = () => _sut.DataProvider.CreateDeleteBuilder<IDeleteEntity>().Where(x => x.Id == 1).All().Delete();
+        var act = () => _sut.DataSession.CreateDeleteBuilder<IDeleteEntity>().Where(x => x.Id == 1).All().Delete();
 
         act.Should().Throw<InvalidOperationException>();
     }

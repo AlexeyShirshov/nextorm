@@ -80,7 +80,7 @@ internal readonly struct ScalarArtifactKey : IEquatable<ScalarArtifactKey>
 }
 
 /// <summary>
-/// One immutable scalar-shape artifact owned by a single <see cref="DataContext"/>: the normalized key
+/// One immutable scalar-shape artifact owned by a single <see cref="DataSession"/>: the normalized key
 /// plus the immutable, frozen-hash plan-cache key that key prepared the terminal under.
 /// <para>
 /// The artifact holds <b>no</b> builder, no mutable command for execution, no closure object, no current

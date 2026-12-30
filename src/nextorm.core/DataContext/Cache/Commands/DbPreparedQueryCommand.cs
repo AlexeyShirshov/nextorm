@@ -580,7 +580,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     /// provider-disposed command must never be touched again (Npgsql throws
     /// <see cref="ObjectDisposedException"/> from <c>set_DbConnection</c>).
     /// </summary>
-    void IDbCommandHolder.ResetConnection(DbConnection conn, IDataContext dbContext) => Forget(conn);
+    void IDbCommandHolder.ResetConnection(DbConnection conn, IDataSession dbContext) => Forget(conn);
 
     /// <summary>
     /// Drops the state and memo of <paramref name="connection"/> without touching the command it held.

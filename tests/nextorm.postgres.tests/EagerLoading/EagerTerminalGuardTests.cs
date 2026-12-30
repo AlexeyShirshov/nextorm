@@ -24,14 +24,14 @@ public class EagerTerminalGuardTests
         JoinIntoLimit,
     }
 
-    private static IDataContext Context() => new PostgresDataContext(ConnectionString, new DataContextBuilder());
+    private static IDataSession Context() => new PostgresDataSession(ConnectionString, new DataSessionBuilder());
 
-    private static EntityBuilder<TerminalGuardParent> Parents(IDataContext ctx)
+    private static EntityBuilder<TerminalGuardParent> Parents(IDataSession ctx)
         => ctx.From<TerminalGuardParent>(b => b
             .HasMany(p => p.Children, c => c.ParentId)
             .HasMany(p => p.Notes, n => n.ParentId));
 
-    private static EntityBuilder<TerminalGuardParent> WithShape(IDataContext ctx, Shape shape, Action? onFactory = null)
+    private static EntityBuilder<TerminalGuardParent> WithShape(IDataSession ctx, Shape shape, Action? onFactory = null)
     {
         Action factory = onFactory ?? (() => { });
         var builder = Parents(ctx);
@@ -130,7 +130,7 @@ public class EagerTerminalGuardTests
         using var second = Context();
         var calls = 0;
 
-        EntityBuilder<TerminalGuardParent> Build(IDataContext ctx) => Parents(ctx)
+        EntityBuilder<TerminalGuardParent> Build(IDataSession ctx) => Parents(ctx)
             .LoadWith(p => p.Notes, c => { calls++; return c.From<TerminalGuardNote>(); }, p => p.Id, n => n.ParentId);
 
         Build(first).ToParentCommand();

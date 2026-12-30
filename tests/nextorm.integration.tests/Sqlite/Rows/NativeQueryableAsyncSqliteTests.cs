@@ -106,12 +106,12 @@ public sealed class NativeQueryableAsyncSqliteTests : ProviderTestSuite
         var rows = await query.ToListAsync(token);
         rows.Should().NotBeEmpty();
         var key = command.GetOrCreatePlanKey(null);
-        QueryPlanStore.TryGet(typeof(SqliteDataContext), key, out var stored, out _).Should().BeTrue();
+        QueryPlanStore.TryGet(typeof(SqliteDataSession), key, out var stored, out _).Should().BeTrue();
         stored.Should().NotBeNull();
 
         floor = rows[0];
         (await query.ToListAsync(token)).Should().Equal(rows.Skip(1));
-        QueryPlanStore.TryGet(typeof(SqliteDataContext), key, out var reused, out _).Should().BeTrue();
+        QueryPlanStore.TryGet(typeof(SqliteDataSession), key, out var reused, out _).Should().BeTrue();
         reused.Should().BeSameAs(stored);
     }
 

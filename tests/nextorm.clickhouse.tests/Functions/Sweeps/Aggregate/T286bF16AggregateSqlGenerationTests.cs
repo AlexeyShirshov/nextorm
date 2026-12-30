@@ -23,10 +23,10 @@ public class T286bF16AggregateSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
 
     [SqlTable("t286b_f16_entity")]
@@ -416,7 +416,7 @@ public class T286bF16AggregateSqlGenerationTests
     public void Refusals_ShouldThrowWithThePreciseReasonOnEveryProvider()
     {
         using var clickHouse = ClickHouseTestContext.Create();
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
 
         var message =
             "The stochastic_linear_regression aggregate returns an AggregateFunction state (an opaque binary " +
@@ -449,12 +449,12 @@ public class T286bF16AggregateSqlGenerationTests
     [Fact]
     public void ProviderGuard_ShouldFailClosedOnPostgresAndSqlServer()
     {
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
-        foreach (var ctx in new IDataContext[] { postgres, sqlServer })
+        foreach (var ctx in new IDataSession[] { postgres, sqlServer })
         {
             using (new AssertionScope())
             {
@@ -514,12 +514,12 @@ public class T286bF16AggregateSqlGenerationTests
     [Fact]
     public void WindowOnlyMembers_ShouldFailClosedOnOtherProviders()
     {
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
-        foreach (var ctx in new IDataContext[] { postgres, sqlServer })
+        foreach (var ctx in new IDataSession[] { postgres, sqlServer })
         {
             FluentActions.Invoking(() => SqlOf(ctx, ctx.From<IT286bAggregateEntity>()
                     .Select(x => new

@@ -34,13 +34,13 @@ public sealed class MariaDbT291AverageLiveTests : IDisposable
         + "(3, 1, 1, 1, 1, 1, 2), "
         + "(4, 3, 3, 3, 3, 3, 3)";
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public MariaDbT291AverageLiveTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         CreateFixture();
     }
 
@@ -188,7 +188,7 @@ public sealed class MariaDbT291AverageLiveTests : IDisposable
 
     private void Execute(string sql)
     {
-        var context = (DataContext)_ctx;
+        var context = (DataSession)_ctx;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

@@ -10,7 +10,7 @@ namespace NextORM.Core;
 /// materialised and combined with SQL value semantics, then the projected ordering is applied.
 /// <para>
 /// The context is passed in only to reach the public <c>GetPreparedQueryCommand</c>; no instance
-/// cache is touched here. Bodies are moved verbatim from <see cref="InMemoryDataContext"/> (F13
+/// cache is touched here. Bodies are moved verbatim from <see cref="InMemoryDataSession"/> (F13
 /// follow-up).
 /// </para>
 /// </summary>
@@ -21,7 +21,7 @@ internal static class InMemorySetOperations
     /// <c>EXCEPT</c>/<c>EXCEPT ALL</c>): both operands are materialised and combined with SQL value
     /// semantics, then the whole result is ordered/paged.
     /// </summary>
-    public static IAsyncEnumerator<TResult> CreateSetOperationEnumerator<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
+    public static IAsyncEnumerator<TResult> CreateSetOperationEnumerator<TResult>(InMemoryDataSession context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
     {
         // A keyed set operation must be the last set operation in its chain (#510): a further
         // operation chained directly onto the keyed result is stored on the right operand node,
@@ -61,7 +61,7 @@ internal static class InMemorySetOperations
     /// Fully materialises a command. Set operations are buffered, so an async source cannot be combined
     /// and is rejected instead of silently producing a wrong result.
     /// </summary>
-    private static List<TResult> MaterializeBuffered<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
+    private static List<TResult> MaterializeBuffered<TResult>(InMemoryDataSession context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
     {
         var prepared = (InMemoryPreparedQueryCommand<TResult>)context.GetPreparedQueryCommand(queryCommand, false, true, cancellationToken);
         var enumerator = prepared.CreateEnumerator(prepared.QueryCommand, prepared, @params, cancellationToken);
@@ -93,7 +93,7 @@ internal static class InMemorySetOperations
     /// the keys themselves, so it is materialized through its runtime result type.
     /// </summary>
     private static List<TResult> CombineKeyedSet<TResult>(
-        InMemoryDataContext context, QueryCommand<TResult> queryCommand, List<TResult> left, object[]? @params, CancellationToken cancellationToken)
+        InMemoryDataSession context, QueryCommand<TResult> queryCommand, List<TResult> left, object[]? @params, CancellationToken cancellationToken)
     {
         var keySelector = queryCommand.SetKeySelector
             ?? throw new NotSupportedException($"The {queryCommand.UnionType} set operation requires a key selector.");
@@ -130,7 +130,7 @@ internal static class InMemorySetOperations
     }
 
     private static List<object?> MaterializeRightKeys(
-        InMemoryDataContext context, QueryCommand rightQuery, object[]? @params, CancellationToken cancellationToken)
+        InMemoryDataSession context, QueryCommand rightQuery, object[]? @params, CancellationToken cancellationToken)
     {
         var method = typeof(InMemorySetOperations).GetMethod(
             nameof(MaterializeBuffered), BindingFlags.NonPublic | BindingFlags.Static)!

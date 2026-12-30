@@ -57,7 +57,7 @@ public sealed class EfQueryFilterHardeningTests : EfCoreMetadataCleanup
 
         NextOrmModelMapper.Register(owner.Model);
 
-        using var plain = new InMemoryDataContext();
+        using var plain = new InMemoryDataSession();
         plain.From<HardeningRow>().WithData([new HardeningRow { Id = 1, Value = 5 }]);
 
         var act = () => plain.From<HardeningRow>().ToList();

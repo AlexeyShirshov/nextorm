@@ -5,7 +5,7 @@
 даты, специфичным для провайдера:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => e.Id == 1)
     .Select(e => new { e.Datetime!.Value.Year, e.Datetime!.Value.Month, e.Datetime!.Value.Day })
     .First();
@@ -187,7 +187,7 @@ API `Postgres` предоставляет следующие функции да
 
 Oracle-совместимые конверсии MariaDB **зависят от версии** и не входят в переносимую поверхность:
 `months_between` (12.2.1), `to_date` (12.3) и `to_number` (семейство 12.2, принудительный минимум 12.2.1)
-отклоняются с `NotSupportedException` контекстом `MariaDbDataContext` без версии; `add_months`/`to_char`
+отклоняются с `NotSupportedException` контекстом `MariaDbDataSession` без версии; `add_months`/`to_char`
 доступны с MariaDB 10.6. См.
 [MySQL и MariaDB-специфичный SQL](../guide/provider-specific-sql/mysql.md#mariadb).
 
@@ -213,7 +213,7 @@ nextorm транслирует culture-invariant подмножество CLR-ф
   `CultureInfo.InvariantCulture`. Любой другой `IFormatProvider` бросает исключение.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -261,7 +261,7 @@ public static class DemoUdf
 же сворачиванием и тем же отклонением трёх крупных частей:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new { Month = SqlFunctions.Sql.date_trunc("month", e.Datetime) })
     .ToList();
 ```
@@ -301,7 +301,7 @@ timestamp (SQL Server `datetime2`, ClickHouse `DateTime`/`DateTime64`), чтоб
 проекции или предиката идут через тот же хук:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         NextDay = SqlFunctions.Sql.date_add("day", 1, e.Datetime),
@@ -356,7 +356,7 @@ select datetime(dt, (1) || ' days') as 'NextDay', date(dt, 'start of month', '+1
 как константную строку (`"-08:00"`), либо как число минут со знаком.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Now = SqlFunctions.SqlServer.sysdatetime(),
@@ -437,7 +437,7 @@ ClickHouse предоставляет свои `to*`-функции даты/в�
 провайдере вся поверхность бросает `NotSupportedException`.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Year = SqlFunctions.ClickHouse.to_year(e.Datetime),

@@ -10,7 +10,7 @@ namespace NextORM.Core;
 /// </summary>
 /// <remarks>
 /// This topology does not model load, health, or read/write preferences. Implement <see cref="IHostTopology"/>
-/// when host selection depends on them. <see cref="DataContext.PinHost"/> and routed transactions override
+/// when host selection depends on them. <see cref="DataSession.PinHost"/> and routed transactions override
 /// rotation and bind commands to one host.
 /// </remarks>
 public sealed class RoundRobinTopology : IHostTopology

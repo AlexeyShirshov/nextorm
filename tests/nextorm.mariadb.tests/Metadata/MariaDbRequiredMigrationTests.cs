@@ -16,7 +16,7 @@ public sealed class MariaDbRequiredMigrationTests
         {
             var sql = directory.CreateSubdirectory("sql").FullName;
             var snapshots = directory.CreateSubdirectory("snap").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             var initial = MariaDbMigrationHistory.Generate(options, sql, snapshots, false, typeof(Base))!.Value;
             File.WriteAllText(Path.Combine(sql, "1_initial.sql"), initial.Sql);
             File.WriteAllText(Path.Combine(snapshots, "1_initial.snapshot.json"), initial.Snapshot);

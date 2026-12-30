@@ -283,7 +283,7 @@ public sealed class NativeQueryableExtremeByTests
             setup.ExecuteNonQuery();
 
             var observer = new CommandObserver();
-            using var context = new SqliteDataContext(connectionString, new DataContextBuilder().AddInterceptor(observer));
+            using var context = new SqliteDataSession(connectionString, new DataSessionBuilder().AddInterceptor(observer));
             test(context.From<ExtremeRow>(), observer, (SqliteCommand)setup);
         }
         finally

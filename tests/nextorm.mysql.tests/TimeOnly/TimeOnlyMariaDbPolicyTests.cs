@@ -15,7 +15,7 @@ namespace NextORM.MySql.Tests;
 /// string (no server is contacted — the policy is a property, and composing a column accessor never opens a
 /// connection), so the exact refusal strings can be pinned without a container.
 /// <para>
-/// MariaDB inherits <see cref="MySqlDataContext"/>, so the interesting cell is that it carries its own text:
+/// MariaDB inherits <see cref="MySqlDataSession"/>, so the interesting cell is that it carries its own text:
 /// an inherited MySQL message would name the wrong server.
 /// </para>
 /// </summary>
@@ -36,7 +36,7 @@ public class TimeOnlyMariaDbPolicyTests
     [Fact]
     public void MySql_ShouldRefuseWithItsOwnText()
     {
-        using var context = new MySqlDataContext(PlaceholderConnectionString, new DataContextBuilder());
+        using var context = new MySqlDataSession(PlaceholderConnectionString, new DataSessionBuilder());
 
         context.TimeOnlyProjectionRefusalValue.Should().Be(MySqlRefusal);
         RefusalOf(context).Should().Be(MySqlRefusal);
@@ -45,8 +45,8 @@ public class TimeOnlyMariaDbPolicyTests
     [Fact]
     public void MariaDb_ShouldRefuseWithItsOwnText_AndDifferFromMySql()
     {
-        using var mySql = new MySqlDataContext(PlaceholderConnectionString, new DataContextBuilder());
-        using var mariaDb = new MariaDbDataContext(PlaceholderConnectionString, new DataContextBuilder());
+        using var mySql = new MySqlDataSession(PlaceholderConnectionString, new DataSessionBuilder());
+        using var mariaDb = new MariaDbDataSession(PlaceholderConnectionString, new DataSessionBuilder());
 
         mariaDb.TimeOnlyProjectionRefusalValue.Should().Be(MariaDbRefusal);
         RefusalOf(mariaDb).Should().Be(MariaDbRefusal);
@@ -57,9 +57,9 @@ public class TimeOnlyMariaDbPolicyTests
     [Fact]
     public void ClickHouse_ShouldRefuseWithItsOwnText()
     {
-        using var context = new ClickHouseDataContext(
+        using var context = new ClickHouseDataSession(
             "Host=localhost;Port=8123;Database=nextorm;Username=nextorm;Password=nextorm",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         context.TimeOnlyProjectionRefusalValue.Should().Be(ClickHouseRefusal);
         RefusalOf(context).Should().Be(ClickHouseRefusal);
@@ -68,8 +68,8 @@ public class TimeOnlyMariaDbPolicyTests
     [Fact]
     public void SqlServerAndPostgres_ShouldPermitTheProjection()
     {
-        using var sqlServer = new SqlServerDataContext(PlaceholderConnectionString, new DataContextBuilder());
-        using var postgres = new PostgresDataContext(PlaceholderConnectionString, new DataContextBuilder());
+        using var sqlServer = new SqlServerDataSession(PlaceholderConnectionString, new DataSessionBuilder());
+        using var postgres = new PostgresDataSession(PlaceholderConnectionString, new DataSessionBuilder());
 
         sqlServer.TimeOnlyProjectionRefusalValue.Should().BeNull("SQL Server has a native time type");
         postgres.TimeOnlyProjectionRefusalValue.Should().BeNull("PostgreSQL has a native time type");
@@ -136,15 +136,15 @@ public class TimeOnlyMariaDbPolicyTests
         }
     }
 
-    private static DataContext CreateContext(string provider) => provider switch
+    private static DataSession CreateContext(string provider) => provider switch
     {
-        "SqlServer" => new SqlServerDataContext(PlaceholderConnectionString, new DataContextBuilder()),
-        "PostgreSQL" => new PostgresDataContext(PlaceholderConnectionString, new DataContextBuilder()),
-        "MySQL" => new MySqlDataContext(PlaceholderConnectionString, new DataContextBuilder()),
-        "MariaDB" => new MariaDbDataContext(PlaceholderConnectionString, new DataContextBuilder()),
-        "ClickHouse" => new ClickHouseDataContext(
+        "SqlServer" => new SqlServerDataSession(PlaceholderConnectionString, new DataSessionBuilder()),
+        "PostgreSQL" => new PostgresDataSession(PlaceholderConnectionString, new DataSessionBuilder()),
+        "MySQL" => new MySqlDataSession(PlaceholderConnectionString, new DataSessionBuilder()),
+        "MariaDB" => new MariaDbDataSession(PlaceholderConnectionString, new DataSessionBuilder()),
+        "ClickHouse" => new ClickHouseDataSession(
             "Host=localhost;Port=8123;Database=nextorm;Username=nextorm;Password=nextorm",
-            new DataContextBuilder()),
+            new DataSessionBuilder()),
         _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "Unknown provider"),
     };
 
@@ -159,7 +159,7 @@ public class TimeOnlyMariaDbPolicyTests
         return mapper(reader);
     }
 
-    private static string RefusalOf(DataContext context)
+    private static string RefusalOf(DataSession context)
         => FluentActions.Invoking(() => context.MapColumnExpression(Column(), Expression.Parameter(typeof(IDataRecord), "record")))
             .Should().Throw<NotSupportedException>()
             .Which.Message;

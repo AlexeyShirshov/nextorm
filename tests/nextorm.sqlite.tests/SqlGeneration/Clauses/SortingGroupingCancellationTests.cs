@@ -17,7 +17,7 @@ namespace NextORM.Sqlite.Tests;
 /// preparation site under test instead of the earlier column stage.
 /// </para>
 /// </summary>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public class SortingGroupingCancellationTests
 {
     private const string SortingSql = "select a, b\n from t241_pair\n order by a, b";
@@ -27,7 +27,7 @@ public class SortingGroupingCancellationTests
 
     public SortingGroupingCancellationTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     [Theory]
@@ -118,7 +118,7 @@ public class SortingGroupingCancellationTests
         }
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 }

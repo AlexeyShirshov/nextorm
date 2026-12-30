@@ -125,7 +125,7 @@ public class PostgresNulParameterGuardTests
     public void ExecuteRaw_NulValue_ThrowsBeforeExecution()
     {
         var connection = new StubConnection();
-        using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+        using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
 
         var act = () => ctx.ExecuteRaw("select @p0", new ProcedureParameter("p0", NulValue));
 
@@ -138,7 +138,7 @@ public class PostgresNulParameterGuardTests
     public void ExecuteRaw_SafeC0_ProceedsPastTheGuard()
     {
         var connection = new StubConnection();
-        using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+        using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
 
         // The stub reader is empty, so a successful open returns an empty result; what matters is that
         // the guard did not reject a legal C0 value.

@@ -14,7 +14,7 @@ namespace NextORM.Sqlite.Tests;
 /// </summary>
 public class JoinIntoMultipleCollectionsWarningTests
 {
-    private static EntityBuilder<WarnParent> Parents(IDataContext ctx) =>
+    private static EntityBuilder<WarnParent> Parents(IDataSession ctx) =>
         ctx.From<WarnParent>(b => b
             .HasMany(p => p.First, c => c.ParentId)
             .HasMany(p => p.Second, c => c.ParentId)
@@ -24,8 +24,8 @@ public class JoinIntoMultipleCollectionsWarningTests
         [.. capture.Warnings.Where(static w => w.Contains("JoinInto.MultipleCollections"))];
 
     /// <summary>Prepares a runtime-created (non-generic) pair command through the boxed row path.</summary>
-    private static void Prepare(IDataContext ctx, QueryCommand cmd)
-        => _ = ((DataContext)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
+    private static void Prepare(IDataSession ctx, QueryCommand cmd)
+        => _ = ((DataSession)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
     [Fact]
     public void TwoCollectionNavigations_ShouldWarnExactlyOnce()
@@ -73,13 +73,13 @@ public class JoinIntoMultipleCollectionsWarningTests
         JoinIntoWarnings(capture).Should().BeEmpty("the fluent suppression carries to the whole command");
     }
 
-    private static IDataContext CreateWithLogger(out WarningCapture capture)
+    private static IDataSession CreateWithLogger(out WarningCapture capture)
     {
         var sink = new WarningCapture();
         capture = sink;
-        return new SqliteDataContext(
+        return new SqliteDataSession(
             "Data Source=:memory:",
-            new DataContextBuilder().UseLoggerFactory(LoggerFactory.Create(b => b.AddProvider(sink))));
+            new DataSessionBuilder().UseLoggerFactory(LoggerFactory.Create(b => b.AddProvider(sink))));
     }
 
     private sealed class WarningCapture : ILoggerProvider

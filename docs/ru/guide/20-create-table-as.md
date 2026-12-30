@@ -17,12 +17,12 @@
 `ToTempTable(name)` строит `CREATE TEMPORARY TABLE <name> AS <select>` из запроса, к которому вызван, и выполняет его:
 
 ```csharp
-ctx.From<IOrder>()
+session.From<IOrder>()
     .Where(x => x.Total > minTotal)
     .Select(x => new { x.Id, x.Total })
     .ToTempTable("recent_orders");
 
-await ctx.From<IOrder>()
+await session.From<IOrder>()
     .Where(x => x.Total > minTotal)
     .Select(x => new { x.Id, x.Total })
     .ToTempTableAsync("recent_orders", cancellationToken: cancellationToken);
@@ -40,7 +40,7 @@ await ctx.From<IOrder>()
 требует одной транзакции вокруг обоих шагов — см. [Привязка к сессии и пулеры соединений](#привязка-к-сессии-и-пулеры-соединений):
 
 ```csharp
-var orders = ctx.From("recent_orders")
+var orders = session.From("recent_orders")
     .Select(t => new { Id = t.GetInt32("id"), Total = t.GetDecimal("total") })
     .ToList();
 ```
@@ -49,7 +49,7 @@ var orders = ctx.From("recent_orders")
 
 ## Создание пустой временной таблицы с первичным ключом
 
-Используйте `CreateEmptyTempTable` на `DataContext` SQLite или PostgreSQL, если нужна таблица с явной схемой вместо копирования строк запроса:
+Используйте `CreateEmptyTempTable` на `DataSession` SQLite или PostgreSQL, если нужна таблица с явной схемой вместо копирования строк запроса:
 
 ```csharp
 await db.CreateEmptyTempTable("keys_pick", [("id", typeof(string))], "id",
@@ -70,15 +70,15 @@ await db.CreateBulkInsertBuilder<KeyRow>(options => options
 Одного открытого клиентского соединения поэтому недостаточно. Оберните `CREATE TEMPORARY TABLE ... AS SELECT` и **каждый** запрос, читающий эту таблицу, в одну явную транзакцию: PgBouncer закрепляет сервер на весь `BEGIN … COMMIT`, и оба шага идут на одном backend:
 
 ```csharp
-var transactions = (ITransactionManager)ctx;
+var transactions = (ITransactionManager)session;
 await using var tx = await transactions.BeginTransactionAsync();
 
-ctx.From<IOrder>()
+session.From<IOrder>()
     .Where(x => x.Total > minTotal)
     .Select(x => new { x.Id, x.Total })
     .ToTempTable("recent_orders");
 
-var orders = ctx.From("recent_orders")
+var orders = session.From("recent_orders")
     .Select(t => new { Id = t.GetInt32("id") })
     .ToList();
 
@@ -95,11 +95,11 @@ await tx.CommitAsync();
 Материализацию и читающий её запрос можно отправить одним батчем — один round trip на одной серверной сессии, поэтому session-scoped таблица видна за пулером уровня соединения. Используйте общий [`BatchBuilder`](xref:NextORM.Core.BatchBuilder); он описан в [Выполнение утверждений одним батчем](25-sql-batch.md).
 
 ```csharp
-var orders = ctx.CreateBatchBuilder()
-    .CreateTempTable("recent_orders", ctx.From<IOrder>()
+var orders = session.CreateBatchBuilder()
+    .CreateTempTable("recent_orders", session.From<IOrder>()
         .Where(x => x.Total > minTotal)
         .Select(x => new { x.Id, x.Total }))
-    .Query(ctx.From("recent_orders")
+    .Query(session.From("recent_orders")
         .Select(t => new { Id = t.GetInt32("id") }))
     .ToList();
 ```
@@ -120,12 +120,12 @@ create temporary table recent_orders as select id, total
 `AsTempTable()` превращает запрос в **ленивый** источник: ничего не выполняется. Таблица создаётся (и читается) только тогда, когда запрос читает источник через `From(...)`, и каждое чтение делает это одним батчем — `DROP TABLE IF EXISTS`, `CREATE TEMPORARY TABLE ... AS SELECT` и чтение — на одной серверной сессии. Поэтому таблица всегда материализуется заново, а чтение не зависит от закрепления соединения:
 
 ```csharp
-var source = ctx.From<IOrder>()
+var source = session.From<IOrder>()
     .Where(x => x.Total > minTotal)
     .Select(x => new { x.Id, x.Total })
     .AsTempTable();   // ничего не выполняется
 
-var orders = ctx.From(source)   // материализация и чтение одним батчем
+var orders = session.From(source)   // материализация и чтение одним батчем
     .Select(t => new { Id = t.GetInt32("id"), Total = t.GetDecimal("total") })
     .ToList();
 ```
@@ -137,7 +137,7 @@ var orders = ctx.From(source)   // материализация и чтение 
 `ToBatchSql()` рендерит весь батч без выполнения:
 
 ```csharp
-var sql = ctx.From(source)
+var sql = session.From(source)
     .Select(t => new { Id = t.GetInt32("id") })
     .ToBatchSql();
 // drop table if exists __nextorm_temp_xxxxxxxx;
@@ -153,7 +153,7 @@ var sql = ctx.From(source)
 `ToTable(name)` использует тот же запрос, но материализует в постоянную таблицу (на SQL Server рендерит `SELECT ... INTO <name>`):
 
 ```csharp
-ctx.From<IOrder>().Select(x => new { x.Id, x.Total }).ToTable("order_archive");
+session.From<IOrder>().Select(x => new { x.Id, x.Total }).ToTable("order_archive");
 ```
 
 В отличие от временной, постоянная таблица переживает сессию (и не привязана к одному соединению).
@@ -163,7 +163,7 @@ ctx.From<IOrder>().Select(x => new { x.Id, x.Total }).ToTable("order_archive");
 Передайте [`CreateTableOptions`](xref:NextORM.Core.CreateTableOptions), чтобы управлять утверждением:
 
 ```csharp
-ctx.From<IOrder>()
+session.From<IOrder>()
     .Select(x => new { x.Id })
     .ToTempTable("recent_orders", new CreateTableOptions
     {
@@ -178,7 +178,7 @@ ctx.From<IOrder>()
 который настраивает те же опции в свободном стиле; терминал сам собирает из него `CreateTableOptions`:
 
 ```csharp
-ctx.From<IOrder>()
+session.From<IOrder>()
     .Select(x => new { x.Id })
     .ToTempTable("recent_orders", o => o
         .IfNotExists()
@@ -201,7 +201,7 @@ ctx.From<IOrder>()
 Чтобы пересоздать постоянную таблицу с нуля, задайте `DropExisting` вместо ручного удаления:
 
 ```csharp
-ctx.From<IOrder>().Select(x => new { x.Id, x.Total })
+session.From<IOrder>().Select(x => new { x.Id, x.Total })
     .ToTable("order_archive", o => o.DropExisting());
 ```
 
@@ -226,6 +226,7 @@ ctx.From<IOrder>().Select(x => new { x.Id, x.Total })
 |---|---|
 | PostgreSQL | да — `CREATE [TEMPORARY] TABLE ... AS SELECT` (`TEMPORARY`/`TEMP`, список колонок, `ON COMMIT`, `WITH [NO] DATA`) |
 | SQLite | да — `CREATE [TEMPORARY] TABLE ... AS SELECT` (`TEMP`/`TEMPORARY`; без списка колонок, `ON COMMIT` и `WITH NO DATA`) |
+| libSQL | нет |
 | MySQL / MariaDB | да — `CREATE [TEMPORARY] TABLE ... AS SELECT` (`TEMPORARY`, список колонок) |
 | SQL Server | `ToTable` да — `SELECT ... INTO <table>`; `ToTempTable` нет (таблица уровня сессии — это `ToTable("#name")`; без `IF NOT EXISTS`, без списка колонок) |
 | ClickHouse | `ToTable` да — `CREATE TABLE ... ENGINE = MergeTree ORDER BY tuple() AS SELECT`; `ToTempTable` нет (временная таблица требует явных колонок и не допускает `AS SELECT`) |
@@ -238,8 +239,8 @@ ctx.From<IOrder>().Select(x => new { x.Id, x.Total })
 * Терминал возвращает `void` (не счётчик строк): `CREATE TABLE AS SELECT` не даёт осмысленного affected-rows.
 * На SQL Server таблица уровня сессии создаётся именем с префиксом `#` и через `ToTable` (в T-SQL нет `CREATE TEMPORARY TABLE ... AS SELECT`); чтение — `From("#name")`:
   ```csharp
-  ctx.From<IOrder>().Select(x => new { x.Id, x.Total }).ToTable("#recent_orders");
-  var rows = ctx.From("#recent_orders").Select(t => t.GetInt32("id")).ToList();
+  session.From<IOrder>().Select(x => new { x.Id, x.Total }).ToTable("#recent_orders");
+  var rows = session.From("#recent_orders").Select(t => t.GetInt32("id")).ToList();
   ```
 * ClickHouse материализует в `MergeTree` с пустым ключом сортировки (`ENGINE = MergeTree ORDER BY tuple()`, движок обязателен); произвольный движок/сортировка в этот API не входят.
 * Поддерживается только чтение через сырой `From("t")`; маппинг созданной таблицы на сущность — вне области.

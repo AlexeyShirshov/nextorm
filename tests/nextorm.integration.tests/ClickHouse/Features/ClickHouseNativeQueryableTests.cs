@@ -17,14 +17,14 @@ namespace NextORM.Integration.Tests;
 [Collection("ClickHouse")]
 public sealed class ClickHouseNativeQueryableTests : IDisposable
 {
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
     private readonly AppContext _app;
 
     public ClickHouseNativeQueryableTests()
     {
         Assert.SkipUnless(ClickHouseContainer.IsAvailable, ClickHouseContainer.Failure ?? "ClickHouse is not available.");
 
-        _ctx = new ClickHouseDataContext(ClickHouseContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new ClickHouseDataSession(ClickHouseContainer.ConnectionString, new DataSessionBuilder());
         Seed();
         _app = new AppContext(_ctx);
     }
@@ -113,12 +113,12 @@ public sealed class ClickHouseNativeQueryableTests : IDisposable
 
     private void Execute(string sql)
     {
-        ((DataContext)_ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)_ctx).CreateCommand(sql);
+        ((DataSession)_ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)_ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 
-    private sealed class AppContext(IDataContext context) : RepositoryContext(context)
+    private sealed class AppContext(IDataSession context) : RepositoryContext(context)
     {
         internal IRepository<Ch624Order> Orders => Repository<Ch624Order>();
         internal IRepository<Ch624Customer> Customers => Repository<Ch624Customer>();

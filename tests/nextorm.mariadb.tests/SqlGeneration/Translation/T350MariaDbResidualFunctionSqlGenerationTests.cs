@@ -39,8 +39,8 @@ internal sealed record T350RefusalCase(
     string Name,
     string Family,
     string ExpectedMessage,
-    Func<IDataContext, object?> Call,
-    Func<IDataContext, string> Control,
+    Func<IDataSession, object?> Call,
+    Func<IDataSession, string> Control,
     string ControlFragment);
 
 /// <summary>
@@ -77,18 +77,18 @@ public class T350MariaDbResidualFunctionSqlGenerationTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     private static string Select<T>(
-        IDataContext ctx, Func<EntityBuilder<IComplexEntity>, QueryCommand<T>> build)
+        IDataSession ctx, Func<EntityBuilder<IComplexEntity>, QueryCommand<T>> build)
         => SqlOf(ctx, build(ctx.From<IComplexEntity>()));
 
     private static object? Prepare<T>(
-        IDataContext ctx, Func<EntityBuilder<IComplexEntity>, QueryCommand<T>> build)
+        IDataSession ctx, Func<EntityBuilder<IComplexEntity>, QueryCommand<T>> build)
         => ctx.GetPreparedQueryCommand(build(ctx.From<IComplexEntity>()), false, false, CancellationToken.None);
 
-    private static string Plain<T>(IDataContext ctx, Func<EntityBuilder<IComplexEntity>, QueryCommand<T>> build)
+    private static string Plain<T>(IDataSession ctx, Func<EntityBuilder<IComplexEntity>, QueryCommand<T>> build)
         => Select(ctx, build);
 
     /// <summary>
@@ -221,8 +221,8 @@ public class T350MariaDbResidualFunctionSqlGenerationTests
     /// The production call for each delivered row. The map is keyed by the canonical inventory name so a
     /// row cannot carry a fragment the renderer never produced for that name.
     /// </summary>
-    private static readonly IReadOnlyDictionary<string, Func<IDataContext, string>> DeliveredSql =
-        new Dictionary<string, Func<IDataContext, string>>(StringComparer.Ordinal)
+    private static readonly IReadOnlyDictionary<string, Func<IDataSession, string>> DeliveredSql =
+        new Dictionary<string, Func<IDataSession, string>>(StringComparer.Ordinal)
         {
             ["JSON_ARRAY"] = ctx => Plain(ctx, e => e.Select(_ => SqlFunctions.MySql.json_array(1))),
             ["JSON_ARRAYAGG"] = ctx => Plain(ctx, e => e.Select(x => SqlFunctions.MySql.json_arrayagg(x.Id))),

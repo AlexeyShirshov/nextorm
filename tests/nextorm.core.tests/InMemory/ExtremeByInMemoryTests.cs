@@ -13,7 +13,7 @@ public class ExtremeByInMemoryTests
     private static EntityBuilder<AvgFixture> Source(params AvgFixture[] rows)
     {
         // The context must outlive the returned builder, so it is intentionally not disposed here.
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         return context.From<AvgFixture>().WithData(rows);
     }
 
@@ -117,7 +117,7 @@ public class ExtremeByInMemoryTests
     [Fact]
     public void Engine_CommandMaxBy_AppliesExtremumAndWhere()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var command = context.From<AvgFixture>().WithData([Row(1, 3), Row(2, 9), Row(3, 5)])
             .Where(row => row.Id != 2).ToCommand();
 

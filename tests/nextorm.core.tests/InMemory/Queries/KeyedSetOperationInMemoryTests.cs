@@ -95,7 +95,7 @@ public class KeyedSetOperationInMemoryTests
             .Except(_sut.SimpleEntity.Where(it => it.Id <= 2).Select(it => it.Id))
             .UnionBy(_sut.SimpleEntity.Select(it => it.Id), it => it % 2);
 
-        _sut.DataProvider.From(cmd).ToList().Should().Equal(3, 4);
+        _sut.DataSession.From(cmd).ToList().Should().Equal(3, 4);
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public class KeyedSetOperationInMemoryTests
             .UnionBy(_sut.SimpleEntity.Where(it => it.Id > 4).Select(it => it.Id), it => it % 2)
             .Union(_sut.SimpleEntity.Where(it => it.Id == 6).Select(it => it.Id));
 
-        var act = () => _sut.DataProvider.From(direct).ToList();
+        var act = () => _sut.DataSession.From(direct).ToList();
 
         act.Should().Throw<NotSupportedException>().WithMessage("*must be the last set operation*");
     }
@@ -182,7 +182,7 @@ public class KeyedSetOperationInMemoryTests
         var keyed = _sut.SimpleEntity.Select(it => it.Id)
             .UnionBy(_sut.SimpleEntity.Where(it => it.Id > 4).Select(it => it.Id), it => it % 2);
 
-        var rows = _sut.DataProvider.From(keyed)
+        var rows = _sut.DataSession.From(keyed)
             .Union(_sut.SimpleEntity.Where(it => it.Id == 6).Select(it => it.Id))
             .ToList();
 
@@ -195,7 +195,7 @@ public class KeyedSetOperationInMemoryTests
         var keyed = _sut.SimpleEntity.Select(it => it.Id)
             .UnionBy(_sut.SimpleEntity.Where(it => it.Id > 4).Select(it => it.Id), it => it % 2);
 
-        var rows = _sut.DataProvider.From(keyed)
+        var rows = _sut.DataSession.From(keyed)
             .Intersect(_sut.SimpleEntity.Where(it => it.Id == 2).Select(it => it.Id))
             .ToList();
 
@@ -208,7 +208,7 @@ public class KeyedSetOperationInMemoryTests
         var keyed = _sut.SimpleEntity.Select(it => it.Id)
             .UnionBy(_sut.SimpleEntity.Where(it => it.Id > 4).Select(it => it.Id), it => it % 2);
 
-        var rows = _sut.DataProvider.From(keyed)
+        var rows = _sut.DataSession.From(keyed)
             .UnionAll(_sut.SimpleEntity.Where(it => it.Id == 2).Select(it => it.Id))
             .ToList();
 
@@ -221,7 +221,7 @@ public class KeyedSetOperationInMemoryTests
     [Fact]
     public void UnkeyedUnion_OverDerivedSource_ShouldMatchAnchorBehavior()
     {
-        var derived = _sut.DataProvider.From(
+        var derived = _sut.DataSession.From(
             _sut.SimpleEntity.Where(it => it.Id <= 3).Select(it => it.Id));
 
         var rows = derived
@@ -234,7 +234,7 @@ public class KeyedSetOperationInMemoryTests
     [Fact]
     public void UnkeyedIntersect_OverDerivedSource_ShouldMatchAnchorBehavior()
     {
-        var derived = _sut.DataProvider.From(
+        var derived = _sut.DataSession.From(
             _sut.SimpleEntity.Where(it => it.Id <= 3).Select(it => it.Id));
 
         var rows = derived

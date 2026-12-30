@@ -78,7 +78,7 @@ public sealed class CorrelatedReferenceHopTests : ProviderTestSuite
     {
         Execute(Ddl);
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ctx.From<T304Root>();
         ctx.From<T304Group>(b => b.HasOne(g => g.Root, g => g.RootId));
         ctx.From<T304Parent>(b => b.HasOne(p => p.Group, p => p.GroupId));
@@ -86,13 +86,13 @@ public sealed class CorrelatedReferenceHopTests : ProviderTestSuite
         ctx.From<T304Child>(b => b.HasOne(c => c.Parent, c => c.ParentId));
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void Execute(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }

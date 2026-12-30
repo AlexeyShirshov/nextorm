@@ -6,7 +6,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Step 3, batch 1 — <c>[Relationship]</c> attribute declarations on a live SQLite database
-/// (<c>src/nextorm.core/DataContext/Meta/Entities/EntityMetadataBuilder.cs</c>: <c>ValidateAttributeForeignKeyForm</c>,
+/// (<c>src/nextorm.core/DataSession/Meta/Entities/EntityMetadataBuilder.cs</c>: <c>ValidateAttributeForeignKeyForm</c>,
 /// <c>ResolveAttributeMembers</c>/<c>ResolveAttributeMember</c>, <c>ValidateAttributeArity</c>,
 /// <c>TryGetCollectionElementType</c>/<c>TryGetGenericEnumerableElement</c>). At v4 every one of those
 /// methods is at <c>0/N</c>, so both accepted forms and every guard are exercised here.
@@ -43,9 +43,9 @@ public sealed class SqliteStep3AttributeRelationshipTests : ProviderTestSuite
 
     public SqliteStep3AttributeRelationshipTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
 
@@ -56,7 +56,7 @@ public sealed class SqliteStep3AttributeRelationshipTests : ProviderTestSuite
         Context.From<S3AttrEnumParent>();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>
     /// Accepted path: a collection navigation declared by <c>[Relationship(ForeignKey = ...)]</c> is

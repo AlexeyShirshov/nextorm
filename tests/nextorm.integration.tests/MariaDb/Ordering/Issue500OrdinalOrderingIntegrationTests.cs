@@ -8,12 +8,12 @@ namespace NextORM.Integration.Tests;
 /// I500 (issue #500, P02): live ordinal <c>ORDER BY</c> execution against a real MariaDB server.
 /// MariaDB has no <see cref="CommonTestSuite"/>-derived integration class and inherits the MySQL
 /// dialect, so the shared scenario body is re-pinned here through the established harness route
-/// (<see cref="MariaDbContainer.ConnectionString"/> + <see cref="MariaDBDataContext"/>); MariaDB is
+/// (<see cref="MariaDbContainer.ConnectionString"/> + <see cref="MariaDBDataSession"/>); MariaDB is
 /// never run through the MySQL container.
 /// </summary>
 public sealed class Issue500OrdinalOrderingMariaDbIntegrationTests : IDisposable
 {
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public Issue500OrdinalOrderingMariaDbIntegrationTests(ITestOutputHelper output)
     {
@@ -21,7 +21,7 @@ public sealed class Issue500OrdinalOrderingMariaDbIntegrationTests : IDisposable
             "the MariaDB container must be reachable for the I500 live matrix: " +
             $"{MariaDbContainer.Failure ?? "unavailable without a reported reason"}");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
 
         using var version = _ctx.ExecuteRaw("select version() as version");
         var banner = version.Read<string>().Single();

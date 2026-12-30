@@ -7,14 +7,14 @@ namespace NextORM.Core;
 /// <summary>
 /// Connection axis of a database-backed context: owns the connection state machine (lazy creation,
 /// ownership tracking, opening and teardown) and implements <see cref="IConnectionManager"/>.
-/// Extracted out of <c>DataContext</c> so the context no longer owns the connection algorithm (SRP).
+/// Extracted out of <c>DataSession</c> so the context no longer owns the connection algorithm (SRP).
 /// The provider keeps its hooks (<c>CreateDbConnection</c> / <c>OnConnectionCreated</c>) on the
 /// context; this type receives them as delegates, and the context itself only as the
-/// <see cref="IDataContext"/> role it already exposes (used to reset cached plans).
+/// <see cref="IDataSession"/> role it already exposes (used to reset cached plans).
 /// </summary>
 internal sealed class DbConnectionManager : IConnectionManager
 {
-    private readonly IDataContext _owner;
+    private readonly IDataSession _owner;
     private readonly Func<string?, DbConnection> _createDbConnection;
     private readonly Action<DbConnection> _onConnectionCreated;
     private readonly string? _connectionString;
@@ -31,7 +31,7 @@ internal sealed class DbConnectionManager : IConnectionManager
     private bool _transactionOwnedByMe;
 
     internal DbConnectionManager(
-        IDataContext owner,
+        IDataSession owner,
         ConnectionHooks hooks,
         string? connectionString,
         DbConnection? providedConnection,

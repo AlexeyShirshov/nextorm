@@ -12,7 +12,7 @@ namespace NextORM.Sqlite.Tests;
 /// </summary>
 public class RawResultSetTraversalTests
 {
-    private static (IDataContext Context, string Path) CreateDb()
+    private static (IDataSession Context, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-sets-{Guid.NewGuid():N}.db");
         using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -20,7 +20,7 @@ public class RawResultSetTraversalTests
             connection.Open();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), path);
     }
 
     [Fact]

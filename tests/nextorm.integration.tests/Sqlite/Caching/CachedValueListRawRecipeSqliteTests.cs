@@ -14,17 +14,17 @@ namespace NextORM.Integration.Tests;
 public sealed class CachedValueListRawRecipeSqliteTests : IDisposable
 {
     private readonly string _databasePath;
-    private readonly SqliteDataContext _db;
+    private readonly SqliteDataSession _db;
 
     public CachedValueListRawRecipeSqliteTests()
     {
         _databasePath = Path.Combine(
             Path.GetTempPath(),
             $"nextorm.raw.recipe.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
-        _db = new SqliteDataContext($"Data Source='{_databasePath}'", new DataContextBuilder());
+        _db = new SqliteDataSession($"Data Source='{_databasePath}'", new DataSessionBuilder());
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
-        using var command = ((DataContext)_db).GetConnection().CreateCommand();
+        using var command = ((DataSession)_db).GetConnection().CreateCommand();
         command.CommandText = """
             create table cached_values (id integer primary key, name text not null);
             insert into cached_values (id, name) values
@@ -76,7 +76,7 @@ public sealed class CachedValueListRawRecipeSqliteTests : IDisposable
 
         command.ToList().Should().Equal(1, 3, 10);
 
-        QueryPlanStore.TryGet(typeof(SqliteDataContext), command.GetOrCreatePlanKey(null), out var stored, out _)
+        QueryPlanStore.TryGet(typeof(SqliteDataSession), command.GetOrCreatePlanKey(null), out var stored, out _)
             .Should().BeTrue("the ordinary plan cache must store a filter value-list shape");
         stored.Should().NotBeNull();
 
@@ -88,7 +88,7 @@ public sealed class CachedValueListRawRecipeSqliteTests : IDisposable
 
         next.ToList().Should().Equal(10);
 
-        QueryPlanStore.TryGet(typeof(SqliteDataContext), next.GetOrCreatePlanKey(null), out var reused, out _)
+        QueryPlanStore.TryGet(typeof(SqliteDataSession), next.GetOrCreatePlanKey(null), out var reused, out _)
             .Should().BeTrue();
         reused.Should().BeSameAs(stored,
             "a second identical shape must be served by the stored plan; a miss would have replaced the holder");

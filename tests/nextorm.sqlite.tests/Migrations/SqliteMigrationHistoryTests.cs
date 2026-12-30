@@ -15,7 +15,7 @@ public sealed class SqliteMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             var initial = SqliteMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename))!.Value;
             File.WriteAllText(Path.Combine(sql, "1_initial.sql"), initial.Sql);
             File.WriteAllText(Path.Combine(snapshots, "1_initial.snapshot.json"), initial.Snapshot);
@@ -70,7 +70,7 @@ public sealed class SqliteMigrationHistoryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var o = new DataContextBuilder();
+            var o = new DataSessionBuilder();
             var initial = SqliteMigrationHistory.Generate(o, sql, snapshots, false, typeof(M.Before), typeof(M.NewTable))!.Value;
             initial.Version.Should().Be(1);
             initial.Sql.Should().Contain("CREATE TABLE \"main\".\"inventory\"").And.Contain("CREATE TABLE \"main\".\"audit_log\"");

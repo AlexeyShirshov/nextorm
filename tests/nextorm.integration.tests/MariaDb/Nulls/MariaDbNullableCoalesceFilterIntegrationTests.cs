@@ -14,13 +14,13 @@ namespace NextORM.Integration.Tests;
 /// </summary>
 public sealed class MariaDbNullableCoalesceFilterIntegrationTests : IDisposable
 {
-    private readonly MariaDbDataContext _ctx;
+    private readonly MariaDbDataSession _ctx;
 
     public MariaDbNullableCoalesceFilterIntegrationTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 

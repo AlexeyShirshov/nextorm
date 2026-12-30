@@ -12,7 +12,7 @@ namespace NextORM.AotScenarios;
 /// </summary>
 public static partial class AotScenarioCatalog
 {
-    private static object? RowStreaming(IDataContext context)
+    private static object? RowStreaming(IDataSession context)
     {
         // The terminal streams the reader instead of buffering the result set; the shape is proven only if
         // the whole sequence arrives in order from the published native binary.
@@ -34,7 +34,7 @@ public static partial class AotScenarioCatalog
         return string.Join(",", ids);
     }
 
-    private static object? RawRowMapping(IDataContext context)
+    private static object? RawRowMapping(IDataSession context)
     {
         // Both raw mapping forms: a scalar set and a mapped entity bound by column name.
         string scalars;
@@ -49,7 +49,7 @@ public static partial class AotScenarioCatalog
         return $"scalars={scalars};mapped={mapped}";
     }
 
-    private static object? DmlBuilders(IDataContext context)
+    private static object? DmlBuilders(IDataSession context)
     {
         // insert (returning the generated key) -> update -> read -> delete. The generated key is never
         // printed: the native arm and the control run one after the other and would see different values.
@@ -76,7 +76,7 @@ public static partial class AotScenarioCatalog
         return $"cleaned={cleaned};updated={updated};ages={string.Join(",", ages)};removed={removed}";
     }
 
-    private static object? BulkInsert(IDataContext context)
+    private static object? BulkInsert(IDataSession context)
     {
         // The provider's bulk path (a chunked parameterised insert where no native API exists) writes a
         // whole sequence in one command; the rows are read back ordered by value, then removed.

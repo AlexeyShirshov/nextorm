@@ -4,7 +4,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Serializes every T300 fact that observes or mutates the process-wide
-/// <see cref="DataContextCache.SelectListCache"/>; a concurrent test from another collection could
+/// <see cref="DataSessionCache.SelectListCache"/>; a concurrent test from another collection could
 /// otherwise warm the type-keyed entry and change which preparation path runs.
 /// </summary>
 [CollectionDefinition("T300 scalar derived source", DisableParallelization = true)]
@@ -23,13 +23,13 @@ public sealed class ScalarDerivedSourceIntegrationTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => SqliteTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private QueryCommand<int> Left() => Context.From<ISimpleEntity>().Where(x => x.Id <= 2).Select(x => x.Id);
 
     private QueryCommand<int> Right() => Context.From<ISimpleEntity>().Where(x => x.Id >= 2 && x.Id <= 3).Select(x => x.Id);
 
-    private static void ClearScalarCache() => DataContextCache.SelectListCache.Remove(typeof(int));
+    private static void ClearScalarCache() => DataSessionCache.SelectListCache.Remove(typeof(int));
 
     /// <summary>
     /// AC1 warm-cache red: the documented working scalar read runs first and, before the fix, leaves an
@@ -111,12 +111,12 @@ public sealed class ScalarDerivedSourceIntegrationTests : ProviderTestSuite
         {
             new SelectExpression(typeof(int)) { Index = 0, PropertyName = "Id" },
         };
-        DataContextCache.SelectListCache[typeof(int)] = poison;
+        DataSessionCache.SelectListCache[typeof(int)] = poison;
 
         try
         {
             Context.From(Left().UnionAll(Right())).ToList().Should().BeEquivalentTo(new[] { 1, 2, 2, 3 });
-            DataContextCache.SelectListCache[typeof(int)].Should().BeSameAs(
+            DataSessionCache.SelectListCache[typeof(int)].Should().BeSameAs(
                 poison, "the derived branch must not read or replace the type-keyed select-list entry");
         }
         finally
@@ -293,7 +293,7 @@ public sealed class T300ScalarDerivedSourceLiveMatrix
         provider.EnsureSeeded();
         using var context = provider.CreateContext();
 
-        DataContextCache.SelectListCache.Remove(typeof(int));
+        DataSessionCache.SelectListCache.Remove(typeof(int));
         if (string.Equals(providerName, "clickhouse", StringComparison.OrdinalIgnoreCase))
         {
             // ClickHouse rejects a bare `UNION` without ALL/DISTINCT (EXPECTED_ALL_OR_DISTINCT); the
@@ -307,11 +307,11 @@ public sealed class T300ScalarDerivedSourceLiveMatrix
         {
             AssertRows(context, left => left.Union(Right(context)), 1, 2, 3);
         }
-        DataContextCache.SelectListCache.Remove(typeof(int));
+        DataSessionCache.SelectListCache.Remove(typeof(int));
         AssertRows(context, left => left.UnionAll(Right(context)), 1, 2, 2, 3);
-        DataContextCache.SelectListCache.Remove(typeof(int));
+        DataSessionCache.SelectListCache.Remove(typeof(int));
         AssertRows(context, left => left.Intersect(Right(context)), 2);
-        DataContextCache.SelectListCache.Remove(typeof(int));
+        DataSessionCache.SelectListCache.Remove(typeof(int));
         AssertRows(context, left => left.Except(Right(context)), 1);
     }
 
@@ -330,9 +330,9 @@ public sealed class T300ScalarDerivedSourceLiveMatrix
         provider.EnsureSeeded();
         using var context = provider.CreateContext();
 
-        DataContextCache.SelectListCache.Remove(typeof(int));
+        DataSessionCache.SelectListCache.Remove(typeof(int));
         AssertRows(context, left => left.IntersectAll(Right(context)), 2);
-        DataContextCache.SelectListCache.Remove(typeof(int));
+        DataSessionCache.SelectListCache.Remove(typeof(int));
         AssertRows(context, left => left.ExceptAll(Right(context)), 1);
     }
 
@@ -349,7 +349,7 @@ public sealed class T300ScalarDerivedSourceLiveMatrix
         provider.EnsureSeeded();
         using var context = provider.CreateContext();
 
-        DataContextCache.SelectListCache.Remove(typeof(int?));
+        DataSessionCache.SelectListCache.Remove(typeof(int?));
         context.From(NullableLeft(context).UnionAll(NullableRight(context))).ToList()
             .Should().BeEquivalentTo(new int?[] { 1, 2, 2, 3 });
     }
@@ -367,7 +367,7 @@ public sealed class T300ScalarDerivedSourceLiveMatrix
         provider.EnsureSeeded();
         using var context = provider.CreateContext();
 
-        DataContextCache.SelectListCache.Remove(typeof(string));
+        DataSessionCache.SelectListCache.Remove(typeof(string));
         var strings = context.From(StringLeft(context).UnionAll(StringRight(context))).ToList();
 
         strings.Should().BeEquivalentTo(new string?[] { "dadfasd", "xxx", "xxx", null });
@@ -391,35 +391,35 @@ public sealed class T300ScalarDerivedSourceLiveMatrix
         provider.EnsureSeeded();
         using var context = provider.CreateContext();
 
-        DataContextCache.SelectListCache.Remove(typeof(int));
+        DataSessionCache.SelectListCache.Remove(typeof(int));
         context.From(Left(context).UnionAll(Right(context))).ToArray().OrderBy(x => x).Should().Equal(1, 2, 2, 3);
 
-        DataContextCache.SelectListCache.Remove(typeof(int));
+        DataSessionCache.SelectListCache.Remove(typeof(int));
         var list = await context.From(Left(context).UnionAll(Right(context))).ToListAsync();
 
         list.OrderBy(x => x).Should().Equal(1, 2, 2, 3);
     }
 
-    private static QueryCommand<int> Left(IDataContext context)
+    private static QueryCommand<int> Left(IDataSession context)
         => context.From<ISimpleEntity>().Where(x => x.Id <= 2).Select(x => x.Id);
 
-    private static QueryCommand<int?> NullableLeft(IDataContext context)
+    private static QueryCommand<int?> NullableLeft(IDataSession context)
         => context.From<IComplexEntity>().Where(c => c.Id <= 2).Select(c => (int?)c.Id);
 
-    private static QueryCommand<int?> NullableRight(IDataContext context)
+    private static QueryCommand<int?> NullableRight(IDataSession context)
         => context.From<IComplexEntity>().Where(c => c.Id >= 2 && c.Id <= 3).Select(c => (int?)c.Id);
 
-    private static QueryCommand<string?> StringLeft(IDataContext context)
+    private static QueryCommand<string?> StringLeft(IDataSession context)
         => context.From<IComplexEntity>().Where(c => c.Id <= 2).Select(c => c.String);
 
-    private static QueryCommand<string?> StringRight(IDataContext context)
+    private static QueryCommand<string?> StringRight(IDataSession context)
         => context.From<IComplexEntity>().Where(c => c.Id >= 2 && c.Id <= 3).Select(c => c.String);
 
-    private static QueryCommand<int> Right(IDataContext context)
+    private static QueryCommand<int> Right(IDataSession context)
         => context.From<ISimpleEntity>().Where(x => x.Id >= 2 && x.Id <= 3).Select(x => x.Id);
 
     private static void AssertRows(
-        IDataContext context,
+        IDataSession context,
         Func<QueryCommand<int>, QueryCommand<int>> operation,
         params int[] expected)
         => context.From(operation(Left(context))).ToList().Should().BeEquivalentTo(expected);

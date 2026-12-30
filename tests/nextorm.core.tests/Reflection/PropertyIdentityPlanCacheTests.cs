@@ -73,7 +73,7 @@ public sealed class PropertyIdentityPlanCacheTests
     [Fact]
     public void HiddenNewMember_DoesNotCollideWithBaseMember()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var hidden = ctx.From<HiddenMemberEntity>().Select(x => x.Id);
         var @base = ctx.From<BaseMemberEntity>().Select(x => x.Id);
         var equivalent = ctx.From<HiddenMemberEntity>().Select(x => x.Id);
@@ -88,7 +88,7 @@ public sealed class PropertyIdentityPlanCacheTests
     [Fact]
     public void InterfaceMember_DoesNotCollideWithClassMember()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var iface = ctx.From<IEntityMember>().Select(x => x.Id);
         var implementation = ctx.From<ClassMemberEntity>().Select(x => x.Id);
         var equivalent = ctx.From<IEntityMember>().Select(x => x.Id);
@@ -111,6 +111,6 @@ public sealed class PropertyIdentityPlanCacheTests
     private static QueryCommand<int> WhereInheritedCaptured(EntityBuilder<DerivedEntity> entity, int value)
         => entity.Where(x => x.InheritedValue > value).Select(x => x.InheritedValue);
 
-    private static IPreparedQueryCommand<T> Prepare<T>(IDataContext context, QueryCommand<T> command)
+    private static IPreparedQueryCommand<T> Prepare<T>(IDataSession context, QueryCommand<T> command)
         => context.GetPreparedQueryCommand(command, false, true, CancellationToken.None);
 }

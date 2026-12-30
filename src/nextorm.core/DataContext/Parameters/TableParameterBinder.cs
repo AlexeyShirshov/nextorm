@@ -26,7 +26,7 @@ internal static class TableParameterBinder
     /// <exception cref="NotSupportedException">The type has no mapped column, maps a two-column range, or a property maps through a value converter to <see cref="TimeSpan"/> on a provider without a native duration type.</exception>
     /// <exception cref="InvalidOperationException">A column declares a decimal precision/scale whose bound provider type is not decimal, or as a partial pair.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A column declares a decimal precision/scale outside the allowed range (precision 1..38, scale 0..precision).</exception>
-    internal static IReadOnlyList<TableParameterColumn> BuildColumns(TableParameterValue value, DataContext context)
+    internal static IReadOnlyList<TableParameterColumn> BuildColumns(TableParameterValue value, DataSession context)
     {
         if (IsScalarRowType(value.RowType))
             return [new TableParameterColumn("Value", ReduceForStorage(value.RowType, context.Dialect), row => Normalize(row, null, context.Dialect))];
@@ -56,9 +56,9 @@ internal static class TableParameterBinder
         return columns;
     }
 
-    private static IReadOnlyList<IPropertyMetadata> ResolvePropertyColumns(DataContext context, Type rowType)
+    private static IReadOnlyList<IPropertyMetadata> ResolvePropertyColumns(DataSession context, Type rowType)
     {
-        var metadata = DataContextExtensions.ResolveMetadata(context, rowType);
+        var metadata = DataSessionExtensions.ResolveMetadata(context, rowType);
         var columns = new List<IPropertyMetadata>(metadata.Properties.Count);
 
         foreach (var property in metadata.Properties)
@@ -172,7 +172,7 @@ internal static class TableParameterBinder
     /// have no JSON representation and throw.
     /// </summary>
     /// <exception cref="NotSupportedException">A row holds a value with no JSON representation (<c>NaN</c>/<c>±∞</c>) or an unsupported CLR type.</exception>
-    internal static void WriteJson(TableParameterValue value, Utf8JsonWriter writer, DataContext context)
+    internal static void WriteJson(TableParameterValue value, Utf8JsonWriter writer, DataSession context)
     {
         writer.WriteStartArray();
 
@@ -203,7 +203,7 @@ internal static class TableParameterBinder
     }
 
     /// <summary>Serializes the parameter as a UTF-8 JSON array and returns it as a string.</summary>
-    internal static string WriteJson(TableParameterValue value, DataContext context)
+    internal static string WriteJson(TableParameterValue value, DataSession context)
     {
         var buffer = new ArrayBufferWriter<byte>();
 
@@ -221,7 +221,7 @@ internal static class TableParameterBinder
     /// native duration type, a <see cref="TimeSpan"/> as its integer storage value (the same
     /// representation the entity path binds).
     /// </summary>
-    internal static Array ToTypedArray(TableParameterValue value, DataContext context)
+    internal static Array ToTypedArray(TableParameterValue value, DataSession context)
     {
         var rowType = value.RowType;
         var underlying = Nullable.GetUnderlyingType(rowType) ?? rowType;

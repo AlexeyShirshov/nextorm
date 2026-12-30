@@ -6,9 +6,9 @@ namespace NextORM.MySql.Tests.QueryComponents;
 
 public sealed class SelectGroupSqlGenerationTests : SelectGroupSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => MySqlTestContext.Create();
+    protected override IDataSession CreateContext() => MySqlTestContext.Create();
 
-    protected override IDataContext CreateQuotedContext() => MySqlTestContext.CreateQuoted();
+    protected override IDataSession CreateQuotedContext() => MySqlTestContext.CreateQuoted();
 
     protected override SelectGroupSqlExpectations Expected { get; } = new(
         ThreeKeyGroupBy: """

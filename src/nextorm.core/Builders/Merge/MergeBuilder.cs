@@ -6,7 +6,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Fluent builder for a key upsert (a "merge" of a source row set into the target table), started with
-/// <see cref="DataContextExtensions.CreateMergeBuilder{TEntity}(IDataContext, Action{EntityMetadataBuilder{TEntity}}?)"/>.
+/// <see cref="DataSessionExtensions.CreateMergeBuilder{TEntity}(IDataSession, Action{EntityMetadataBuilder{TEntity}}?)"/>.
 /// The source is a mapped entity or a batch of entities; the database decides, per key, whether to
 /// update the existing row or insert a new one. The statement is rendered through the active dialect
 /// as <c>INSERT ... ON CONFLICT ... DO UPDATE</c>
@@ -28,7 +28,7 @@ namespace NextORM.Core;
 /// </remarks>
 public sealed partial class MergeBuilder<TEntity>
 {
-    private readonly IDataContext _dataContext;
+    private readonly IDataSession _dataSession;
     private readonly IEntityMetadata _metadata;
     private readonly List<ColumnAccumulator> _columns = [];
     private readonly List<MergeBranch> _branches = [];
@@ -46,9 +46,9 @@ public sealed partial class MergeBuilder<TEntity>
     private QueryFilterScope _filterScope = QueryFilterScope.None;
     private readonly MappingVariant _mappingVariant;
 
-    internal MergeBuilder(IDataContext dataContext, IEntityMetadata metadata, MappingVariant mappingVariant)
+    internal MergeBuilder(IDataSession dataSession, IEntityMetadata metadata, MappingVariant mappingVariant)
     {
-        _dataContext = dataContext;
+        _dataSession = dataSession;
         _metadata = metadata;
         _mappingVariant = mappingVariant;
     }
@@ -137,12 +137,12 @@ public sealed partial class MergeBuilder<TEntity>
 
         if (_source is QueryCommand<TEntity> typedSource)
         {
-            QueryFilterValidator.ValidateSource<TEntity, TEntity>(typedSource, null, _filterScope, _dataContext, "MERGE");
+            QueryFilterValidator.ValidateSource<TEntity, TEntity>(typedSource, null, _filterScope, _dataSession, "MERGE");
             return;
         }
 
         if (_sourceEntities is { } entities)
-            QueryFilterValidator.ValidateEntities(entities, _filterScope, _dataContext, "MERGE");
+            QueryFilterValidator.ValidateEntities(entities, _filterScope, _dataSession, "MERGE");
     }
 
     /// <summary>
@@ -161,10 +161,10 @@ public sealed partial class MergeBuilder<TEntity>
             return Task.CompletedTask;
 
         if (_source is QueryCommand<TEntity> typedSource)
-            return QueryFilterValidator.ValidateSourceAsync<TEntity, TEntity>(typedSource, null, _filterScope, _dataContext, "MERGE", cancellationToken);
+            return QueryFilterValidator.ValidateSourceAsync<TEntity, TEntity>(typedSource, null, _filterScope, _dataSession, "MERGE", cancellationToken);
 
         if (_sourceEntities is { } entities)
-            QueryFilterValidator.ValidateEntities(entities, _filterScope, _dataContext, "MERGE");
+            QueryFilterValidator.ValidateEntities(entities, _filterScope, _dataSession, "MERGE");
 
         return Task.CompletedTask;
     }
@@ -181,14 +181,14 @@ public sealed partial class MergeBuilder<TEntity>
     /// <exception cref="NotSupportedException">The active form cannot isolate the write target.</exception>
     internal void EnsureFilteredFormSupported()
     {
-        if (_filterScope.All || QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataContext).Count == 0)
+        if (_filterScope.All || QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataSession).Count == 0)
             return;
 
         // The form is decision-relevant only by actual branches: `.On(...)` without a branch is not a
         // renderable full MERGE, it leaves the builder on the key-upsert path, so `.On(...)` alone must
         // not make the full-MERGE capability check pass.
         var fullMergeForm = _branches.Count > 0;
-        if (_dataContext is DataContext database)
+        if (_dataSession is DataSession database)
         {
             if (fullMergeForm ? database.Dialect.SupportsMergeStatement : database.Dialect.SupportsMerge)
                 return;
@@ -282,7 +282,7 @@ public sealed partial class MergeBuilder<TEntity>
     public MergeBuilder<TEntity> Using(IQueryable<TEntity> source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return Using(NativeQueryableSource.RequireCommand(source, _dataContext, nameof(source)));
+        return Using(NativeQueryableSource.RequireCommand(source, _dataSession, nameof(source)));
     }
 
     /// <summary>Uses a server-side query command as the source rows.</summary>
@@ -666,10 +666,10 @@ public sealed partial class MergeBuilder<TEntity>
     /// <returns>The rendered SQL text.</returns>
     public string ToSql()
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Render(BuildCommand());
 
-        throw new NotSupportedException($"{_dataContext.GetType().Name} cannot render SQL: it is not a database-backed context.");
+        throw new NotSupportedException($"{_dataSession.GetType().Name} cannot render SQL: it is not a database-backed context.");
     }
 
     /// <summary>Executes the merge and returns the number of affected rows.</summary>
@@ -678,7 +678,7 @@ public sealed partial class MergeBuilder<TEntity>
     {
         ValidateFilters();
 
-        if (_dataContext is InMemoryDataContext inMemory)
+        if (_dataSession is InMemoryDataSession inMemory)
             return MergeInMemory(inMemory);
 
         return RequireExecutor().Execute(BuildCommand());
@@ -691,7 +691,7 @@ public sealed partial class MergeBuilder<TEntity>
     {
         await ValidateFiltersAsync(cancellationToken).ConfigureAwait(false);
 
-        if (_dataContext is InMemoryDataContext inMemory)
+        if (_dataSession is InMemoryDataSession inMemory)
             return MergeInMemory(inMemory);
 
         return await RequireExecutor().Execute(BuildCommand(), cancellationToken).ConfigureAwait(false);
@@ -706,7 +706,7 @@ public sealed partial class MergeBuilder<TEntity>
         if (_mappingVariant != MappingVariant.Default)
             return;
 
-        if (_dataContext is not DataContext dataContext || dataContext.EntityVariantResolver is not IShardRouter router)
+        if (_dataSession is not DataSession dataSession || dataSession.EntityVariantResolver is not IShardRouter router)
             return;
 
         if (!router.IsSharded(typeof(TEntity)))
@@ -716,9 +716,10 @@ public sealed partial class MergeBuilder<TEntity>
             $"Entity '{typeof(TEntity)}' is sharded. Pass a shard mapping variant to CreateMergeBuilder(...) before executing the merge.");
     }
 
-    private MergeCommand BuildCommand(IReadOnlyList<IPropertyMetadata>? returningColumns = null)
+    private MergeCommand BuildCommand(IReadOnlyList<IPropertyMetadata>? returningColumns = null, bool forBatch = false)
     {
-        EnsureShardScopeResolved();
+        if (!forBatch)
+            EnsureShardScopeResolved();
         EnsureAssignmentFormSupported();
         EnsureFilteredFormSupported();
         EnsureAssignmentFilterSupported();
@@ -786,7 +787,7 @@ public sealed partial class MergeBuilder<TEntity>
             // The registry renders conditions and target filters, and it also backs the expression key of
             // every captured or constant assignment value (the scalar visitor keys such a value through the
             // registry's plan comparer), so an expression branch needs it with or without a condition.
-            var registry = hasCondition || HasActiveFilter() || HasExpressionBranch() ? _registry ??= new EntityBuilder<TEntity>(_dataContext).ToCommand() : null;
+            var registry = hasCondition || HasActiveFilter() || HasExpressionBranch() ? _registry ??= new EntityBuilder<TEntity>(_dataSession).ToCommand() : null;
             return new MergeCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, columns, _rowCount, _keys ?? [], [], [.. _branches], returningColumns, _source, _matchCondition, registry, _dynamicColumns, _filterScope, mappingVariant: _mappingVariant);
         }
 
@@ -824,7 +825,7 @@ public sealed partial class MergeBuilder<TEntity>
         // its ON, and an expression form is re-rendered as a general MERGE too, so both need the
         // condition-rendering registry even though neither has a user condition.
         var needsRegistry = HasActiveFilter() || keyUpdateAssignments is not null || keyInsertAssignments is not null;
-        var keyRegistry = needsRegistry ? _registry ??= new EntityBuilder<TEntity>(_dataContext).ToCommand() : null;
+        var keyRegistry = needsRegistry ? _registry ??= new EntityBuilder<TEntity>(_dataSession).ToCommand() : null;
         return new MergeCommand(
             typeof(TEntity),
             _metadata.TableName!,
@@ -910,7 +911,7 @@ public sealed partial class MergeBuilder<TEntity>
         if (_keyUpdateAssignments is null && _keyInsertAssignments is null && !HasExpressionBranch())
             return;
 
-        if (_dataContext is not DataContext database)
+        if (_dataSession is not DataSession database)
             throw new NotSupportedException($"Provider '{ProviderName()}' does not support MERGE assignment expressions.");
 
         var dialect = database.Dialect;
@@ -940,7 +941,7 @@ public sealed partial class MergeBuilder<TEntity>
         if (!HasExpressionInsert() || _filterScope.All)
             return;
 
-        var filters = QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataContext);
+        var filters = QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataSession);
         if (filters.Count == 0)
             return;
 
@@ -964,7 +965,7 @@ public sealed partial class MergeBuilder<TEntity>
         if (_branches.Count == 0 || _keyInsertAssignments is not null)
             return false;
 
-        if (_dataContext is not DataContext database || !database.Dialect.SupportsMergeStatement)
+        if (_dataSession is not DataSession database || !database.Dialect.SupportsMergeStatement)
             return false;
 
         var filterColumns = new List<IPropertyMetadata>();
@@ -1031,15 +1032,15 @@ public sealed partial class MergeBuilder<TEntity>
 
     /// <summary>Whether the active provider renders a general MERGE statement.</summary>
     /// <returns>Whether the dialect supports the full MERGE statement.</returns>
-    private bool IsFullMergeDialect() => _dataContext is DataContext database && database.Dialect.SupportsMergeStatement;
+    private bool IsFullMergeDialect() => _dataSession is DataSession database && database.Dialect.SupportsMergeStatement;
 
     /// <summary>The provider name used in the frozen diagnostics.</summary>
     /// <returns>The dialect type name for a database context, else the context type name.</returns>
     private string ProviderName()
-        => _dataContext is DataContext database ? database.Dialect.GetType().Name : _dataContext.GetType().Name;
+        => _dataSession is DataSession database ? database.Dialect.GetType().Name : _dataSession.GetType().Name;
 
     private bool HasActiveFilter()
-        => !_filterScope.All && QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataContext).Count > 0;
+        => !_filterScope.All && QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataSession).Count > 0;
 
     /// <summary>Builds the command whose <c>RETURNING</c>/<c>OUTPUT</c> clause returns <paramref name="returningColumns"/>.</summary>
     internal MergeCommand BuildReturningCommand(IReadOnlyList<IPropertyMetadata> returningColumns) => BuildCommand(returningColumns);
@@ -1049,12 +1050,12 @@ public sealed partial class MergeBuilder<TEntity>
     internal MergeCommand BuildBatchCommand()
     {
         ValidateFilters();
-        return BuildCommand();
+        return BuildCommand(forBatch: true);
     }
 
     internal void ValidateStandaloneOutput()
     {
-        if (_dataContext is not DataContext { Dialect.SupportsOutputInto: true, Dialect.SupportsMergeStatement: true })
+        if (_dataSession is not DataSession { Dialect.SupportsOutputInto: true, Dialect.SupportsMergeStatement: true })
             throw new NotSupportedException("Standalone MERGE OUTPUT INTO requires SQL Server.");
 
         if (HasActiveFilter())
@@ -1068,15 +1069,15 @@ public sealed partial class MergeBuilder<TEntity>
     }
 
     /// <summary>The context the merge executes on; used by <see cref="MergeReturningBuilder{TEntity, TResult}"/>.</summary>
-    internal IDataContext DataContext => _dataContext;
+    internal IDataSession DataSession => _dataSession;
 
     private IMutationExecutor RequireExecutor()
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor;
 
         throw new NotSupportedException(
-            $"{_dataContext.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL or MariaDB); the in-memory provider supports only the key-upsert form and ClickHouse has no DML upsert.");
+            $"{_dataSession.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL or MariaDB); the in-memory provider supports only the key-upsert form and ClickHouse has no DML upsert.");
     }
 
     private sealed class ColumnAccumulator

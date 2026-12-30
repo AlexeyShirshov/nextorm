@@ -5,5 +5,5 @@ namespace NextORM.Postgres.Tests.QueryComponents;
 
 public sealed class ExtremeRowExSqlGenerationTests : ExtremeRowExSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => PostgresTestContext.Create();
+    protected override IDataSession CreateContext() => PostgresTestContext.Create();
 }

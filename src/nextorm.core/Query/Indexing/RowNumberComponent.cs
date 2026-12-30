@@ -190,11 +190,11 @@ internal sealed class RowNumberComponent<TEntity> : IQueryComponent, IQueryCompo
     private static SelectExpression[] BuildEntityColumns(ParameterExpression entityParam, QueryCommand cmd)
     {
         var entityType = typeof(TEntity);
-        if (!DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+        if (!DataSessionCache.Metadata.TryGetValue(entityType, out var metadata))
             throw new NotSupportedException(
                 $"Positional numbering requires a mapped entity source; '{entityType}' has no registered mapping.");
 
-        var naming = (cmd.DataContext as DataContext)?.NamingConvention;
+        var naming = (cmd.DataSession as DataSession)?.NamingConvention;
         return metadata.Properties
             .Where(property => !property.IsDynamicColumnsStore)
             .SelectMany(property => property.RangeColumns is { } range
@@ -212,7 +212,7 @@ internal sealed class RowNumberComponent<TEntity> : IQueryComponent, IQueryCompo
 
     private static void Validate(QueryCommand cmd)
     {
-        if (cmd.DataContext is InMemoryDataContext)
+        if (cmd.DataSession is InMemoryDataSession)
             throw new NotSupportedException(
                 "Positional numbering requires a relational provider; the in-memory provider is not supported.");
 
@@ -242,7 +242,7 @@ internal sealed class RowNumberComponent<TEntity> : IQueryComponent, IQueryCompo
                     + "the window ordering would not match the query ordering.");
         }
 
-        if (!DataContextCache.Metadata.TryGetValue(typeof(TEntity), out _))
+        if (!DataSessionCache.Metadata.TryGetValue(typeof(TEntity), out _))
             throw new NotSupportedException(
                 $"Positional numbering requires a mapped entity source; '{typeof(TEntity)}' has no registered mapping.");
         if (cmd.Ctes is { Count: > 0 })
@@ -291,7 +291,7 @@ internal sealed class RowNumberComponent<TEntity> : IQueryComponent, IQueryCompo
     private static string ComputeColumnAlias()
     {
         const string seed = "__nextorm_rn";
-        if (!DataContextCache.Metadata.TryGetValue(typeof(TEntity), out var metadata))
+        if (!DataSessionCache.Metadata.TryGetValue(typeof(TEntity), out var metadata))
             return seed;
 
         var name = seed;

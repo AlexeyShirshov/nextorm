@@ -44,7 +44,7 @@ CLR-графе объектов.
 JOIN` для пути и читает член из присоединённого псевдонима:
 
 ```csharp
-var rows = ctx.From<Child>()
+var rows = session.From<Child>()
     .Where(c => c.Id == id)
     .Select(c => new { c.Id, ParentName = c.Parent!.Name })
     .ToList();
@@ -73,8 +73,8 @@ non-nullable идентифицирующему principal-ключу связи,
 Ребёнок, чей внешний ключ указывает на отсутствующего родителя, считается **отсутствующим**:
 
 ```csharp
-var withParent = ctx.From<Child>().Where(c => c.Parent != null).ToList();
-var withoutParent = ctx.From<Child>().Where(c => c.Parent == null).ToList();
+var withParent = session.From<Child>().Where(c => c.Parent != null).ToList();
+var withoutParent = session.From<Child>().Where(c => c.Parent == null).ToList();
 ```
 
 Проверка присутствия может пересекать более одного ссылочного перехода (`c.Parent!.Parent != null`,
@@ -88,7 +88,7 @@ var withoutParent = ctx.From<Child>().Where(c => c.Parent == null).ToList();
 присутствующей:
 
 ```csharp
-var rows = ctx.From<Child>()
+var rows = session.From<Child>()
     .Select(c => new { c.Id, Parent = c.Parent })
     .ToList();
 
@@ -111,7 +111,7 @@ var absent = rows[1].Parent;    // null, когда внешний ключ ви
 Nullable-скаляр, полученный из ссылки, следует SQL-null-семантике `LEFT JOIN`:
 
 ```csharp
-var rows = ctx.From<Child>()
+var rows = session.From<Child>()
     .Select(c => new
     {
         c.Id,
@@ -140,9 +140,9 @@ Null-компенсация согласована в предикатах и в
 запросе, а вложенное тело сравнивает с присоединённым псевдонимом:
 
 ```csharp
-var inner = ctx.From<Child>();
+var inner = session.From<Child>();
 
-var hop1 = ctx.From<Parent>()
+var hop1 = session.From<Parent>()
     .Where(p => SqlFunctions.Sql.exists(inner.Where(c => c.ParentId == p.Id && c.GroupCode == p.Group!.Code)))
     .Select(p => p.Id)
     .ToList();
@@ -160,7 +160,7 @@ var hop1 = ctx.From<Parent>()
 команде и читает самый глубокий псевдоним внутри тела — глубина перехода не является особым случаем:
 
 ```csharp
-var hop2 = ctx.From<Parent>()
+var hop2 = session.From<Parent>()
     .Where(p => SqlFunctions.Sql.exists(inner.Where(c => c.ParentId == p.Id && c.GroupCode == p.Group!.Root!.Label)))
     .Select(p => p.Id)
     .ToList();
@@ -180,7 +180,7 @@ var hop2 = ctx.From<Parent>()
 
 Терминал, которым открывается тело, роли не играет, и телу не нужно читать саму внешнюю сущность:
 вложенный запрос, единственная внешняя связь которого — псевдоним навигации (например,
-`ctx.From<Child>().Where(c => c.GroupCode == p.Group!.Code).Any()` в предикате или та же форма за
+`session.From<Child>().Where(c => c.GroupCode == p.Group!.Code).Any()` в предикате или та же форма за
 `FirstOrDefault()` в проекции), регистрирует присоединённый псевдоним как внешнюю ссылку ровно так же,
 как прямое чтение `p.Id`.
 
@@ -224,7 +224,7 @@ Null-семантика следует внешнему `LEFT JOIN`: висяч�
 | `p.Children.Count` (свойство) | `int` | то же, что `Count()` |
 
 ```csharp
-var rows = ctx.From<Parent>()
+var rows = session.From<Parent>()
     .Select(p => new
     {
         p.Id,
@@ -266,7 +266,7 @@ var rows = ctx.From<Parent>()
 теми же прямыми терминалами:
 
 ```csharp
-ctx.From<Parent>()
+session.From<Parent>()
     .Select(p => new
     {
         p.Id,
@@ -357,7 +357,7 @@ source»*) вместо генерации SQL, на котором движок
 * **Навигация в ключах группировки/пейджинга** — `GROUP BY`, `DISTINCT ON`, `LIMIT BY` и ключи
   экстремальной строки не вычисляют навигацию (используйте там явные соединения).
 * **Навигация по temp-table/TVP-источнику** — не поддерживается: читающий источник ленивой временной таблицы
-  (`ctx.From(tempTableSource)`) — это нетипизированный `TableAlias` без навигационной поверхности,
+  (`session.From(tempTableSource)`) — это нетипизированный `TableAlias` без навигационной поверхности,
   поэтому член навигации по нему прочитать нельзя. Навигация, объявленная **до** границы временной таблицы,
   разворачивается в материализующий `CREATE TEMPORARY TABLE ... AS SELECT`; стройте навигацию по строкам
   временной таблицы через явное соединение или из mapped-источника.

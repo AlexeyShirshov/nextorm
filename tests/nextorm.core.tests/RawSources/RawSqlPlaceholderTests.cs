@@ -107,7 +107,7 @@ public sealed class RawSqlPlaceholderTests
         schema.GetPhysicalTableName<PlaceholderRow>(Scope(7)).QualifiedName.Should().Be("bucket_7.PlaceholderRow");
     }
 
-    private static string SqlOf(SqliteDataContext context, string sql, bool bind = true)
+    private static string SqlOf(SqliteDataSession context, string sql, bool bind = true)
     {
         if (!bind)
             return Prepare(context, context.FromSql(sql).Select(row => row["Id"].AsInt));
@@ -116,20 +116,20 @@ public sealed class RawSqlPlaceholderTests
         return Prepare(context, bound.Select(row => row.Id));
     }
 
-    private static string Prepare(SqliteDataContext context, QueryCommand<int> command)
+    private static string Prepare(SqliteDataSession context, QueryCommand<int> command)
         => ((DbPreparedQueryCommand<int>)context.GetPreparedQueryCommand(
             command, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     private static global::NextORM.Core.MappingVariant Scope(int bucket)
         => new(bucket.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-    private static SqliteDataContext CreateSharded(BucketPlacementMode mode, IEntityMetadataProvider? metadata = null)
+    private static SqliteDataSession CreateSharded(BucketPlacementMode mode, IEntityMetadataProvider? metadata = null)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         if (metadata is not null)
             builder.UseEntityMetadataProvider(metadata);
 
-        return new SqliteDataContext(builder
+        return new SqliteDataSession(builder
             .UseSharding(new ShardTopology(8, mode))
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:")));
     }

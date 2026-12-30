@@ -86,5 +86,5 @@ SQL Server and ClickHouse. See
 
 ---
 
-Source: `src/nextorm.core/DataContext/Dialect/ISqlDialect.cs`, `src/nextorm.core/DataContext/Dialect/SqlDialectBase.cs`,
+Source: `src/nextorm.core/DataSession/Dialect/ISqlDialect.cs`, `src/nextorm.core/DataSession/Dialect/SqlDialectBase.cs`,
 `src/nextorm.{postgres,sqlserver,clickhouse}/*Dialect.cs`.

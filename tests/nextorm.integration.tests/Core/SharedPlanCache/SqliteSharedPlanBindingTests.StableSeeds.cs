@@ -15,8 +15,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var secondTap = new BindingTap();
         using var firstConnection = OpenSeededConnection();
         using var secondConnection = OpenSeededConnection();
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
         var authored = new[] { 1 };
         var original = Execute(first, authored, 1);
         firstTap.LastParameters.Should().Equal((0, "p0", 1));
@@ -29,7 +29,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         secondTap.LastParameters.Should().Equal((0, "p0", 2));
         different.Should().NotBeSameAs(original);
 
-        static DbPreparedQueryCommand<int> Execute(SqliteDataContext context, int[] values, int expected)
+        static DbPreparedQueryCommand<int> Execute(SqliteDataSession context, int[] values, int expected)
         {
             Expression<Func<BindingRow, bool>> template = row => Enumerable.Contains(new[] { 0 }, row.Id);
             var contains = (MethodCallExpression)template.Body;
@@ -51,8 +51,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var secondConnection = OpenSeededConnection();
         SeedBlobs(firstConnection);
         SeedBlobs(secondConnection);
-        using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
-        using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        using var first = new SqliteDataSession(firstConnection, new DataSessionBuilder().AddInterceptor(firstTap));
+        using var second = new SqliteDataSession(secondConnection, new DataSessionBuilder().AddInterceptor(secondTap));
         var firstPlan = Execute(first);
         var secondPlan = Execute(second);
 
@@ -65,7 +65,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         firstPlan.ParamSeeds[0].Value.Should().BeNull();
         firstPlan.DbCommandParams[0].Value.Should().Be(DBNull.Value);
 
-        static DbPreparedQueryCommand<int> Execute(SqliteDataContext context)
+        static DbPreparedQueryCommand<int> Execute(SqliteDataSession context)
         {
             var query = context.From<BlobSeedRow>()
                 .Where(row => SqlFunctions.Sql.@in(row.Code, new[] { 1 })).Select(row => row.Id);

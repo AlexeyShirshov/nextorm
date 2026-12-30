@@ -53,7 +53,7 @@ public sealed class ClickHouseVectorSearchLiveTests : ProviderTestSuite
         public Vector Embedding { get; set; } = default!;
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
@@ -102,8 +102,8 @@ public sealed class ClickHouseVectorSearchLiveTests : ProviderTestSuite
         File.AppendAllText(fullPath, $"\n--- {label} ---\n{text}\n");
     }
 
-    private static ClickHouseDataContext CreateContext()
-        => new(ClickHouseContainer.ConnectionString, new DataContextBuilder());
+    private static ClickHouseDataSession CreateContext()
+        => new(ClickHouseContainer.ConnectionString, new DataSessionBuilder());
 
     private static Vector[] Seed()
     {

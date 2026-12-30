@@ -58,14 +58,14 @@ internal sealed record T350LiveCase(
     string Family,
     string RawSql,
     string? RawNullSql,
-    Func<MariaDbDataContext, Task<object?>> Translated,
-    Func<MariaDbDataContext, Task<object?>>? TranslatedNull,
+    Func<MariaDbDataSession, Task<object?>> Translated,
+    Func<MariaDbDataSession, Task<object?>>? TranslatedNull,
     string ExpectedClr,
     Func<object?, object?, bool> Eq,
     string NullPolicy,
     string? SetupSql = null,
     string? TeardownSql = null,
-    Func<MariaDbDataContext, string?>? Precondition = null,
+    Func<MariaDbDataSession, string?>? Precondition = null,
     string? WireClr = null,
     string? NotComparableReason = null)
 {
@@ -282,7 +282,7 @@ public sealed class T350MariaDbFunctionLiveMatrixTests : IDisposable
     /// The record-driven live matrix: phase 1 executes every <see cref="T350LiveCases.All"/> row with the raw
     /// path and flushes one JSONL line per statement to <c>T350_LIVE_ORACLE_PATH</c>; the structural
     /// line-count assertion runs before phase 2 starts, so the oracle is complete before any expectation is
-    /// read. Phase 2 then executes each row through the production path on a <see cref="MariaDbDataContext"/>
+    /// read. Phase 2 then executes each row through the production path on a <see cref="MariaDbDataSession"/>
     /// and compares value, NULL result and the declared surface type against the raw record, closing on
     /// <c>compared + notComparable + skipped == cases</c> with an empty failure list. Two departures from an
     /// exact signed/type comparison are declared per row rather than loosened globally: a narrower provider
@@ -295,7 +295,7 @@ public sealed class T350MariaDbFunctionLiveMatrixTests : IDisposable
         var oraclePath = T350RawOracle.PathOf("T350_LIVE_ORACLE_PATH", DefaultLiveOraclePath);
         var resultPath = T350RawOracle.PathOf("T350_LIVE_RESULT_PATH", DefaultLiveResultPath);
 
-        using var ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         CreateProbeTable(ctx);
 
@@ -478,7 +478,7 @@ public sealed class T350MariaDbFunctionLiveMatrixTests : IDisposable
     }
 
     private static async Task<Attempt> TryTranslated(
-        MariaDbDataContext ctx, T350LiveCase @case, Func<MariaDbDataContext, Task<object?>> projection)
+        MariaDbDataSession ctx, T350LiveCase @case, Func<MariaDbDataSession, Task<object?>> projection)
     {
         try
         {
@@ -494,7 +494,7 @@ public sealed class T350MariaDbFunctionLiveMatrixTests : IDisposable
 
     // ---------------------------------------------------------------- raw oracle
 
-    private static T350LiveObservation Observe(MariaDbDataContext ctx, string sql, string? setupSql)
+    private static T350LiveObservation Observe(MariaDbDataSession ctx, string sql, string? setupSql)
     {
         if (setupSql is { Length: > 0 } prepare)
             ExecuteRaw(ctx, prepare);
@@ -530,7 +530,7 @@ public sealed class T350MariaDbFunctionLiveMatrixTests : IDisposable
         }
     }
 
-    private static Dictionary<string, object?> ServerFacts(MariaDbDataContext ctx) => new()
+    private static Dictionary<string, object?> ServerFacts(MariaDbDataSession ctx) => new()
     {
         ["serverVersion"] = Scalar(ctx, "select version()"),
         ["sqlMode"] = Scalar(ctx, "select @@session.sql_mode"),
@@ -539,7 +539,7 @@ public sealed class T350MariaDbFunctionLiveMatrixTests : IDisposable
         ["timeZone"] = Scalar(ctx, "select @@session.time_zone")
     };
 
-    private static string? Scalar(MariaDbDataContext ctx, string sql)
+    private static string? Scalar(MariaDbDataSession ctx, string sql)
     {
         try
         {
@@ -659,7 +659,7 @@ public sealed class T350MariaDbFunctionLiveMatrixTests : IDisposable
 
     // ---------------------------------------------------------------- probe table
 
-    private static void CreateProbeTable(MariaDbDataContext ctx)
+    private static void CreateProbeTable(MariaDbDataSession ctx)
     {
         ExecuteRaw(ctx, "drop temporary table if exists t350_probe");
         ExecuteRaw(ctx, "create temporary table t350_probe (id int not null primary key)");
@@ -680,7 +680,7 @@ public sealed class T350MariaDbFunctionLiveMatrixTests : IDisposable
         ExecuteRaw(ctx, "create sequence t350_seq start with 1");
     }
 
-    private static void ExecuteRaw(MariaDbDataContext ctx, string sql)
+    private static void ExecuteRaw(MariaDbDataSession ctx, string sql)
     {
         using var command = ctx.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -2213,7 +2213,7 @@ public sealed class T350MariaDbFunctionLiveMatrixTests : IDisposable
 
         /// <summary>Evaluates one production projection against the single probe row.</summary>
         private static object? Project<T>(
-            MariaDbDataContext ctx, System.Linq.Expressions.Expression<Func<T350ProbeRow, T>> projection)
+            MariaDbDataSession ctx, System.Linq.Expressions.Expression<Func<T350ProbeRow, T>> projection)
             => ctx.From<T350ProbeRow>()
                 .Where(x => x.Id == 1)
                 .Select(projection)

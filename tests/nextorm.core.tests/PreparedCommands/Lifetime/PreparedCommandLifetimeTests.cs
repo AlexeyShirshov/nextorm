@@ -121,7 +121,7 @@ public class PreparedCommandLifetimeTests
         try
         {
             var connection = PreparedCommandHarness.OpenProbe(path);
-            using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+            using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
 
             // Force the context to obtain (and subscribe to) the provided connection.
             ctx.From<PreparedCommandHarness.PreparedProbeRow>().Select(x => x.Id).First().Should().Be(1);

@@ -29,15 +29,15 @@ public sealed class EfQueryFilterAccessorCacheTests : EfCoreMetadataCleanup
 
         // The cache shape is the ownership contract: a canonical string key and an accessor that takes
         // the executing context as an argument (rather than a delegate closed over one).
-        var property = typeof(DataContextCache).GetProperty(
+        var property = typeof(DataSessionCache).GetProperty(
             "QueryFilterContextAccessors",
             BindingFlags.Static | BindingFlags.NonPublic)!;
-        property.PropertyType.Should().Be<IDictionary<string, Func<IDataContext, object>>>();
+        property.PropertyType.Should().Be<IDictionary<string, Func<IDataSession, object>>>();
 
-        Func<IDataContext, object>? accessor = null;
+        Func<IDataSession, object>? accessor = null;
         foreach (var entry in (System.Collections.IEnumerable)property.GetValue(null)!)
         {
-            accessor = (Func<IDataContext, object>)entry.GetType().GetProperty("Value")!.GetValue(entry)!;
+            accessor = (Func<IDataSession, object>)entry.GetType().GetProperty("Value")!.GetValue(entry)!;
             ReferencesHost(((Delegate)accessor).Target).Should().BeFalse(
                 "the accessor cache stores host-free delegates, not closures over the executing context");
         }
@@ -60,21 +60,21 @@ public sealed class EfQueryFilterAccessorCacheTests : EfCoreMetadataCleanup
     [Fact]
     public void AccessorCache_KeyIsNotInterned_AndRemovedOnClear()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
         // Build a structurally unique accessor shape at runtime so its canonical text cannot collide
         // with any other shape this process caches. The lambda is host-free by construction: it takes
         // only the executing context and references no owner instance.
         var unique = "nextorm-accessor-" + Guid.NewGuid().ToString("N");
-        var contextParameter = Expression.Parameter(typeof(IDataContext), "context");
-        var accessorLambda = Expression.Lambda<Func<IDataContext, object>>(
+        var contextParameter = Expression.Parameter(typeof(IDataSession), "context");
+        var accessorLambda = Expression.Lambda<Func<IDataSession, object>>(
             Expression.Constant(unique, typeof(object)),
             contextParameter);
 
-        var getOrCompile = typeof(DataContextCache).Assembly
+        var getOrCompile = typeof(DataSessionCache).Assembly
             .GetType("NextORM.Core.QueryFilterContextAccessor")!
             .GetMethod("GetOrCompile", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var compiled = (Func<IDataContext, object>)getOrCompile.Invoke(null, [accessorLambda])!;
+        var compiled = (Func<IDataSession, object>)getOrCompile.Invoke(null, [accessorLambda])!;
 
         var entry = AccessorEntries().Single(e => ReferenceEquals(e.Value, compiled));
         var key = entry.Key;
@@ -83,9 +83,9 @@ public sealed class EfQueryFilterAccessorCacheTests : EfCoreMetadataCleanup
         string.IsInterned(key).Should().BeNull(
             "the accessor cache must not pin the accessor text in the process-wide intern pool");
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
-        AccessorKeys().Should().NotContain(key, "DataContextCache.Clear() must release the cached entry");
+        AccessorKeys().Should().NotContain(key, "DataSessionCache.Clear() must release the cached entry");
     }
 
     [Fact]
@@ -109,9 +109,9 @@ public sealed class EfQueryFilterAccessorCacheTests : EfCoreMetadataCleanup
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference UseAccessorAndRelease(Func<IDataContext, object> accessor)
+    private static WeakReference UseAccessorAndRelease(Func<IDataSession, object> accessor)
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
 
         // The unbridged context fails closed when the accessor reads its missing owner; the accessor
         // simply takes the context as an argument, so the cache must not close over it.
@@ -127,9 +127,9 @@ public sealed class EfQueryFilterAccessorCacheTests : EfCoreMetadataCleanup
 
     private static IEnumerable<string> AccessorKeys() => AccessorEntries().Select(entry => entry.Key);
 
-    private static IEnumerable<(string Key, Func<IDataContext, object> Value)> AccessorEntries()
+    private static IEnumerable<(string Key, Func<IDataSession, object> Value)> AccessorEntries()
     {
-        var property = typeof(DataContextCache).GetProperty(
+        var property = typeof(DataSessionCache).GetProperty(
             "QueryFilterContextAccessors",
             BindingFlags.Static | BindingFlags.NonPublic);
         if (property?.GetValue(null) is not System.Collections.IEnumerable accessors)
@@ -140,7 +140,7 @@ public sealed class EfQueryFilterAccessorCacheTests : EfCoreMetadataCleanup
             var type = entry.GetType();
             yield return (
                 (string)type.GetProperty("Key")!.GetValue(entry)!,
-                (Func<IDataContext, object>)type.GetProperty("Value")!.GetValue(entry)!);
+                (Func<IDataSession, object>)type.GetProperty("Value")!.GetValue(entry)!);
         }
     }
 
@@ -153,7 +153,7 @@ public sealed class EfQueryFilterAccessorCacheTests : EfCoreMetadataCleanup
             case Type:
             case MemberInfo:
                 return false;
-            case IDataContext:
+            case IDataSession:
             case DbConnection:
             case DbContext:
                 return true;

@@ -17,7 +17,7 @@ public sealed class PostgresCrossShardForeignKeyTests
         topology.AddShard("a", $"Host=offline.invalid;Database={principalDatabase}");
         topology.Ring.GetShard(52).Should().Be("west");
         topology.Ring.GetShard(53).Should().Be("a");
-        var options = new DataContextBuilder().UsePostgres().UseSharding(topology)
+        var options = new DataSessionBuilder().UsePostgres().UseSharding(topology)
             .UseVariantResolver(new LedgerVariants());
         var key = new PostgresMigrationForeignKey("fk_ledger_entries_category", "bucket_52", "ledger_entries",
             "category_id", "bucket_53", "ledger_categories", "category_id");

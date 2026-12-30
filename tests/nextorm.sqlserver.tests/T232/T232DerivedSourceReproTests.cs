@@ -25,10 +25,10 @@ public class T232DerivedSourceReproTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static EntityBuilder<TShape> TypedPivot<TShape>(IDataContext ctx, System.Linq.Expressions.Expression<System.Func<ISalesEntity, NextORM.Core.PivotValues, TShape>> projection)
+    private static EntityBuilder<TShape> TypedPivot<TShape>(IDataSession ctx, System.Linq.Expressions.Expression<System.Func<ISalesEntity, NextORM.Core.PivotValues, TShape>> projection)
         => ctx.From<ISalesEntity>().Pivot(PivotAggregate.Sum, s => s.Margin, s => s.Quarter, projection);
 
     // ------------------------------------------------------------------ V26 (a): typed EntityBuilder source

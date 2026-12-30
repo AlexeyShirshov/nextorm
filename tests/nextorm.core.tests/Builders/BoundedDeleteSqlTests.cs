@@ -21,7 +21,7 @@ public sealed class BoundedDeleteSqlTests
     [InlineData("mariadb", "limit 2")]
     public void BoundedDeleteRendersOneStatementWithAnOrderedCompositeKeySelection(string provider, string cap)
     {
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         using var sqlite = provider == "sqlite" ? new SqliteConnection("Data Source=:memory:") : null;
         using var context = CreateContext(provider, options, sqlite);
         var tenant = 41;
@@ -44,7 +44,7 @@ public sealed class BoundedDeleteSqlTests
         foreach (var quoted in new[] { false, true })
         {
             using var sqlite = provider == "sqlite" ? new SqliteConnection("Data Source=:memory:") : null;
-            using var context = CreateContext(provider, new DataContextBuilder().UseQuotedIdentifiers(quoted), sqlite);
+            using var context = CreateContext(provider, new DataSessionBuilder().UseQuotedIdentifiers(quoted), sqlite);
             var sql = context.CreateDeleteBuilder<CollisionRow>().Where(row => row.Tenant == 1)
                 .OrderBy(row => row.Key).Limit(1).ToSql();
 
@@ -59,21 +59,21 @@ public sealed class BoundedDeleteSqlTests
         }
     }
 
-    private static DataContext CreateContext(string provider, DataContextBuilder options, SqliteConnection? sqlite) =>
+    private static DataSession CreateContext(string provider, DataSessionBuilder options, SqliteConnection? sqlite) =>
         provider switch
         {
-            "sqlite" => new SqliteDataContext(sqlite!, options),
-            "postgres" => new PostgresDataContext("Host=localhost", options),
-            "sqlserver" => new SqlServerDataContext("Server=localhost", options),
-            "mysql" => new MySqlDataContext("Server=localhost", options),
-            "mariadb" => new MariaDbDataContext("Server=localhost", options),
+            "sqlite" => new SqliteDataSession(sqlite!, options),
+            "postgres" => new PostgresDataSession("Host=localhost", options),
+            "sqlserver" => new SqlServerDataSession("Server=localhost", options),
+            "mysql" => new MySqlDataSession("Server=localhost", options),
+            "mariadb" => new MariaDbDataSession("Server=localhost", options),
             _ => throw new ArgumentOutOfRangeException(nameof(provider)),
         };
 
     [Fact]
     public void ClickHouseRejectsBoundedDeleteButStillRendersPlainMutation()
     {
-        using var context = new ClickHouseDataContext("Host=localhost", new DataContextBuilder());
+        using var context = new ClickHouseDataSession("Host=localhost", new DataSessionBuilder());
         var delete = context.CreateDeleteBuilder<SqlRow>().Where(row => row.Tenant == 1);
 
         delete.ToSql().Should().StartWith("alter table ");
@@ -85,7 +85,7 @@ public sealed class BoundedDeleteSqlTests
     public void KeylessTableSupportsUnboundedPredicateButNotABound()
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var delete = context.CreateDeleteBuilder<KeylessRow>().Where(row => row.Value == 1);
 
         delete.ToSql().Should().StartWith("delete from ").And.Contain(" where ");

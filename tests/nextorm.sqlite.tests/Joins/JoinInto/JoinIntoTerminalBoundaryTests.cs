@@ -14,7 +14,7 @@ namespace NextORM.Sqlite.Tests;
 /// </summary>
 public class JoinIntoTerminalBoundaryTests
 {
-    private static (SqliteDataContext Ctx, string Path) CreateDb()
+    private static (SqliteDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-joininto-boundary-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -29,15 +29,15 @@ public class JoinIntoTerminalBoundaryTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
 
-    private static EntityBuilder<BoundaryParent> Parents(SqliteDataContext ctx) =>
+    private static EntityBuilder<BoundaryParent> Parents(SqliteDataSession ctx) =>
         ctx.From<BoundaryParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
 
-    private static EntityBuilder<BoundaryParent> Joined(SqliteDataContext ctx) =>
+    private static EntityBuilder<BoundaryParent> Joined(SqliteDataSession ctx) =>
         Parents(ctx).JoinInto(ctx.From<BoundaryChild>(), (p, c) => p.Id == c.ParentId, p => p.Children);
 
     [Fact]

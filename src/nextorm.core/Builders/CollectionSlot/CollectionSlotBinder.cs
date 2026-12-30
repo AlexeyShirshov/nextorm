@@ -59,7 +59,7 @@ internal static class CollectionSlotBinder
     {
         // No delegate capture: the recognizer reads the provider directly, so an ordinary scalar
         // projection (the overwhelmingly common case) binds without allocating a closure.
-        var recognition = CollectionSlotRecognizer.Recognize(projection, builder.DataProvider);
+        var recognition = CollectionSlotRecognizer.Recognize(projection, builder.DataSession);
         if (recognition is null)
             return;
 
@@ -71,7 +71,7 @@ internal static class CollectionSlotBinder
                 "entities first and group a scalar projection.");
         }
 
-        if (!builder.DataProvider.NeedMapping)
+        if (!builder.DataSession.NeedMapping)
         {
             throw new NotSupportedException(
                 "A collection-valued projection slot requires a SQL provider: the in-memory provider has no " +
@@ -82,7 +82,7 @@ internal static class CollectionSlotBinder
         // Validate the whole slot graph — every level, references included — before any builder is copied, any SQL
         // is built and any plan entry exists. A rejected nested slot therefore produces no statement either.
         for (var i = 0; i < recognition.Slots.Count; i++)
-            ValidateSlot(builder.DataProvider, recognition.Slots[i]);
+            ValidateSlot(builder.DataSession, recognition.Slots[i]);
 
         var bindSlot = typeof(CollectionSlotBinder).GetMethod(nameof(BindSlot), BindingFlags.NonPublic | BindingFlags.Static)!;
         var bindReferenceSlot = typeof(CollectionSlotBinder).GetMethod(nameof(BindReferenceSlot), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -130,23 +130,23 @@ internal static class CollectionSlotBinder
     /// exist, declare the cardinality the slot asks for, point at the slot's element type, and carry a many-to-many
     /// page only where a parent partition exists. Nothing is built or cached here.
     /// </summary>
-    private static void ValidateSlot(IDataContext provider, CollectionSlotDescriptor slot)
+    private static void ValidateSlot(IDataSession dataSession, CollectionSlotDescriptor slot)
     {
         _ = InvokeAfterBinding(
             typeof(CollectionSlotBinder).GetMethod(nameof(ValidateSlotCore), BindingFlags.NonPublic | BindingFlags.Static)!,
             [slot.ParentType, slot.ChildType],
-            [provider, slot]);
+            [dataSession, slot]);
 
         for (var i = 0; i < slot.Nested.Count; i++)
-            ValidateSlot(provider, slot.Nested[i]);
+            ValidateSlot(dataSession, slot.Nested[i]);
     }
 
-    private static object? ValidateSlotCore<TParent, TChild>(IDataContext provider, CollectionSlotDescriptor slot)
+    private static object? ValidateSlotCore<TParent, TChild>(IDataSession dataSession, CollectionSlotDescriptor slot)
         where TChild : class
     {
         var route = slot.IsReference ? MetadataEagerLoadRoute.Reference : MetadataEagerLoadRoute.Collection;
         _ = MetadataEagerLoadResolver.Resolve<TParent, TChild>(
-            provider,
+            dataSession,
             Expression.Lambda(slot.Navigation, slot.Root),
             route,
             EagerLoadMode.Default,
@@ -199,7 +199,7 @@ internal static class CollectionSlotBinder
     }
 
     /// <summary>Builds the child-level builder carrying the nested declarations of <paramref name="slot"/>.</summary>
-    private static EntityBuilder<TChild> BuildChild<TChild>(IDataContext context, CollectionSlotDescriptor slot)
+    private static EntityBuilder<TChild> BuildChild<TChild>(IDataSession context, CollectionSlotDescriptor slot)
         where TChild : class
     {
         var child = context.From<TChild>();

@@ -32,10 +32,10 @@ public class T286bF19TableFunctionBoundarySqlGenerationTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
 
     [Fact]

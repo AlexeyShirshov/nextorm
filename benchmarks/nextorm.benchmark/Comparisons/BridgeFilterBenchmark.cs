@@ -15,7 +15,7 @@ namespace NextORM.Benchmark;
 /// Compares the EF Core bridge's imported-filter path (an EF <c>HasQueryFilter</c> capturing the live
 /// <c>DbContext</c>, evaluated through <c>QueryFilterContextAccessor</c>) with an equivalent native
 /// nextorm context filter (<c>c.Properties[key]</c>) on the same SQLite table. Both arms share one
-/// connection and one table, use the same <c>Expression&lt;Func&lt;T, IDataContext, bool&gt;&gt;</c>
+/// connection and one table, use the same <c>Expression&lt;Func&lt;T, IDataSession, bool&gt;&gt;</c>
 /// registration seam and the same projection.
 /// </summary>
 /// <remarks>
@@ -37,8 +37,8 @@ public class BridgeFilterBenchmark
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"nextorm.bridge-bench.{Guid.NewGuid():N}.db");
     private SqliteConnection _connection = null!;
     private BridgeFilterDbContext _owner = null!;
-    private IDataContext _bridge = null!;
-    private IDataContext _native = null!;
+    private IDataSession _bridge = null!;
+    private IDataSession _native = null!;
     private EntityBuilder<BridgeFilterBenchEntity> _bridgeFiltered = null!;
     private EntityBuilder<NativeFilterBenchEntity> _nativeFiltered = null!;
 
@@ -59,9 +59,9 @@ public class BridgeFilterBenchmark
         _owner = new BridgeFilterDbContext(_connection, tenantId: 1);
         _bridge = _owner.CreateNextOrmContext();
 
-        var nativeBuilder = new DataContextBuilder();
+        var nativeBuilder = new DataSessionBuilder();
         nativeBuilder.UseSqliteSession(_connection);
-        _native = (IDataContext)nativeBuilder.CreateDataSession();
+        _native = (IDataSession)nativeBuilder.CreateDataSession();
         _native.Properties[TenantKey] = 1;
         _nativeFiltered = _native.From<NativeFilterBenchEntity>(
             b => b.HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey]!));
@@ -165,10 +165,10 @@ public class BridgeFilterBenchmark
             File.Delete(_path);
     }
 
-    private static IPreparedQueryCommand<int> PrepareOne(IDataContext context, EntityBuilder<BridgeFilterBenchEntity> filtered)
+    private static IPreparedQueryCommand<int> PrepareOne(IDataSession context, EntityBuilder<BridgeFilterBenchEntity> filtered)
         => context.GetPreparedQueryCommand(filtered.Select(e => e.Id), false, true, CancellationToken.None);
 
-    private static IPreparedQueryCommand<int> PrepareOne(IDataContext context, EntityBuilder<NativeFilterBenchEntity> filtered)
+    private static IPreparedQueryCommand<int> PrepareOne(IDataSession context, EntityBuilder<NativeFilterBenchEntity> filtered)
         => context.GetPreparedQueryCommand(filtered.Select(e => e.Id), false, true, CancellationToken.None);
 
     private void MeasureColdAndWarmPreparation()
@@ -234,7 +234,7 @@ public class BridgeFilterBenchmark
         _native.Properties[TenantKey] = 1;
     }
 
-    private static string SqlOf(IDataContext context, EntityBuilder<BridgeFilterBenchEntity> filtered)
+    private static string SqlOf(IDataSession context, EntityBuilder<BridgeFilterBenchEntity> filtered)
     {
         var prepared = (DbPreparedQueryCommand<int>)context.GetPreparedQueryCommand(
             filtered.Select(e => e.Id), false, false, CancellationToken.None);
@@ -242,7 +242,7 @@ public class BridgeFilterBenchmark
         return prepared.DbCommand.CommandText.Replace("\r\n", "\n");
     }
 
-    private static string SqlOf(IDataContext context, EntityBuilder<NativeFilterBenchEntity> filtered)
+    private static string SqlOf(IDataSession context, EntityBuilder<NativeFilterBenchEntity> filtered)
     {
         var prepared = (DbPreparedQueryCommand<int>)context.GetPreparedQueryCommand(
             filtered.Select(e => e.Id), false, false, CancellationToken.None);
@@ -252,7 +252,7 @@ public class BridgeFilterBenchmark
 
     private static int AccessorCount()
     {
-        var property = typeof(DataContextCache).GetProperty(
+        var property = typeof(DataSessionCache).GetProperty(
             "QueryFilterContextAccessors",
             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
 

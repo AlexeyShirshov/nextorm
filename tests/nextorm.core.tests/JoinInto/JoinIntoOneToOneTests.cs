@@ -18,9 +18,9 @@ public class JoinIntoOneToOneTests
     private static readonly Guid Gc3 = new("aaaaaaaa-0000-0000-0000-000000000003");
     private static readonly Guid Gc4 = new("aaaaaaaa-0000-0000-0000-000000000004");
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<OneToOneJoinParent>(b => b
                 .HasOneToOne(p => p.Primary, p => p.Id, c => c.ParentId)
                 .HasMany(p => p.Notes, n => n.ParentId))
@@ -586,18 +586,18 @@ public class JoinIntoOneToOneTests
         parents[0].Markers.Select(m => m.Id).Should().BeEquivalentTo(new[] { 1, 2 });
     }
 
-    private static InMemoryDataContext CreateZeroSingleContext()
+    private static InMemoryDataSession CreateZeroSingleContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<ZeroKeyParent>(b => b.HasOneToOne(p => p.Primary, p => p.Id, c => c.ParentId))
             .WithData([new ZeroKeyParent { Id = 0, Name = "z0" }]);
         ctx.From<ZeroKeyChild>().WithData([new ZeroKeyChild { Id = 0, ParentId = 0, Name = "zero" }]);
         return ctx;
     }
 
-    private static InMemoryDataContext CreateZeroDistinctContext()
+    private static InMemoryDataSession CreateZeroDistinctContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<ZeroKeyParent>(b => b.HasOneToOne(p => p.Primary, p => p.Id, c => c.ParentId))
             .WithData([new ZeroKeyParent { Id = 0, Name = "z0" }]);
         ctx.From<ZeroKeyChild>().WithData([
@@ -607,9 +607,9 @@ public class JoinIntoOneToOneTests
         return ctx;
     }
 
-    private static InMemoryDataContext CreateSharedFkContext()
+    private static InMemoryDataSession CreateSharedFkContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<SharedFkJoinParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId)
                 .HasOneToOne(p => p.Primary, p => p.Id, c => c.ParentId))
@@ -621,9 +621,9 @@ public class JoinIntoOneToOneTests
         return ctx;
     }
 
-    private static InMemoryDataContext CreateDualRefContext()
+    private static InMemoryDataSession CreateDualRefContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<DualRefJoinParent>(b => b
                 .HasOneToOne(p => p.Primary, p => p.Id, c => c.ParentId)
                 .HasOneToOne(p => p.Secondary, p => p.Id, c => c.ParentId))
@@ -639,9 +639,9 @@ public class JoinIntoOneToOneTests
         return ctx;
     }
 
-    private static InMemoryDataContext CreateStringKeyContext()
+    private static InMemoryDataSession CreateStringKeyContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<StringKeyParent>(b => b
                 .HasOneToOne(p => p.Primary, p => p.Id, c => c.ParentId)
                 .HasMany(p => p.Markers, m => m.ParentId))
@@ -663,9 +663,9 @@ public class JoinIntoOneToOneTests
         return ctx;
     }
 
-    private static InMemoryDataContext CreateGuidKeyContext()
+    private static InMemoryDataSession CreateGuidKeyContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<GuidKeyParent>(b => b
                 .HasOneToOne(p => p.Primary, p => p.Id, c => c.ParentId)
                 .HasMany(p => p.Markers, m => m.ParentId))
@@ -687,9 +687,9 @@ public class JoinIntoOneToOneTests
         return ctx;
     }
 
-    private static InMemoryDataContext CreateTwoParentContext()
+    private static InMemoryDataSession CreateTwoParentContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<OneToOneJoinParent>(b => b
                 .HasOneToOne(p => p.Primary, p => p.Id, c => c.ParentId)
                 .HasMany(p => p.Notes, n => n.ParentId))
@@ -704,9 +704,9 @@ public class JoinIntoOneToOneTests
         return ctx;
     }
 
-    private static InMemoryDataContext CreateKeylessContext()
+    private static InMemoryDataSession CreateKeylessContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<KeylessOneToOneJoinChild>().WithData([
             new KeylessOneToOneJoinChild { ParentId = 1, Name = "a" },
             new KeylessOneToOneJoinChild { ParentId = 1, Name = "b" },

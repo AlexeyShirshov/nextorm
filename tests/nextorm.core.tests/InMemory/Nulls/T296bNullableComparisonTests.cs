@@ -27,7 +27,7 @@ public class T296bNullableComparisonTests
         });
     }
 
-    private EntityBuilder<T296bNullableEntity> Rows() => _sut.DataProvider.From<T296bNullableEntity>();
+    private EntityBuilder<T296bNullableEntity> Rows() => _sut.DataSession.From<T296bNullableEntity>();
 
     private int[] Ids(Func<EntityBuilder<T296bNullableEntity>, QueryCommand<int>> filter)
         => filter(Rows()).ToList().OrderBy(x => x).ToArray();

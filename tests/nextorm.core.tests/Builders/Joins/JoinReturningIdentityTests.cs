@@ -21,7 +21,7 @@ public class JoinReturningIdentityTests
     [InlineData(8)]
     public void UpdateJoinIdentityReturning_ShouldBeAccepted(int arity)
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => BuildUpdate(ctx, arity);
 
@@ -35,7 +35,7 @@ public class JoinReturningIdentityTests
     [InlineData(8)]
     public void DeleteJoinIdentityReturning_ShouldBeAccepted(int arity)
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => BuildDelete(ctx, arity);
 
@@ -51,7 +51,7 @@ public class JoinReturningIdentityTests
     [InlineData(8)]
     public void Returning_ShouldEqualIdentityLambda_ForUpdate(int arity)
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var parameterless = BuildUpdate(ctx, arity, identityLambda: false);
         var lambda = BuildUpdate(ctx, arity, identityLambda: true);
@@ -65,7 +65,7 @@ public class JoinReturningIdentityTests
     [InlineData(8)]
     public void Returning_ShouldEqualIdentityLambda_ForDelete(int arity)
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var parameterless = BuildDelete(ctx, arity, identityLambda: false);
         var lambda = BuildDelete(ctx, arity, identityLambda: true);
@@ -78,7 +78,7 @@ public class JoinReturningIdentityTests
     [Fact]
     public void IdentityParse_Arity2_ShouldExpandEverySlotProperty()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConventionalEntity>();
 
         var parsed = Parse<Projection<ConventionalEntity, ConventionalEntity>>();
@@ -95,7 +95,7 @@ public class JoinReturningIdentityTests
     [Fact]
     public void IdentityParse_Arity3_ShouldExpandEverySlotProperty()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConventionalEntity>();
 
         var parsed = Parse<Projection<ConventionalEntity, ConventionalEntity, ConventionalEntity>>();
@@ -145,7 +145,7 @@ public class JoinReturningIdentityTests
     [Fact]
     public void IdentityParse_ShouldCopyConverterDurationAndProviderTypeMetadata()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<BuiltInEnumConverterEntity>();
         ctx.From<AttributedDurationEntity>();
 
@@ -165,7 +165,7 @@ public class JoinReturningIdentityTests
     [Fact]
     public void IdentityParse_UnresolvableSlot_ShouldThrowWithSlotAndMember()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConventionalEntity>();
 
         var act = () => Parse<Projection<ConventionalEntity, OpaqueSlot>>();
@@ -179,7 +179,7 @@ public class JoinReturningIdentityTests
     [Fact]
     public void IdentityParse_MultiColumnRange_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConventionalEntity>();
         ctx.From<RangeColumnEntity>();
 
@@ -192,7 +192,7 @@ public class JoinReturningIdentityTests
     [Fact]
     public void IdentityParse_MultiColumnRange_AtHigherArity_ShouldNameTheMember()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConventionalEntity>();
         ctx.From<RangeColumnEntity>();
 
@@ -207,7 +207,7 @@ public class JoinReturningIdentityTests
     [Fact]
     public void IdentityParse_UnresolvableSlot_AtHigherArity_ShouldNameItem3()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConventionalEntity>();
 
         // The opaque slot sits at item 3, so the diagnostic must name the higher slot, not the first.
@@ -222,7 +222,7 @@ public class JoinReturningIdentityTests
     [Fact]
     public void ExplicitProjection_ShouldKeepItsShape_NotExpandToIdentity()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConventionalEntity>();
 
         var scalar = JoinedReturningProjection.Parse(
@@ -244,7 +244,7 @@ public class JoinReturningIdentityTests
     [Fact]
     public void ProjectionItemAliasResolution_IdentityShape_ShouldFallBackToProjectionAlias()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var columns = new DefaultColumnsProvider();
 
         var shape = ctx.CreateCommand<Projection<ConventionalEntity, ConventionalEntity>>(new QueryDefinition());
@@ -267,7 +267,7 @@ public class JoinReturningIdentityTests
     [Fact]
     public void ProjectionItemAliasResolution_OrdinaryAliasMiss_ShouldFailClosed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var columns = new DefaultColumnsProvider();
 
         // An ordinary (non-identity) source registers the projection type but not the item type. A
@@ -292,7 +292,7 @@ public class JoinReturningIdentityTests
 
     // --- helpers ---
 
-    private static object BuildUpdate(IDataContext ctx, int arity, bool identityLambda = false)
+    private static object BuildUpdate(IDataSession ctx, int arity, bool identityLambda = false)
     {
         object Build() => arity switch
         {
@@ -305,7 +305,7 @@ public class JoinReturningIdentityTests
         return Build();
     }
 
-    private static object BuildDelete(IDataContext ctx, int arity, bool identityLambda = false)
+    private static object BuildDelete(IDataSession ctx, int arity, bool identityLambda = false)
     {
         object Build() => arity switch
         {
@@ -318,15 +318,15 @@ public class JoinReturningIdentityTests
         return Build();
     }
 
-    private static JoinedEntityBuilder<ConventionalEntity, ConventionalEntity> Join2(IDataContext ctx)
+    private static JoinedEntityBuilder<ConventionalEntity, ConventionalEntity> Join2(IDataSession ctx)
         => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id);
 
-    private static JoinedEntityBuilder<ConventionalEntity, ConventionalEntity, ConventionalEntity> Join3(IDataContext ctx)
+    private static JoinedEntityBuilder<ConventionalEntity, ConventionalEntity, ConventionalEntity> Join3(IDataSession ctx)
         => Join2(ctx)
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Item1.Id == b.Id);
 
-    private static JoinedEntityBuilder<ConventionalEntity, ConventionalEntity, ConventionalEntity, ConventionalEntity, ConventionalEntity, ConventionalEntity, ConventionalEntity, ConventionalEntity> Join8(IDataContext ctx)
+    private static JoinedEntityBuilder<ConventionalEntity, ConventionalEntity, ConventionalEntity, ConventionalEntity, ConventionalEntity, ConventionalEntity, ConventionalEntity, ConventionalEntity> Join8(IDataSession ctx)
         => Join3(ctx)
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Item1.Id == b.Id)
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Item1.Id == b.Id)

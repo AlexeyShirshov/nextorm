@@ -43,10 +43,10 @@ public class CorrelatedQueryTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd) => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd) => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
 
     [Fact]
     public void CorrelatedScalarInSelect_ShouldReferenceOuterAlias()
@@ -457,7 +457,7 @@ public class CorrelatedQueryTests
             + "limit 1) as 'x'\n from complex_entity as 't1'");
     }
 
-    private static string SqlOfCached<T>(SqliteDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOfCached<T>(SqliteDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None)).DbCommand.CommandText);
 
     /// <summary>
@@ -506,7 +506,7 @@ public class CorrelatedQueryTests
     [Fact]
     public void CorrelatedExpressionsCache_ShouldNotReuseMarkerIndex()
     {
-        DataContextCache.ExpressionsCache.Clear();
+        DataSessionCache.ExpressionsCache.Clear();
         var ctx = SqliteTestContext.CreateSqlite();
         try
         {

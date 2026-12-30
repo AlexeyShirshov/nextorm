@@ -7,14 +7,14 @@ namespace NextORM.Integration.Tests;
 public sealed class RawScalarConversionTests : IDisposable
 {
     private readonly string _databasePath;
-    private readonly SqliteDataContext _db;
+    private readonly SqliteDataSession _db;
 
     public RawScalarConversionTests()
     {
         _databasePath = Path.Combine(
             Path.GetTempPath(),
             $"nextorm.raw-scalar.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
-        _db = new SqliteDataContext($"Data Source='{_databasePath}'", new DataContextBuilder());
+        _db = new SqliteDataSession($"Data Source='{_databasePath}'", new DataSessionBuilder());
         ((IConnectionManager)_db).EnsureConnectionOpen();
     }
 

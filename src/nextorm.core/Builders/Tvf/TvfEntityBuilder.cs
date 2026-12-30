@@ -10,7 +10,7 @@ namespace NextORM.Core;
 /// parameters of the factory only name the argument positions of the call expression; the metadata
 /// (name, schema, clauses, verbatim index list, result schema) <b>must not depend on the argument
 /// values</b>. The arguments themselves stay in the caller's expression tree and are lowered when the
-/// descriptor is consumed by <c>IDataContext.From</c>/Join/APPLY, so a correlated argument is never
+/// descriptor is consumed by <c>IDataSession.From</c>/Join/APPLY, so a correlated argument is never
 /// evaluated as a CLR value.
 /// </para>
 /// <para>

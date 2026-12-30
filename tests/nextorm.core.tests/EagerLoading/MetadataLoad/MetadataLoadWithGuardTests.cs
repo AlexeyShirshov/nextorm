@@ -21,7 +21,7 @@ namespace NextORM.Core.Tests;
 [Collection("Query cache controls")]
 public sealed class MetadataLoadWithGuardTests
 {
-    public MetadataLoadWithGuardTests() => DataContextCache.Clear();
+    public MetadataLoadWithGuardTests() => DataSessionCache.Clear();
 
     // ---------------------------------------------------------------------------------------------
     // Fixtures.
@@ -84,9 +84,9 @@ public sealed class MetadataLoadWithGuardTests
         public void CommandExecuting(CommandEventData eventData, DbCommand command) => Executing++;
     }
 
-    private static InMemoryDataContext CreateInMemory()
+    private static InMemoryDataSession CreateInMemory()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<GuardOrder>(builder => builder.HasMany(o => o.Lines, line => line.OrderId));
         context.From<GuardLine>();
         context.From<GuardNode>(builder => builder.HasMany(n => n.Children, child => child.ParentId));
@@ -103,7 +103,7 @@ public sealed class MetadataLoadWithGuardTests
         return context;
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext context, QueryCommand<T> command)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession context, QueryCommand<T> command)
         => (DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: true, TestContext.Current.CancellationToken);
 
     private static int StoredPlans() => QueryPlanStore.Values.Count();
@@ -133,7 +133,7 @@ public sealed class MetadataLoadWithGuardTests
             dependentType: typeof(GuardLine),
             principalType: typeof(GuardOrder));
 
-        DataContextCache.Metadata[typeof(GuardOrder)] =
+        DataSessionCache.Metadata[typeof(GuardOrder)] =
             new EntityMetadata("guard_order", properties, relationships: [relationship]);
     }
 
@@ -285,7 +285,7 @@ public sealed class MetadataLoadWithGuardTests
     {
         using var context = CreateInMemory();
 
-        Func<IDataContext, EntityBuilder<GuardNode>> factory = null!;
+        Func<IDataSession, EntityBuilder<GuardNode>> factory = null!;
         factory = ctx => ctx.From<GuardNode>().LoadWith(n => n.Children, factory);
 
         var builder = context.From<GuardNode>().LoadWith(n => n.Children, factory);

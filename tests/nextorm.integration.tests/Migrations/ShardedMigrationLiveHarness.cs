@@ -40,9 +40,9 @@ public sealed class ShardedLiveFactory : IMigrationDesignTimeFactory
 
 internal static class ShardedLiveSupport
 {
-    internal static DataContextBuilder BuildOptions(MigrationProviderKind provider, BucketPlacementMode placement)
+    internal static DataSessionBuilder BuildOptions(MigrationProviderKind provider, BucketPlacementMode placement)
     {
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         options = provider switch
         {
             MigrationProviderKind.Sqlite => options.UseSqlite(),

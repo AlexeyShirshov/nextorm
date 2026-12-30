@@ -1,6 +1,6 @@
 # Интерцепторы
 
-Используйте интерцепторы, чтобы отслеживать подготовку SQL-запросов, выполнение команд или открытие соединения без наследования от `DataContext`.
+Используйте интерцепторы, чтобы отслеживать подготовку SQL-запросов, выполнение команд или открытие соединения без наследования от `DataSession`.
 
 ## Обзор
 
@@ -44,11 +44,11 @@ public sealed class PreparationLogger : IQueryPreparationInterceptor
 Чтобы зарегистрировать экземпляр, вызовите `AddPreparationInterceptor` на builder до создания контекста:
 
 ```csharp
-var builder = new DataContextBuilder()
-    .UseSqlite("app.db")
+var builder = new DataSessionBuilder()
+    .UseSqliteSession("app.db")
     .AddPreparationInterceptor(new PreparationLogger());
 
-using var ctx = builder.CreateDataContext();
+using var session = builder.CreateDataSession();
 ```
 
 Чтобы получать интерцептор из контейнера зависимостей (DI), зарегистрируйте реализацию как сервис и вызовите `AddInterceptor<T>()` в конфигурации контекста:
@@ -56,12 +56,12 @@ using var ctx = builder.CreateDataContext();
 ```csharp
 services.AddScoped<PreparationLogger>();
 
-services.AddNextOrmContext(builder => builder
-    .UseSqlite(connectionString)
+services.AddNextOrmSession(b => b
+    .UseSqliteSession(connectionString)
     .AddInterceptor<PreparationLogger>());
 ```
 
-Оба способа настраивают контексты, которые создаёт builder. Добавить интерцептор подготовки в уже созданный `DataContext` нельзя.
+Оба способа настраивают контексты, которые создаёт builder. Добавить интерцептор подготовки в уже созданный `DataSession` нельзя.
 
 ## Интерцептор запросов
 
@@ -107,11 +107,11 @@ public sealed class TimingInterceptor : IQueryInterceptor
 Чтобы применить экземпляр ко всем контекстам, которые создаёт builder, вызовите на нём `AddInterceptor`:
 
 ```csharp
-var builder = new DataContextBuilder()
-    .UseSqlite("app.db")
+var builder = new DataSessionBuilder()
+    .UseSqliteSession("app.db")
     .AddInterceptor(new TimingInterceptor());
 
-using var ctx = builder.CreateDataContext();
+using var session = builder.CreateDataSession();
 ```
 
 Чтобы получать интерцептор из DI, зарегистрируйте его тип и вызовите `AddInterceptor<T>()`:
@@ -119,12 +119,12 @@ using var ctx = builder.CreateDataContext();
 ```csharp
 services.AddScoped<TimingInterceptor>();
 
-services.AddNextOrmContext(builder => builder
-    .UseSqlite(connectionString)
+services.AddNextOrmSession(b => b
+    .UseSqliteSession(connectionString)
     .AddInterceptor<TimingInterceptor>());
 ```
 
-Чтобы добавить экземпляр в один уже созданный контекст, вызовите `ctx.AddInterceptor(new TimingInterceptor())` на `DataContext`. В интерфейсе `IDataContext` этого метода нет.
+Чтобы добавить экземпляр в один уже созданный контекст, вызовите `session.AddInterceptor(new TimingInterceptor())` на `DataSession`. В интерфейсе `IDataSession` этого метода нет.
 
 ## Интерцептор соединения
 
@@ -157,11 +157,11 @@ public sealed class AuditConnectionInterceptor : IConnectionInterceptor
 Чтобы применить экземпляр ко всем контекстам, которые создаёт builder, вызовите на нём `AddInterceptor`:
 
 ```csharp
-var builder = new DataContextBuilder()
-    .UseSqlite("app.db")
+var builder = new DataSessionBuilder()
+    .UseSqliteSession("app.db")
     .AddInterceptor(new AuditConnectionInterceptor());
 
-using var ctx = builder.CreateDataContext();
+using var session = builder.CreateDataSession();
 ```
 
 Чтобы получать интерцептор из DI, зарегистрируйте его тип и вызовите `AddInterceptor<T>()`:
@@ -169,12 +169,12 @@ using var ctx = builder.CreateDataContext();
 ```csharp
 services.AddScoped<AuditConnectionInterceptor>();
 
-services.AddNextOrmContext(builder => builder
-    .UseSqlite(connectionString)
+services.AddNextOrmSession(b => b
+    .UseSqliteSession(connectionString)
     .AddInterceptor<AuditConnectionInterceptor>());
 ```
 
-Чтобы добавить экземпляр в один уже созданный контекст, вызовите `ctx.AddInterceptor(new AuditConnectionInterceptor())` на `DataContext`. В интерфейсе `IDataContext` этого метода нет.
+Чтобы добавить экземпляр в один уже созданный контекст, вызовите `session.AddInterceptor(new AuditConnectionInterceptor())` на `DataSession`. В интерфейсе `IDataSession` этого метода нет.
 
 ## Правила регистрации
 
@@ -184,13 +184,13 @@ services.AddNextOrmContext(builder => builder
 
 Для экземпляра ключ регистрации — его фактический тип, для регистрации по типу — указанный тип сервиса. При совпадении ключей действует первая регистрация, даже если вы смешиваете оба способа. В каждом конвейере NextORM вызывает интерцепторы в порядке регистрации. Интерцепторы, добавленные непосредственно в контекст, вызываются после зарегистрированных на builder.
 
-Если у builder нет доступа к DI, при регистрации по типу `CreateDataContext()` выбрасывает `InvalidOperationException` до вызова фабрики. Это относится и к мосту EF Core (`CreateNextOrmContext`): в `configure` передайте builder экземпляр. Если builder имеет доступ к DI, но сервис не зарегистрирован, ошибка возникает при получении сервиса, также до вызова фабрики.
+Если у builder нет доступа к DI, при регистрации по типу `CreateDataSession()` выбрасывает `InvalidOperationException` до вызова фабрики. Это относится и к мосту EF Core (`CreateNextOrmContext`): в `configure` передайте builder экземпляр. Если builder имеет доступ к DI, но сервис не зарегистрирован, ошибка возникает при получении сервиса, также до вызова фабрики.
 
 Если вы используете один экземпляр интерцептора в нескольких контекстах, его обработчики могут вызываться параллельно. На одном контексте и соединении выполняйте только одну операцию за раз. Добавление интерцептора команд или соединений в контекст не меняет обработчики, уже выбранные для события.
 
 ## Ограничения
 
-* Эти интерцепторы применяются к SQL-контекстам. `InMemoryDataContext` их не вызывает.
+* Эти интерцепторы применяются к SQL-контекстам. `InMemoryDataSession` их не вызывает.
 * Обработчики команд не отслеживают выполнение SQL-батчей. См. [Трассировка SQL-батчей](06-telemetry.md#трассировка-sql-батчей).
 * Отдельного интерцептора преобразования исключений нет. Чтобы преобразовать исключение провайдера в исключение приложения, обработайте его вокруг терминальной операции. Для потокового запроса обработайте исключение во время перечисления результатов.
 

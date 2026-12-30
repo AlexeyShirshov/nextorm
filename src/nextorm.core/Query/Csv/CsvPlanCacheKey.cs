@@ -7,7 +7,7 @@ namespace NextORM.Core;
 /// <summary>
 /// Builds the structural cache key of a compiled <see cref="CsvPlan"/>. The key describes exactly what
 /// the compiled column delegates depend on: the concrete context type (because
-/// <see cref="DataContext.MapTypedColumnExpression"/> is a <c>protected virtual</c> hook), the projection
+/// <see cref="DataSession.MapTypedColumnExpression"/> is a <c>protected virtual</c> hook), the projection
 /// signature, the resolved reader storage types, the applied <see cref="CommandBehavior.SequentialAccess"/>
 /// mode, and the effective CSV option values that affect compilation or binary admission.
 /// <para>

@@ -11,7 +11,7 @@ namespace NextORM.Core;
 /// default principal key, the full key in entity-metadata order. Pairing is positional.
 /// </summary>
 /// <remarks>
-/// Instances are published in the process-wide <see cref="DataContextCache.Metadata"/> and read
+/// Instances are published in the process-wide <see cref="DataSessionCache.Metadata"/> and read
 /// concurrently, so the lazy resolution of <see cref="ForeignKey"/>/<see cref="PrincipalKey"/> and
 /// <see cref="Inverse"/> is guarded by <see cref="Lazy{T}"/> (<see cref="LazyThreadSafetyMode.ExecutionAndPublication"/>):
 /// exactly one thread runs the factory and every reader observes the fully published value, never a

@@ -60,9 +60,9 @@ internal static class NativeAnyRoute
         return true;
     }
 
-    private static IPreparedQueryCommand<bool>? TryPrepare<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params, out DataContext? context)
+    private static IPreparedQueryCommand<bool>? TryPrepare<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params, out DataSession? context)
     {
-        context = builder.DataProvider as DataContext;
+        context = builder.DataSession as DataSession;
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
         using var metrics = context?.BeginPreparationMetrics();
         return TryPrepare(builder, @params, metrics);
@@ -129,7 +129,7 @@ internal static class NativeAnyRoute
     private static bool TryResolve<TEntity>(
         EntityBuilder<TEntity> builder,
         ReadOnlySpan<object?> @params,
-        out DataContext? context,
+        out DataSession? context,
         out ShapeHeader? header)
     {
         context = null;
@@ -139,11 +139,11 @@ internal static class NativeAnyRoute
         if (!@params.IsEmpty)
             return false;
 
-        if (builder.DataProvider is not DataContext sqlContext || !sqlContext.QueryCacheEnabled)
+        if (builder.DataSession is not DataSession sqlContext || !sqlContext.QueryCacheEnabled)
             return false;
 
         // The context-shared Any/Count/All command is part of the observable contract (it is
-        // `DataContext.AnyCommand`, and its identity/state is asserted by tests and reused by the other
+        // `DataSession.AnyCommand`, and its identity/state is asserted by tests and reused by the other
         // terminals). A native hit never builds the wrapper, so the *first* call on a context must take
         // the legacy route to create it; every later call is served natively.
         if (sqlContext.AnyCommand is null)

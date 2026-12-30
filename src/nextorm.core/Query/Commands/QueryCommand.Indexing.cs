@@ -40,12 +40,12 @@ public sealed partial class QueryCommand<TResult>
 
     private EntityBuilder<TResult> RequireIndexedBuilder()
     {
-        var context = DataContext
+        var context = DataSession
             ?? throw new InvalidOperationException("The NextORM query has no data context.");
-        if (context is InMemoryDataContext)
+        if (context is InMemoryDataSession)
             throw new NotSupportedException(
                 "Positional numbering requires a relational provider; the in-memory provider is not supported.");
-        if (!DataContextCache.Metadata.TryGetValue(typeof(TResult), out _))
+        if (!DataSessionCache.Metadata.TryGetValue(typeof(TResult), out _))
             throw new NotSupportedException(
                 $"Positional numbering requires a mapped entity command; '{typeof(TResult)}' is a projection without a registered mapping.");
         if (ProjectionExpression is { Body: not ParameterExpression })

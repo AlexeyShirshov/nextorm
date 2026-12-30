@@ -131,13 +131,13 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
         Context.From<St5EagerParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
@@ -154,7 +154,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
 
     /// <summary>Prepares and executes the command WITHOUT storing the plan (no shared key instance).</summary>
     private IPreparedQueryCommand<TResult> PrepareUncached<TResult>(QueryCommand<TResult> command)
-        => ((DataContext)Context).GetPreparedQueryCommand(
+        => ((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: false,
@@ -162,7 +162,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
 
     /// <summary>Prepares through the cached path (<c>storeInCache: true</c>), returning the plan holder.</summary>
     private IPreparedQueryCommand<TResult> PrepareCached<TResult>(QueryCommand<TResult> command)
-        => ((DataContext)Context).GetPreparedQueryCommand(
+        => ((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: true,

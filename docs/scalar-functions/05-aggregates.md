@@ -12,7 +12,7 @@ the concatenation order, while no extra sorting is applied inside a group. `SqlF
 result is an array column:
 
 ```csharp
-var names = dataContext.From<IComplexEntity>()
+var names = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.Sql.string_agg(e.String, ","))
     .First();
 ```
@@ -51,7 +51,7 @@ non-NULL value reaches the aggregate—because the ungrouped input is empty or a
 only NULLs—the result is SQL `NULL`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Select(e => new { e.Int, Product = SqlFunctions.SqlServer.product(e.Id) })
     .ToList();
@@ -106,7 +106,7 @@ a grouped command.
 | `approx_percentile_disc(fraction, value)` | `approx_percentile_disc(f) within group (order by value)` | `T?` — the sort input type (`int?` for an `int` column) | `NULL` / `NULL` | major version 16 (SQL Server 2022) |
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int, e.Boolean })
     .Select(e => new
     {
@@ -232,7 +232,7 @@ the filtered `string_agg` form in process: only rows passing the predicate contr
 null-skipping and empty-input rules as the unfiltered form:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Select(e => new
     {
@@ -283,12 +283,12 @@ forms must be completed with `Over(...)`, and a window `ORDER BY` or a frame is 
 [`TvfEntityBuilder<T>`](../guide/13-table-valued-functions.md) runtime factories, so no custom factory is needed:
 
 ```csharp
-var numbers = dataContext
+var numbers = dataSession
     .From(() => SqlFunctions.Postgres.generate_series(1L, 3L))
     .Select(r => r.Value)
     .ToList();
 
-var elements = dataContext
+var elements = dataSession
     .From(() => SqlFunctions.Postgres.unnest(SqlFunctions.Parameter<long[]>(0)))
     .Select(r => r.Value)
     .ToList(new long[] { 1, 2, 3 });

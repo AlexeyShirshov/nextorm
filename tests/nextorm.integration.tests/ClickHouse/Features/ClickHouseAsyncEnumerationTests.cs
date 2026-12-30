@@ -20,13 +20,13 @@ namespace NextORM.Integration.Tests;
 [Collection("ClickHouse")]
 public sealed class ClickHouseAsyncEnumerationTests : IDisposable
 {
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public ClickHouseAsyncEnumerationTests()
     {
         Assert.SkipUnless(ClickHouseContainer.IsAvailable, ClickHouseContainer.Failure ?? "ClickHouse is not available.");
 
-        _ctx = new ClickHouseDataContext(ClickHouseContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new ClickHouseDataSession(ClickHouseContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
@@ -43,7 +43,7 @@ public sealed class ClickHouseAsyncEnumerationTests : IDisposable
         var state = new CountingReaderState();
         using var inner = new ClickHouseConnection(ClickHouseContainer.ConnectionString);
         using var counting = new CountingConnection(inner, state);
-        using var context = new ClickHouseDataContext(counting, new DataContextBuilder());
+        using var context = new ClickHouseDataSession(counting, new DataSessionBuilder());
 
         var query = context.From<Ch624StreamRow>()
             .OrderBy(x => x.Id)
@@ -93,8 +93,8 @@ public sealed class ClickHouseAsyncEnumerationTests : IDisposable
 
     private void Execute(string sql)
     {
-        ((DataContext)_ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)_ctx).CreateCommand(sql);
+        ((DataSession)_ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)_ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 

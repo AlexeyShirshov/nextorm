@@ -8,7 +8,7 @@ Use `nextorm.mongodb` to query and change documents in a single mapped collectio
 
 Install `nextorm.mongodb` and import `NextORM.MongoDB`. Pass an `IMongoDatabase` from the MongoDB driver to `UseMongoDB`. The database you pass determines where NextORM reads and writes documents. Your application owns the client; disposing a NextORM context doesn't dispose it.
 
-If you use [dependency injection](../getting-started/04-dependency-injection.md), register the provider with `services.AddNextOrmContext(builder => builder.UseMongoDB(database))`, where `database` comes from your shared client. Resolve `IDataContext` from the scope.
+If you use [dependency injection](../getting-started/04-dependency-injection.md), register the provider with `services.AddNextOrmSession(b => b.UseMongoDB(database))`, where `database` comes from your shared client. Resolve `IDataSession` from the scope.
 
 ## Databases, collections, and C# types
 
@@ -29,9 +29,9 @@ using NextORM.Core;
 using NextORM.MongoDB;
 
 using var client = new MongoClient("MONGODB_URI");
-using var context = new DataContextBuilder()
+using var context = new DataSessionBuilder()
     .UseMongoDB(client.GetDatabase("nextorm_demo"))
-    .CreateDataContext();
+    .CreateDataSession();
 
 var inserted = context.CreateInsertBuilder<Product>()
     .Value(p => p.Code, "P1").Value(p => p.Name, "Pen").Insert();
@@ -129,9 +129,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="dcx-001-mongo"></a>[`DCX-001-MONGO`](#dcx-001-mongo) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002-mongo"></a>[`DCX-002-MONGO`](#dcx-002-mongo) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003-mongo"></a>[`DCX-003-MONGO`](#dcx-003-mongo) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-001-mongo"></a>[`DCX-001-MONGO`](#dcx-001-mongo) | [`IDataSession` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mongo"></a>[`DCX-002-MONGO`](#dcx-002-mongo) | [`IDataSession` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-mongo"></a>[`DCX-003-MONGO`](#dcx-003-mongo) | [Data source configuration with `DataSessionBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 
 ### Data mapping
 
@@ -152,7 +152,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="spe-001-mongo"></a>[`SPE-001-MONGO`](#spe-001-mongo) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001-mongo"></a>[`SPE-001-MONGO`](#spe-001-mongo) | [`IDataSession` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 
 ### Integrations and tools
 

@@ -844,13 +844,13 @@ public class RawRowMaterializerTests
     }
 
     /// <summary>
-    /// The raw mapper takes a concrete <see cref="DataContext"/>; the record branch never touches the
+    /// The raw mapper takes a concrete <see cref="DataSession"/>; the record branch never touches the
     /// provider, so a no-op context is enough. It opts into the PostgreSQL raw-row column surface the
     /// real provider exposes.
     /// </summary>
-    private sealed class TestContext : DataContext
+    private sealed class TestContext : DataSession
     {
-        public TestContext() : base(new DataContextBuilder())
+        public TestContext() : base(new DataSessionBuilder())
         {
         }
 
@@ -876,9 +876,9 @@ public class RawRowMaterializerTests
     /// A provider that does not surface PostgreSQL raw-row/composite columns: the PostgreSQL-specific
     /// detection and diagnostics must never apply to its raw path.
     /// </summary>
-    private sealed class NonPostgresContext : DataContext
+    private sealed class NonPostgresContext : DataSession
     {
-        public NonPostgresContext() : base(new DataContextBuilder())
+        public NonPostgresContext() : base(new DataSessionBuilder())
         {
         }
 

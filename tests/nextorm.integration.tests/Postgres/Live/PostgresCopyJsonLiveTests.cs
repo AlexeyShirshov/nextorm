@@ -30,7 +30,7 @@ public sealed class PostgresCopyJsonLiveTests
             await seed.ExecuteNonQueryAsync(token);
         }
 
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
         using var destination = new MemoryStream();
         await context.From<CopyJsonRow>()
             .Where(row => row.Label == label && row.Id >= SqlFunctions.Parameter<int>(0))
@@ -85,7 +85,7 @@ public sealed class PostgresCopyJsonLiveTests
             await seed.ExecuteNonQueryAsync(token);
         }
 
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
         using var destination = new StringWriter();
         await context.CopyJson("pg_temp", "copy\"json", destination, forceArray, token);
 

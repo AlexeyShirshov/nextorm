@@ -74,7 +74,7 @@ public sealed class PostgresIdempotentMigrationLiveTests
         {
             var sqlDirectory = root.CreateSubdirectory("sql").FullName;
             var snapshotDirectory = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder().UsePostgres();
+            var options = new DataSessionBuilder().UsePostgres();
             var initial = PostgresMigrationHistory.Generate(options, sqlDirectory, snapshotDirectory, false, typeof(LiveStockBase))!.Value;
             File.WriteAllText(Path.Combine(sqlDirectory, "1_migration.sql"), initial.Sql);
             File.WriteAllText(Path.Combine(snapshotDirectory, "1_migration.snapshot.json"), initial.Snapshot);

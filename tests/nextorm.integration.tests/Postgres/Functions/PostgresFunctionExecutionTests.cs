@@ -282,7 +282,7 @@ public sealed class PostgresFunctionExecutionTests : ProviderTestSuite
     [Fact]
     public void Locking_ShouldExecute()
     {
-        using var transaction = ((ITransactionManager)_sut.DataProvider).BeginTransaction();
+        using var transaction = ((ITransactionManager)_sut.DataSession).BeginTransaction();
 
         _sut.SimpleEntity
             .Where(x => x.Id == 1)
@@ -427,18 +427,18 @@ public sealed class PostgresFunctionExecutionTests : ProviderTestSuite
         AssertRefused(repeated, recorder, ArraySortRefusal);
     }
 
-    private static Pg17DataContext CreatePg17Context(out DispatchRecorder recorder)
+    private static Pg17DataSession CreatePg17Context(out DispatchRecorder recorder)
     {
         recorder = new DispatchRecorder();
-        var ctx = new Pg17DataContext(PostgresContainer.ConnectionString);
+        var ctx = new Pg17DataSession(PostgresContainer.ConnectionString);
         ctx.AddInterceptor(recorder);
         return ctx;
     }
 
-    private static PostgresDataContext CreateUnsetContext(out DispatchRecorder recorder)
+    private static PostgresDataSession CreateUnsetContext(out DispatchRecorder recorder)
     {
         recorder = new DispatchRecorder();
-        var ctx = new PostgresDataContext(PostgresContainer.ConnectionString, new DataContextBuilder());
+        var ctx = new PostgresDataSession(PostgresContainer.ConnectionString, new DataSessionBuilder());
         ctx.AddInterceptor(recorder);
         return ctx;
     }
@@ -455,7 +455,7 @@ public sealed class PostgresFunctionExecutionTests : ProviderTestSuite
         recorder.Reset();
     }
 
-    private static void AssertSupportedQueryStillExecutes(IDataContext ctx)
+    private static void AssertSupportedQueryStillExecutes(IDataSession ctx)
         => ctx.From<ISimpleEntity>()
             .Where(x => x.Id == 1)
             .Select(x => x.Id)
@@ -463,10 +463,10 @@ public sealed class PostgresFunctionExecutionTests : ProviderTestSuite
             .Should().Equal(1);
 
     /// <summary>An explicitly versioned PG17 context; the version is immutable per concrete type.</summary>
-    private sealed class Pg17DataContext : PostgresDataContext
+    private sealed class Pg17DataSession : PostgresDataSession
     {
-        public Pg17DataContext(string connectionString)
-            : base(connectionString, new DataContextBuilder(), new Version(17, 0))
+        public Pg17DataSession(string connectionString)
+            : base(connectionString, new DataSessionBuilder(), new Version(17, 0))
         {
         }
     }

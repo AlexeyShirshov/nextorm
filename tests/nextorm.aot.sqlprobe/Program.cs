@@ -473,16 +473,16 @@ async Task<object> RunJoinIntoCompositeManyToMany(CancellationToken ct)
     return graph;
 }
 
-IDataContext CreateCountedContext(ProbeCommandCounter counter, EagerLoadMode? eagerLoadMode = null)
+IDataSession CreateCountedContext(ProbeCommandCounter counter, EagerLoadMode? eagerLoadMode = null)
 {
-    var builder = new DataContextBuilder().AddInterceptor(counter);
+    var builder = new DataSessionBuilder().AddInterceptor(counter);
     if (eagerLoadMode is { } mode)
         builder.UseEagerLoadMode(mode);
 
     return provider.CreateContext(connectionString, builder);
 }
 
-void RegisterScalarM2m(IDataContext target)
+void RegisterScalarM2m(IDataSession target)
 {
     target.From<AotM2mTag>();
     target.From<AotM2mLink>();
@@ -491,7 +491,7 @@ void RegisterScalarM2m(IDataContext target)
             parent => parent.Tags, parent => parent.Id, link => link.ParentId, tag => tag.Id, link => link.ChildId));
 }
 
-void RegisterCompositeM2m(IDataContext target)
+void RegisterCompositeM2m(IDataSession target)
 {
     target.From<AotCompositeM2mTag>();
     target.From<AotCompositeM2mLink>();

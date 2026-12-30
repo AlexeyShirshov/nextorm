@@ -21,10 +21,10 @@ public class T286bF15TypeConversionSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
 
     [SqlTable("t286b_f15_entity")]
@@ -462,12 +462,12 @@ public class T286bF15TypeConversionSqlGenerationTests
             }
         }
 
-        using var postgresContext = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServerContext = new SqlServerDataContext(
+        using var postgresContext = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServerContext = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
-        foreach (var ctx in new IDataContext[] { postgresContext, sqlServerContext })
+        foreach (var ctx in new IDataSession[] { postgresContext, sqlServerContext })
         {
             using (new AssertionScope())
             {

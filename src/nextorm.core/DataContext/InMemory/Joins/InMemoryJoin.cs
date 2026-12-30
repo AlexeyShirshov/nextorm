@@ -5,14 +5,14 @@ namespace NextORM.Core;
 /// <summary>
 /// Join axis of the in-memory provider: evaluates an <c>INNER</c>/<c>LEFT</c>/<c>RIGHT</c>/
 /// <c>FULL</c>/<c>CROSS</c> join row by row over the context's registered data. The
-/// reflection-addressed <see cref="InMemoryDataContext"/> entry point (<c>miLoopJoin</c>) stays a thin
+/// reflection-addressed <see cref="InMemoryDataSession"/> entry point (<c>miLoopJoin</c>) stays a thin
 /// wrapper and delegates here; the projection rows come from
-/// <see cref="InMemoryProjectionFactory"/>. Body is moved verbatim from <see cref="InMemoryDataContext"/>
+/// <see cref="InMemoryProjectionFactory"/>. Body is moved verbatim from <see cref="InMemoryDataSession"/>
 /// (F13 follow-up).
 /// </summary>
 internal static class InMemoryJoin
 {
-    public static IEnumerable<TResult> LoopJoin<TLeft, TRight, TResult>(InMemoryDataContext context, QueryCommand queryCommand, IEnumerable<TLeft>? leftData, JoinExpression join, int dim)
+    public static IEnumerable<TResult> LoopJoin<TLeft, TRight, TResult>(InMemoryDataSession context, QueryCommand queryCommand, IEnumerable<TLeft>? leftData, JoinExpression join, int dim)
     {
         if (join.From.TableFunction is not null)
             throw new NotSupportedException("Table-valued function sources are not supported by the in-memory provider.");

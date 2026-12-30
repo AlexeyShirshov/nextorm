@@ -9,6 +9,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
+    <!-- The PostgreSQL dialect and vector value types live in the driver-free nextorm.postgres.sql package; this provider builds its connected context on them and flows them to its consumers. -->
+    <ProjectReference Include="..\nextorm.postgres.sql\nextorm.postgres.sql.csproj" />
+    <ProjectReference Include="..\nextorm.pginline\nextorm.pginline.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -19,6 +22,10 @@
        through the provider's internal seam, mirroring the SQL Server provider's test exposure. -->
   <ItemGroup>
     <InternalsVisibleTo Include="nextorm.postgres.tests" />
+    <!-- The PgInline live cases in the integration lane seed and probe the owned engine through
+         the executor's internal setup seams (Execute/Scalar), the same test exposure the unit
+         project already has. -->
+    <InternalsVisibleTo Include="nextorm.integration.tests" />
   </ItemGroup>
 
   <ItemGroup>

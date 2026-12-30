@@ -32,7 +32,7 @@ public sealed class PostgresMixedOwnerMapTests
         var context = new TopologyContext(new global::NextORM.Core.MappingVariant(key), CommandKind.Write, null);
         topology.TryGetHost(context, out _).Should().BeTrue();
         topology.Ring.GetShard(bucket).Should().Be(owner);
-        var options = new DataContextBuilder().UsePostgres().UseSharding(topology);
+        var options = new DataSessionBuilder().UsePostgres().UseSharding(topology);
         var release = PostgresMigrationHistory.GenerateMixedBucketUpgrade(options, bucket, 1, initial,
             typeof(PostgresMixedBucketMigrationTests.Category), typeof(PostgresMixedBucketMigrationTests.Entry));
         release.Version.Should().Be(2);
@@ -55,7 +55,7 @@ public sealed class PostgresMixedOwnerMapTests
 
         public string GenerateInitial()
         {
-            var options = new DataContextBuilder().UsePostgres().UseSharding(new OwnerTopology("west", "north"));
+            var options = new DataSessionBuilder().UsePostgres().UseSharding(new OwnerTopology("west", "north"));
             var initial = PostgresMigrationHistory.GenerateBucketInitial(options, 52, _directory.FullName,
                 _directory.FullName, typeof(PostgresMigrationHistoryTests.BucketEntry))!.Value;
             var path = Path.Combine(_directory.FullName, "1_initial.snapshot.json");

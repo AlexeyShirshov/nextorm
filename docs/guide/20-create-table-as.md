@@ -16,12 +16,12 @@
 `ToTempTable(name)` builds a `CREATE TEMPORARY TABLE <name> AS <select>` from the query it is called on and executes it:
 
 ```csharp
-ctx.From<IOrder>()
+session.From<IOrder>()
     .Where(x => x.Total > minTotal)
     .Select(x => new { x.Id, x.Total })
     .ToTempTable("recent_orders");
 
-await ctx.From<IOrder>()
+await session.From<IOrder>()
     .Where(x => x.Total > minTotal)
     .Select(x => new { x.Id, x.Total })
     .ToTempTableAsync("recent_orders", cancellationToken: cancellationToken);
@@ -32,7 +32,7 @@ The target name is required and is used verbatim (only identifier quoting applie
 A temporary table is session-scoped. Create and read it on the **same context** (the context keeps one connection open), then read it back through `From("name")` with the [`TableAlias`](xref:NextORM.Core.TableAlias) accessors. A connection pooler that reassigns the backend per transaction needs one transaction around both steps — see [Session affinity and connection poolers](#session-affinity-and-connection-poolers):
 
 ```csharp
-var orders = ctx.From("recent_orders")
+var orders = session.From("recent_orders")
     .Select(t => new { Id = t.GetInt32("id"), Total = t.GetDecimal("total") })
     .ToList();
 ```
@@ -41,7 +41,7 @@ var orders = ctx.From("recent_orders")
 
 ## Creating an empty temporary table with a primary key
 
-Use `CreateEmptyTempTable` on a SQLite or PostgreSQL `DataContext` when you need a table with an explicit schema instead of rows copied from a query:
+Use `CreateEmptyTempTable` on a SQLite or PostgreSQL `DataSession` when you need a table with an explicit schema instead of rows copied from a query:
 
 ```csharp
 await db.CreateEmptyTempTable("keys_pick", [("id", typeof(string))], "id",
@@ -62,15 +62,15 @@ A temporary table lives in the database **session** (the server backend), not me
 One open client connection is therefore not enough. Wrap the `CREATE TEMPORARY TABLE ... AS SELECT` and **every** query that reads the table in one explicit transaction; PgBouncer pins a server for the whole `BEGIN … COMMIT`, so both run on the same backend:
 
 ```csharp
-var transactions = (ITransactionManager)ctx;
+var transactions = (ITransactionManager)session;
 await using var tx = await transactions.BeginTransactionAsync();
 
-ctx.From<IOrder>()
+session.From<IOrder>()
     .Where(x => x.Total > minTotal)
     .Select(x => new { x.Id, x.Total })
     .ToTempTable("recent_orders");
 
-var orders = ctx.From("recent_orders")
+var orders = session.From("recent_orders")
     .Select(t => new { Id = t.GetInt32("id") })
     .ToList();
 
@@ -87,11 +87,11 @@ await tx.CommitAsync();
 A materialisation and the query that reads it can be sent as one batch — one round trip on one server session, which keeps a session-scoped table visible under a connection-level pooler. Use the general [`BatchBuilder`](xref:NextORM.Core.BatchBuilder); it is covered in [Executing statements in one batch](25-sql-batch.md).
 
 ```csharp
-var orders = ctx.CreateBatchBuilder()
-    .CreateTempTable("recent_orders", ctx.From<IOrder>()
+var orders = session.CreateBatchBuilder()
+    .CreateTempTable("recent_orders", session.From<IOrder>()
         .Where(x => x.Total > minTotal)
         .Select(x => new { x.Id, x.Total }))
-    .Query(ctx.From("recent_orders")
+    .Query(session.From("recent_orders")
         .Select(t => new { Id = t.GetInt32("id") }))
     .ToList();
 ```
@@ -112,12 +112,12 @@ The captured `minTotal` becomes a parameter, and its name is prefixed per statem
 `AsTempTable()` turns a query into a **lazy** source: nothing is executed. The table is created (and read) only when a query reads the source through `From(...)`, and every read does so as one batch — `DROP TABLE IF EXISTS`, `CREATE TEMPORARY TABLE ... AS SELECT` and the read — on a single server session. The table is therefore always freshly materialised and the read never depends on connection pinning:
 
 ```csharp
-var source = ctx.From<IOrder>()
+var source = session.From<IOrder>()
     .Where(x => x.Total > minTotal)
     .Select(x => new { x.Id, x.Total })
     .AsTempTable();   // nothing executed
 
-var orders = ctx.From(source)   // materialises and reads in one batch
+var orders = session.From(source)   // materialises and reads in one batch
     .Select(t => new { Id = t.GetInt32("id"), Total = t.GetDecimal("total") })
     .ToList();
 ```
@@ -129,7 +129,7 @@ var orders = ctx.From(source)   // materialises and reads in one batch
 `ToBatchSql()` renders the whole batch without executing it:
 
 ```csharp
-var sql = ctx.From(source)
+var sql = session.From(source)
     .Select(t => new { Id = t.GetInt32("id") })
     .ToBatchSql();
 // drop table if exists __nextorm_temp_xxxxxxxx;
@@ -145,7 +145,7 @@ Scalar terminals (`Count`, `Any`, …) and all materialisation terminals (`ToLis
 `ToTable(name)` uses the same query but materialises into a persistent table (on SQL Server it renders `SELECT ... INTO <name>`):
 
 ```csharp
-ctx.From<IOrder>().Select(x => new { x.Id, x.Total }).ToTable("order_archive");
+session.From<IOrder>().Select(x => new { x.Id, x.Total }).ToTable("order_archive");
 ```
 
 Unlike a temporary table, a persistent table outlives the session (and is not tied to one connection).
@@ -155,7 +155,7 @@ Unlike a temporary table, a persistent table outlives the session (and is not ti
 Pass [`CreateTableOptions`](xref:NextORM.Core.CreateTableOptions) to control the statement:
 
 ```csharp
-ctx.From<IOrder>()
+session.From<IOrder>()
     .Select(x => new { x.Id })
     .ToTempTable("recent_orders", new CreateTableOptions
     {
@@ -169,7 +169,7 @@ ctx.From<IOrder>()
 Every terminal also accepts a [`CreateTableOptionsBuilder`](xref:NextORM.Core.CreateTableOptionsBuilder) callback, which configures the same options fluently; the terminal builds the options from it:
 
 ```csharp
-ctx.From<IOrder>()
+session.From<IOrder>()
     .Select(x => new { x.Id })
     .ToTempTable("recent_orders", o => o
         .IfNotExists()
@@ -191,7 +191,7 @@ An option a provider cannot express is rejected with `NotSupportedException` whe
 To re-create a persistent table from scratch, set `DropExisting` instead of dropping it yourself:
 
 ```csharp
-ctx.From<IOrder>().Select(x => new { x.Id, x.Total })
+session.From<IOrder>().Select(x => new { x.Id, x.Total })
     .ToTable("order_archive", o => o.DropExisting());
 ```
 
@@ -213,6 +213,7 @@ one batch (drop, create, read) and obeys the same rule — see
 |---|---|
 | PostgreSQL | yes — `CREATE [TEMPORARY] TABLE ... AS SELECT` (`TEMPORARY`/`TEMP`, column list, `ON COMMIT`, `WITH [NO] DATA`) |
 | SQLite | yes — `CREATE [TEMPORARY] TABLE ... AS SELECT` (`TEMP`/`TEMPORARY`; no column list, no `ON COMMIT`, no `WITH NO DATA`) |
+| libSQL | no |
 | MySQL / MariaDB | yes — `CREATE [TEMPORARY] TABLE ... AS SELECT` (`TEMPORARY`, column list) |
 | SQL Server | `ToTable` yes — `SELECT ... INTO <table>`; `ToTempTable` no (a session-scoped table is `ToTable("#name")`; no `IF NOT EXISTS`, no column list) |
 | ClickHouse | `ToTable` yes — `CREATE TABLE ... ENGINE = MergeTree ORDER BY tuple() AS SELECT`; `ToTempTable` no (a temporary table takes explicit columns and no `AS SELECT`) |
@@ -225,8 +226,8 @@ On a provider without the requested form, and on the in-memory context, the term
 * The terminal returns `void` (not a row count): `CREATE TABLE AS SELECT` reports no meaningful affected rows.
 * On SQL Server a session-scoped table is created by naming it with the `#` prefix and using `ToTable` (T-SQL has no `CREATE TEMPORARY TABLE ... AS SELECT`); read it back with `From("#name")`:
   ```csharp
-  ctx.From<IOrder>().Select(x => new { x.Id, x.Total }).ToTable("#recent_orders");
-  var rows = ctx.From("#recent_orders").Select(t => t.GetInt32("id")).ToList();
+  session.From<IOrder>().Select(x => new { x.Id, x.Total }).ToTable("#recent_orders");
+  var rows = session.From("#recent_orders").Select(t => t.GetInt32("id")).ToList();
   ```
 * ClickHouse materialises into `MergeTree` with an empty sorting key (`ENGINE = MergeTree ORDER BY tuple()`, an explicit engine is required); a custom engine/sorting key is not part of this API.
 * Only a raw `From("t")` read-back is supported; mapping the created table onto an entity is out of scope.

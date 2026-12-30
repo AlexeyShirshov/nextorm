@@ -319,7 +319,7 @@ public abstract partial class CommonTestSuite
     [Trait("Issue", "281")]
     public void CrossProviderScalarFunctions_StringToTable_ShouldMatchProviderSupport()
     {
-        var run = () => _sut.DataProvider
+        var run = () => _sut.DataSession
             .From(() => SqlFunctions.Postgres.string_to_table("a,b,c", ","))
             .Select(row => row.Value)
             .ToList();

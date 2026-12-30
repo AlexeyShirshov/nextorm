@@ -25,7 +25,7 @@ public sealed class T304TemporaryInputCacheTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => SqlServerTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private const string Ddl = """
         drop table if exists t304ss_child;
@@ -47,11 +47,11 @@ public sealed class T304TemporaryInputCacheTests : ProviderTestSuite
         ctx.From<T304ssChild>(b => b.HasOne(c => c.Parent, c => c.ParentId));
     }
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        var dataContext = (DataContext)ctx;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)ctx;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 

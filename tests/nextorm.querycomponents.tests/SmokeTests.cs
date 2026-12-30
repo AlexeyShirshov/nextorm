@@ -23,7 +23,7 @@ public class SmokeTests
     [Fact]
     public void Core_DoesNot_GrantInternalsVisibleTo_QueryComponents()
     {
-        var granted = typeof(IDataContext).Assembly
+        var granted = typeof(IDataSession).Assembly
             .GetCustomAttributes<InternalsVisibleToAttribute>()
             .Select(a => a.AssemblyName)
             .ToArray();
@@ -34,7 +34,7 @@ public class SmokeTests
     [Fact]
     public void ExternalMin_GeneratesRankWindow_AndRestoresProjection()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         var cmd = e.ExternalSelectWhereMin(x => x.Score).Select(x => new { x.Id, x.Name });
@@ -50,7 +50,7 @@ public class SmokeTests
     public void BuildQuery_RunsOnce_OnFirstPrepare_AndZeroOnWarmHit()
     {
         ExternalSelectWhereComponent<Entity>.ResetBuildCount();
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         var cmd = e.ExternalSelectWhereMin(x => x.Score).ToCommand();
@@ -63,7 +63,7 @@ public class SmokeTests
         second.Should().Be(1);
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");

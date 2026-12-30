@@ -27,9 +27,9 @@ public class JoinIntoStitchingRegressionTests
         JoinIntoStitcher.ResolveItemPropertyNumber(typeof(string), 1).Should().BeNull();
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<StitchParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId)
                 .HasMany(p => p.Notes, n => n.ParentId))
@@ -50,7 +50,7 @@ public class JoinIntoStitchingRegressionTests
     [Fact]
     public void SharedChildIdentityAcrossParents_ShouldAssignToBothParents()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<StitchParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId)
                 .HasMany(p => p.Notes, n => n.ParentId))
@@ -71,7 +71,7 @@ public class JoinIntoStitchingRegressionTests
     [Fact]
     public void SharedParentKey_ShouldNotDuplicateTheSharedChild()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<StitchParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId)
                 .HasMany(p => p.Notes, n => n.ParentId))

@@ -6,45 +6,45 @@ namespace NextORM.Core.Tests;
 /// Regression tests for F11: there is a single source of truth for the provider-independent caches,
 /// and the sharing scope of each cache is intentional rather than accidental.
 /// <list type="bullet">
-/// <item><see cref="InMemoryDataContext.Metadata"/> and <see cref="InMemoryDataContext.SelectListCache"/>
-///   must be the process-wide <see cref="DataContextCache"/> instances. The in-memory provider used
+/// <item><see cref="InMemoryDataSession.Metadata"/> and <see cref="InMemoryDataSession.SelectListCache"/>
+///   must be the process-wide <see cref="DataSessionCache"/> instances. The in-memory provider used
 ///   to keep a second set of static dictionaries that nothing wrote to and nothing read;</item>
-/// <item><see cref="InMemoryDataContext.ExpressionsCache"/> must stay per-instance: its entries embed
+/// <item><see cref="InMemoryDataSession.ExpressionsCache"/> must stay per-instance: its entries embed
 ///   <c>Expression.Constant(this)</c>, so sharing them process-wide would invoke the wrong context.</item>
 /// </list>
 /// These never open a database connection.
 /// </summary>
-public class DataContextCacheScopeTests
+public class DataSessionCacheScopeTests
 {
     [Fact]
-    public void Metadata_Should_Be_Shared_With_DataContextCache()
+    public void Metadata_Should_Be_Shared_With_DataSessionCache()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
-        ctx.Metadata.Should().BeSameAs(DataContextCache.Metadata);
+        ctx.Metadata.Should().BeSameAs(DataSessionCache.Metadata);
     }
 
     [Fact]
-    public void SelectListCache_Should_Be_Shared_With_DataContextCache()
+    public void SelectListCache_Should_Be_Shared_With_DataSessionCache()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
-        ctx.SelectListCache.Should().BeSameAs(DataContextCache.SelectListCache);
+        ctx.SelectListCache.Should().BeSameAs(DataSessionCache.SelectListCache);
     }
 
     [Fact]
     public void ExpressionsCache_Should_Not_Be_Shared_Because_Entries_Capture_The_Context()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
-        ctx.ExpressionsCache.Should().NotBeSameAs(DataContextCache.ExpressionsCache);
+        ctx.ExpressionsCache.Should().NotBeSameAs(DataSessionCache.ExpressionsCache);
     }
 
     [Fact]
     public void Two_Contexts_Should_Not_Share_Their_ExpressionsCache()
     {
-        using var first = new InMemoryDataContext();
-        using var second = new InMemoryDataContext();
+        using var first = new InMemoryDataSession();
+        using var second = new InMemoryDataSession();
 
         first.ExpressionsCache.Should().NotBeSameAs(second.ExpressionsCache);
     }

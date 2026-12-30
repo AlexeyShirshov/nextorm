@@ -14,7 +14,7 @@ namespace NextORM.LINQPad.Tests;
 /// opt-in are preserved exactly (never widened on edit), configuration errors are
 /// worded for the user without echoing values, the connection probe distinguishes
 /// an unopenable database, teardown releases both the wrapper context and its
-/// inner <see cref="IDataContext"/> even when one of them misbehaves, and the
+/// inner <see cref="IDataSession"/> even when one of them misbehaves, and the
 /// Schema Explorer items for both modes are queryable nodes carrying SQL names
 /// and type declarations. Disposable temp databases only; synthetic values only.
 /// </summary>
@@ -141,7 +141,7 @@ public sealed class Step3WorkflowTests : IDisposable
     [Fact]
     public void TearDown_ShouldDisposeInnerContextWhenWrapperForgets()
     {
-        using var inner = (DataContext)NextormSqliteContextFactory.Create($"Data Source={_dbPath}");
+        using var inner = (DataSession)NextormSqliteContextFactory.Create($"Data Source={_dbPath}");
         var innerDisposed = false;
         inner.Disposed += (_, _) => innerDisposed = true;
         var wrapper = new ForgettingWrapper(inner);
@@ -149,13 +149,13 @@ public sealed class Step3WorkflowTests : IDisposable
         NextormDriverSupport.TearDownContext(wrapper, "static");
 
         wrapper.WasDisposed.Should().BeTrue("teardown disposes the context object itself");
-        innerDisposed.Should().BeTrue("teardown also releases the owned IDataContext the wrapper forgot");
+        innerDisposed.Should().BeTrue("teardown also releases the owned IDataSession the wrapper forgot");
     }
 
     [Fact]
     public void TearDown_ShouldStillDisposeInnerWhenWrapperDisposeThrows()
     {
-        using var inner = (DataContext)NextormSqliteContextFactory.Create($"Data Source={_dbPath}");
+        using var inner = (DataSession)NextormSqliteContextFactory.Create($"Data Source={_dbPath}");
         var innerDisposed = false;
         inner.Disposed += (_, _) => innerDisposed = true;
         var wrapper = new ThrowingWrapper(inner);
@@ -166,9 +166,9 @@ public sealed class Step3WorkflowTests : IDisposable
     }
 
     [Fact]
-    public void TearDown_ShouldDisposeContextThatIsItsOwnDataContextOnceSafely()
+    public void TearDown_ShouldDisposeContextThatIsItsOwnDataSessionOnceSafely()
     {
-        var context = (DataContext)NextormSqliteContextFactory.Create($"Data Source={_dbPath}");
+        var context = (DataSession)NextormSqliteContextFactory.Create($"Data Source={_dbPath}");
         var disposedCount = 0;
         context.Disposed += (_, _) => disposedCount++;
 
@@ -288,25 +288,25 @@ public sealed class Step3WorkflowTests : IDisposable
         return ((System.Collections.IEnumerable)value!).Cast<object>().ToList();
     }
 
-    private sealed class ForgettingWrapper(IDataContext inner) : IDisposable
+    private sealed class ForgettingWrapper(IDataSession inner) : IDisposable
     {
-        public IDataContext Db { get; } = inner;
+        public IDataSession Db { get; } = inner;
 
         public bool WasDisposed { get; private set; }
 
         public void Dispose() => WasDisposed = true;
     }
 
-    private sealed class ThrowingWrapper(IDataContext inner) : IDisposable
+    private sealed class ThrowingWrapper(IDataSession inner) : IDisposable
     {
-        public IDataContext Db { get; } = inner;
+        public IDataSession Db { get; } = inner;
 
         public void Dispose() => throw new InvalidOperationException("synthetic teardown failure");
     }
 
     private sealed class FakeStaticContext
     {
-        public IDataContext? Db { get; set; }
+        public IDataSession? Db { get; set; }
 
         public EntityBuilder<IAuthorRow> Authors => throw new NotImplementedException();
 

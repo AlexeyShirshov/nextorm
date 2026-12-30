@@ -141,7 +141,7 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     public void JoinedCommandReuseHonorsTheCurrentConnectionTimeoutOrContextOverride(int? contextTimeout)
     {
         using var connection = new SqliteConnection("Data Source=:memory:;Pooling=False") { DefaultTimeout = 5 };
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         if (contextTimeout is int timeout)
         {
             options.UseCommandTimeout(timeout);
@@ -602,7 +602,7 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(2);
     }
 
-    private static void SeedDecimalLimits(DataContext context)
+    private static void SeedDecimalLimits(DataSession context)
     {
         using var setup = context.CreateCommand("""
             CREATE TABLE batch_cache_419_decimal_limits (
@@ -1410,7 +1410,7 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         InsertAndRead(cached, 4).Should().Equal(4);
         cached.BatchInsertTemplateHits.Should().BeGreaterThan(0);
 
-        using var uncached = OpenDatabase(new DataContextBuilder().UseQueryCache(false));
+        using var uncached = OpenDatabase(new DataSessionBuilder().UseQueryCache(false));
         Batch(uncached, 1).ToList().Should().Equal(1);
         Batch(uncached, 2).ToList().Should().Equal(2);
         InsertAndRead(uncached, 3).Should().Equal(3);
@@ -1779,11 +1779,11 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(0);
     }
 
-    private static SqliteDataContext OpenDatabase() => OpenDatabase(new DataContextBuilder());
+    private static SqliteDataSession OpenDatabase() => OpenDatabase(new DataSessionBuilder());
 
-    private static SqliteDataContext OpenDatabase(DataContextBuilder options)
+    private static SqliteDataSession OpenDatabase(DataSessionBuilder options)
     {
-        var context = new SqliteDataContext("Data Source=:memory:;Pooling=False", options);
+        var context = new SqliteDataSession("Data Source=:memory:;Pooling=False", options);
         try
         {
             Seed(context);
@@ -1796,7 +1796,7 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         }
     }
 
-    private static void Seed(DataContext context)
+    private static void Seed(DataSession context)
     {
         context.EnsureConnectionOpen();
         using var ddl = context.CreateCommand("""
@@ -1808,30 +1808,30 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         ddl.ExecuteNonQuery();
     }
 
-    private static QueryCommand<int> Read(DataContext context, int id)
+    private static QueryCommand<int> Read(DataSession context, int id)
         => context.From<Row>().Where(row => row.Id == id).Select(row => row.Id);
 
-    private static QueryCommand<int> ReadScore(DataContext context, int id)
+    private static QueryCommand<int> ReadScore(DataSession context, int id)
         => context.From<Row>().Where(row => row.Id == id).Select(row => row.Score);
 
-    private static QueryCommand<int> ReadSameValueTwice(DataContext context, int id)
+    private static QueryCommand<int> ReadSameValueTwice(DataSession context, int id)
         => context.From<Row>().Where(row => row.Id >= id && row.Id <= id).Select(row => row.Id);
 
-    private static QueryCommand<int> ReadTemp(DataContext context, string table, int id)
+    private static QueryCommand<int> ReadTemp(DataSession context, string table, int id)
         => context.From(table).Where(row => row.GetInt32("id") == id).Select(row => row.GetInt32("id"));
 
-    private static BatchQuery<int> Batch(DataContext context, int id)
+    private static BatchQuery<int> Batch(DataSession context, int id)
         => context.CreateBatchBuilder().Query(Read(context, id));
 
-    private static BatchQuery<int> BatchAtLeast(DataContext context, int id)
+    private static BatchQuery<int> BatchAtLeast(DataSession context, int id)
         => context.CreateBatchBuilder().Query(context.From<Row>().Where(row => row.Id >= id).OrderBy(row => row.Id).Select(row => row.Id));
 
-    private static List<int> InsertAndRead(DataContext context, int id)
+    private static List<int> InsertAndRead(DataSession context, int id)
         => context.CreateBatchBuilder().Insert(context.CreateInsertBuilder<Row>().Value(row => row.Id, id))
             .Query(Read(context, id)).ToList();
 
-    private sealed class TrackingSqliteContext(SqliteConnection connection, DataContextBuilder options)
-        : SqliteDataContext(connection, options)
+    private sealed class TrackingSqliteContext(SqliteConnection connection, DataSessionBuilder options)
+        : SqliteDataSession(connection, options)
     {
         internal DbCommand? LastCommand { get; private set; }
         internal int LastTimeout { get; private set; }
@@ -1986,7 +1986,7 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
         using var database = new NpgsqlConnection(PostgresContainer.ConnectionString);
         using var connection = new BatchTrackingConnection(database);
-        using var context = SeedDatabase(new PostgresDataContext(connection, new DataContextBuilder()));
+        using var context = SeedDatabase(new PostgresDataSession(connection, new DataSessionBuilder()));
         context.GetConnection().CanCreateBatch.Should().BeTrue();
         context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
 
@@ -2039,7 +2039,7 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(2);
 
         // A prepared Npgsql command needs the real connection when it rebinds.
-        using var verification = new PostgresDataContext(database, new DataContextBuilder());
+        using var verification = new PostgresDataSession(database, new DataSessionBuilder());
         verification.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList()
             .Should().Equal(Enumerable.Range(1, 2 + 2 * insertCount));
     }
@@ -2051,7 +2051,7 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
         using var database = new NpgsqlConnection(PostgresContainer.ConnectionString);
         using var connection = new BatchTrackingConnection(database);
-        using var context = SeedDatabase(new PostgresDataContext(connection, new DataContextBuilder()));
+        using var context = SeedDatabase(new PostgresDataSession(connection, new DataSessionBuilder()));
 
         BatchResult Run(int id) => context.CreateBatchBuilder()
             .AddQuery(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id))
@@ -2831,14 +2831,14 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(2);
     }
 
-    private static DataContext OpenDatabase()
+    private static DataSession OpenDatabase()
     {
         var provider = PostgresTestProvider.Instance;
         Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
-        return SeedDatabase((DataContext)provider.CreateContext());
+        return SeedDatabase((DataSession)provider.CreateContext());
     }
 
-    private static DataContext SeedDatabase(DataContext context)
+    private static DataSession SeedDatabase(DataSession context)
     {
         try
         {
@@ -2857,12 +2857,12 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         }
     }
 
-    private static Task<BatchResult> Run(DataContext context, int first, int second, int insertCount)
+    private static Task<BatchResult> Run(DataSession context, int first, int second, int insertCount)
         => context.CreateBatchBuilder().Insert(context.CreateInsertBuilder<Row>().Values(row => row.Id, Enumerable.Range(second, insertCount)))
             .AddQuery(Read(context, first)).AddQuery(Read(context, second))
             .ExecuteAsync(TestContext.Current.CancellationToken);
 
-    private static QueryCommand<int> Read(DataContext context, int id)
+    private static QueryCommand<int> Read(DataSession context, int id)
         => context.From<Row>().Where(row => row.Id == id).Select(row => row.Id);
 
     // Observe construction at the provider boundary while executing real Npgsql batches.
@@ -2994,7 +2994,7 @@ internal sealed class BatchCacheTimeRow
 
 internal static class BatchCacheFlags
 {
-    internal static void Seed(DataContext context)
+    internal static void Seed(DataSession context)
     {
         using var setup = context.CreateCommand("""
             CREATE TEMP TABLE batch_cache_419_flags (
@@ -3006,22 +3006,22 @@ internal static class BatchCacheFlags
         setup.ExecuteNonQuery();
     }
 
-    internal static UpdateBuilder<Row> Update(DataContext context, bool active, int score)
+    internal static UpdateBuilder<Row> Update(DataSession context, bool active, int score)
     {
         var lastUpdatedId = 2;
         return context.CreateUpdateBuilder<Row>().Where(row => row.Active == active && row.Id <= lastUpdatedId).Set(row => row.Score, score);
     }
 
-    internal static DeleteBuilder<Row> Delete(DataContext context, bool active)
+    internal static DeleteBuilder<Row> Delete(DataSession context, bool active)
     {
         var lastUpdatedId = 2;
         return context.CreateDeleteBuilder<Row>().Where(row => active != row.Active && row.Id > lastUpdatedId);
     }
 
-    internal static QueryCommand<int> Scores(DataContext context)
+    internal static QueryCommand<int> Scores(DataSession context)
         => context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score);
 
-    internal static QueryCommand<int> ReadId(DataContext context, bool active, bool negated = false)
+    internal static QueryCommand<int> ReadId(DataSession context, bool active, bool negated = false)
     {
         var lastId = 2;
         var rows = context.From<Row>();
@@ -3031,7 +3031,7 @@ internal static class BatchCacheFlags
             .Select(row => row.Id);
     }
 
-    internal static QueryCommand<int> ReadInactiveId(DataContext context, int minimumId)
+    internal static QueryCommand<int> ReadInactiveId(DataSession context, int minimumId)
         => context.From<Row>().Where(row => !row.Active && row.Id >= minimumId).Select(row => row.Id);
 
     [Table("batch_cache_419_flags")]
@@ -3053,7 +3053,7 @@ internal static class BatchCacheFlags
 
 internal static class BatchCacheTimestamps
 {
-    internal static void Seed(DataContext context)
+    internal static void Seed(DataSession context)
     {
         using var setup = context.CreateCommand("""
             CREATE TEMP TABLE batch_cache_419_timestamps (
@@ -3082,7 +3082,7 @@ internal static class BatchCacheTimestamps
 
 internal static class BatchCacheMappedProjection
 {
-    internal static void Seed(DataContext context)
+    internal static void Seed(DataSession context)
     {
         using var setup = context.CreateCommand("""
             CREATE TEMP TABLE batch_cache_419_projection (
@@ -3093,39 +3093,39 @@ internal static class BatchCacheMappedProjection
         setup.ExecuteNonQuery();
     }
 
-    internal static QueryCommand<Result> Read(DataContext context, int id)
+    internal static QueryCommand<Result> Read(DataSession context, int id)
         => context.From<Row>().Where(row => row.Id == id).Select(row => new Result(row.Id, row.Label, row.Amount, row.Rebate));
 
-    internal static QueryCommand<string?> ReadLabel(DataContext context, int id, bool computed)
+    internal static QueryCommand<string?> ReadLabel(DataSession context, int id, bool computed)
     {
         var rows = context.From<Row>().Where(row => row.Id == id);
         return computed ? rows.Select<string?>(row => row.Label + "!") : rows.Select(row => row.Label);
     }
 
-    internal static QueryCommand<decimal> ReadAmount(DataContext context, int id)
+    internal static QueryCommand<decimal> ReadAmount(DataSession context, int id)
         => context.From<Row>().Where(row => row.Id == id).Select(row => row.Amount);
 
-    internal static QueryCommand<decimal?> ReadRebate(DataContext context, int id)
+    internal static QueryCommand<decimal?> ReadRebate(DataSession context, int id)
         => context.From<Row>().Where(row => row.Id == id).Select(row => row.Rebate);
 
-    internal static QueryCommand<int> ReadIdsByAmount(DataContext context, decimal minimum, bool negated = false)
+    internal static QueryCommand<int> ReadIdsByAmount(DataSession context, decimal minimum, bool negated = false)
     {
         var rows = context.From<Row>();
         return (negated ? rows.Where(row => !(minimum > row.Amount)) : rows.Where(row => row.Amount >= minimum))
             .Select(row => row.Id);
     }
 
-    internal static QueryCommand<int> ReadIdsByRebate(DataContext context, decimal? rebate)
+    internal static QueryCommand<int> ReadIdsByRebate(DataSession context, decimal? rebate)
         => context.From<Row>().Where(row => row.Rebate == rebate).Select(row => row.Id);
 
-    internal static QueryCommand<int> ReadIdsWithMissingValues(DataContext context, int minimum)
+    internal static QueryCommand<int> ReadIdsWithMissingValues(DataSession context, int minimum)
         => context.From<Row>().Where(row => row.Id >= minimum && (row.Label == null || !(row.Rebate != null)))
             .Select(row => row.Id);
 
-    internal static QueryCommand<int> ReadIdsByAdjustedAmount(DataContext context, decimal minimum)
+    internal static QueryCommand<int> ReadIdsByAdjustedAmount(DataSession context, decimal minimum)
         => context.From<Row>().Where(row => row.Amount >= minimum + 5m).Select(row => row.Id);
 
-    internal static void SeedMutationRows(DataContext context)
+    internal static void SeedMutationRows(DataSession context)
     {
         Seed(context);
         using var setup = context.CreateCommand("""
@@ -3134,17 +3134,17 @@ internal static class BatchCacheMappedProjection
         setup.ExecuteNonQuery();
     }
 
-    internal static BatchQuery<int> MutateAndReadIds(DataContext context, decimal updatedAmount, int newId, decimal deletedAmount)
+    internal static BatchQuery<int> MutateAndReadIds(DataSession context, decimal updatedAmount, int newId, decimal deletedAmount)
         => context.CreateBatchBuilder()
             .Update(context.CreateUpdateBuilder<Row>()
                 .Where(row => row.Amount >= updatedAmount && updatedAmount >= row.Amount).Set(row => row.Id, newId))
             .Delete(context.CreateDeleteBuilder<Row>().Where(row => deletedAmount == row.Amount))
             .Query(ReadIds(context));
 
-    internal static QueryCommand<int> ReadIds(DataContext context)
+    internal static QueryCommand<int> ReadIds(DataSession context)
         => context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id);
 
-    internal static BatchQuery<decimal> WriteAmounts(DataContext context, int firstId, decimal[] amounts, int updatedId, decimal newAmount)
+    internal static BatchQuery<decimal> WriteAmounts(DataSession context, int firstId, decimal[] amounts, int updatedId, decimal newAmount)
         => context.CreateBatchBuilder()
             .Insert(context.CreateInsertBuilder<Row>()
                 .Values(row => row.Id, Enumerable.Range(firstId, amounts.Length)).Values(row => row.Amount, amounts))
@@ -3178,7 +3178,7 @@ public sealed class MySqlExplicitBatchExecutableCacheTests
     {
         var provider = MySqlTestProvider.Instance;
         Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
-        using var context = (DataContext)provider.CreateContext();
+        using var context = (DataSession)provider.CreateContext();
         context.EnsureConnectionOpen();
         using (var setup = context.CreateCommand("""
             CREATE TEMPORARY TABLE batch_cache_419_unsigned (
@@ -3216,7 +3216,7 @@ public sealed class MySqlExplicitBatchExecutableCacheTests
     {
         var provider = MySqlTestProvider.Instance;
         Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
-        using var context = (DataContext)provider.CreateContext();
+        using var context = (DataSession)provider.CreateContext();
         context.EnsureConnectionOpen();
         using (var setup = context.CreateCommand("""
             CREATE TEMPORARY TABLE batch_cache_419_literal
@@ -3251,7 +3251,7 @@ public sealed class MySqlExplicitBatchExecutableCacheTests
     {
         var provider = MySqlTestProvider.Instance;
         Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
-        using var context = (DataContext)provider.CreateContext();
+        using var context = (DataSession)provider.CreateContext();
         context.EnsureConnectionOpen();
         using (var setup = context.CreateCommand("""
             CREATE TEMPORARY TABLE batch_cache_419_literal

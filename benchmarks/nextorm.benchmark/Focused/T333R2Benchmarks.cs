@@ -38,16 +38,16 @@ public class T333R2Benchmarks
 {
     private const int Iterations = 100;
 
-    private IDataContext _db = null!;
+    private IDataSession _db = null!;
     private IPreparedBufferedQueryCommand<long> _connectionLarge = null!;
     private IPreparedStreamingQueryCommand<int> _noneBenchC = null!;
 
     [GlobalSetup]
     public void Setup()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
 
         var repo = new TestDataRepository(_db);
 

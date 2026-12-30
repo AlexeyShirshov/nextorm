@@ -12,7 +12,7 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class JoinIntoManyToManyMultiDeclarationInMemoryTests
 {
-    public JoinIntoManyToManyMultiDeclarationInMemoryTests() => DataContextCache.Clear();
+    public JoinIntoManyToManyMultiDeclarationInMemoryTests() => DataSessionCache.Clear();
 
     public sealed class MultiParent
     {
@@ -43,9 +43,9 @@ public class JoinIntoManyToManyMultiDeclarationInMemoryTests
         public int CategoryId { get; set; }
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<MultiParent>(b => b
                 .HasManyThrough<MultiTag, MultiParentTag, int, int>(
                     p => p.Tags, p => p.Id, l => l.ParentId, t => t.Id, l => l.TagId)

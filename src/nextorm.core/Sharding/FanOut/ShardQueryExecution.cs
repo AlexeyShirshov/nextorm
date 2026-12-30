@@ -5,11 +5,11 @@ namespace NextORM.Core;
 /// <summary>Shared bucket grouping and execution policy for both shard-query facades.</summary>
 internal static class ShardQueryExecution
 {
-    internal static (DataContext Context, EntityBuilderExtensions.PreparedEntityList<TEntity>[] Lists, EntityAccessRequirements.Grant Grant)?
+    internal static (DataSession Context, EntityBuilderExtensions.PreparedEntityList<TEntity>[] Lists, EntityAccessRequirements.Grant Grant)?
         PrepareAuthorizedEntityLists<TEntity>(EntityBuilder<TEntity> source, IReadOnlyList<int> buckets,
             CancellationToken cancellationToken)
     {
-        if (source.DataProvider is not DataContext { HasEntityAccessPolicy: true } context)
+        if (source.DataSession is not DataSession { HasEntityAccessPolicy: true } context)
             return null;
         var requirements = new List<EntityAccessRequirements?>();
         var lists = new EntityBuilderExtensions.PreparedEntityList<TEntity>[buckets.Count];
@@ -58,10 +58,10 @@ internal static class ShardQueryExecution
     internal static TResult[] RunTerminal<TEntity, TResult>(EntityBuilder<TEntity> source, IReadOnlyList<int> buckets,
         IReadOnlyDictionary<int, string> bucketOwners, int? parallelism,
         Func<EntityBuilder<TEntity>, TResult> run,
-        Func<DataContext, EntityBuilder<TEntity>, IPreparedQueryCommand<TResult>> prepare,
-        Func<DataContext, IPreparedQueryCommand<TResult>, EntityAccessRequirements.Grant, TResult> execute)
+        Func<DataSession, EntityBuilder<TEntity>, IPreparedQueryCommand<TResult>> prepare,
+        Func<DataSession, IPreparedQueryCommand<TResult>, EntityAccessRequirements.Grant, TResult> execute)
     {
-        if (source.DataProvider is not DataContext { HasEntityAccessPolicy: true } context)
+        if (source.DataSession is not DataSession { HasEntityAccessPolicy: true } context)
             return RunEach(source, buckets, bucketOwners, parallelism, run);
 
         var plans = new IPreparedQueryCommand<TResult>[buckets.Count];
@@ -88,7 +88,7 @@ internal static class ShardQueryExecution
     {
         var command = scoped.SelectParent(static _ => SqlFunctions.Sql.count());
         command.SingleRow = true;
-        command.DataContext = null;
+        command.DataSession = null;
         return command;
     }
 
@@ -102,7 +102,7 @@ internal static class ShardQueryExecution
     {
         var cmd = scoped.ToParentCommand();
         cmd.IgnoreColumns = true;
-        cmd.DataContext = null;
+        cmd.DataSession = null;
         return cmd;
     }
 
@@ -114,7 +114,7 @@ internal static class ShardQueryExecution
         var command = scoped.ToParentCommand();
         command.Paging.Limit = command.Paging.Limit > 0 ? Math.Min(command.Paging.Limit, 1) : 1;
         command.SingleRow = true;
-        command.DataContext = null;
+        command.DataSession = null;
         return command;
     }
 
@@ -126,11 +126,11 @@ internal static class ShardQueryExecution
     {
         var command = scoped.ToParentCommand();
         command.Paging.Limit = command.Paging.Limit > 0 ? Math.Min(command.Paging.Limit, 2) : 2;
-        command.DataContext = null;
+        command.DataSession = null;
         return command;
     }
 
-    internal static IPreparedQueryCommand<int> PrepareCount<TEntity>(DataContext context, EntityBuilder<TEntity> builder)
+    internal static IPreparedQueryCommand<int> PrepareCount<TEntity>(DataSession context, EntityBuilder<TEntity> builder)
     {
         var command = builder.SelectParent(static _ => SqlFunctions.Sql.count());
         command.SingleRow = true;
@@ -272,11 +272,11 @@ internal static class ShardQueryExecution
         return results;
     }
 
-    internal static (DataContext Context, IPreparedQueryCommand<TResult>[] Plans, EntityAccessRequirements.Grant Grant)?
+    internal static (DataSession Context, IPreparedQueryCommand<TResult>[] Plans, EntityAccessRequirements.Grant Grant)?
         PrepareAuthorized<TEntity, TResult>(EntityBuilder<TEntity> source, IReadOnlyList<int> buckets,
             Func<EntityBuilder<TEntity>, QueryCommand<TResult>> build, CancellationToken cancellationToken)
     {
-        if (source.DataProvider is not DataContext { HasEntityAccessPolicy: true } context)
+        if (source.DataSession is not DataSession { HasEntityAccessPolicy: true } context)
             return null;
 
         var commands = new QueryCommand<TResult>[buckets.Count];
@@ -293,7 +293,7 @@ internal static class ShardQueryExecution
         EntityBuilder<TEntity> source, List<(int Bucket, int Position)> group,
         Func<EntityBuilder<TEntity>, QueryCommand<TResult>> build, CancellationToken cancellationToken)
     {
-        if (group.Count < 2 || source.DataProvider is not DataContext { CanBatchShardReads: true } context ||
+        if (group.Count < 2 || source.DataSession is not DataSession { CanBatchShardReads: true } context ||
             source.JoinIntos is { Count: > 0 } || source.LoadSpecs is { Count: > 0 })
             return null;
 
@@ -319,8 +319,8 @@ internal static class ShardQueryExecution
 
     // Resolves the shard router of a context for the update fan-out entry points, with the same
     // refusal the read fan-out raises from EntityBuilder.AcrossBuckets.
-    internal static IShardRouter RequireShardRouter(IDataContext dataContext)
-        => dataContext is DataContext context && context.EntityVariantResolver is IShardRouter router
+    internal static IShardRouter RequireShardRouter(IDataSession dataSession)
+        => dataSession is DataSession context && context.EntityVariantResolver is IShardRouter router
             ? router
             : throw new InvalidOperationException("AcrossBuckets requires a context configured with a shard router.");
 

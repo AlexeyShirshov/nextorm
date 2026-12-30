@@ -55,7 +55,7 @@ public abstract partial class CommonTestSuite
 
     private void T304CreateFixture()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         T304Execute(ctx, T304Ddl);
         T304Execute(ctx, T304Create);
         T304Execute(ctx, T304Seed);
@@ -67,11 +67,11 @@ public abstract partial class CommonTestSuite
         ctx.From<T304sChild>(b => b.HasOne(c => c.Parent, c => c.ParentId));
     }
 
-    private static void T304Execute(IDataContext ctx, string sql)
+    private static void T304Execute(IDataSession ctx, string sql)
     {
-        var dataContext = (DataContext)ctx;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)ctx;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
@@ -84,7 +84,7 @@ public abstract partial class CommonTestSuite
     public void T304_ReferenceHop_ScalarExists_ShouldReturnExactRowsAtBothHops()
     {
         T304CreateFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var inner = ctx.From<T304sChild>();
 
         var hop1 = ctx.From<T304sParent>()
@@ -114,7 +114,7 @@ public abstract partial class CommonTestSuite
     public void T304_ReferenceHop_NoMatchAndNullReference_ShouldReturnNoRows()
     {
         T304CreateFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var inner = ctx.From<T304sChild>();
 
         ctx.From<T304sParent>()
@@ -137,7 +137,7 @@ public abstract partial class CommonTestSuite
     public void T304_ReferenceHop_Presence_ShouldFollowTheJoinedKey()
     {
         T304CreateFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var inner = ctx.From<T304sChild>();
 
         ctx.From<T304sParent>()
@@ -157,7 +157,7 @@ public abstract partial class CommonTestSuite
     public void T304_ReferenceHop_ScalarProjection_ShouldReadTheCorrelatedAlias()
     {
         T304CreateFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var hop1 = ctx.From<T304sParent>()
             .OrderBy(p => p.Id)
@@ -204,7 +204,7 @@ public abstract partial class CommonTestSuite
     public void T304_ReferenceHop_NullableForeignKey_ShouldTranslateAndExecute()
     {
         T304CreateFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var inner = ctx.From<T304sChild>();
 
         ctx.From<T304sNullableParent>()
@@ -235,7 +235,7 @@ public abstract partial class CommonTestSuite
     public void T304_ReferenceHop_NavigationOnlyCorrelation_ShouldExecuteThroughAnyAndScalarTerminals()
     {
         T304CreateFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // Any() terminal, hop 1: every parent whose group code appears among some child's codes.
         ctx.From<T304sParent>()
@@ -301,7 +301,7 @@ public abstract partial class CommonTestSuite
     public void T304_ReferenceHop_ParameterIdentity_ShouldStayIsolated()
     {
         T304CreateFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var inner = ctx.From<T304sChild>();
 
         List<int> Hop2(string expected)

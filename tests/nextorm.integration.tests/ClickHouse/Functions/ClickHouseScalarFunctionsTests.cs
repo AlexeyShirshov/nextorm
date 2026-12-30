@@ -865,7 +865,7 @@ public sealed class ClickHouseScalarFunctionsTests : ProviderTestSuite
     /// <summary>
     /// Deferred ledger row <c>C8-D3-GROUPING-SETS-WITH-TOTALS</c>: the only public chain that reaches
     /// the <c>GROUPING SETS</c> + <c>WITH TOTALS</c> guard of
-    /// <c>src/nextorm.core/DataContext/Sql/SqlBuilder.cs:275-276</c> — ClickHouse reports both
+    /// <c>src/nextorm.core/DataSession/Sql/SqlBuilder.cs:275-276</c> — ClickHouse reports both
     /// <c>SupportsGroupingSets</c> (<c>ClickHouseDialect.cs:424</c>) and <c>SupportsGroupByWithTotals</c>,
     /// and <c>WithTotals</c> is its own public extension
     /// (<c>ClickHouseEntityBuilderExtensions.cs:97</c>). The grouping-set half executes live over the

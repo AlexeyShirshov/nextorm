@@ -11,7 +11,7 @@ using NextORM.SqlServer;
 namespace NextORM.EntityFrameworkCore;
 
 /// <summary>
-/// Creates a nextorm <see cref="IDataContext"/> from an EF Core <see cref="DbContext"/>, using its
+/// Creates a nextorm <see cref="IDataSession"/> from an EF Core <see cref="DbContext"/>, using its
 /// relational connection and model and joining its current transaction when one exists.
 /// </summary>
 /// <remarks>
@@ -39,7 +39,7 @@ public static class EntityFrameworkCoreExtensions
         "to re-register the imported filters.";
 
     /// <summary>
-    /// Creates a nextorm <see cref="IDataContext"/> over the EF Core connection of
+    /// Creates a nextorm <see cref="IDataSession"/> over the EF Core connection of
     /// <paramref name="dbContext"/>, using the mapping read from <paramref name="dbContext"/>'s model.
     /// </summary>
     /// <param name="dbContext">The EF Core context whose connection, model and current transaction are reused.</param>
@@ -48,12 +48,12 @@ public static class EntityFrameworkCoreExtensions
     /// <c>dbContext.Database.ProviderName</c>; use it to override provider defaults.
     /// </param>
     /// <returns>
-    /// An <see cref="IDataContext"/> that executes on the EF connection and, when
+    /// An <see cref="IDataSession"/> that executes on the EF connection and, when
     /// <c>dbContext.Database.CurrentTransaction</c> is active, inside that transaction.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="dbContext"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">The EF provider reported by <c>ProviderName</c> is not one of the supported providers.</exception>
-    public static IDataContext CreateNextOrmContext(this DbContext dbContext, Action<DataContextBuilder>? configure = null)
+    public static IDataSession CreateNextOrmContext(this DbContext dbContext, Action<DataSessionBuilder>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
 
@@ -64,7 +64,7 @@ public static class EntityFrameworkCoreExtensions
     /// Shared pipeline for every public entry point: resolves the provider, borrows EF's connection and
     /// current transaction, registers the EF model mapping and builds the nextorm context.
     /// </summary>
-    internal static IDataContext CreateContext(DbContext dbContext, Action<DataContextBuilder>? configure)
+    internal static IDataSession CreateContext(DbContext dbContext, Action<DataSessionBuilder>? configure)
     {
         // Resolve and validate the provider before touching the connection. The non-relational InMemory
         // provider has no DbConnection, so it must fail with the documented unsupported-provider error
@@ -77,14 +77,14 @@ public static class EntityFrameworkCoreExtensions
                 $"The EF Core provider '{providerName}' is not relational; nextorm requires a relational EF Core provider. {SupportedProvidersMessage}");
 
         var connection = dbContext.Database.GetDbConnection();
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
 
         ConfigureProvider(builder, provider, connection);
         configure?.Invoke(builder);
 
         var importedFilters = NextOrmModelMapper.RegisterAndCollect(dbContext.Model);
 
-        var context = builder.CreateDataContext();
+        var context = builder.CreateDataSession();
 
         // Bind the created context to its exact EF owner, so an imported context-capturing query
         // filter evaluates against the live DbContext instance. This runs only after the mapping and
@@ -108,7 +108,7 @@ public static class EntityFrameworkCoreExtensions
     /// <see langword="null"/> when the bridge was not configured through
     /// <see cref="DbContextOptionsBuilder"/>.
     /// </summary>
-    internal static Action<DataContextBuilder>? FindConfiguredDelegate(DbContext dbContext)
+    internal static Action<DataSessionBuilder>? FindConfiguredDelegate(DbContext dbContext)
         => dbContext.GetService<IDbContextOptions>().FindExtension<NextOrmOptionsExtension>()?.Configure;
 
     /// <summary>
@@ -136,7 +136,7 @@ public static class EntityFrameworkCoreExtensions
         };
     }
 
-    private static void ConfigureProvider(DataContextBuilder builder, SupportedProvider provider, DbConnection connection)
+    private static void ConfigureProvider(DataSessionBuilder builder, SupportedProvider provider, DbConnection connection)
     {
         switch (provider)
         {

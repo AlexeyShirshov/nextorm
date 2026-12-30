@@ -13,7 +13,7 @@ public sealed class SqliteParameterLimitTests
         using var connection = new SqliteConnection("Data Source=:memory:;Pooling=False");
         connection.Open();
         SQLitePCL.raw.sqlite3_limit(connection.Handle!, SQLitePCL.raw.SQLITE_LIMIT_VARIABLE_NUMBER, 3);
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         var ids = new[] { 1, 2, 3 };
         var minimum = 0;
         var source = context.FromSql("select 1 as id");

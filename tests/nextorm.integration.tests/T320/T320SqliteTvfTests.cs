@@ -76,17 +76,17 @@ public sealed class T320SqliteTvfTests(ITestOutputHelper output) : ProviderTestS
 {
     protected override ITestProvider Provider => SqliteTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext context, QueryCommand<T> command, bool storeInCache)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession context, QueryCommand<T> command, bool storeInCache)
         => (DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None);
 
     private static List<string> ParametersOf<T>(DbPreparedQueryCommand<T> prepared)
         => [.. prepared.DbCommandParams.Cast<DbParameter>().Select(p => $"{p.ParameterName}={p.Value ?? "null"}")];
 
-    private static BoundQueryInvocation<T> PrepareBound<T>(IDataContext context, QueryCommand<T> command)
+    private static BoundQueryInvocation<T> PrepareBound<T>(IDataSession context, QueryCommand<T> command)
         => context.GetPreparedQueryCommand(command, false, true, TestContext.Current.CancellationToken)
             .Should().BeOfType<BoundQueryInvocation<T>>().Which;
 

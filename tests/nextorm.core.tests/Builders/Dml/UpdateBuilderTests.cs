@@ -12,7 +12,7 @@ public class UpdateBuilderTests
     [Fact]
     public void InMemory_ToSql_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var toSql = () => ctx.CreateUpdateBuilder<ConventionalEntity>().Set(x => x.Name, "a").Where(x => x.Id == 1).ToSql();
 
@@ -22,7 +22,7 @@ public class UpdateBuilderTests
     [Fact]
     public void InMemory_Update_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateUpdateBuilder<ConventionalEntity>().Set(x => x.Name, "a").Where(x => x.Id == 1).Update();
 
@@ -32,7 +32,7 @@ public class UpdateBuilderTests
     [Fact]
     public async Task InMemory_UpdateAsync_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateUpdateBuilder<ConventionalEntity>().Set(x => x.Name, "a").Where(x => x.Id == 1).UpdateAsync();
 
@@ -42,7 +42,7 @@ public class UpdateBuilderTests
     [Fact]
     public void Update_EntityWithoutKey_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.Update(new NoKeyEntity { Name = "a" });
 
@@ -52,7 +52,7 @@ public class UpdateBuilderTests
     [Fact]
     public void InMemory_Returning_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateUpdateBuilder<ConventionalEntity>()
             .Set(x => x.Name, "a")
@@ -66,7 +66,7 @@ public class UpdateBuilderTests
     [Fact]
     public void InMemory_UpdateJoin_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<ConventionalEntity>()
             .Join(ctx.From<ConventionalEntity>(), (a, b) => a.Id == b.Id)

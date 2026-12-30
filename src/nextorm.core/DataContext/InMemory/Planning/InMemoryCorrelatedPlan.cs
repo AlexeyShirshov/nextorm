@@ -15,7 +15,7 @@ namespace NextORM.Core;
 /// <see cref="SqlFunctions.Parameter{T}(int)"/> placeholders, so the ordinary in-memory pipeline
 /// (condition factories, aggregates, materialisation) binds the outer values from the
 /// <c>object[]</c> passed to <see cref="Enumerate"/>. Plans are cached per command by
-/// <see cref="InMemoryDataContext.GetCorrelatedPlan"/>.
+/// <see cref="InMemoryDataSession.GetCorrelatedPlan"/>.
 /// </remarks>
 internal sealed class InMemoryCorrelatedPlan
 {
@@ -152,7 +152,7 @@ internal static class InMemoryCorrelatedEvaluator
     /// any further generic dispatch. The typed preparation and enumeration calls in the closed method are
     /// ordinary generic calls whose type argument is fixed at that dispatch point.
     /// </remarks>
-    public static InMemoryCorrelatedPlan Build(InMemoryDataContext context, QueryCommand cmd)
+    public static InMemoryCorrelatedPlan Build(InMemoryDataSession context, QueryCommand cmd)
     {
         var entityType = cmd.EntityType
             ?? throw new NotSupportedException("A correlated subquery without a source entity is not supported by the in-memory provider.");
@@ -161,7 +161,7 @@ internal static class InMemoryCorrelatedEvaluator
         return (InMemoryCorrelatedPlan)Invoke(BuildTypedMI.MakeGenericMethod(entityType, resultType), null, [context, cmd])!;
     }
 
-    private static InMemoryCorrelatedPlan BuildTyped<TInner, TResult>(InMemoryDataContext context, QueryCommand cmd)
+    private static InMemoryCorrelatedPlan BuildTyped<TInner, TResult>(InMemoryDataSession context, QueryCommand cmd)
     {
         // The command's source may be a projection rather than the raw entity (an INSERT ... SELECT
         // pre-check wraps the source query, so `TInner` is the projected row type). Such a source has no

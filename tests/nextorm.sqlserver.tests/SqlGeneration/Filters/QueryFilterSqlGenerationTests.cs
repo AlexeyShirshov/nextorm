@@ -11,13 +11,13 @@ namespace NextORM.SqlServer.Tests;
 /// UPDATE/DELETE <c>WHERE</c>, an INSERT target is never filtered and an INSERT ... SELECT filters only
 /// its source. No database connection is opened.
 /// <para>
-/// Joins the serialized "DataContextCache clear" collection: <c>FuncFilter_CachedPlan_SecondExecution_*</c>
+/// Joins the serialized "DataSessionCache clear" collection: <c>FuncFilter_CachedPlan_SecondExecution_*</c>
 /// asserts plan identity across two prepares, and <c>QueryPlanStore</c>'s generation is process-wide
 /// while its cache is thread-local, so a purge on another thread turns the warm hit into a miss (the
 /// hazard tracked by #344, already applied to the other plan-identity classes).
 /// </para>
 /// </summary>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public class QueryFilterSqlGenerationTests
 {
     private const string TenantKey = "qf_tenant_mssql_sqlgen";
@@ -61,7 +61,7 @@ public class QueryFilterSqlGenerationTests
         public bool IsDeleted { get; set; }
     }
 
-    private static void ConfigureSelect(IDataContext ctx)
+    private static void ConfigureSelect(IDataSession ctx)
     {
         ctx.Properties[TenantKey] = 1;
         ctx.From<QfSelectEntity>(b => b
@@ -69,7 +69,7 @@ public class QueryFilterSqlGenerationTests
             .HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey]));
     }
 
-    private static string SelectSql(IDataContext ctx, EntityBuilder<QfSelectEntity> builder)
+    private static string SelectSql(IDataSession ctx, EntityBuilder<QfSelectEntity> builder)
     {
         var prepared = (DbPreparedQueryCommand<int>)ctx.GetPreparedQueryCommand(
             builder.Select(x => x.Id), false, false, CancellationToken.None);
@@ -224,7 +224,7 @@ public class QueryFilterSqlGenerationTests
         public int TenantId { get; set; }
     }
 
-    private static string FuncSelectSql(IDataContext ctx, EntityBuilder<QfFuncEntity> builder)
+    private static string FuncSelectSql(IDataSession ctx, EntityBuilder<QfFuncEntity> builder)
     {
         var prepared = (DbPreparedQueryCommand<int>)ctx.GetPreparedQueryCommand(
             builder.Select(x => x.Id), false, false, CancellationToken.None);
@@ -326,7 +326,7 @@ public class QueryFilterSqlGenerationTests
         public int Id { get; set; }
     }
 
-    private static void ConfigureMergeTarget(IDataContext ctx)
+    private static void ConfigureMergeTarget(IDataSession ctx)
     {
         ctx.Properties[MergeTenantKey] = 1;
         ctx.From<QfMergeTargetEntity>(b => b

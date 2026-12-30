@@ -17,9 +17,9 @@ A sync endpoint isn't necessarily the endpoint that accepts direct SQL. A plain 
 
 ## Register the provider
 
-Install `nextorm.libsql` and import `NextORM.LibSql`. `UseLibSql` configures a `LibSqlDataContext` using the Turso ADO.NET driver. You don't need `UseSqlite` or a Turso Cloud account. For a standalone SQLite file without a remote endpoint, use the [SQLite provider](sqlite.md).
+Install `nextorm.libsql` and import `NextORM.LibSql`. `UseLibSql` configures a `LibSqlDataSession` using the Turso ADO.NET driver. You don't need `UseSqlite` or a Turso Cloud account. For a standalone SQLite file without a remote endpoint, use the [SQLite provider](sqlite.md).
 
-If you use [dependency injection](../getting-started/04-dependency-injection.md), register `services.AddNextOrmContext(builder => builder.UseLibSql(connectionString))` and resolve `IDataContext` from the scope. For `Sync` and `Push`, cast that context to `LibSqlDataContext`.
+If you use [dependency injection](../getting-started/04-dependency-injection.md), register `services.AddNextOrmSession(b => b.UseLibSql(connectionString))` and resolve `IDataSession` from the scope. For `Sync` and `Push`, cast that session to `LibSqlDataSession`.
 
 ## Run SQL directly against sqld
 
@@ -29,9 +29,9 @@ To verify the connection without creating a table, use a parameterized `FromSql`
 using NextORM.Core;
 using NextORM.LibSql;
 
-await using var db = new DataContextBuilder()
+await using var db = new DataSessionBuilder()
     .UseLibSql("Data Source=http://127.0.0.1:8080")
-    .CreateDataContext();
+    .CreateDataSession();
 
 var value = db.FromSql("select @value as value", new { value = "connected" })
     .Select(row => row.GetString("value"))
@@ -50,9 +50,9 @@ using NextORM.LibSql;
 
 const string settings = "Data Source=http://127.0.0.1:8081;"
     + "Replica Path=./replica.db;Sync Interval=0";
-await using var replica = (LibSqlDataContext)new DataContextBuilder()
+await using var replica = (LibSqlDataSession)new DataSessionBuilder()
     .UseLibSql(settings)
-    .CreateDataContext();
+    .CreateDataSession();
 
 await replica.EnsureConnectionOpenAsync(default);
 await replica.Sync();
@@ -64,15 +64,19 @@ await using (await replica.ExecuteRawAsync(
 
 using (var transaction = ((ITransactionManager)replica).BeginTransaction())
 {
-    await using (await replica.ExecuteRawAsync(
-        "insert into sync_markers values ($id)", [new("$id", "from-local")],
-        default))
-    {
-    }
+    await replica.CreateInsertBuilder<SyncMarker>()
+        .Value(x => x.Id, "from-local")
+        .InsertAsync();
     transaction.Commit();
 }
 
 await replica.Push();
+
+[SqlTable("sync_markers")]
+public sealed class SyncMarker
+{
+    public string Id { get; set; } = string.Empty;
+}
 ```
 
 Replace the example address with your sync endpoint. To verify publication, open a second replica with a different local path, run `Sync`, and query `sync_markers` for `from-local`.
@@ -91,11 +95,11 @@ var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
 topology.AddShard("server-a", "Data Source=http://127.0.0.1:8080");
 topology.AddShard("server-b", "Data Source=http://127.0.0.1:8081");
 
-await using var db = new DataContextBuilder()
+await using var db = new DataSessionBuilder()
     .UseLibSql()
     .UseSharding(topology)
     .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=http://127.0.0.1:8080"))
-    .CreateDataContext();
+    .CreateDataSession();
 ```
 
 The parameterless `UseLibSql()` overload creates the context from the builder alone. Register a topology with `UseDataRouting` (or shards with `UseSharding`) and select a default topology with `UseDefaultTopology` before creating the context; commands served by the default topology use its host connection string. The connection-string overload `UseLibSql(connectionString)` keeps its unrouted behavior for direct and replica contexts.
@@ -202,9 +206,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="dcx-001-libsql"></a>[`DCX-001-LIBSQL`](#dcx-001-libsql) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002-libsql"></a>[`DCX-002-LIBSQL`](#dcx-002-libsql) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003-libsql"></a>[`DCX-003-LIBSQL`](#dcx-003-libsql) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-001-libsql"></a>[`DCX-001-LIBSQL`](#dcx-001-libsql) | [`IDataSession` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-libsql"></a>[`DCX-002-LIBSQL`](#dcx-002-libsql) | [`IDataSession` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-libsql"></a>[`DCX-003-LIBSQL`](#dcx-003-libsql) | [Data source configuration with `DataSessionBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 
 ### Data mapping
 
@@ -269,7 +273,7 @@ Routing and sharding use direct connections. Replica options in a routed or shar
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="spe-001-libsql"></a>[`SPE-001-LIBSQL`](#spe-001-libsql) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001-libsql"></a>[`SPE-001-LIBSQL`](#spe-001-libsql) | [`IDataSession` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 | <a id="spe-002-libsql"></a>[`SPE-002-LIBSQL`](#spe-002-libsql) | [SQL provider dialect (`ISqlDialect`)](../features/index.md#spe-002) | [Map of public hooks](../advanced/extensibility.md#map-of-public-hooks) |
 | <a id="spe-003-libsql"></a>[`SPE-003-LIBSQL`](#spe-003-libsql) | [Structural SQL query construction (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Who implements what, and who calls it](../advanced/extensibility.md#who-implements-what-and-who-calls-it) |
 

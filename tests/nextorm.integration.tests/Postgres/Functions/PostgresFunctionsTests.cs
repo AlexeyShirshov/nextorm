@@ -951,7 +951,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
     [Fact]
     public void RangeColumnPairOperandGuards_ShouldBeRejected()
     {
-        var ctx = (DataContext)_sut.DataProvider;
+        var ctx = (DataSession)_sut.DataSession;
 
         FluentActions.Invoking(() => ctx.From<CommonTestSuite.IRangeProbe>()
                 .Where(x => x.Id == 1
@@ -1224,7 +1224,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
     [Trait("Issue", "299")]
     public void InlineStringLiteralRoundTrip()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists inline_literal_probe");
         Execute(ctx, "create table inline_literal_probe (id integer primary key, value varchar(100))");
 
@@ -1456,13 +1456,13 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         bytes.ConvertFrom.Should().BeNull();
 
         // string_to_table is a set-returning function: one row per fragment.
-        var fragments = _sut.DataProvider
+        var fragments = _sut.DataSession
             .From(() => SqlFunctions.Postgres.string_to_table("a,b,c", ","))
             .Select(row => row.Value)
             .ToList();
         fragments.Should().Equal("a", "b", "c");
 
-        var withNullString = _sut.DataProvider
+        var withNullString = _sut.DataSession
             .From(() => SqlFunctions.Postgres.string_to_table("a,,c", ",", ""))
             .Select(row => row.Value)
             .ToList();
@@ -1528,9 +1528,9 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         var now = DateTime.UtcNow;
         // `current_role` / `current_catalog` are bare keywords: compare them with the server's own report
         // for this very session instead of pinning the fixture's user/database names.
-        r.Cr.Should().Be(Scalar((DataContext)_sut.DataProvider, "select current_role"),
+        r.Cr.Should().Be(Scalar((DataSession)_sut.DataSession, "select current_role"),
             "the member renders the bare current_role keyword");
-        r.Cd.Should().Be(Scalar((DataContext)_sut.DataProvider, "select current_catalog"),
+        r.Cd.Should().Be(Scalar((DataSession)_sut.DataSession, "select current_catalog"),
             "the member renders the bare current_catalog keyword");
         r.CsFalse.Should().Contain("public").And.NotContain("pg_catalog");
         r.CsTrue.Should().Contain("pg_catalog");
@@ -1542,9 +1542,9 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         r.Jit.Should().NotBeNull();
         // The physical backend session is pooled and other tests create temporary tables on it, so this
         // session may already own a temporary schema and the oid is not necessarily "0". Assert the
-        // member against the server's own report for this very session (same DataContext, same
+        // member against the server's own report for this very session (same DataSession, same
         // connection) instead of pinning an isolation-dependent constant.
-        var tempSchema = Scalar((DataContext)_sut.DataProvider, "select cast(pg_my_temp_schema() as text)");
+        var tempSchema = Scalar((DataSession)_sut.DataSession, "select cast(pg_my_temp_schema() as text)");
         r.Mts.Should().Be(tempSchema, "the member projects this session's own temporary schema oid as text");
         r.Iots.Should().BeFalse();
         r.Nqu.Should().Be(0.0);
@@ -1598,7 +1598,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
     [Trait("Issue", "281")]
     public void CatalogVisibilityFamily_ShouldReportVisibilityNullsAndClrTypes()
     {
-        var ctx = (DataContext)_sut.DataProvider;
+        var ctx = (DataSession)_sut.DataSession;
         var oid0 = Scalar(ctx, "select oid from pg_collation where collname = 'default'");
         var oid1 = "0";
         var oid2 = Scalar(ctx, "select oid from pg_proc where proname = 'pg_sleep' and pronargs = 1");
@@ -1666,7 +1666,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
     [Trait("Issue", "281")]
     public void EncodingAndCatalogFormatFamily_ShouldComputeValuesNullsAndClrTypes()
     {
-        var ctx = (DataContext)_sut.DataProvider;
+        var ctx = (DataSession)_sut.DataSession;
         var typeOid = Scalar(ctx, "select oid from pg_type where typname = 'int4' and typnamespace = 'pg_catalog'::regnamespace");
         var amOid = Scalar(ctx, "select oid from pg_am where amname = 'btree'");
         var classOid = "1259";
@@ -1747,7 +1747,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
     [Trait("Issue", "281")]
     public void CatalogDefinitionFamily_ShouldComputeValuesAndPlanEveryShape()
     {
-        var ctx = (DataContext)_sut.DataProvider;
+        var ctx = (DataSession)_sut.DataSession;
         var nowOid = Scalar(ctx, "select oid from pg_proc where proname = 'now' and pronargs = 0");
         var indexOid = Scalar(ctx, "select oid from pg_class where relname = 'pg_class_oid_index'");
         var viewOid = Scalar(ctx, "select oid from pg_class where relname = 'pg_stat_activity'");
@@ -1866,7 +1866,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
     [Trait("Issue", "281")]
     public void ViewRoleAndSnapshotFamily_ShouldComputeValuesAndClrTypes()
     {
-        var ctx = (DataContext)_sut.DataProvider;
+        var ctx = (DataSession)_sut.DataSession;
         var me = Scalar(ctx, "select current_user");
         var roleOid = Scalar(ctx, "select oid from pg_roles where rolname = current_user");
         var viewOid = Scalar(ctx, "select oid from pg_class where relname = 'pg_stat_activity'");
@@ -2249,7 +2249,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
     [Trait("Issue", "281")]
     public void SystemInfoControlAndKeywordReaders_ShouldExposeRowsAndClrTypes()
     {
-        var system = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_control_system())
+        var system = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_control_system())
             .Select(r => new { r.PgControlVersion, r.CatalogVersionNo, r.SystemIdentifier, r.PgControlLastModified })
             .ToList();
         system.Should().ContainSingle("pg_control_system() returns exactly one row");
@@ -2262,7 +2262,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         ((object)sc.SystemIdentifier!).Should().BeOfType<long>();
         ((object)sc.PgControlLastModified!).Should().BeOfType<DateTime>();
 
-        var init = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_control_init())
+        var init = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_control_init())
             .Select(r => new
             {
                 r.MaxDataAlignment,
@@ -2282,7 +2282,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         ((object)ci.DatabaseBlockSize!).Should().BeOfType<int>();
         ((object)ci.Float8PassByValue!).Should().BeOfType<bool>();
 
-        var recovery = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_control_recovery())
+        var recovery = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_control_recovery())
             .Select(r => new
             {
                 r.MinRecoveryEndLsn,
@@ -2302,7 +2302,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         ((object)cr.MinRecoveryEndLsn!).Should().BeOfType<string>("pg_lsn has no CLR mapping and is read as text");
         ((object)cr.EndOfBackupRecordRequired!).Should().BeOfType<bool>();
 
-        var checkpoint = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_control_checkpoint())
+        var checkpoint = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_control_checkpoint())
             .Select(r => new
             {
                 r.CheckpointLsn,
@@ -2332,7 +2332,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         cc.TimelineId.Should().Be(1);
         cc.PrevTimelineId.Should().Be(1);
         cc.FullPageWrites.Should().Be(
-            Scalar((DataContext)_sut.DataProvider, "select current_setting('full_page_writes')") == "on",
+            Scalar((DataSession)_sut.DataSession, "select current_setting('full_page_writes')") == "on",
             "the column reports the server's own full_page_writes setting");
         cc.NextXid.Should().MatchRegex(@"^\d+:\d+$");
         cc.NextOid.Should().MatchRegex(@"^\d+$");
@@ -2354,7 +2354,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         ((object)cc.OldestXid!).Should().BeOfType<uint>();
         ((object)cc.CheckpointTime!).Should().BeOfType<DateTime>();
 
-        var keywords = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_get_keywords())
+        var keywords = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_get_keywords())
             .Select(r => new { r.Word, r.CatCode, r.BareLabel, r.CatDesc })
             .ToList();
         keywords.Should().HaveCountGreaterThan(400, "the PG17 keyword table is far larger than the SQL standard list");
@@ -2379,13 +2379,13 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
     [Trait("Issue", "281")]
     public void SystemInfoWalAndXactReaders_ShouldExposeRowsAndClrTypes()
     {
-        var summaries = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_available_wal_summaries())
+        var summaries = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_available_wal_summaries())
             .Select(r => new { r.TimelineId, r.StartLsn, r.EndLsn })
             .ToList();
         // The fixture starts with summarize_wal off and no summary file; a summary produced earlier in
         // this class (the WAL-summary reader test) stays on disk, so the empty set is asserted only while
         // the server reports none, and otherwise the member must mirror the raw function exactly.
-        var summaryFileCount = Scalar((DataContext)_sut.DataProvider, "select count(*) from pg_available_wal_summaries()");
+        var summaryFileCount = Scalar((DataSession)_sut.DataSession, "select count(*) from pg_available_wal_summaries()");
         if (summaryFileCount == "0")
         {
             summaries.Should().BeEmpty("summarize_wal is off on the fixture, so the server has no summary files");
@@ -2398,9 +2398,9 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
             summaries.Should().OnlyContain(r => r.StartLsn != null && r.EndLsn != null && r.TimelineId != null);
         }
 
-        Execute(_sut.DataProvider, "drop table if exists t347_multixact_probe");
-        Execute(_sut.DataProvider, "create table t347_multixact_probe (id integer primary key, value integer)");
-        Execute(_sut.DataProvider, "insert into t347_multixact_probe values (1, 1)");
+        Execute(_sut.DataSession, "drop table if exists t347_multixact_probe");
+        Execute(_sut.DataSession, "create table t347_multixact_probe (id integer primary key, value integer)");
+        Execute(_sut.DataSession, "insert into t347_multixact_probe values (1, 1)");
         try
         {
             using var locker1 = new NpgsqlConnection(PostgresContainer.ConnectionString);
@@ -2415,11 +2415,11 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
                 cmd.ExecuteNonQuery();
 
             var multixactId = Convert.ToUInt32(
-                Scalar((DataContext)_sut.DataProvider, "select xmax::text from t347_multixact_probe where id = 1"),
+                Scalar((DataSession)_sut.DataSession, "select xmax::text from t347_multixact_probe where id = 1"),
                 System.Globalization.CultureInfo.InvariantCulture);
             multixactId.Should().BePositive("the two share lockers created a multixact");
 
-            var members = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_get_multixact_members(multixactId))
+            var members = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_get_multixact_members(multixactId))
                 .Select(r => new { r.Xid, r.Mode })
                 .ToList();
             members.Should().HaveCount(2, "both share lockers are members of the multixact");
@@ -2432,12 +2432,12 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         }
         finally
         {
-            Execute(_sut.DataProvider, "drop table if exists t347_multixact_probe");
+            Execute(_sut.DataSession, "drop table if exists t347_multixact_probe");
         }
 
         var objectNames = new[] { "pg_class" };
         var noObjectArgs = Array.Empty<string>();
-        var address = _sut.DataProvider.From(() =>
+        var address = _sut.DataSession.From(() =>
                 SqlFunctions.Postgres.pg_get_object_address("table", objectNames, noObjectArgs))
             .Select(r => new { r.ClassId, r.ObjId, r.ObjSubId })
             .ToList();
@@ -2447,7 +2447,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         address[0].ObjSubId.Should().Be(0);
         ((object)address[0].ClassId!).Should().BeOfType<string>("oid has no CLR mapping and is read as text");
 
-        var unresolved = _sut.DataProvider.From(() =>
+        var unresolved = _sut.DataSession.From(() =>
                 SqlFunctions.Postgres.pg_get_object_address("table", objectNames, null!))
             .Select(r => new { r.ClassId, r.ObjId, r.ObjSubId })
             .ToList();
@@ -2455,7 +2455,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         unresolved[0].ClassId.Should().BeNull();
         unresolved[0].ObjId.Should().BeNull();
 
-        var summarizer = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_get_wal_summarizer_state())
+        var summarizer = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_get_wal_summarizer_state())
             .Select(r => new { r.SummarizedTli, r.SummarizedLsn, r.PendingLsn, r.SummarizerPid })
             .ToList();
         summarizer.Should().ContainSingle("the summarizer state is one row");
@@ -2466,10 +2466,10 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         summarizer[0].PendingLsn.Should().MatchRegex("^[0-9A-F]+/[0-9A-F]+$");
         summarizer[0].SummarizerPid.Should().BeNull("the summarizer process runs only while summarize_wal is on");
 
-        var trackCommitTimestamp = Scalar((DataContext)_sut.DataProvider, "select current_setting('track_commit_timestamp')");
+        var trackCommitTimestamp = Scalar((DataSession)_sut.DataSession, "select current_setting('track_commit_timestamp')");
         if (trackCommitTimestamp == "on")
         {
-            var last = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_last_committed_xact())
+            var last = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_last_committed_xact())
                 .Select(r => new { r.Xid, r.Timestamp, r.RoIdent })
                 .ToList();
             last.Should().ContainSingle("one transaction has a recorded commit timestamp");
@@ -2478,7 +2478,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         }
         else
         {
-            FluentActions.Invoking(() => _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_last_committed_xact())
+            FluentActions.Invoking(() => _sut.DataSession.From(() => SqlFunctions.Postgres.pg_last_committed_xact())
                     .Select(r => new { r.Xid }).ToList())
                 .Should().Throw<PostgresException>()
                 .WithMessage("*could not get commit timestamp data*");
@@ -2496,43 +2496,43 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
     [Trait("Issue", "281")]
     public void SystemInfoSingleColumnAndCatalogReaders_ShouldExposeRowsAndClrTypes()
     {
-        var channels = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_listening_channels())
+        var channels = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_listening_channels())
             .Select(r => new { r.Channel })
             .ToList();
         channels.Should().BeEmpty("the fixture has not issued LISTEN on this connection");
-        Execute(_sut.DataProvider, "listen t347_probe_channel");
-        var listened = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_listening_channels())
+        Execute(_sut.DataSession, "listen t347_probe_channel");
+        var listened = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_listening_channels())
             .Select(r => new { r.Channel })
             .ToList();
-        Execute(_sut.DataProvider, "unlisten *");
+        Execute(_sut.DataSession, "unlisten *");
         listened.Should().ContainSingle("LISTEN was issued on the same connection")
             .Which.Channel.Should().Be("t347_probe_channel");
         ((object)listened[0].Channel!).Should().BeOfType<string>();
 
-        var xip = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_snapshot_xip("10:20:10,12"))
+        var xip = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_snapshot_xip("10:20:10,12"))
             .Select(r => new { r.Xid })
             .ToList();
         xip.Select(r => r.Xid).Should().Equal(new[] { "10", "12" }, "the in-progress ids of the literal snapshot");
         ((object)xip[0].Xid!).Should().BeOfType<string>("xid8 has no CLR mapping and is read as text");
 
-        var xipEmpty = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_snapshot_xip("10:20:"))
+        var xipEmpty = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_snapshot_xip("10:20:"))
             .Select(r => new { r.Xid })
             .ToList();
         xipEmpty.Should().BeEmpty("a snapshot with an empty in-progress list returns no rows");
 
-        var databases = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_tablespace_databases("1663"))
+        var databases = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_tablespace_databases("1663"))
             .Select(r => new { r.DatabaseOid })
             .ToList();
         databases.Should().HaveCountGreaterThanOrEqualTo(3,
             "the pg_default tablespace holds template0, template1 and postgres, plus any database a test created");
         databases.Should().OnlyContain(r => r.DatabaseOid != null && r.DatabaseOid.All(char.IsAsciiDigit));
         databases.Select(r => r.DatabaseOid).Should().OnlyHaveUniqueItems("the function returns one row per database");
-        var noTablespace = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_tablespace_databases("0"))
+        var noTablespace = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_tablespace_databases("0"))
             .Select(r => new { r.DatabaseOid })
             .ToList();
         noTablespace.Should().BeEmpty("OID 0 is not a tablespace, so the function returns no rows");
 
-        var foreignKeys = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_get_catalog_foreign_keys())
+        var foreignKeys = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_get_catalog_foreign_keys())
             .Select(r => new { r.FkTable, r.FkColumns, r.PkTable, r.PkColumns, r.IsArray, r.IsOptional })
             .ToList();
         foreignKeys.Should().HaveCountGreaterThan(100, "the catalog declares many foreign keys");
@@ -2544,7 +2544,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         foreignKeys.Should().OnlyContain(k => k.FkTable != null && k.PkTable != null);
 
         var optionArray = new[] { "fillfactor=70", "autovacuum_enabled=off" };
-        var options = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_options_to_table(optionArray))
+        var options = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_options_to_table(optionArray))
             .Select(r => new { r.OptionName, r.OptionValue })
             .ToList();
         options.Should().HaveCount(2);
@@ -2554,7 +2554,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         options[1].OptionValue.Should().Be("off");
         ((object)options[0].OptionName!).Should().BeOfType<string>();
 
-        var emptyOptions = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_options_to_table(null!))
+        var emptyOptions = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_options_to_table(null!))
             .Select(r => new { r.OptionName })
             .ToList();
         emptyOptions.Should().BeEmpty("a NULL option array yields no rows");
@@ -2570,7 +2570,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
     [Trait("Issue", "281")]
     public void SystemInfoObjectIdentityAndInputReaders_ShouldExposeRowsAndClrTypes()
     {
-        var identity = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_identify_object("1259", "1259", 0))
+        var identity = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_identify_object("1259", "1259", 0))
             .Select(r => new { r.Type, r.Schema, r.Name, r.Identity })
             .ToList();
         identity.Should().ContainSingle("pg_class is one object");
@@ -2580,7 +2580,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         identity[0].Identity.Should().Be("pg_catalog.pg_class");
         ((object)identity[0].Type!).Should().BeOfType<string>();
 
-        var missing = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_identify_object("1259", "0", 0))
+        var missing = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_identify_object("1259", "0", 0))
             .Select(r => new { r.Type, r.Schema, r.Name, r.Identity })
             .ToList();
         missing.Should().ContainSingle("a missing object still yields one row");
@@ -2590,7 +2590,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         missing[0].Name.Should().BeNull();
         missing[0].Identity.Should().BeNull();
 
-        var address = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_identify_object_as_address("1259", "1259", 0))
+        var address = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_identify_object_as_address("1259", "1259", 0))
             .Select(r => new { r.Type, r.ObjectNames, r.ObjectArgs })
             .ToList();
         address.Should().ContainSingle();
@@ -2599,7 +2599,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         address[0].ObjectArgs.Should().BeEmpty("a relation address needs no positional arguments");
         ((object)address[0].ObjectNames!).Should().BeOfType<string[]>("text[] maps to a string array");
 
-        var valid = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_input_error_info("42", "integer"))
+        var valid = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_input_error_info("42", "integer"))
             .Select(r => new { r.Message, r.Detail, r.Hint, r.SqlErrorCode })
             .ToList();
         valid.Should().ContainSingle("a parsable value yields one row");
@@ -2608,7 +2608,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         valid[0].Hint.Should().BeNull();
         valid[0].SqlErrorCode.Should().BeNull();
 
-        var invalid = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_input_error_info("abc", "integer"))
+        var invalid = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_input_error_info("abc", "integer"))
             .Select(r => new { r.Message, r.Detail, r.Hint, r.SqlErrorCode })
             .ToList();
         invalid.Should().ContainSingle();
@@ -2630,21 +2630,21 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
     [Trait("Issue", "281")]
     public void SystemInfoWalSummaryAndXactOriginReaders_ShouldExposeRowsAndClrTypes()
     {
-        var summarizeContext = Scalar((DataContext)_sut.DataProvider, "select context from pg_settings where name = 'summarize_wal'");
+        var summarizeContext = Scalar((DataSession)_sut.DataSession, "select context from pg_settings where name = 'summarize_wal'");
         var produced = false;
         if (summarizeContext is "sighup" or "user")
         {
-            Execute(_sut.DataProvider, "alter system set summarize_wal = on");
-            Execute(_sut.DataProvider, "select pg_reload_conf()");
+            Execute(_sut.DataSession, "alter system set summarize_wal = on");
+            Execute(_sut.DataSession, "select pg_reload_conf()");
             try
             {
-                Execute(_sut.DataProvider, "select pg_switch_wal()");
-                Execute(_sut.DataProvider, "select pg_switch_wal()");
+                Execute(_sut.DataSession, "select pg_switch_wal()");
+                Execute(_sut.DataSession, "select pg_switch_wal()");
                 var summaryRanges = string.Empty;
                 for (var attempt = 0; attempt < 60 && summaryRanges.Length == 0; attempt++)
                 {
                     summaryRanges = Scalar(
-                        (DataContext)_sut.DataProvider,
+                        (DataSession)_sut.DataSession,
                         "select string_agg(tli || '|' || start_lsn::text || '|' || end_lsn::text, ',' order by start_lsn)"
                         + " from pg_available_wal_summaries()");
                     if (summaryRanges.Length == 0)
@@ -2656,7 +2656,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
                 {
                     var candidateParts = candidate.Split('|');
                     var blockCount = Scalar(
-                        (DataContext)_sut.DataProvider,
+                        (DataSession)_sut.DataSession,
                         "select count(*) from pg_wal_summary_contents("
                         + $"{candidateParts[0]}, '{candidateParts[1]}'::pg_lsn, '{candidateParts[2]}'::pg_lsn)");
                     if (blockCount != "0")
@@ -2669,7 +2669,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
                 if (chosen is not null)
                 {
                     var parts = chosen.Split('|');
-                    var contents = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_wal_summary_contents(
+                    var contents = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_wal_summary_contents(
                             long.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), parts[1], parts[2]))
                         .Select(r => new { r.RelFileNode, r.RelTablespace, r.RelDatabase, r.RelForkNumber, r.RelBlockNumber, r.IsLimitBlock })
                         .ToList();
@@ -2685,24 +2685,24 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
             }
             finally
             {
-                Execute(_sut.DataProvider, "alter system reset summarize_wal");
-                Execute(_sut.DataProvider, "select pg_reload_conf()");
+                Execute(_sut.DataSession, "alter system reset summarize_wal");
+                Execute(_sut.DataSession, "select pg_reload_conf()");
             }
         }
 
         if (!produced)
         {
-            FluentActions.Invoking(() => _sut.DataProvider.From(() =>
+            FluentActions.Invoking(() => _sut.DataSession.From(() =>
                     SqlFunctions.Postgres.pg_wal_summary_contents(1, "0/0", "0/0"))
                     .Select(r => new { r.RelFileNode }).ToList())
                 .Should().Throw<PostgresException>()
                 .WithMessage("*could not open file*summary*");
         }
 
-        var trackCommitTimestamp = Scalar((DataContext)_sut.DataProvider, "select current_setting('track_commit_timestamp')");
+        var trackCommitTimestamp = Scalar((DataSession)_sut.DataSession, "select current_setting('track_commit_timestamp')");
         if (trackCommitTimestamp == "on")
         {
-            var origin = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_xact_commit_timestamp_origin(1u))
+            var origin = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_xact_commit_timestamp_origin(1u))
                 .Select(r => new { r.Timestamp, r.RoIdent })
                 .ToList();
             origin.Count.Should().BeLessThanOrEqualTo(1, "the reader returns at most one row");
@@ -2716,22 +2716,22 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
             // The bootstrap xid (1) has no commit record: the reader returns one all-NULL row for it,
             // while an ordinary committed xid raises the documented 55000 because the cluster started
             // with track_commit_timestamp off (a postmaster setting the test cannot change).
-            var bootstrap = _sut.DataProvider.From(() => SqlFunctions.Postgres.pg_xact_commit_timestamp_origin(1u))
+            var bootstrap = _sut.DataSession.From(() => SqlFunctions.Postgres.pg_xact_commit_timestamp_origin(1u))
                 .Select(r => new { r.Timestamp, r.RoIdent })
                 .ToList();
             bootstrap.Should().ContainSingle("the reader returns one row for a known xid");
             bootstrap[0].Timestamp.Should().BeNull();
             bootstrap[0].RoIdent.Should().BeNull();
 
-            Execute(_sut.DataProvider, "drop table if exists t347_xid_probe");
-            Execute(_sut.DataProvider, "create table t347_xid_probe (id integer)");
+            Execute(_sut.DataSession, "drop table if exists t347_xid_probe");
+            Execute(_sut.DataSession, "create table t347_xid_probe (id integer)");
             try
             {
-                Execute(_sut.DataProvider, "insert into t347_xid_probe values (1)");
+                Execute(_sut.DataSession, "insert into t347_xid_probe values (1)");
                 var xid = Convert.ToUInt32(
-                    Scalar((DataContext)_sut.DataProvider, "select xmin::text from t347_xid_probe where id = 1"),
+                    Scalar((DataSession)_sut.DataSession, "select xmin::text from t347_xid_probe where id = 1"),
                     System.Globalization.CultureInfo.InvariantCulture);
-                FluentActions.Invoking(() => _sut.DataProvider.From(() =>
+                FluentActions.Invoking(() => _sut.DataSession.From(() =>
                         SqlFunctions.Postgres.pg_xact_commit_timestamp_origin(xid))
                         .Select(r => new { r.Timestamp, r.RoIdent }).ToList())
                     .Should().Throw<PostgresException>()
@@ -2739,7 +2739,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
             }
             finally
             {
-                Execute(_sut.DataProvider, "drop table if exists t347_xid_probe");
+                Execute(_sut.DataSession, "drop table if exists t347_xid_probe");
             }
         }
     }
@@ -2879,7 +2879,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
             .WithMessage("*without time zone usage*");
     }
 
-    private static string Scalar(DataContext ctx, string sql)
+    private static string Scalar(DataSession ctx, string sql)
     {
         ctx.EnsureConnectionOpen();
         using var cmd = ctx.CreateCommand(sql);
@@ -2903,7 +2903,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         var timeZonePath = """$.d.datetime() < "2021-01-01".datetime()""";
 
         // json_array_elements: one row per element; the single `value` column is json, read as string.
-        var elements = _sut.DataProvider
+        var elements = _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_array_elements("[1,{\"a\":2}]"))
             .Select(r => r.Value)
             .ToList();
@@ -2911,33 +2911,33 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         elements[0]!.GetType().Should().Be(typeof(string));
         elements[1]!.GetType().Should().Be(typeof(string));
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_array_elements("[]"))
             .Select(r => r.Value)
             .ToList()
             .Should().BeEmpty("an empty JSON array has no elements");
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_array_elements((string?)null))
             .Select(r => r.Value)
             .ToList()
             .Should().BeEmpty("a NULL document produces no rows");
 
         // json_array_elements_text: text values; a JSON null element reads back as a NULL value.
-        var texts = _sut.DataProvider
+        var texts = _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_array_elements_text("[1,\"a\",null]"))
             .Select(r => r.Value)
             .ToList();
         texts.Should().Equal("1", "a", null);
         texts[1]!.GetType().Should().Be(typeof(string));
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_array_elements_text("[]"))
             .Select(r => r.Value)
             .ToList()
             .Should().BeEmpty();
 
         // json_each: two columns (key text, value json) on PostgreSQL 17, one row per property.
-        var each = _sut.DataProvider
+        var each = _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_each("{\"a\":1,\"b\":{\"c\":2}}"))
             .OrderBy(r => r.Key)
             .Select(r => new { r.Key, r.Value })
@@ -2947,18 +2947,18 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         each[0].Value!.GetType().Should().Be(typeof(string));
         each[1].Value!.GetType().Should().Be(typeof(string));
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_each("{}"))
             .Select(r => r.Key)
             .ToList()
             .Should().BeEmpty("an empty JSON object has no properties");
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_each((string?)null))
             .Select(r => r.Key)
             .ToList()
             .Should().BeEmpty("a NULL document produces no rows");
 
-        var eachText = _sut.DataProvider
+        var eachText = _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_each_text("{\"a\":1,\"b\":{\"c\":2}}"))
             .OrderBy(r => r.Key)
             .Select(r => new { r.Key, r.Value })
@@ -2967,7 +2967,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         eachText[0].Value!.GetType().Should().Be(typeof(string));
 
         // jsonb_path_query_tz: a time-zone-dependent .datetime() path is accepted and returns the instant.
-        var matches = _sut.DataProvider
+        var matches = _sut.DataSession
             .From(() => SqlFunctions.Postgres.jsonb_path_query_tz(
                 "{\"d\":\"2020-06-01T00:00:00Z\"}", dateTimePath, "{}", false))
             .Select(r => r.Value)
@@ -2975,12 +2975,12 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         matches.Should().Equal("\"2020-06-01T00:00:00+00:00\"");
         matches[0]!.GetType().Should().Be(typeof(string));
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.jsonb_path_query_tz("{\"a\":1}", "$.zz", "{}", false))
             .Select(r => r.Value)
             .ToList()
             .Should().BeEmpty("a path with no match selects no rows");
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.jsonb_path_query_tz((string?)null, "$", "{}", false))
             .Select(r => r.Value)
             .ToList()
@@ -2988,14 +2988,14 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
 
         // The non-_tz sibling cannot evaluate the same time-zone-dependent path: comparing two .datetime()
         // values needs the session time zone, which only the _tz variant uses.
-        var tzPredicate = _sut.DataProvider
+        var tzPredicate = _sut.DataSession
             .From(() => SqlFunctions.Postgres.jsonb_path_query_tz(
                 "{\"d\":\"2020-06-01T00:00:00Z\"}", timeZonePath, "{}", false))
             .Select(r => r.Value)
             .ToList();
         tzPredicate.Should().Equal(new[] { "true" }, "the instant precedes 2021-01-01");
 
-        FluentActions.Invoking(() => _sut.DataProvider
+        FluentActions.Invoking(() => _sut.DataSession
                 .From(() => SqlFunctions.Postgres.jsonb_path_query(
                     "{\"d\":\"2020-06-01T00:00:00Z\"}", SqlFunctions.Postgres.jsonpath(timeZonePath)))
                 .Select(r => r.Value)
@@ -3004,7 +3004,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
             .WithMessage("*without time zone usage*");
 
         // json_to_record / json_to_recordset: the caller-declared column definition list shapes the row.
-        var record = _sut.DataProvider
+        var record = _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_to_record<IJsonRecordRow>("{\"a\":1,\"b\":\"x\",\"c\":true}"))
             .Select(r => new { r.A, r.B })
             .First();
@@ -3012,20 +3012,20 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         record.A.GetType().Should().Be(typeof(int));
         record.B!.GetType().Should().Be(typeof(string));
 
-        var missing = _sut.DataProvider
+        var missing = _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_to_record<IJsonRecordRow>("{\"a\":1}"))
             .Select(r => new { r.A, r.B })
             .First();
         (missing.A, missing.B).Should().Be((1, (string?)null), "an absent property leaves the column NULL");
 
-        var recordset = _sut.DataProvider
+        var recordset = _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_to_recordset<IJsonRecordRow>("[{\"a\":1},{\"a\":2,\"b\":\"y\"}]"))
             .OrderBy(r => r.A)
             .Select(r => new { r.A, r.B })
             .ToList();
         recordset.Select(r => (r.A, r.B)).Should().Equal((1, (string?)null), (2, "y"));
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.json_to_recordset<IJsonRecordRow>("[]"))
             .Select(r => r.A)
             .ToList()
@@ -3034,23 +3034,23 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         // Refusals: the anyelement base row and the json_table COLUMNS placement cannot be expressed, so the
         // source is refused while it is composed — nothing is sent to the server. json_to_record above is the
         // positive control that the sibling record reader renders and executes.
-        FluentActions.Invoking(() => _sut.DataProvider
+        FluentActions.Invoking(() => _sut.DataSession
                 .From(() => SqlFunctions.Postgres.json_populate_record<IJsonRecordRow>(null, "{\"a\":1}", false))
                 .Select(r => r.A).ToList())
             .Should().Throw<NotSupportedException>().WithMessage("*json_populate_record function is refused*");
-        FluentActions.Invoking(() => _sut.DataProvider
+        FluentActions.Invoking(() => _sut.DataSession
                 .From(() => SqlFunctions.Postgres.json_populate_recordset<IJsonRecordRow>(null, "[{\"a\":1}]", false))
                 .Select(r => r.A).ToList())
             .Should().Throw<NotSupportedException>().WithMessage("*json_populate_recordset function is refused*");
-        FluentActions.Invoking(() => _sut.DataProvider
+        FluentActions.Invoking(() => _sut.DataSession
                 .From(() => SqlFunctions.Postgres.jsonb_populate_record<IJsonRecordRow>(null, "{\"a\":1}"))
                 .Select(r => r.A).ToList())
             .Should().Throw<NotSupportedException>().WithMessage("*jsonb_populate_record function is refused*");
-        FluentActions.Invoking(() => _sut.DataProvider
+        FluentActions.Invoking(() => _sut.DataSession
                 .From(() => SqlFunctions.Postgres.jsonb_populate_recordset<IJsonRecordRow>(null, "[{\"a\":1}]"))
                 .Select(r => r.A).ToList())
             .Should().Throw<NotSupportedException>().WithMessage("*jsonb_populate_recordset function is refused*");
-        FluentActions.Invoking(() => _sut.DataProvider
+        FluentActions.Invoking(() => _sut.DataSession
                 .From(() => SqlFunctions.Postgres.json_table<IJsonRecordRow>("[{\"a\":1}]", "$[*]"))
                 .Select(r => r.A).ToList())
             .Should().Throw<NotSupportedException>().WithMessage("*json_table function is refused*");
@@ -3115,26 +3115,26 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         // constant with the value `default` (the marker returns null), so the placeholder would arrive as
         // DBNull (measured: 42804 for the polymorphic anyarray argument, NULL for a tsvector result).
 
-        var subscripts = _sut.DataProvider
+        var subscripts = _sut.DataSession
             .From(() => SqlFunctions.Postgres.generate_subscripts(SqlFunctions.Parameter<long[]>(0), 1))
             .Select(r => r.Value)
             .ToList(new long[] { 10, 20, 30 });
         subscripts.Should().Equal(1, 2, 3);
         subscripts[0].GetType().Should().Be(typeof(int));
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.generate_subscripts(SqlFunctions.Parameter<long[]>(0), 1, true))
             .Select(r => r.Value)
             .ToList(new long[] { 10, 20, 30 })
             .Should().Equal([3, 2, 1], "reverse generates the subscripts in descending order");
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.generate_subscripts(SqlFunctions.Parameter<long[]>(0), 1))
             .Select(r => r.Value)
             .ToList(Array.Empty<long>())
             .Should().BeEmpty("an empty array has no subscripts");
 
         // unnest(array, array): one column per array, the shorter array NULL-padded.
-        var pairs = _sut.DataProvider
+        var pairs = _sut.DataSession
             .From(() => SqlFunctions.Postgres.unnest(SqlFunctions.Parameter<long[]>(0), SqlFunctions.Parameter<string?[]>(1)))
             .Select(r => new { r.Value1, r.Value2 })
             .ToList(new long[] { 1, 2 }, new string?[] { "a" });
@@ -3142,7 +3142,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         pairs[0].Value1.GetType().Should().Be(typeof(long));
         pairs[0].Value2!.GetType().Should().Be(typeof(string));
 
-        var triples = _sut.DataProvider
+        var triples = _sut.DataSession
             .From(() => SqlFunctions.Postgres.unnest(SqlFunctions.Parameter<long[]>(0), SqlFunctions.Parameter<string?[]>(1), SqlFunctions.Parameter<int?[]>(2)))
             .Select(r => new { r.Value1, r.Value2, r.Value3 })
             .ToList(new long[] { 1, 2, 3 }, new string?[] { "a" }, new int?[] { 10 });
@@ -3152,21 +3152,21 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
             (3L, (string?)null, (int?)null));
         triples[0].Value3!.Value.GetType().Should().Be(typeof(int));
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.unnest(SqlFunctions.Parameter<long[]>(0), SqlFunctions.Parameter<string?[]>(1)))
             .Select(r => r.Value1)
             .ToList(Array.Empty<long>(), Array.Empty<string>())
             .Should().BeEmpty("two empty arrays produce no rows");
 
         // unnest(array) WITH ORDINALITY: the ordinality column is bigint, read back as long.
-        var ordinal = _sut.DataProvider
+        var ordinal = _sut.DataSession
             .From(() => SqlFunctions.Postgres.unnest_with_ordinality(SqlFunctions.Parameter<long[]>(0)))
             .Select(r => new { r.Value, r.Ordinality })
             .ToList(new long[] { 10, 20 });
         ordinal.Select(o => (o.Value, o.Ordinality)).Should().Equal((10L, 1L), (20L, 2L));
         ordinal[0].Ordinality.GetType().Should().Be(typeof(long));
 
-        var ordinalPairs = _sut.DataProvider
+        var ordinalPairs = _sut.DataSession
             .From(() => SqlFunctions.Postgres.unnest_with_ordinality(SqlFunctions.Parameter<long[]>(0), SqlFunctions.Parameter<string?[]>(1)))
             .Select(r => new { r.Value1, r.Value2, r.Ordinality })
             .ToList(new long[] { 1, 2 }, new string?[] { "a" });
@@ -3177,7 +3177,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
 
         // The four-array arity is refused while the source is composed; nothing is sent to the server and
         // the three-array form above is the positive control that the sibling arity executes.
-        FluentActions.Invoking(() => _sut.DataProvider
+        FluentActions.Invoking(() => _sut.DataSession
                 .From(() => SqlFunctions.Postgres.unnest<object>(
                     new long[] { 1 }, new long[] { 2 }, new long[] { 3 }, new long[] { 4 }))
                 .Select(r => r).ToList())
@@ -3370,7 +3370,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
     public void FullTextTokenizerReaders_ShouldExposeRowsSchemaAndClrTypes()
     {
         // ts_debug: "The quick brown" tokenizes to three words and the two inter-word blanks.
-        var debug = _sut.DataProvider
+        var debug = _sut.DataSession
             .From(() => SqlFunctions.Postgres.ts_debug("The quick brown"))
             .Select(r => new { r.Alias, r.Description, r.Token, r.Dictionaries, r.Dictionary, r.Lexemes })
             .ToList();
@@ -3396,20 +3396,20 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         ((object)debug[0].Dictionaries!).Should().BeOfType<string[]>("regdictionary[] is cast to text[]");
         ((object)debug[2].Lexemes!).Should().BeOfType<string[]>("lexemes is a text[] column");
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.ts_debug(""))
             .Select(r => r.Token)
             .ToList()
             .Should().BeEmpty("an empty document has no tokens");
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.ts_debug((string?)null))
             .Select(r => r.Token)
             .ToList()
             .Should().BeEmpty("a SQL-NULL document yields no rows (strict function)");
 
         // ts_parse: the text (name) overload — the parser is named, not passed as an OID.
-        var tokens = _sut.DataProvider
+        var tokens = _sut.DataSession
             .From(() => SqlFunctions.Postgres.ts_parse("default", "foo - bar"))
             .Select(r => new { r.Tokid, r.Token })
             .ToList();
@@ -3420,25 +3420,25 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         ((object)tokens[0].Tokid!).Should().BeOfType<int>();
         ((object)tokens[0].Token!).Should().BeOfType<string>();
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.ts_parse("default", ""))
             .Select(r => r.Token)
             .ToList()
             .Should().BeEmpty("an empty document has no tokens");
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.ts_parse("default", null))
             .Select(r => r.Token)
             .ToList()
             .Should().BeEmpty("a SQL-NULL document yields no rows");
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.ts_parse(null, "foo"))
             .Select(r => r.Token)
             .ToList()
             .Should().BeEmpty("a SQL-NULL parser name yields no rows");
 
-        var unknownParser = () => _sut.DataProvider
+        var unknownParser = () => _sut.DataSession
             .From(() => SqlFunctions.Postgres.ts_parse("no_such_parser", "foo"))
             .Select(r => r.Token)
             .ToList();
@@ -3447,7 +3447,7 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
             .Which.SqlState.Should().Be("42704", "the text form resolves the parser by name on the server");
 
         // ts_token_type: the text (name) overload lists the parser's token-type table.
-        var types = _sut.DataProvider
+        var types = _sut.DataSession
             .From(() => SqlFunctions.Postgres.ts_token_type("default"))
             .Select(r => new { r.Tokid, r.Alias, r.Description })
             .ToList();
@@ -3465,13 +3465,13 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         ((object)types[0].Alias!).Should().BeOfType<string>();
         ((object)types[0].Description!).Should().BeOfType<string>();
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(() => SqlFunctions.Postgres.ts_token_type((string?)null))
             .Select(r => r.Alias)
             .ToList()
             .Should().BeEmpty("a SQL-NULL parser name yields no rows");
 
-        var unknownTokenTypeParser = () => _sut.DataProvider
+        var unknownTokenTypeParser = () => _sut.DataSession
             .From(() => SqlFunctions.Postgres.ts_token_type("no_such_parser"))
             .Select(r => r.Alias)
             .ToList();
@@ -3887,10 +3887,10 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         plain.Should().OnlyContain(r => r.G == 0);
     }
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 

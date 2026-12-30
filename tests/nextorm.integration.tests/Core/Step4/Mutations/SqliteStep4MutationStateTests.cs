@@ -16,14 +16,14 @@ public sealed class SqliteStep4MutationStateTests : ProviderTestSuite
 
     public SqliteStep4MutationStateTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     [Fact]
     public void Update_Constant_ShouldPersist()

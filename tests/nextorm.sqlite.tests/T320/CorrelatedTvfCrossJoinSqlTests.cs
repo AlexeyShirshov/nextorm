@@ -9,7 +9,7 @@ public sealed class CorrelatedTvfCrossJoinSqlTests
     [Fact]
     public void CrossJoin_UsesTheImmediatelyPrecedingTvfAlias()
     {
-        using var ctx = new SqliteDataContext("Data Source=unused.db", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=unused.db", new DataSessionBuilder());
         var query = ctx.From<IComplexEntity>()
             .CrossJoin(row => SqlFunctions.Sqlite.json_each(row.String))
             .CrossJoin(row => SqlFunctions.Sqlite.json_each(row.Item2.Value))
@@ -24,7 +24,7 @@ public sealed class CorrelatedTvfCrossJoinSqlTests
     [Fact]
     public void CrossJoin_BindsNamesOnRootAndBothTableFunctions()
     {
-        using var ctx = new SqliteDataContext("Data Source=unused.db", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=unused.db", new DataSessionBuilder());
         var query = ctx.From<IComplexEntity>()
             .WithAlias(Alias.StateSource)
             .CrossJoin(row => SqlFunctions.Sqlite.json_each(row.StateSource.String), Alias.States)
@@ -40,7 +40,7 @@ public sealed class CorrelatedTvfCrossJoinSqlTests
     [Fact]
     public void CrossJoin_CanNameATableFunctionAfterAPositionalJoin()
     {
-        using var ctx = new SqliteDataContext("Data Source=unused.db", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=unused.db", new DataSessionBuilder());
         var query = ctx.From<IComplexEntity>()
             .CrossJoin(row => SqlFunctions.Sqlite.json_each(row.String))
             .CrossJoin(row => SqlFunctions.Sqlite.json_each(row.Item2.Value), Alias.References)

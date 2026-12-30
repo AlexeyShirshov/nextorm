@@ -8,7 +8,7 @@ namespace NextORM.Core;
 /// Invokes the builder-function form of a global query filter while a plan is built and reduces it to a
 /// predicate lambda. The function is called exactly once over a fresh builder; only the predicate it
 /// appends with <c>Where</c> is kept. The function is pure (it may add nothing but <c>Where</c>) and its
-/// predicate may not snapshot a runtime value: reads of the <see cref="IDataContext"/> are re-rooted
+/// predicate may not snapshot a runtime value: reads of the <see cref="IDataSession"/> are re-rooted
 /// onto the live context so they stay bound parameters, while every other captured closure value is
 /// rejected.
 /// </summary>
@@ -18,21 +18,21 @@ internal static class QueryFilterFunc
         typeof(QueryFilterFunc).GetMethod(nameof(ApplyTyped), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     /// <summary>
-    /// Invokes the filter function against <paramref name="dataContext"/> and returns its predicate as a
+    /// Invokes the filter function against <paramref name="dataSession"/> and returns its predicate as a
     /// one-parameter lambda over the function's entity type. The caller re-roots the entity parameter
     /// onto the actual source.
     /// </summary>
     /// <param name="filter">The metadata whose <see cref="IQueryFilterMetadata.Func"/> is invoked.</param>
-    /// <param name="dataContext">The live executing context passed to the function.</param>
+    /// <param name="dataSession">The live executing context passed to the function.</param>
     /// <returns>The predicate produced by the function, with context captures re-rooted.</returns>
     /// <exception cref="NotSupportedException">The function returned no builder or no predicate, changed state other than <c>Where</c>, or captured a runtime value.</exception>
-    public static LambdaExpression Apply(IQueryFilterMetadata filter, IDataContext dataContext)
+    public static LambdaExpression Apply(IQueryFilterMetadata filter, IDataSession dataSession)
     {
         var func = filter.Func!;
         var entityType = ResolveEntityType(func);
         try
         {
-            return (LambdaExpression)ApplyTypedMethod.MakeGenericMethod(entityType).Invoke(null, [func, dataContext, filter.Key])!;
+            return (LambdaExpression)ApplyTypedMethod.MakeGenericMethod(entityType).Invoke(null, [func, dataSession, filter.Key])!;
         }
         catch (TargetInvocationException ex) when (ex.InnerException is not null)
         {
@@ -51,29 +51,29 @@ internal static class QueryFilterFunc
         if (!delegateType.IsGenericType
             || delegateType.GetGenericTypeDefinition() != typeof(Func<,,>)
             || delegateType.GetGenericArguments() is not [var builderType, var contextType, var resultType]
-            || contextType != typeof(IDataContext)
+            || contextType != typeof(IDataSession)
             || builderType != resultType
             || !builderType.IsGenericType
             || builderType.GetGenericTypeDefinition() != typeof(EntityBuilder<>))
-            throw new NotSupportedException("A query filter function must be a Func<EntityBuilder<TEntity>, IDataContext, EntityBuilder<TEntity>>.");
+            throw new NotSupportedException("A query filter function must be a Func<EntityBuilder<TEntity>, IDataSession, EntityBuilder<TEntity>>.");
 
         return builderType.GetGenericArguments()[0];
     }
 
-    private static LambdaExpression ApplyTyped<TEntity>(Delegate func, IDataContext dataContext, string? key)
+    private static LambdaExpression ApplyTyped<TEntity>(Delegate func, IDataSession dataSession, string? key)
     {
-        if (func is not Func<EntityBuilder<TEntity>, IDataContext, EntityBuilder<TEntity>> typed)
+        if (func is not Func<EntityBuilder<TEntity>, IDataSession, EntityBuilder<TEntity>> typed)
             throw new NotSupportedException(
-                $"The {KeyText(key)} registered for {typeof(TEntity).Name} has an unsupported function signature; declare it as a Func<EntityBuilder<{typeof(TEntity).Name}>, IDataContext, EntityBuilder<{typeof(TEntity).Name}>>.");
+                $"The {KeyText(key)} registered for {typeof(TEntity).Name} has an unsupported function signature; declare it as a Func<EntityBuilder<{typeof(TEntity).Name}>, IDataSession, EntityBuilder<{typeof(TEntity).Name}>>.");
 
-        var input = new EntityBuilder<TEntity>(dataContext);
+        var input = new EntityBuilder<TEntity>(dataSession);
         // Snapshot the pristine builder before the function runs. Comparing the returned builder against
         // this snapshot (rather than against the input instance) detects an in-place mutation the
         // function applies to the input and then returns through a clone: the input no longer holds the
         // pre-call values, so an identity shortcut (or a comparison against the mutated input) would miss
         // it. Only _condition may differ.
         var baseline = CapturePurityState(input);
-        var result = typed(input, dataContext)
+        var result = typed(input, dataSession)
             ?? throw new NotSupportedException(
                 $"The {KeyText(key)} registered for {typeof(TEntity).Name} returned a null builder; the function must return the builder it appended the predicate to.");
 
@@ -83,7 +83,7 @@ internal static class QueryFilterFunc
             ?? throw new NotSupportedException(
                 $"The {KeyText(key)} registered for {typeof(TEntity).Name} returned a builder without a Where predicate; express the filter with a single Where call (a chain of Where calls is allowed).");
 
-        var body = new FilterFuncCaptureVisitor(dataContext, key, typeof(TEntity)).Visit(predicate.Body);
+        var body = new FilterFuncCaptureVisitor(dataSession, key, typeof(TEntity)).Visit(predicate.Body);
         return Expression.Lambda(body, predicate.Parameters[0]);
     }
 
@@ -153,13 +153,13 @@ internal static class QueryFilterFunc
         _ => $"query filter '{filterKey}'",
     };
 
-    // Rewrites a captured IDataContext read inside the produced predicate onto the live context (so its
+    // Rewrites a captured IDataSession read inside the produced predicate onto the live context (so its
     // values become bound parameters and never enter the plan key) and rejects every other captured
     // runtime value: the function runs only when the plan is built, so a snapshot taken before the Where
     // call would be reused for every later execution and for a different context. A closure that captured
-    // a different IDataContext than the one passed to the function is rejected: re-rooting it onto the
+    // a different IDataSession than the one passed to the function is rejected: re-rooting it onto the
     // live context would silently read the wrong context's values on a shared plan.
-    private sealed class FilterFuncCaptureVisitor(IDataContext dataContext, string? key, Type entityType) : ExpressionVisitor
+    private sealed class FilterFuncCaptureVisitor(IDataSession dataSession, string? key, Type entityType) : ExpressionVisitor
     {
         protected override Expression VisitMember(MemberExpression node)
         {
@@ -172,18 +172,18 @@ internal static class QueryFilterFunc
                     _ => null,
                 };
 
-                if (captured is IDataContext context)
+                if (captured is IDataSession context)
                 {
-                    if (!ReferenceEquals(context, dataContext))
+                    if (!ReferenceEquals(context, dataSession))
                         throw new NotSupportedException(
-                            $"The {KeyText(key)} registered for {entityType.Name} captures a different IDataContext inside its predicate. Read the IDataContext the function receives as its second parameter instead of a context captured in the closure; the captured instance is not the context the query executes on.");
+                            $"The {KeyText(key)} registered for {entityType.Name} captures a different IDataSession inside its predicate. Read the IDataSession the function receives as its second parameter instead of a context captured in the closure; the captured instance is not the context the query executes on.");
 
-                    var host = new QueryFilterContext(dataContext);
+                    var host = new QueryFilterContext(dataSession);
                     return Expression.Property(Expression.Constant(host), nameof(QueryFilterContext.Context));
                 }
 
                 throw new NotSupportedException(
-                    $"The {KeyText(key)} registered for {entityType.Name} captures the runtime value '{node.Member.Name}' inside its predicate. Read the value through the IDataContext inside the predicate, or use SqlFunctions.Parameter<T>(idx), so it stays a bound parameter; a value evaluated before the Where call would be baked into the cached plan.");
+                    $"The {KeyText(key)} registered for {entityType.Name} captures the runtime value '{node.Member.Name}' inside its predicate. Read the value through the IDataSession inside the predicate, or use SqlFunctions.Parameter<T>(idx), so it stays a bound parameter; a value evaluated before the Where call would be baked into the cached plan.");
             }
 
             return base.VisitMember(node);

@@ -40,9 +40,9 @@ public sealed class PostgresOrdinalityTests
 
     private static TvfEntityBuilder<IEcho> Echo(int value) => new("t421_echo", "pg_temp");
 
-    private static PostgresDataContext OpenContext()
+    private static PostgresDataSession OpenContext()
     {
-        var context = new PostgresDataContext(PostgresContainer.ConnectionString, new DataContextBuilder());
+        var context = new PostgresDataSession(PostgresContainer.ConnectionString, new DataSessionBuilder());
         try
         {
             context.EnsureConnectionOpen();

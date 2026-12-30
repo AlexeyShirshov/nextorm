@@ -45,7 +45,7 @@ internal sealed class AcceptanceConfig : ManualConfig
 
 /// <summary>
 /// Acceptance perf gate for #168: buffered materialization of a numeric projection through the SQL
-/// Server general buffered mapper (<see cref="DataContext.MapColumnExpression"/>, the <c>mapColumn</c>
+/// Server general buffered mapper (<see cref="DataSession.MapColumnExpression"/>, the <c>mapColumn</c>
 /// delegate that <c>RowMapperFactory</c> compiles) on a strict <see cref="StrictNumericDataReader"/>.
 /// </summary>
 /// <remarks>
@@ -75,7 +75,7 @@ public class SqlServerBufferedNumericAcceptanceBenchmark
     {
         var context = new SqlServerDataSession(
             "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         var record = Expression.Parameter(typeof(IDataRecord), "record");
         Expression sum = Expression.Constant(0d);

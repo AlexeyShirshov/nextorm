@@ -1,9 +1,9 @@
 # Generate models from an existing database
 
-If you have a SQLite database, use the Nextorm scaffolding tool to generate C# models and a
+If you have an existing database, use the Nextorm scaffolding tool to generate C# models and a
 `RepositoryContext`, then run a query through the generated context. This example uses a sample
-database so you can try it without connecting to an application database. Scaffolding reads the
-schema and writes C# files; it doesn't create or migrate the database.
+SQLite database so you can try it without connecting to an application database. Scaffolding
+reads the schema and writes C# files; it doesn't create or migrate the database.
 
 ## Before you begin
 
@@ -77,9 +77,9 @@ schema and writes C# files; it doesn't create or migrate the database.
    using var connection = new SqliteConnection(settings.ToString());
    connection.Open();
 
-   var builder = new DataContextBuilder().UseSqlite(connection);
-   using var dataContext = builder.CreateDataContext();
-   var shop = new ShopRepositoryContext(dataContext);
+   var builder = new DataSessionBuilder().UseSqliteSession(connection);
+   using var dataSession = builder.CreateDataSession();
+   var shop = new ShopRepositoryContext(dataSession);
    Console.WriteLine(await shop.Products.CountAsync(CancellationToken.None));
    ```
 
@@ -111,7 +111,7 @@ start its migration history with a baseline snapshot instead of an Initial SQL m
    public sealed class ShopMigrationsDesignTime : IMigrationDesignTimeFactory
    {
        public MigrationDesignTime CreateMigrationDesignTime() => new(
-           new DataContextBuilder().UseSqlite(),
+           new DataSessionBuilder().UseSqliteSession(),
            [typeof(Products)],
            new MigrationToolSettings(
                MigrationProviderKind.Sqlite, "migrations/sqlite", "snapshots/sqlite"));

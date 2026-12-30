@@ -29,7 +29,7 @@ namespace NextORM.Benchmark;
 [Config(typeof(NextormConfig))]
 public class T460SqlTextBuilderBenchmark
 {
-    // Exactly the production composition (src/nextorm.core/DataContext/Infrastructure/StringBuilderPool.cs):
+    // Exactly the production composition (src/nextorm.core/DataSession/Infrastructure/StringBuilderPool.cs):
     // DefaultObjectPoolProvider + StringBuilderPooledObjectPolicy (initial capacity 100, retain <= 4096).
     // Per benchmark instance, so one parameter case cannot inherit buffers from another.
     private readonly ObjectPool<StringBuilder> _pool =

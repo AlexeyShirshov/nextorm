@@ -1,9 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 
 namespace NextORM.Benchmark;
-class EFDataContext : Microsoft.EntityFrameworkCore.DbContext
+class EFDataSession : Microsoft.EntityFrameworkCore.DbContext
 {
-    public EFDataContext(DbContextOptions<EFDataContext> options) : base(options)
+    public EFDataSession(DbContextOptions<EFDataSession> options) : base(options)
     {
     }
     public DbSet<SimpleEntity> SimpleEntities { get; set; }

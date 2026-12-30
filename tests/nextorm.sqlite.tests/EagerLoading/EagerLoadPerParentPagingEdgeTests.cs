@@ -45,7 +45,7 @@ public sealed class EagerLoadPerParentPagingEdgeTests
         return dir?.FullName ?? Directory.GetCurrentDirectory();
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb()
+    private static (SqliteDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-perparent-edge-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -70,7 +70,7 @@ public sealed class EagerLoadPerParentPagingEdgeTests
             cmd.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), path);
     }
 
     // --- variant row :232 — zero/default bounds / negatives / extreme bounds -------------------------
@@ -78,7 +78,7 @@ public sealed class EagerLoadPerParentPagingEdgeTests
     [Fact]
     public void Split_NegativeLimit_IsRejectedByPagingNormalization()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var act = () => ctx.From<EdgeChild>().Limit(-1);
         act.Should().Throw<ArgumentOutOfRangeException>().WithMessage("*non-negative*");
     }
@@ -86,7 +86,7 @@ public sealed class EagerLoadPerParentPagingEdgeTests
     [Fact]
     public void Split_NegativeOffset_IsRejectedByPagingNormalization()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var act = () => ctx.From<EdgeChild>().Offset(-1);
         act.Should().Throw<ArgumentOutOfRangeException>().WithMessage("*non-negative*");
     }

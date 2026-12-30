@@ -23,7 +23,7 @@ public sealed class BatchCapturePlainShapeTests : ProviderTestSuite
     {
         using var connection = new SqlConnection(SqlServerContainer.ConnectionString);
         connection.Open();
-        using IDataContext ctx = new SqlServerDataContext(connection, new DataContextBuilder());
+        using IDataSession ctx = new SqlServerDataSession(connection, new DataSessionBuilder());
         ExecuteSetup(connection, """
             create table pbc_capture (id int not null primary key, label nvarchar(50) not null);
             insert into pbc_capture values (90601, 'seed');
@@ -57,7 +57,7 @@ public sealed class BatchCapturePlainShapeTests : ProviderTestSuite
     {
         using var connection = new SqlConnection(SqlServerContainer.ConnectionString);
         connection.Open();
-        using IDataContext ctx = new SqlServerDataContext(connection, new DataContextBuilder());
+        using IDataSession ctx = new SqlServerDataSession(connection, new DataSessionBuilder());
         ExecuteSetup(connection, """
             create table pbc_identity (id int identity(1,1) not null primary key, label nvarchar(50) not null);
             insert into pbc_identity (label) values ('seed');
@@ -88,7 +88,7 @@ public sealed class BatchCapturePlainShapeTests : ProviderTestSuite
     {
         using var connection = new SqlConnection(SqlServerContainer.ConnectionString);
         connection.Open();
-        using IDataContext ctx = new SqlServerDataContext(connection, new DataContextBuilder());
+        using IDataSession ctx = new SqlServerDataSession(connection, new DataSessionBuilder());
         ExecuteSetup(connection, """
             create table pbc_capture (id int not null primary key, label nvarchar(50) not null);
             insert into pbc_capture values (90611, 'seed');
@@ -120,7 +120,7 @@ public sealed class BatchCapturePlainShapeTests : ProviderTestSuite
     {
         using var connection = new SqlConnection(SqlServerContainer.ConnectionString);
         connection.Open();
-        using IDataContext ctx = new SqlServerDataContext(connection, new DataContextBuilder());
+        using IDataSession ctx = new SqlServerDataSession(connection, new DataSessionBuilder());
         ExecuteSetup(connection, """
             create table pbc_conv (id int not null primary key, state int not null);
             insert into pbc_conv values (90621, 2);

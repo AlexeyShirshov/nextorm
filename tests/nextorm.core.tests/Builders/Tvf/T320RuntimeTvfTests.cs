@@ -172,7 +172,7 @@ public class T320RuntimeTvfTests
         {
             foreach (var field in current.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
             {
-                if (typeof(IDataContext).IsAssignableFrom(field.FieldType))
+                if (typeof(IDataSession).IsAssignableFrom(field.FieldType))
                     yield return field;
             }
         }
@@ -223,7 +223,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_LambdaSource_ShouldLowerTheFactoryCallToATableFunctionSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var builder = ctx.From(() => T320TvfDb.Echo(42));
 
@@ -240,7 +240,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_LambdaSource_ShouldPreserveCapturedArgumentExpressions()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var id = 7;
 
         var builder = ctx.From(() => T320TvfDb.Echo(id));
@@ -253,7 +253,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_LambdaSource_ShouldPreserveANullArgumentExpression()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var builder = ctx.From(() => T320TvfDb.EchoText(null));
 
@@ -264,7 +264,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_LambdaSource_ShouldCarryTheDescriptorMetadata()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var builder = ctx.From(() => T320TvfDb.EchoWithOptions(1));
 
@@ -276,7 +276,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_NullSource_ShouldThrowArgumentNullException()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<T320TvfRow>((Expression<Func<EntityBuilder<T320TvfRow>>>)null!);
 
@@ -286,7 +286,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_CapturedDescriptor_ShouldBeRejectedAsLostProvenance()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var descriptor = T320TvfDb.Echo(1);
 
         var act = () => ctx.From(() => descriptor);
@@ -298,7 +298,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_NonFactoryBody_ShouldBeRejected()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From(() => new EntityBuilder<T320TvfRow>(ctx));
 
@@ -311,7 +311,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void Join_LambdaSource_ShouldCarryTheTableFunctionSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var joined = ctx.From<T320TvfRow>().Join(() => T320TvfDb.Echo(1), (left, right) => left.Id == right.Id);
 
@@ -326,7 +326,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void LeftJoin_LambdaSource_ShouldCarryTheTableFunctionSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var joined = ctx.From<T320TvfRow>().LeftJoin(() => T320TvfDb.Echo(1), (left, right) => left.Id == right.Id);
 
@@ -337,7 +337,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void RightJoin_LambdaSource_ShouldCarryTheTableFunctionSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var joined = ctx.From<T320TvfRow>().RightJoin(() => T320TvfDb.Echo(1), (left, right) => left.Id == right.Id);
 
@@ -348,7 +348,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void FullJoin_LambdaSource_ShouldCarryTheTableFunctionSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var joined = ctx.From<T320TvfRow>().FullJoin(() => T320TvfDb.Echo(1), (left, right) => left.Id == right.Id);
 
@@ -359,7 +359,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void Join_LambdaSource_WithOptions_ShouldApplyTheJoinOptions()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var joined = ctx.From<T320TvfRow>().Join(
             () => T320TvfDb.Echo(1),
@@ -372,7 +372,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void CrossJoin_LambdaSource_ShouldHaveNoConditionAndKeepTheSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var joined = ctx.From<T320TvfRow>().CrossJoin(() => T320TvfDb.Echo(1));
 
@@ -384,7 +384,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void CrossApply_LambdaSource_ShouldCarryTheTableFunctionSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var joined = ctx.From<T320TvfRow>().CrossApply(() => T320TvfDb.Echo(1));
 
@@ -396,7 +396,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void OuterApply_LambdaSource_ShouldCarryTheTableFunctionSource()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var joined = ctx.From<T320TvfRow>().OuterApply(() => T320TvfDb.Echo(1));
 
@@ -408,7 +408,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void Join_LambdaSource_ShouldPreserveTheArgumentExpressions()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var id = 5;
 
         var joined = ctx.From<T320TvfRow>().Join(() => T320TvfDb.Echo(id), (left, right) => left.Id == right.Id);
@@ -421,7 +421,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void Join_LambdaSource_NullSource_ShouldThrowArgumentNullException()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From<T320TvfRow>().Join(
             (Expression<Func<EntityBuilder<T320TvfRow>>>)null!,
@@ -433,7 +433,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void JoinedBuilder_LambdaSource_ShouldMirrorTheWholeChain()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var chain = ctx.From<T320TvfRow>()
             .Join(() => T320TvfDb.Echo(1), (item1, item2) => item1.Id == item2.Id)
@@ -451,7 +451,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void JoinedBuilder_AppliedLambdaSources_ShouldMirrorTheSourceForms()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var baseChain = ctx.From<T320TvfRow>().Join(() => T320TvfDb.Echo(1), (item1, item2) => item1.Id == item2.Id);
 
         var crossed = baseChain.CrossJoin(() => T320TvfDb.Echo(2));
@@ -468,7 +468,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void NonGeneric_LambdaSource_ShouldFollowTheExistingForwardingConventions()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var named = new EntityBuilder(ctx);
 
@@ -490,9 +490,9 @@ public class T320RuntimeTvfTests
     [Fact]
     public void CorrelatedApply_LambdaSource_ShouldKeepTheOuterColumnReference()
     {
-        using var ctx = new SqlServerDataContext(
+        using var ctx = new SqlServerDataSession(
             "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         var query = ctx.From<T320TvfRow>(meta => meta.Table("t320_left"))
             .CrossApply(row => T320TvfDb.Echo(row.Id))
@@ -511,9 +511,9 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_ComposedDescriptorChain_ShouldKeepTheFactoryCallTheArgumentAndThePredicate()
     {
-        using var ctx = new SqlServerDataContext(
+        using var ctx = new SqlServerDataSession(
             "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
         var id = 7;
 
         var builder = ctx.From(() => T320TvfDb.Echo(id).Where(row => row.Id > 3));
@@ -540,9 +540,9 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_ComposedDescriptorChain_ShouldKeepTheOrdering()
     {
-        using var ctx = new SqlServerDataContext(
+        using var ctx = new SqlServerDataSession(
             "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
         var id = 7;
 
         var builder = ctx.From(() => T320TvfDb.Echo(id).OrderBy(row => row.Id));
@@ -559,9 +559,9 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_ComposedDescriptorChain_WithATypeChangingProjection_ShouldKeepTheSource()
     {
-        using var ctx = new SqlServerDataContext(
+        using var ctx = new SqlServerDataSession(
             "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
         var id = 7;
 
         // The factory row type (T320TvfRow) and the composed result type (T320OtherRow) differ, so the
@@ -582,7 +582,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_ComposedDescriptorChain_ShouldNotEvaluateTheSqlArgumentForMetadata()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var id = 11;
 
         // The factory throws for every non-default argument, so this only succeeds when the metadata
@@ -597,7 +597,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_ChainOverANonFactoryStaticCall_ShouldBeRejected()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From(() => T320TvfDb.Wrapped(1));
 
@@ -608,7 +608,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_BuilderOperationWithAPrecomputedLambda_ShouldBeRejected()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From(() => T320TvfDb.Echo(1).Where(T320TvfDb.PrecomputedPredicate()));
 
@@ -624,7 +624,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_ConfigurationCapturedOutsideTheSqlArguments_ShouldSupplyTheMetadata()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var id = 3;
         var previous = T320TvfDb.ConfigurationName;
 
@@ -658,7 +658,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_LambdaSource_ShouldPreserveANonDefaultLiteralAndACapturedArgument()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var id = 9;
 
         var builder = ctx.From(() => T320TvfDb.Pair(id, "literal-x"));
@@ -683,9 +683,9 @@ public class T320RuntimeTvfTests
     {
         // The in-memory provider rejects a correlated APPLY explicitly (EntityBuilder.JoinApply), so the
         // probe needs a SQL provider. No connection is opened: only the builder state is inspected.
-        using var ctx = new SqlServerDataContext(
+        using var ctx = new SqlServerDataSession(
             "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         var joined = ctx.From<T320TvfRow>(meta => meta.Table("t320_outer"))
             .CrossApply(row => T320TvfDb.Echo(row.Id));
@@ -716,7 +716,7 @@ public class T320RuntimeTvfTests
         // argument expressions must never be evaluated to obtain a descriptor. A factory whose metadata
         // depends on an argument value is therefore outside the contract. This fact observes that
         // contract; it deliberately does not detect, reject or police an impure factory.
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var builder = ctx.From(() => T320TvfDb.DefaultDriven(7));
         var function = builder.SourceFrom!.TableFunction!;
@@ -773,7 +773,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_OutOfRangeVerbatimIndex_ShouldBeRejected()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From(() => T320TvfDb.VerbatimOutOfRange(1));
 
@@ -784,7 +784,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_FactoryReturningNoDescriptor_ShouldBeRejected()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From(() => T320TvfDb.NoDescriptor(1));
 
@@ -795,7 +795,7 @@ public class T320RuntimeTvfTests
     [Fact]
     public void From_FactoryReturningADifferentRowType_ShouldBeRejected()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         Expression<Func<EntityBuilder<T320TvfRow>>> source =
             () => (EntityBuilder<T320TvfRow>)(object)T320TvfDb.OtherRow(1);
 
@@ -807,7 +807,7 @@ public class T320RuntimeTvfTests
 
     // ---- AC03: the mixed-source matrix and the non-lateral correlation negative ------------------
 
-    private static string RenderSql(IDataContext ctx, QueryCommand<int> query)
+    private static string RenderSql(IDataSession ctx, QueryCommand<int> query)
     {
         var prepared = (DbPreparedQueryCommand<int>)ctx.GetPreparedQueryCommand(query, false, false, CancellationToken.None);
 
@@ -824,9 +824,9 @@ public class T320RuntimeTvfTests
     [Fact]
     public void MixedSourceMatrix_ShouldCarryTheLambdaJoinSourceOnEveryPrimarySourceForm()
     {
-        using var ctx = new SqlServerDataContext(
+        using var ctx = new SqlServerDataSession(
             "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
         var joinId = 5;
 
         // (a) physical table (named-table receiver, so no entity mapping is involved).
@@ -892,9 +892,9 @@ public class T320RuntimeTvfTests
     [Fact]
     public void NonLateralCorrelatedSource_ShouldBeRejectedAndNeverRendered()
     {
-        using var ctx = new SqlServerDataContext(
+        using var ctx = new SqlServerDataSession(
             "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         // Deliberate construction: keep the body of a correlated source lambda and re-lambda it without its
         // parameter, so the outer row stays a free ParameterExpression inside the ordinary (non-lateral) source.

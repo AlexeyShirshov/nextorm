@@ -13,11 +13,11 @@ namespace NextORM.Sqlite.Tests;
 /// validation, interception, transactions and reader release.
 /// </summary>
 /// <remarks>
-/// Joins the "DataContextCache clear" collection because <see cref="RawMapping_DoesNotWriteSharedSelectListCache"/>
-/// clears the process-wide <see cref="DataContextCache"/> and would otherwise race the plan-cache reuse
+/// Joins the "DataSessionCache clear" collection because <see cref="RawMapping_DoesNotWriteSharedSelectListCache"/>
+/// clears the process-wide <see cref="DataSessionCache"/> and would otherwise race the plan-cache reuse
 /// assertions in <c>InListCacheTests</c>.
 /// </remarks>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public class RawCommandTests
 {
     [Fact]
@@ -25,7 +25,7 @@ public class RawCommandTests
         => RawPolicyProcess.Run<RawCommandTests>(nameof(DisallowRawSql_RejectsDirectCommandsBeforeOpeningConnection), async _ =>
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
 
         FluentActions.Invoking(() => context.ExecuteRaw("select 1")).Should()
             .Throw<InvalidOperationException>().WithMessage("Raw SQL execution is disabled for this data context.");
@@ -40,7 +40,7 @@ public class RawCommandTests
         => RawPolicyProcess.Run<RawCommandTests>(nameof(DisallowRawSql_RejectsBoundSourceNamedTableAndCsvBeforeEffects), async _ =>
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         using var output = new MemoryStream();
         const string refusal = "Raw SQL execution is disabled for this data context.";
 
@@ -60,9 +60,9 @@ public class RawCommandTests
     public Task RawPlan_UsesTheProcessPolicyAcrossContexts()
         => RawPolicyProcess.Run<RawCommandTests>(nameof(RawPlan_UsesTheProcessPolicyAcrossContexts), restricted =>
     {
-        using var origin = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var origin = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         using var connection = new SqliteConnection("Data Source=:memory:");
-        using var other = new SqliteDataContext(connection, new DataContextBuilder());
+        using var other = new SqliteDataSession(connection, new DataSessionBuilder());
         var plan = origin.From<RawOrder>().Select(row => row.Id)
             .PrepareFromSql("select 1", TestContext.Current.CancellationToken);
 
@@ -87,7 +87,7 @@ public class RawCommandTests
         using var seed = connection.CreateCommand();
         seed.CommandText = "CREATE TABLE raw_orders (id INTEGER); INSERT INTO raw_orders (id) VALUES (17);";
         seed.ExecuteNonQuery();
-        using var restricted = new SqliteDataContext(connection, new DataContextBuilder());
+        using var restricted = new SqliteDataSession(connection, new DataSessionBuilder());
 
         restricted.From<RawOrder>().Select(row => row.Id).ToList().Should().Equal(17);
         var typedCte = restricted.From<RawOrder>().Select(row => new { row.Id }).AsCte("typed_rows");
@@ -99,7 +99,7 @@ public class RawCommandTests
         => RawPolicyProcess.Run<RawCommandTests>(nameof(DisallowRawSql_RejectsAnEntireBatchBeforeOpeningConnection), _ =>
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
-        using var restricted = new SqliteDataContext(connection, new DataContextBuilder());
+        using var restricted = new SqliteDataSession(connection, new DataSessionBuilder());
         const string refusal = "Raw SQL execution is disabled for this data context.";
 
         var typed = restricted.From<RawOrder>().Select(row => row.Id);
@@ -193,7 +193,7 @@ public class RawCommandTests
         }
     }
 
-    private static (IDataContext Context, string Path) CreateDb(DataContextBuilder? builder = null)
+    private static (IDataSession Context, string Path) CreateDb(DataSessionBuilder? builder = null)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-raw-{Guid.NewGuid():N}.db");
         using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -215,16 +215,16 @@ public class RawCommandTests
             command.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", builder ?? new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", builder ?? new DataSessionBuilder()), path);
     }
 
     // Direct tokenless expanded-params calls live in plain helpers: xUnit1051 rejects them inside a
     // test method even though the resolved overload has no CancellationToken, but the analyzers do
     // not scan this non-test method, so the expanded async syntax is still compiled and executed.
-    private static Task<ProcedureResult> ExecuteRawExpandedAsync(DataContext ctx, string sql, ProcedureParameter parameter)
+    private static Task<ProcedureResult> ExecuteRawExpandedAsync(DataSession ctx, string sql, ProcedureParameter parameter)
         => ctx.ExecuteRawAsync(sql, parameter);
 
-    private static Task<ProcedureResult> ExecuteRawExpandedAsync(DataContext ctx, string sql, ProcedureParameter first, ProcedureParameter second)
+    private static Task<ProcedureResult> ExecuteRawExpandedAsync(DataSession ctx, string sql, ProcedureParameter first, ProcedureParameter second)
         => ctx.ExecuteRawAsync(sql, first, second);
 
     private static Task<ProcedureResult> ExecuteRawExpandedAsync(IRawCommandExecutor ctx, string sql, ProcedureParameter parameter)
@@ -428,7 +428,7 @@ public class RawCommandTests
     public void DbTypeAndSize_AreAppliedToParameter()
     {
         var interceptor = new RecordingInterceptor();
-        var (ctx, path) = CreateDb(new DataContextBuilder().AddInterceptor(interceptor));
+        var (ctx, path) = CreateDb(new DataSessionBuilder().AddInterceptor(interceptor));
         try
         {
             using var result = ctx.ExecuteRaw(
@@ -534,14 +534,14 @@ public class RawCommandTests
         try
         {
             // Start from a clean process-wide state, then read an entity through ExecuteRaw. The raw
-            // path must not populate DataContextCache.SelectListCache: a raw entry lacks a PlanHashCode,
+            // path must not populate DataSessionCache.SelectListCache: a raw entry lacks a PlanHashCode,
             // and a later LINQ query reusing it would fold a wrong ColumnsPlanHash into its plan key.
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
 
             using (var result = ctx.ExecuteRaw("select id, name from raw_orders"))
                 result.Read<RawOrder>();
 
-            DataContextCache.SelectListCache.ContainsKey(typeof(RawOrder)).Should().BeFalse();
+            DataSessionCache.SelectListCache.ContainsKey(typeof(RawOrder)).Should().BeFalse();
 
             // The LINQ query still maps correctly and builds its own projection.
             ctx.From<RawOrder>().OrderBy(x => x.Id).Select(x => x.Name).ToList().Should().Equal("alpha", "beta");
@@ -652,7 +652,7 @@ public class RawCommandTests
     public void SyntaxError_RaisesCommandFailed_AndContextStaysUsable()
     {
         var interceptor = new RecordingInterceptor();
-        var (ctx, path) = CreateDb(new DataContextBuilder().AddInterceptor(interceptor));
+        var (ctx, path) = CreateDb(new DataSessionBuilder().AddInterceptor(interceptor));
         try
         {
             var act = () => ctx.ExecuteRaw("selct 1");
@@ -695,7 +695,7 @@ public class RawCommandTests
     [Fact]
     public void ExecuteRaw_OnConcreteContext_CompilesAndRuns()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
         using var result = ctx.ExecuteRaw("select @v as value", [new ProcedureParameter("v", 5)]);
 
@@ -744,7 +744,7 @@ public class RawCommandTests
     public void Interceptor_IsRaisedForRawCommand()
     {
         var interceptor = new RecordingInterceptor();
-        var (ctx, path) = CreateDb(new DataContextBuilder().AddInterceptor(interceptor));
+        var (ctx, path) = CreateDb(new DataSessionBuilder().AddInterceptor(interceptor));
         try
         {
             using var result = ctx.ExecuteRaw("select 1 as a");
@@ -1016,7 +1016,7 @@ public class RawCommandTests
     [Fact]
     public async Task ExecuteRawAsync_ExpandedForm_SingleParameter_NoToken_Executes()
     {
-        DataContext ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        DataSession ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         try
         {
             // Direct tokenless call on the concrete context: expanded params, no list, no token.
@@ -1037,7 +1037,7 @@ public class RawCommandTests
     [Fact]
     public async Task ExecuteRawAsync_ExpandedForm_TwoParameters_NoToken_Executes()
     {
-        DataContext ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        DataSession ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         try
         {
             using var result = await ExecuteRawExpandedAsync(
@@ -1061,7 +1061,7 @@ public class RawCommandTests
     [Fact]
     public async Task ExecuteRawAsync_ExpandedForm_SingleParameter_RawExecutor_NoToken_Executes()
     {
-        DataContext concrete = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        DataSession concrete = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         try
         {
             IRawCommandExecutor ctx = concrete;
@@ -1083,7 +1083,7 @@ public class RawCommandTests
     [Fact]
     public async Task ExecuteRawAsync_ExpandedForm_TwoParameters_RawExecutor_NoToken_Executes()
     {
-        DataContext concrete = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        DataSession concrete = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         try
         {
             IRawCommandExecutor ctx = concrete;

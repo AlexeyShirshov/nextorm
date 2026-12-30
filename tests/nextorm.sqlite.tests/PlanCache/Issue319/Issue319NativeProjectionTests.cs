@@ -12,7 +12,7 @@ namespace NextORM.Sqlite.Tests;
 /// interrogating the normalized store. These tests run against a real SQLite database, so a stale
 /// binding or a wrongly reused plan shows up as a wrong answer rather than as an allocation number.
 /// </summary>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public sealed class Issue319NativeProjectionTests : IDisposable
 {
     [Table("native_proj_row")]
@@ -44,7 +44,7 @@ public sealed class Issue319NativeProjectionTests : IDisposable
     }
 
     private readonly SqliteConnection _connection;
-    private readonly SqliteDataContext _context;
+    private readonly SqliteDataSession _context;
 
     public Issue319NativeProjectionTests()
     {
@@ -59,7 +59,7 @@ public sealed class Issue319NativeProjectionTests : IDisposable
             setup.ExecuteNonQuery();
         }
 
-        _context = new SqliteDataContext(_connection, new DataContextBuilder());
+        _context = new SqliteDataSession(_connection, new DataSessionBuilder());
         QueryPlanStore.Clear();
         QueryPlanner.ResetCounters();
     }
@@ -228,7 +228,7 @@ public sealed class Issue319NativeProjectionTests : IDisposable
         // A global/builder filter is injected only during preparation: it changes the statement without
         // changing the raw shape, so a filtered entity must never reuse a native plan. The metadata
         // cache is process-wide, so the declaration starts from a cold one.
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         QueryPlanner.ResetCounters();
         try
         {
@@ -242,7 +242,7 @@ public sealed class Issue319NativeProjectionTests : IDisposable
         }
         finally
         {
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
             QueryPlanner.ResetCounters();
         }
     }

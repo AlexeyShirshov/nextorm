@@ -139,7 +139,7 @@ var next = PostgresMigrationHistory.GenerateIdempotentWithIndex(
 using NextORM.Core;
 using NextORM.Postgres;
 
-var options = new DataContextBuilder().UsePostgres();
+var options = new DataSessionBuilder().UsePostgresSession();
 var models = new[] { typeof(Order), typeof(Customer) };
 var removeObjects = args.Contains("--remove-objects");
 const string migrations = "migrations/postgres";

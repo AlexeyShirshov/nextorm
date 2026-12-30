@@ -10,7 +10,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Update_ByPredicate_ShouldChangeMatchingRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var keep = UpdateKey();
         var change = keep + 1;
 
@@ -32,7 +32,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Update_Expression_ShouldIncrementColumn()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = UpdateKey();
 
         ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -50,7 +50,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Update_ByEntity_ShouldChangeByKey()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = UpdateKey();
 
         ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -68,7 +68,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Update_NoMatch_ShouldReturnZero()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         ctx.CreateUpdateBuilder<IDeleteEntity>()
             .Set(x => x.Name, "nobody")
@@ -80,7 +80,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task UpdateAsync_ByEntity_ShouldChangeByKey()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = UpdateKey();
 
         await ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -99,7 +99,7 @@ public abstract partial class CommonTestSuite
     public void Update_Returning_ShouldReturnUpdatedRows()
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return updated rows.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = UpdateKey();
 
         ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -121,7 +121,7 @@ public abstract partial class CommonTestSuite
     public async Task Update_ReturningAsync_ShouldReturnUpdatedRows()
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return updated rows.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = UpdateKey();
 
         await ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -141,7 +141,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void UpdateJoin_ShouldChangeTargetFromJoinedRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var source = UpdateKey();
         var target = source + 1;
 
@@ -163,7 +163,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void UpdateJoin_FromCte_ShouldChangeTargetFromCte()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var key = UpdateKey();
 
         ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -186,7 +186,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task UpdateJoinAsync_ShouldChangeTargetFromJoinedRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var source = UpdateKey();
         var target = source + 1;
 
@@ -208,7 +208,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Update_ToSql_ShouldRenderUpdate()
     {
-        var sql = _sut.DataProvider
+        var sql = _sut.DataSession
             .CreateUpdateBuilder<IDeleteEntity>()
             .Set(x => x.Name, "x")
             .Where(x => x.Id == 1)
@@ -220,7 +220,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task UpdateAsync_Builder_ShouldChangeRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = UpdateKey();
 
         await ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -241,7 +241,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return updated rows.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = UpdateKey();
 
         ctx.CreateInsertBuilder<IDeleteEntity>()

@@ -44,7 +44,7 @@ public class MergeExpressionInsertFilterTests
         }
     }
 
-    private sealed class RenderingContext(ISqlDialect dialect) : DataContext(new DataContextBuilder())
+    private sealed class RenderingContext(ISqlDialect dialect) : DataSession(new DataSessionBuilder())
     {
         public int ConnectionAttempts { get; private set; }
 

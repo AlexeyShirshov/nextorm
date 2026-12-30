@@ -16,7 +16,7 @@
 так как база возвращает одну колонку-документ:
 
 ```csharp
-string? json = dataContext.From<IComplexEntity>()
+string? json = dataSession.From<IComplexEntity>()
     .Select(e => new { e.Id, e.String })
     .ForJson(ForJsonMode.Path, root: "items", includeNullValues: true);
 ```
@@ -40,7 +40,7 @@ select id, somestring
 флагом `ELEMENTS`:
 
 ```csharp
-string? xml = dataContext.From<IComplexEntity>()
+string? xml = dataSession.From<IComplexEntity>()
     .Select(e => new { e.Id })
     .ForXml(ForXmlMode.Raw, elementName: "row", root: "items", elements: true);
 ```
@@ -65,7 +65,7 @@ PostgreSQL, MySQL и MariaDB добавляют предложение блок�
 каждому физическому источнику:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Where(x => x.Id > 5)
     .ForUpdate()
     .ToListAsync();
@@ -103,7 +103,7 @@ select id
 экземпляр того же CLR-типа или на другой псевдоним:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>(o => o.ForUpdate())
+var rows = await dataSession.From<SimpleEntity>(o => o.ForUpdate())
     .Join<ComplexEntity>((s, c) => s.Id == c.Id, j => j.ForShare())
     .Select(p => new { p.Item1.Id })
     .ToListAsync();
@@ -150,7 +150,7 @@ PostgreSQL и MySQL генерируют по одному адресному п
 строки из результата — это удобно, когда обработчики забирают задания из очереди:
 
 ```csharp
-var claimed = await dataContext.From<Job>()
+var claimed = await dataSession.From<Job>()
     .Where(x => x.State == "pending")
     .ForUpdate(LockWaitMode.SkipLocked)
     .ToListAsync();
@@ -182,6 +182,7 @@ SQL Server добавляет `nowait` или `readpast` к табличному
 | Провайдер | Поведение |
 |---|---|
 | SQLite | Псевдонимы колонок заключаются в одинарные кавычки (`as 'Calc'`); производные таблицы не требуют псевдонима. |
+| libSQL | Псевдонимы колонок заключаются в одинарные кавычки (`as 'Calc'`); производные таблицы не требуют псевдонима. Конкатенация строк использует `||`. |
 | SQL Server | Псевдонимы колонок заключаются в квадратные скобки (`as [Calc]`); каждая производная таблица должна иметь псевдоним (`as [t1]`). Конкатенация строк использует `+`. |
 | PostgreSQL | Псевдонимы колонок заключаются в двойные кавычки (`as "Calc"`); производные таблицы должны иметь псевдоним (`as "t1"`). |
 | MySQL | Псевдонимы колонок заключаются в обратные кавычки (`` as `Calc` ``); производные таблицы должны иметь псевдоним (`` as `t1` ``). Конкатенация строк использует `concat(a, b)`. |

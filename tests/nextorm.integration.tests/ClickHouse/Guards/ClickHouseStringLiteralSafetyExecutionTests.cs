@@ -24,7 +24,7 @@ public sealed class ClickHouseStringLiteralSafetyExecutionTests : ProviderTestSu
 
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private IDataContext DataProvider => _sut.DataProvider;
+    private IDataSession DataSession => _sut.DataSession;
 
     [Fact]
     [Trait("Issue", "327")]
@@ -81,7 +81,7 @@ public sealed class ClickHouseStringLiteralSafetyExecutionTests : ProviderTestSu
         }
 
         // Grammar: the default escape character omits the ESCAPE clause entirely.
-        var command = DataProvider.From<IClickHouseStringLiteralProbe>()
+        var command = DataSession.From<IClickHouseStringLiteralProbe>()
             .Where(StringLiteralSafetyLike.InlinePatternPredicate<IClickHouseStringLiteralProbe>(
                 nameof(IClickHouseStringLiteralProbe.Marker),
                 nameof(IClickHouseStringLiteralProbe.Svalue),
@@ -89,13 +89,13 @@ public sealed class ClickHouseStringLiteralSafetyExecutionTests : ProviderTestSu
                 "dad%"))
             .Select(x => x.Id);
 
-        var prepared = (DbPreparedQueryCommand<long>)((DataContext)DataProvider).GetPreparedQueryCommand(
+        var prepared = (DbPreparedQueryCommand<long>)((DataSession)DataSession).GetPreparedQueryCommand(
             command, createEnumerator: false, storeInCache: false, CancellationToken.None);
         prepared.DbCommand.CommandText.Should().NotContainEquivalentOf("escape",
             "ClickHouse's parser rejects every ESCAPE spelling, so none may be emitted");
 
         // A custom escape character cannot be represented: fail closed with the product's message.
-        var custom = () => DataProvider.From<IClickHouseStringLiteralProbe>()
+        var custom = () => DataSession.From<IClickHouseStringLiteralProbe>()
             .Where(x => x.Marker == marker && SqlFunctions.Sql.like(x.Svalue, "%", "!"))
             .Select(x => x.Id)
             .ToList();
@@ -143,7 +143,7 @@ public sealed class ClickHouseStringLiteralSafetyExecutionTests : ProviderTestSu
 
     private void Execute(string sql)
     {
-        var context = (DataContext)DataProvider;
+        var context = (DataSession)DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -156,7 +156,7 @@ public sealed class ClickHouseStringLiteralSafetyExecutionTests : ProviderTestSu
         {
             var rowId = NextProbeId();
             ids.Add(value, rowId);
-            DataProvider.CreateInsertBuilder<IClickHouseStringLiteralProbe>()
+            DataSession.CreateInsertBuilder<IClickHouseStringLiteralProbe>()
                 .Value(x => x.Id, rowId)
                 .Value(x => x.Marker, marker)
                 .Value(x => x.Svalue, value)
@@ -167,7 +167,7 @@ public sealed class ClickHouseStringLiteralSafetyExecutionTests : ProviderTestSu
     }
 
     private List<long> LikeInline(int marker, LikePatternCase pattern)
-        => DataProvider.From<IClickHouseStringLiteralProbe>()
+        => DataSession.From<IClickHouseStringLiteralProbe>()
             .Where(StringLiteralSafetyLike.InlinePatternPredicate<IClickHouseStringLiteralProbe>(
                 nameof(IClickHouseStringLiteralProbe.Marker),
                 nameof(IClickHouseStringLiteralProbe.Svalue),
@@ -184,13 +184,13 @@ public sealed class ClickHouseStringLiteralSafetyExecutionTests : ProviderTestSu
         var captured = pattern.Pattern;
 
         return pattern.ExplicitEscape
-            ? DataProvider.From<IClickHouseStringLiteralProbe>()
+            ? DataSession.From<IClickHouseStringLiteralProbe>()
                 .Where(x => x.Marker == marker && SqlFunctions.Sql.like(x.Svalue, captured, "\\"))
                 .Select(x => x.Id)
                 .ToList()
                 .OrderBy(id => id)
                 .ToList()
-            : DataProvider.From<IClickHouseStringLiteralProbe>()
+            : DataSession.From<IClickHouseStringLiteralProbe>()
                 .Where(x => x.Marker == marker && SqlFunctions.Sql.like(x.Svalue, captured))
                 .Select(x => x.Id)
                 .ToList()

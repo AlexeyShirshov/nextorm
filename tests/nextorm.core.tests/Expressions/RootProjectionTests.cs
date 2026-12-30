@@ -19,7 +19,7 @@ namespace NextORM.Core.Tests;
 /// for the fail-closed guard.
 /// <para>
 /// Runs in the "Query cache controls" collection (serialized, parallelization disabled) because the
-/// plan-reuse cases read the process-wide <see cref="DataContextCache"/>.
+/// plan-reuse cases read the process-wide <see cref="DataSessionCache"/>.
 /// </para>
 /// </summary>
 [Collection("Query cache controls")]
@@ -243,7 +243,7 @@ public class RootProjectionTests
     [Fact]
     public void Root_alias_fails_closed_on_the_in_memory_provider()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<Order>().AliasRoot<EntityBuilder<RootProjection<Order>>, RootProjection<Order>>(
             static dc => new EntityBuilder<RootProjection<Order>>(dc));
@@ -254,7 +254,7 @@ public class RootProjectionTests
     [Fact]
     public void Pure_positional_in_memory_query_is_not_refused()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<Order>().Join(ctx.From<Person>(), (o, p) => o.BuyerId == p.Id).Select(p => p.Item2.Id);
 
@@ -308,7 +308,7 @@ public class RootProjectionTests
 
     // ------------------------------------------------------------------ provider-free context -----
 
-    internal static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    internal static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
         return prepared.DbCommand.CommandText.Replace("\r\n", "\n");
@@ -327,9 +327,9 @@ public class RootProjectionTests
         }
     }
 
-    internal sealed class TestContext : DataContext
+    internal sealed class TestContext : DataSession
     {
-        public TestContext() : base(new DataContextBuilder())
+        public TestContext() : base(new DataSessionBuilder())
         {
         }
 

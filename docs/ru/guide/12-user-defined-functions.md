@@ -60,7 +60,7 @@ private static class Udf
     public static int? Coalesce(int? value, int? fallback) => throw new NotSupportedException();
 }
 
-var value = dataContext.From<IComplexEntity>()
+var value = dataSession.From<IComplexEntity>()
     .Where(e => e.Id == 2)
     .Select(e => Udf.ToUpper(e.String!))
     .First();
@@ -98,7 +98,7 @@ private static class Udf
     public static long WithSchema(long value) => throw new NotSupportedException();
 }
 
-var value = dataContext.From<IComplexEntity>()
+var value = dataSession.From<IComplexEntity>()
     .Select(e => new { V = Udf.WithSchema(e.Id) })
     .First();
 ```
@@ -120,7 +120,7 @@ private static class ImplicitUdf
     public static string Lower(string value) => throw new NotSupportedException();
 }
 
-var value = dataContext.From<IComplexEntity>()
+var value = dataSession.From<IComplexEntity>()
     .Select(e => new { V = ImplicitUdf.Lower(e.String!) })
     .First();
 ```
@@ -142,7 +142,7 @@ private static class Udf
     public static long MySum(long value) => throw new NotSupportedException();
 }
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .SelectGroup(e => new { e.Int, Total = Udf.MySum(e.Id) })
     .ToList();
 ```
@@ -183,7 +183,7 @@ select nullableint as 'Int', my_sum(id) as 'Total'
 ```csharp
 var start = 1;
 
-var prepared = dataContext.From<IComplexEntity>()
+var prepared = dataSession.From<IComplexEntity>()
     .Select(e => new { V = Udf.Slice(e.String!, start) })
     .PrepareBuffered();
 ```
@@ -227,6 +227,7 @@ public sealed class Formatter
 | Провайдер | Поведение |
 |---|---|
 | SQLite | `[schema.]name(args)` дословно; псевдонимы в одинарных кавычках (`as 'V'`). |
+| libSQL | `[schema.]name(args)` дословно; псевдонимы в одинарных кавычках (`as 'V'`). |
 | SQL Server | `[schema.]name(args)` дословно; псевдонимы в квадратных скобках (`as [V]`). |
 | PostgreSQL | `[schema.]name(args)` дословно; псевдонимы в двойных кавычках (`as "V"`). |
 | MySQL | `[schema.]name(args)` дословно; псевдонимы в обратных кавычках (`` as `V` ``). |

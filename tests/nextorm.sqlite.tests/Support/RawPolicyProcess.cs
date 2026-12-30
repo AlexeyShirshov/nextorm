@@ -24,7 +24,7 @@ internal static class RawPolicyProcess
         {
             var restricted = Environment.GetEnvironmentVariable(RestrictedKey) == "1";
             if (restricted && configureInChild)
-                DataContext.ConfigureRawSqlPolicy(true);
+                DataSession.ConfigureRawSqlPolicy(true);
             await assertions(restricted);
             Console.WriteLine($"Completed raw policy scenario {scenario} ({restricted})");
             return;

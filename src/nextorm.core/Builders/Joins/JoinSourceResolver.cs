@@ -10,11 +10,11 @@ namespace NextORM.Core;
 /// </summary>
 internal static class JoinSourceResolver
 {
-    internal static FromExpression Resolve<TJoinEntity>(IDataContext dataProvider, EntityBuilder<TJoinEntity> builder)
+    internal static FromExpression Resolve<TJoinEntity>(IDataSession dataSession, EntityBuilder<TJoinEntity> builder)
     {
-        if (builder.MappingVariant != MappingVariant.Default && dataProvider is not InMemoryDataContext)
+        if (builder.MappingVariant != MappingVariant.Default && dataSession is not InMemoryDataSession)
             return new FromExpression(builder.ToCommand());
 
-        return builder.ResolveSource() ?? dataProvider.GetFrom(typeof(TJoinEntity), null)!;
+        return builder.ResolveSource() ?? dataSession.GetFrom(typeof(TJoinEntity), null)!;
     }
 }

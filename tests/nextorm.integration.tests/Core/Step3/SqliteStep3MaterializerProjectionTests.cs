@@ -6,7 +6,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Step 3, batch 2 — the projection/materializer surface of <c>nextorm.core</c> on a live SQLite
-/// database (<c>src/nextorm.core/DataContext/Mapping/RowMaterializerBuilder.cs</c>: <c>BuildProjectionItems</c>,
+/// database (<c>src/nextorm.core/DataSession/Mapping/RowMaterializerBuilder.cs</c>: <c>BuildProjectionItems</c>,
 /// <c>BuildEntityItem</c>, <c>BuildMemberInit</c>, <c>BuildRootEntityItem</c>; plus the projection
 /// classification in <c>QueryCommand.QueryPreparer.cs</c>). Every fact executes a real query and asserts
 /// the computed CLR object: anonymous, positional-constructor and member-init projections, value-tuple
@@ -32,14 +32,14 @@ public sealed class SqliteStep3MaterializerProjectionTests : ProviderTestSuite
 
     public SqliteStep3MaterializerProjectionTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>An anonymous projection materializes every selected column, including a SQL NULL.</summary>
     [Fact]

@@ -6,19 +6,19 @@ namespace NextORM.Core;
 /// <summary>
 /// LINQ-source axis of the in-memory provider: builds the compiled <c>SelectMany</c>/<c>GroupJoin</c>
 /// enumerator delegate and the shared stream/buffer helpers. The reflection-addressed
-/// <c>ApplySelectMany</c>/<c>ApplyGroupJoin</c> stay on <see cref="InMemoryDataContext"/> and are invoked
+/// <c>ApplySelectMany</c>/<c>ApplyGroupJoin</c> stay on <see cref="InMemoryDataSession"/> and are invoked
 /// through the <c>MethodInfo</c> handles passed in here.
 /// <para>
 /// The compiled LINQ selectors are cached in the caller-owned per-instance dictionary (the context's
 /// <c>_linqSelectorCache</c>), so this type is stateless. Bodies are moved verbatim from
-/// <see cref="InMemoryDataContext"/> (F13 follow-up).
+/// <see cref="InMemoryDataSession"/> (F13 follow-up).
 /// </para>
 /// </summary>
 internal static class InMemoryLinqSource
 {
     public static CreateEnumeratorDelegate<TResult> BuildLinqSourceDelegate<TResult>(
         LinqSourceExpression source,
-        InMemoryDataContext context,
+        InMemoryDataSession context,
         MethodInfo miApplySelectMany,
         MethodInfo miApplyGroupJoin,
         MethodInfo miCreateEnumeratorAdapter)
@@ -44,7 +44,7 @@ internal static class InMemoryLinqSource
     /// selector is evaluated and each element is yielded (optionally projected with the result
     /// selector). The result is buffered so the enumerator supports both sync and async terminals.
     /// </summary>
-    public static IAsyncEnumerator<TResult> ApplySelectMany<TOuter, TCollection, TResult>(InMemoryDataContext context, LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken)
+    public static IAsyncEnumerator<TResult> ApplySelectMany<TOuter, TCollection, TResult>(InMemoryDataSession context, LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken)
     {
         var outer = InMemoryQueryBuilder.CreateAsyncEnumerator(context, (QueryCommand<TOuter>)source.OuterCommand, @params, cancellationToken);
         var collectionSelector = GetCompiledLinqSelector<Func<TOuter, IEnumerable<TCollection>>>(source.CollectionSelector!, source.OuterCommand, context.LinqSelectorCache);
@@ -67,7 +67,7 @@ internal static class InMemoryLinqSource
     /// rows are read and each is projected with the matching inner rows (empty for no match). The
     /// lookup keeps the operator O(outer + inner) rather than O(outer × inner).
     /// </summary>
-    public static IAsyncEnumerator<TResult> ApplyGroupJoin<TOuter, TInner, TKey, TResult>(InMemoryDataContext context, LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken)
+    public static IAsyncEnumerator<TResult> ApplyGroupJoin<TOuter, TInner, TKey, TResult>(InMemoryDataSession context, LinqSourceExpression source, object[]? @params, CancellationToken cancellationToken)
     {
         var outerKeySelector = GetCompiledLinqSelector<Func<TOuter, TKey>>(source.OuterKeySelector!, source.OuterCommand, context.LinqSelectorCache);
         var innerKeySelector = GetCompiledLinqSelector<Func<TInner, TKey>>(source.InnerKeySelector!, source.InnerCommand!, context.LinqSelectorCache);

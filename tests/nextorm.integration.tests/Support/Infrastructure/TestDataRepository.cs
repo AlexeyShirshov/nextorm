@@ -2,23 +2,23 @@ using NextORM.Core;
 
 namespace NextORM.Integration.Tests;
 
-public class TestDataRepository(IDataContext dataProvider)
+public class TestDataRepository(IDataSession dataSession)
 {
-    private readonly IDataContext _dataProvider = dataProvider;
+    private readonly IDataSession _dataSession = dataSession;
 
-    public EntityBuilder<ISimpleEntity> SimpleEntity { get; } = dataProvider.From<ISimpleEntity>();
-    public EntityBuilder<IComplexEntity> ComplexEntity { get; } = dataProvider.From<IComplexEntity>();
-    public EntityBuilder<IAvgFixture> AvgFixture { get; } = dataProvider.From<IAvgFixture>();
-    public EntityBuilder<BinaryEntity> BinaryEntity { get; } = dataProvider.From<BinaryEntity>();
-    public EntityBuilder<LobEntity> LobEntity { get; } = dataProvider.From<LobEntity>();
-    public EntityBuilder<IArrayEntity> ArrayEntity { get; } = dataProvider.From<IArrayEntity>();
-    public EntityBuilder<SimpleEntity> SimpleEntityAsClass { get; } = dataProvider.From<SimpleEntity>();
-    public EntityBuilder<AliasOrder> AliasOrder { get; } = dataProvider.From<AliasOrder>();
-    public EntityBuilder<AliasPerson> AliasPerson { get; } = dataProvider.From<AliasPerson>();
+    public EntityBuilder<ISimpleEntity> SimpleEntity { get; } = dataSession.From<ISimpleEntity>();
+    public EntityBuilder<IComplexEntity> ComplexEntity { get; } = dataSession.From<IComplexEntity>();
+    public EntityBuilder<IAvgFixture> AvgFixture { get; } = dataSession.From<IAvgFixture>();
+    public EntityBuilder<BinaryEntity> BinaryEntity { get; } = dataSession.From<BinaryEntity>();
+    public EntityBuilder<LobEntity> LobEntity { get; } = dataSession.From<LobEntity>();
+    public EntityBuilder<IArrayEntity> ArrayEntity { get; } = dataSession.From<IArrayEntity>();
+    public EntityBuilder<SimpleEntity> SimpleEntityAsClass { get; } = dataSession.From<SimpleEntity>();
+    public EntityBuilder<AliasOrder> AliasOrder { get; } = dataSession.From<AliasOrder>();
+    public EntityBuilder<AliasPerson> AliasPerson { get; } = dataSession.From<AliasPerson>();
 
-    public IDataContext DataProvider => _dataProvider;
+    public IDataSession DataSession => _dataSession;
 
-    public EntityBuilder From(string table) => ((DataContext)_dataProvider).From(table);
-    public EntityBuilder<TResult> From<TResult>(QueryCommand<TResult> query) => _dataProvider.From(query);
-    public EntityBuilder<TResult> From<TResult>(EntityBuilder<TResult> builder) => _dataProvider.From(builder);
+    public EntityBuilder From(string table) => ((DataSession)_dataSession).From(table);
+    public EntityBuilder<TResult> From<TResult>(QueryCommand<TResult> query) => _dataSession.From(query);
+    public EntityBuilder<TResult> From<TResult>(EntityBuilder<TResult> builder) => _dataSession.From(builder);
 }

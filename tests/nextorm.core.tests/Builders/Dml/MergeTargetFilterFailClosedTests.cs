@@ -140,7 +140,7 @@ public class MergeTargetFilterFailClosedTests
         }
     }
 
-    private sealed class RenderingContext(ISqlDialect dialect) : DataContext(new DataContextBuilder())
+    private sealed class RenderingContext(ISqlDialect dialect) : DataSession(new DataSessionBuilder())
     {
         public int ConnectionAttempts { get; private set; }
 
@@ -159,10 +159,10 @@ public class MergeTargetFilterFailClosedTests
     private static void InjectFilter<TEntity>(params IQueryFilterMetadata[] filters)
     {
         var normal = new EntityMetadataBuilder<TEntity>().Build();
-        DataContextCache.Metadata[typeof(TEntity)] = new FilterOverlay(normal, filters);
+        DataSessionCache.Metadata[typeof(TEntity)] = new FilterOverlay(normal, filters);
     }
 
-    private static void RemoveMetadata<TEntity>() => DataContextCache.Metadata.Remove(typeof(TEntity));
+    private static void RemoveMetadata<TEntity>() => DataSessionCache.Metadata.Remove(typeof(TEntity));
 
     // --- Fail-closed translation ----------------------------------------------------------------
 

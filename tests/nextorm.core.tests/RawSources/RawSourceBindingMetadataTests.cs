@@ -8,12 +8,12 @@ namespace NextORM.Core.Tests;
 /// <summary>
 /// P1 regression for #124 D1: <c>BindEntity</c> (and the filter resolver) must resolve
 /// <c>TEntity</c>'s metadata through the normal resolution path, so a bound raw source's filters apply
-/// on first use and after <see cref="DataContextCache.Clear"/> — without a prior <c>From&lt;T&gt;</c>
+/// on first use and after <see cref="DataSessionCache.Clear"/> — without a prior <c>From&lt;T&gt;</c>
 /// priming. The attribute filters below are declared on the CLR types, so an auto-resolved mapping
 /// carries them even after the process-wide caches are cleared.
 /// <para>
 /// Runs in the "Query cache controls" collection (serialized, parallelization disabled) because it
-/// clears the process-wide <see cref="DataContextCache"/>.
+/// clears the process-wide <see cref="DataSessionCache"/>.
 /// </para>
 /// </summary>
 [Collection("Query cache controls")]
@@ -67,7 +67,7 @@ public class RawSourceBindingMetadataTests
         public int Id { get; set; }
     }
 
-    private static QueryCommand<int> PreparedIds<T>(IDataContext ctx, EntityBuilder<T> builder)
+    private static QueryCommand<int> PreparedIds<T>(IDataSession ctx, EntityBuilder<T> builder)
     {
         var cmd = builder.Select(_ => 1);
         cmd.PrepareCommand(false, TestContext.Current.CancellationToken);
@@ -77,8 +77,8 @@ public class RawSourceBindingMetadataTests
     [Fact]
     public void BindEntity_FirstUse_AppliesFilter()
     {
-        DataContextCache.Clear();
-        using var ctx = new InMemoryDataContext();
+        DataSessionCache.Clear();
+        using var ctx = new InMemoryDataSession();
 
         // Never primed through From<TEntity>(): the metadata must be resolved by the binding path.
         var bound = ctx.FromSql("select id, tenant_id from rsb_meta_first_use")
@@ -93,15 +93,15 @@ public class RawSourceBindingMetadataTests
     [Fact]
     public void BindEntity_AfterClear_AppliesFilter()
     {
-        DataContextCache.Clear();
-        using var ctx = new InMemoryDataContext();
+        DataSessionCache.Clear();
+        using var ctx = new InMemoryDataSession();
 
         // The binding is created before the clear and prepared after it: the metadata dropped by
         // Clear() must be re-resolved through the normal path at filter time.
         var bound = ctx.FromSql("select id, tenant_id from rsb_meta_after_clear")
             .BindEntity<AfterClearBoundEntity>(["id", "tenant_id"]);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
         var cmd = PreparedIds(ctx, bound);
 
@@ -112,10 +112,10 @@ public class RawSourceBindingMetadataTests
     [Fact]
     public void BindEntity_ColdMetadata_RegistersMappingWithoutPriorFrom()
     {
-        DataContextCache.Clear();
-        using var ctx = new InMemoryDataContext();
+        DataSessionCache.Clear();
+        using var ctx = new InMemoryDataSession();
 
-        DataContextCache.Metadata.ContainsKey(typeof(FirstUseBoundEntity)).Should().BeFalse(
+        DataSessionCache.Metadata.ContainsKey(typeof(FirstUseBoundEntity)).Should().BeFalse(
             "the configured metadata cache starts cold");
 
         var bound = ctx.FromSql("select id, tenant_id from rsb_meta_first_use")
@@ -125,43 +125,43 @@ public class RawSourceBindingMetadataTests
         var cmd = bound.Select(x => x.Id);
         cmd.PrepareCommand(false, TestContext.Current.CancellationToken);
 
-        DataContextCache.Metadata.ContainsKey(typeof(FirstUseBoundEntity)).Should().BeTrue(
+        DataSessionCache.Metadata.ContainsKey(typeof(FirstUseBoundEntity)).Should().BeTrue(
             "binding registers the mapping through the same path as From<T>()");
-        DataContextCache.Metadata[typeof(FirstUseBoundEntity)].Properties
+        DataSessionCache.Metadata[typeof(FirstUseBoundEntity)].Properties
             .Should().Contain(p => p.ColumnName == "id");
     }
 
     [Fact]
     public void BindEntity_RepeatedBind_DoesNotRebuildTheMapping()
     {
-        DataContextCache.Clear();
-        using var ctx = new InMemoryDataContext();
+        DataSessionCache.Clear();
+        using var ctx = new InMemoryDataSession();
 
         var source = ctx.FromSql("select id, tenant_id from rsb_meta_first_use");
         _ = source.BindEntity<FirstUseBoundEntity>(["id", "tenant_id"]);
-        var first = DataContextCache.Metadata[typeof(FirstUseBoundEntity)];
+        var first = DataSessionCache.Metadata[typeof(FirstUseBoundEntity)];
 
         _ = source.BindEntity<FirstUseBoundEntity>(["id", "tenant_id"]);
 
-        DataContextCache.Metadata[typeof(FirstUseBoundEntity)].Should().BeSameAs(first,
+        DataSessionCache.Metadata[typeof(FirstUseBoundEntity)].Should().BeSameAs(first,
             "a repeated bind is a registration no-op");
     }
 
     [Fact]
     public void BindEntity_PreConfiguredMapping_IsNotOverwritten()
     {
-        DataContextCache.Clear();
-        using var ctx = new InMemoryDataContext();
+        DataSessionCache.Clear();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ConfiguredBoundEntity>(cfg => cfg.Property(x => x.Name!).HasColumnName("configured_name"));
-        var configured = DataContextCache.Metadata[typeof(ConfiguredBoundEntity)];
+        var configured = DataSessionCache.Metadata[typeof(ConfiguredBoundEntity)];
         configured.Properties.Should().ContainSingle(p => p.ColumnName == "configured_name");
 
         _ = ctx.FromSql("select configured_name from rsb_meta_configured")
             .BindEntity<ConfiguredBoundEntity>(["configured_name"]);
 
-        DataContextCache.Metadata[typeof(ConfiguredBoundEntity)].Should().BeSameAs(configured,
+        DataSessionCache.Metadata[typeof(ConfiguredBoundEntity)].Should().BeSameAs(configured,
             "a configured mapping wins over the auto mapping and binding never overwrites it");
-        DataContextCache.Metadata[typeof(ConfiguredBoundEntity)].Properties
+        DataSessionCache.Metadata[typeof(ConfiguredBoundEntity)].Properties
             .Should().NotContain(p => p.ColumnName == "attr_name");
     }
 
@@ -173,10 +173,10 @@ public class RawSourceBindingMetadataTests
     [Fact]
     public void BindEntity_OnComposedReceiver_ThrowsAndStillRegistersMapping()
     {
-        DataContextCache.Clear();
-        using var ctx = new InMemoryDataContext();
+        DataSessionCache.Clear();
+        using var ctx = new InMemoryDataSession();
 
-        DataContextCache.Metadata.ContainsKey(typeof(ThrowingReceiverEntity)).Should().BeFalse(
+        DataSessionCache.Metadata.ContainsKey(typeof(ThrowingReceiverEntity)).Should().BeFalse(
             "the configured metadata cache starts cold");
 
         var composed = ctx.From("rsb_meta_throwing_receiver")
@@ -186,7 +186,7 @@ public class RawSourceBindingMetadataTests
 
         act.Should().Throw<InvalidOperationException>(
             "a composed receiver is rejected by the composition guard");
-        DataContextCache.Metadata.ContainsKey(typeof(ThrowingReceiverEntity)).Should().BeTrue(
+        DataSessionCache.Metadata.ContainsKey(typeof(ThrowingReceiverEntity)).Should().BeTrue(
             "observation: registration (EntityBuilderExtensions.cs:78-79) precedes the guard (EntityBuilder.cs:2032-2033)");
     }
 }

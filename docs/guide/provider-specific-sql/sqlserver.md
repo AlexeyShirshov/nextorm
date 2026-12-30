@@ -30,7 +30,7 @@ using NetTopologySuite.Geometries;
 using NextORM.SqlServer;
 
 var origin = new SqlServerGeography(new Point(-122.13, 47.64) { SRID = 4326 });
-var nearest = dataContext.From<Place>()
+var nearest = dataSession.From<Place>()
     .Where(place => place.Location.Distance(origin) != null)
     .OrderBy(place => place.Location.Distance(origin))
     .Select(place => new { place.Id, Meters = place.Location.Distance(origin) })
@@ -77,7 +77,7 @@ SQL Server null and distance semantics are SQL Server-specific. This does not en
 throws).
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new { Label = SqlFunctions.SqlServer.choose(2, "a", "b", "c") })
     .ToList();
 ```
@@ -106,7 +106,7 @@ the query's primary source instead
 ([`ILockRenderer.UsesTableHints`](xref:NextORM.Core.ILockRenderer.UsesTableHints), `ILockRenderer.Render`):
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>().ForUpdate().Select(e => e.Id).ToList();
+var rows = dataSession.From<ISimpleEntity>().ForUpdate().Select(e => e.Id).ToList();
 ```
 
 ```sql
@@ -116,7 +116,7 @@ select id
 
 `ForUpdate` renders `updlock` (update lock held to the end of the transaction) and `ForShare` renders
 `holdlock` (shared lock). The lock hint combines with
-[`WithTableHint`](xref:NextORM.Core.FromOptions.WithTableHint(System.String[])), so `dataContext.From<ISimpleEntity>(o => o.WithTableHint("rowlock")).ForUpdate()`
+[`WithTableHint`](xref:NextORM.Core.FromOptions.WithTableHint(System.String[])), so `dataSession.From<ISimpleEntity>(o => o.WithTableHint("rowlock")).ForUpdate()`
 renders `with (rowlock, updlock)`. See
 [Row locking](../../guide/31-provider-specific-features.md#row-locking-for-update--for-share).
 
@@ -137,7 +137,7 @@ and the SQL type must be string literals, and `xml_exist` returns `bit` (compare
 predicate context).
 
 ```csharp
-var rows = dataContext.From<IXmlEntity>()
+var rows = dataSession.From<IXmlEntity>()
     .Select(x => new
     {
         Value = SqlFunctions.SqlServer.xml_value<string>(x.Payload, "(/root/item)[1]", "nvarchar(100)"),
@@ -158,7 +158,7 @@ after which the unfolded `IXmlNodesRow.Value` is projected with the scalar metho
 must be a column of the outer row and the XQuery a string literal.
 
 ```csharp
-var rows = dataContext.From<IXmlEntity>()
+var rows = dataSession.From<IXmlEntity>()
     .CrossApply(x => SqlFunctions.SqlServer.xml_nodes(x.Payload, "/root/item"))
     .Select(p => new { Id = SqlFunctions.SqlServer.xml_value<int>(p.Item2.Value, "(.)[1]/@id", "int") })
     .ToList();
@@ -175,7 +175,7 @@ See [Scalar functions](../../scalar-functions/07-json-and-xml.md#xml-data-type-m
 ## Table-valued functions
 
 `string_split(...)` and `openjson(...)` are exposed through
-[`From`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) with a runtime-factory call. See
+[`From`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) with a runtime-factory call. See
 [Table-valued functions](../13-table-valued-functions.md) and
 [JSON support across providers](../16-json.md).
 
@@ -187,7 +187,7 @@ See [Scalar functions](../../scalar-functions/07-json-and-xml.md#xml-data-type-m
 [`TemporalClause`](xref:NextORM.Core.TemporalClause) factory methods.
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .ForSystemTime(TemporalClause.AsOf(new DateTime(2020, 1, 1)))
     .Select(e => new { e.Id })
     .ToList();
@@ -210,11 +210,11 @@ the native T-SQL `PIVOT` operator and
 namespace; add `using NextORM.SqlServer;` to use them. The result is an untyped source:
 select the grouping columns and the pivoted columns by name through `TableAlias`. The operators apply to
 a table expression, so the source may be a plain table/entity, a table-valued function or a derived
-query (`ctx.From(derivedQuery)`); filters and other modifiers belong to the reshaped result (or, for a
+query (`session.From(derivedQuery)`); filters and other modifiers belong to the reshaped result (or, for a
 derived source, inside the derived query).
 
 ```csharp
-var rows = ctx.From<Sales>()
+var rows = session.From<Sales>()
     .Pivot(PivotAggregate.Sum, s => s.Margin, s => s.Quarter, PivotValue.Create("1"), PivotValue.Create("2"))
     .Select(t => new
     {
@@ -224,7 +224,7 @@ var rows = ctx.From<Sales>()
     })
     .ToList();
 
-var stacked = ctx.From<Quarterly>()
+var stacked = session.From<Quarterly>()
     .Unpivot("value", "quarter", UnpivotColumn.Create("q1"), UnpivotColumn.Create("q2"))
     .Select(t => new { Quarter = t.GetString("quarter"), Value = t.GetNullableDecimal("value") })
     .ToList();
@@ -234,7 +234,7 @@ var stacked = ctx.From<Quarterly>()
 SQL: `PivotValue.Create` carries the pivot **data value**, `UnpivotColumn.Create` a source column name,
 and the pivoted/stacked result columns are read by name. Every emitted occurrence goes through exactly
 one provider quoting pass, independently of the context's
-[`UseQuotedIdentifiers`](xref:NextORM.Core.DataContextBuilder.UseQuotedIdentifiers(System.Boolean)) option
+[`UseQuotedIdentifiers`](xref:NextORM.Core.DataSessionBuilder.UseQuotedIdentifiers(System.Boolean)) option
 — with quoting off a by-name accessor still emits `[1]` on SQL Server / `"1"` on
 PostgreSQL and SQLite / `` `1` `` on MySQL and ClickHouse. A dot is a literal name character (never a
 schema/alias qualifier), SQL-looking punctuation stays inside the one quoted identifier, and manual
@@ -249,7 +249,7 @@ A derived query can be the pivoted source, which lets the `PIVOT` input carry jo
 aggregate/`FOR` columns (the equivalent of pivoting a CTE):
 
 ```csharp
-var orderMargins = ctx.From<OrderDetail>()
+var orderMargins = session.From<OrderDetail>()
     .Join<OrderHeader>((d, h) => d.OrderId == h.OrderId)
     .Where(p => SqlFunctions.Sql.extract("year", p.Item2.OrderDate) == 2013)
     .Select(p => new
@@ -259,7 +259,7 @@ var orderMargins = ctx.From<OrderDetail>()
         Margin = p.Item1.LineTotal - p.Item3.StandardCost * p.Item1.OrderQty
     });
 
-var byQuarter = ctx.From(orderMargins)
+var byQuarter = session.From(orderMargins)
     .Pivot(PivotAggregate.Sum, m => m.Margin, m => m.QuarterNum,
         PivotValue.Create("1"), PivotValue.Create("2"), PivotValue.Create("3"), PivotValue.Create("4"))
     .OrderBy(t => t.GetString("CategoryName"))
@@ -291,7 +291,7 @@ that declare the result members and the CLR cell type of each pivoted column onc
 `IN (...)` list from that projection:
 
 ```csharp
-var typed = ctx.From<Sales>()
+var typed = session.From<Sales>()
     .Pivot(PivotAggregate.Sum, s => s.Margin, s => s.Quarter,
         (s, pivot) => new
         {
@@ -324,7 +324,7 @@ composes further: `Where`/`OrderBy`/`Select` on the result, a further `From(...)
 as a CTE. As for every derived source, materializing it needs an explicit `Select`.
 
 ```csharp
-var byQuarter = ctx.From(orderMargins)   // a derived query (join + computed Margin/FOR columns)
+var byQuarter = session.From(orderMargins)   // a derived query (join + computed Margin/FOR columns)
     .Pivot(PivotAggregate.Sum, m => m.Margin, m => m.QuarterNum,
         (m, pivot) => new { m.Category, Q4 = pivot.Value<decimal?>("4") })
     .Select(m => new { m.Category, m.Q4 })
@@ -338,7 +338,7 @@ SQL Server **excludes** a source cell whose value is `NULL`, so the stacked resu
 than `columns × source rows`; declare the value cell nullable to model that exclusion.
 
 ```csharp
-var stacked = ctx.From<Quarterly>()
+var stacked = session.From<Quarterly>()
     .Unpivot(
         (m, unpivot) => new
         {
@@ -354,7 +354,7 @@ var stacked = ctx.From<Quarterly>()
 The value and role strings are **runtime identifiers** and **raw names**: they are not checked against
 the data or the inner mapping at compile time, and each is emitted as one safely quoted identifier
 regardless of the context's
-[`UseQuotedIdentifiers`](xref:NextORM.Core.DataContextBuilder.UseQuotedIdentifiers(System.Boolean)) option
+[`UseQuotedIdentifiers`](xref:NextORM.Core.DataSessionBuilder.UseQuotedIdentifiers(System.Boolean)) option
 — a dot is a literal character, and embedded brackets are not a pre-quoted form, so `Value("[1]")` names
 the column `[1]` (rendered `[[1]]]` on SQL Server), never a silent `1`. An absent PIVOT value still
 renders its column but yields SQL `NULL`, so
@@ -369,7 +369,7 @@ whole) instead of emitting wrong SQL.
 
 **Variants and boundaries.** The typed operators cover the same inner sources as the untyped ones — a
 plain table/entity, a **table-valued function** or a derived query, so
-`ctx.From(() => Db.MyTvf()).Pivot(...)` reshapes the function call exactly like a table.
+`session.From(() => Db.MyTvf()).Pivot(...)` reshapes the function call exactly like a table.
 The declared value strings stay **runtime identifiers** (raw names, always safely quoted as above): a
 typo or an absent value is not validated at
 compile time, so its column is still rendered and a cell that no source row matches materializes as SQL
@@ -388,7 +388,7 @@ optional seed makes the sample repeatable. SQL Server renders `tablesample (10 p
 (`ITableSampleMethods.Render`).
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>(o => o.TableSample(10, TableSampleMethod.System, seed: 3))
+var rows = await dataSession.From<ISimpleEntity>(o => o.TableSample(10, TableSampleMethod.System, seed: 3))
     .Select(x => x.Id)
     .ToListAsync();
 ```
@@ -450,7 +450,7 @@ component (`name`) or two (`schema.name`); the components are bracket-quoted sep
 `]` is doubled, so the name text cannot escape the identifier:
 
 ```csharp
-var rows = dataContext.From<IOrderEntity>()
+var rows = dataSession.From<IOrderEntity>()
     .Select(x => new { Next = SqlFunctions.SqlServer.next_value_for("dbo.order_seq") })
     .ToList();
 ```
@@ -496,7 +496,7 @@ source.
 | `SqlFunctions.SqlServer.approx_percentile_cont(fraction, value)` / `approx_percentile_disc(fraction, value)` | Ordered-set aggregate | `approx_percentile_cont(f) within group (order by value)`; the `_disc` form returns the sort input type | major 16 (SQL Server 2022); no `OVER` form |
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Count = SqlFunctions.SqlServer.regexp_count(e.String, "[0-9]"),
@@ -507,7 +507,7 @@ var rows = dataContext.From<IComplexEntity>()
     })
     .ToList();
 
-var fragments = dataContext
+var fragments = dataSession
     .From(() => SqlFunctions.SqlServer.regexp_split_to_table("a,b,c", ","))
     .Select(r => new { r.Value, r.Ordinal }) // value + ordinal bigint
     .ToList();
@@ -582,7 +582,7 @@ conditions. Some have narrower placement rules, which the catalogue below identi
 ```csharp
 var data = System.Text.Encoding.UTF8.GetBytes("abc");
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Pos = SqlFunctions.SqlServer.patindex("%a%", e.String),

@@ -67,10 +67,10 @@ public class ValueConverterSqlGenerationTests
 
         var property = new EntityMetadataBuilder<ConverterEntity>().Build().Properties
             .Single(p => p.PropertyInfo.Name == nameof(ConverterEntity.State));
-        var method = typeof(DataContext).Assembly.GetType("NextORM.Core.DurationStorage")!
+        var method = typeof(DataSession).Assembly.GetType("NextORM.Core.DurationStorage")!
             .GetMethod("ToParameterValue", BindingFlags.NonPublic | BindingFlags.Static)!;
 
-        var result = method.Invoke(null, [SqlGenState.Active, property, ((DataContext)ctx).Dialect]);
+        var result = method.Invoke(null, [SqlGenState.Active, property, ((DataSession)ctx).Dialect]);
 
         result.Should().Be("Active");
     }

@@ -14,7 +14,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTransactions, "This provider does not support transactions.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         var marker = TransactionMarker();
 
@@ -32,7 +32,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTransactions, "This provider does not support transactions.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         var marker = TransactionMarker();
 
@@ -51,7 +51,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTransactions, "This provider does not support transactions.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
 
         using var tx = transactions.BeginTransaction(IsolationLevel.Serializable);
@@ -66,7 +66,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTransactions, "This provider does not support transactions.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
 
         using var tx = transactions.BeginTransaction();
@@ -81,11 +81,11 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTransactions, "This provider does not support transactions.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
 
         using var tx = transactions.BeginTransaction();
-        using var cmd = ((DataContext)ctx).CreateCommand("select 1");
+        using var cmd = ((DataSession)ctx).CreateCommand("select 1");
 
         cmd.Transaction.Should().BeSameAs(tx);
 
@@ -97,7 +97,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTransactions, "This provider does not support transactions.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
 
         var started = transactions.TryBeginTransaction(out var tx);
@@ -114,7 +114,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTransactions, "This provider does not support transactions.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         using var tx = transactions.BeginTransaction();
 
@@ -130,7 +130,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTransactions, "This provider does not support transactions.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
 
         var (started, tx) = await transactions.TryBeginTransactionAsync(TestContext.Current.CancellationToken);
@@ -147,7 +147,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTransactions, "This provider does not support transactions.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         using var tx = transactions.BeginTransaction();
 
@@ -179,7 +179,7 @@ public abstract partial class CommonTestSuite
             ? await transactions.BeginTransactionAsync(TestContext.Current.CancellationToken)
             : transactions.BeginTransaction();
 
-    private static async Task InsertSavepointRow(IDataContext ctx, bool asyncForm, string? name, int age)
+    private static async Task InsertSavepointRow(IDataSession ctx, bool asyncForm, string? name, int age)
     {
         var builder = ctx.CreateInsertBuilder<IInsertEntity>().Value(x => x.Name, name).Value(x => x.Age, age);
         if (asyncForm)
@@ -188,7 +188,7 @@ public abstract partial class CommonTestSuite
             _ = builder.Insert();
     }
 
-    private static async Task<int> CountSavepointRows(IDataContext ctx, bool asyncForm, string name)
+    private static async Task<int> CountSavepointRows(IDataSession ctx, bool asyncForm, string name)
     {
         var ids = asyncForm
             ? await ctx.From<IInsertEntity>().Where(x => x.Name == name).Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken)
@@ -227,7 +227,7 @@ public abstract partial class CommonTestSuite
     {
         RequireSavepoints();
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         var keep = SavepointMarker();
         var after = SavepointMarker();
@@ -252,7 +252,7 @@ public abstract partial class CommonTestSuite
     {
         RequireSavepoints();
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         var keep = SavepointMarker();
         var discard = SavepointMarker();
@@ -276,7 +276,7 @@ public abstract partial class CommonTestSuite
     {
         RequireSavepoints();
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         var before = SavepointMarker();
         var after = SavepointMarker();
@@ -303,7 +303,7 @@ public abstract partial class CommonTestSuite
     {
         RequireSavepoints();
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         var baseline = SavepointMarker();
         var outerRow = SavepointMarker();
@@ -338,7 +338,7 @@ public abstract partial class CommonTestSuite
     {
         RequireSavepoints();
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         var before = SavepointMarker();
         var after = SavepointMarker();
@@ -365,7 +365,7 @@ public abstract partial class CommonTestSuite
     {
         RequireSavepoints();
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         var age = Random.Shared.Next(1_000_000_000, int.MaxValue);
         var point = SavepointName("nulls");
@@ -391,7 +391,7 @@ public abstract partial class CommonTestSuite
     {
         RequireSavepoints();
 
-        var transactions = (ITransactionManager)_sut.DataProvider;
+        var transactions = (ITransactionManager)_sut.DataSession;
         var point = SavepointName("noactive");
 
         var act = async () =>
@@ -412,7 +412,7 @@ public abstract partial class CommonTestSuite
     {
         RequireSavepoints();
 
-        var transactions = (ITransactionManager)_sut.DataProvider;
+        var transactions = (ITransactionManager)_sut.DataSession;
         using var tx = await BeginSavepointTransaction(transactions, asyncForm);
 
         string[] invalid = ["", "bad name", "1sp", "sp-name", "sp;drop", new string('a', 33)];
@@ -451,7 +451,7 @@ public abstract partial class CommonTestSuite
     {
         RequireSavepoints();
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         var keep = SavepointMarker();
         var point = SavepointName("dup");
@@ -477,14 +477,14 @@ public abstract partial class CommonTestSuite
     {
         RequireSavepoints();
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         var keep = SavepointMarker();
         var discard = SavepointMarker();
         var point = SavepointName("enlisted");
 
-        ((DataContext)ctx).EnsureConnectionOpen();
-        var connection = ((DataContext)ctx).GetConnection();
+        ((DataSession)ctx).EnsureConnectionOpen();
+        var connection = ((DataSession)ctx).GetConnection();
         using var raw = asyncForm
             ? await connection.BeginTransactionAsync(TestContext.Current.CancellationToken)
             : connection.BeginTransaction();

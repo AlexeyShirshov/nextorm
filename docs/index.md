@@ -20,7 +20,8 @@ Splitting data across database servers? See [Sharding and horizontal partitionin
 to route reads and writes by shard key.
 
 Building semantic search? Use `VectorSearch` to find nearest neighbors in PostgreSQL with pgvector,
-SQL Server 2025+, or an [existing Valkey Search vector index](connecting-providers/valkey.md#find-the-nearest-vectors).
+SQL Server 2025+, MariaDB 11.7+, ClickHouse 25.8, or an
+[existing Valkey Search vector index](connecting-providers/valkey.md#find-the-nearest-vectors).
 See the [AI and vector search guide](guide/36-ai-and-vector-search.md).
 
 Using PostgreSQL 19? [Insert or return an existing row](guide/17-insert-statement.md#postgresql-19-insert-or-return-an-existing-row),
@@ -115,6 +116,7 @@ or [export JSON with native COPY](connecting-providers/postgres.md#native-json-c
 - [libSQL](connecting-providers/libsql.md) — run SQL on a remote server or use a local replica with a compatible sync server.
 - [SQL Server](connecting-providers/sqlserver.md)
 - [PostgreSQL](connecting-providers/postgres.md)
+- [PgInline](connecting-providers/pginline.md) — run queries on embedded PostgreSQL in your process, without Npgsql.
 - [MySQL](connecting-providers/mysql.md)
 - [MariaDB](connecting-providers/mariadb.md)
 - [ClickHouse](connecting-providers/clickhouse.md)
@@ -169,6 +171,8 @@ To install a provider for your data source, run the corresponding command:
 - `dotnet add package nextorm.sqlite`
 - `dotnet add package nextorm.libsql`
 - `dotnet add package nextorm.postgres`
+- `dotnet add package nextorm.postgres.sql` (PostgreSQL SQL dialect without a driver)
+- `dotnet add package nextorm.pginline` (embedded PostgreSQL without Npgsql)
 - `dotnet add package nextorm.mysql`
 - `dotnet add package nextorm.mariadb`
 - `dotnet add package nextorm.clickhouse`

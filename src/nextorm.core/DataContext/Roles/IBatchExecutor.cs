@@ -8,7 +8,7 @@ namespace NextORM.Core;
 /// <summary>
 /// Execution role of a database-backed context for multi-statement batches (see the public
 /// <c>BatchExtensions.Batch</c> entry). Kept out of
-/// <see cref="IDataContext"/> like the mutation role, so the in-memory context is not forced to
+/// <see cref="IDataSession"/> like the mutation role, so the in-memory context is not forced to
 /// implement it and the public entry points reject a context that does not implement the role.
 /// <para>
 /// Rendering lives on the context (it owns the planner and the dialect); the primitive that turns a
@@ -143,6 +143,8 @@ internal sealed class BatchStepSpec
     /// <summary>The side-effecting DML command of the step, or <see langword="null"/> for a result, materialisation, capture or raw step.</summary>
     public MutationCommand? Mutation { get; }
 
+    internal bool ValidateTypedMutationScope { get; private init; }
+
     /// <summary>The verbatim SQL supplied by a caller, or <see langword="null"/> for the other step kinds.</summary>
     public string? RawSql { get; }
 
@@ -192,6 +194,9 @@ internal sealed class BatchStepSpec
     /// <param name="command">The DML command.</param>
     /// <returns>The step.</returns>
     public static BatchStepSpec ForMutation(MutationCommand command) => new(null, null, command, null, null);
+
+    internal static BatchStepSpec ForTypedMutation(MutationCommand command)
+        => new(null, null, command, null, null) { ValidateTypedMutationScope = true };
 
     /// <summary>Creates a verbatim side-effecting SQL step. The SQL carries no parameters.</summary>
     /// <param name="sql">The statement text.</param>

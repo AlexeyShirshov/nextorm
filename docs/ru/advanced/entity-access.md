@@ -4,19 +4,19 @@
 
 ## Зачем нужны политики доступа к сущностям
 
-Без политик доступа любой, у кого есть `DataContext`, может читать и записывать любую сопоставленную сущность: NextORM транслирует и выполняет построенный вами SQL — но не решает, должна ли операция выполниться. Тогда авторизацию приходится повторять в каждом месте вызова, и её легко пропустить на менее очевидных путях — соединениях, пакетных вставках, батчах и eager loading. Политика доступа к сущностям даёт одно место, где правила объявляются по паре `(entityType, operation)`; NextORM применяет их до выполнения для всего SQL, выданного через него, единообразно для всех провайдеров и точек входа. Она дополняет разрешения базы данных и построчную безопасность (RLS), а не заменяет их. Внутри NextORM построчные ограничения реализуются [глобальными фильтрами запросов](query-filters.md) — предикатами по сущностям, добавляемыми в каждый запрос, — а политики доступа решают, может ли операция выполниться вообще; эти механизмы отвечают на разные вопросы и обычно используются вместе. Разрешения базы данных и серверная построчная безопасность остаются последним рубежом защиты.
+Без политик доступа любой, у кого есть `DataSession`, может читать и записывать любую сопоставленную сущность: NextORM транслирует и выполняет построенный вами SQL — но не решает, должна ли операция выполниться. Тогда авторизацию приходится повторять в каждом месте вызова, и её легко пропустить на менее очевидных путях — соединениях, пакетных вставках, батчах и eager loading. Политика доступа к сущностям даёт одно место, где правила объявляются по паре `(entityType, operation)`; NextORM применяет их до выполнения для всего SQL, выданного через него, единообразно для всех провайдеров и точек входа. Она дополняет разрешения базы данных и построчную безопасность (RLS), а не заменяет их. Внутри NextORM построчные ограничения реализуются [глобальными фильтрами запросов](query-filters.md) — предикатами по сущностям, добавляемыми в каждый запрос, — а политики доступа решают, может ли операция выполниться вообще; эти механизмы отвечают на разные вопросы и обычно используются вместе. Разрешения базы данных и серверная построчная безопасность остаются последним рубежом защиты.
 
 ## Что такое политика доступа
 
 Политика доступа — это *точка решения*, а не наблюдатель событий. Интерцепторы получают уведомления о жизненном цикле и наблюдают выполнение; политика отвечает на один вопрос для NextORM: должна ли эта операция над этой сущностью быть запрещена в этом контексте?
 
 ```csharp
-bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext);
+bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession);
 ```
 
 * `entityType` — сопоставленный CLR-тип сущности, а не имя таблицы или тип проекции.
 * `operation` — значение [`EntityOperation`](xref:NextORM.Core.EntityOperation): `Select`, `Insert`, `Update` или `Delete`.
-* `dataContext` — контекст, выполняющий операцию. Используйте его, чтобы определить права текущего вызывающего; NextORM не предоставляет встроенный список контроля доступа.
+* `dataSession` — контекст, выполняющий операцию. Используйте его, чтобы определить права текущего вызывающего; NextORM не предоставляет встроенный список контроля доступа.
 
 Верните `true`, чтобы запретить операцию, — это вето: любая запрещающая политика блокирует выполнение, — или `false`, чтобы разрешить её. Если хотя бы одна обязательная пара запрещена, NextORM выбрасывает `UnauthorizedAccessException` до открытия соединения, выполнения любой части команды или выдачи результатов (включая потоковое чтение).
 
@@ -43,15 +43,15 @@ bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataConte
 Регистрируйте статические политики при старте приложения, до создания любого SQL-контекста. Несколько политик компонуются — любая из них может наложить вето, — а разные слои приложения могут добавлять свои из статических конструкторов:
 
 ```csharp
-NextORM.Core.DataContext.ConfigureEntityAccessPolicy(new NoDeletePolicy());
+NextORM.Core.DataSession.ConfigureEntityAccessPolicy(new NoDeletePolicy());
 ```
 
 Набор регистраций остаётся редактируемым до создания первого SQL-контекста; тот замораживает его на весь процесс (без регистраций — пустым). Повторная регистрация политики того же типа — no-op; чтобы заменить регистрацию, сначала удалите её — так же, как `RemoveAll` правит коллекцию сервисов DI:
 
 ```csharp
-DataContext.RemoveEntityAccessPolicies<NoDeletePolicy>();
-DataContext.ClearEntityAccessPolicies();
-DataContext.ConfigureEntityAccessPolicy(new ApplicationAccessPolicy());
+DataSession.RemoveEntityAccessPolicies<NoDeletePolicy>();
+DataSession.ClearEntityAccessPolicies();
+DataSession.ConfigureEntityAccessPolicy(new ApplicationAccessPolicy());
 ```
 
 После заморозки регистрация, удаление или очистка выбрасывают `InvalidOperationException`.
@@ -65,23 +65,23 @@ using NextORM.Core;
 // Правило уровня процесса: строки Order никогда не удаляются, кем бы ни было запрошено удаление.
 public sealed class NoDeletePolicy : IEntityAccessPolicy
 {
-    public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+    public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         => entityType == typeof(Order) && operation == EntityOperation.Delete;
 }
 ```
 
 ### Динамические политики (на уровне контекста)
 
-Регистрируйте динамические политики на билдере; каждый созданный им контекст несёт один и тот же read-only набор на всё время жизни. Политики нельзя добавить в уже созданный контекст (`DataContext.AddInterceptor` регистрирует интерцепторы событий, а не политики).
+Регистрируйте динамические политики на билдере; каждый созданный им контекст несёт один и тот же read-only набор на всё время жизни. Политики нельзя добавить в уже созданный контекст (`DataSession.AddInterceptor` регистрирует интерцепторы событий, а не политики).
 
 Чтобы применить экземпляр:
 
 ```csharp
-var builder = new DataContextBuilder()
-    .UseSqlite("app.db")
-    .AddEntityAccessPolicy(new ReadOnlyOrderPolicy(ctx => /* проверка прав */ false));
+var builder = new DataSessionBuilder()
+    .UseSqliteSession("app.db")
+    .AddEntityAccessPolicy(new ReadOnlyOrderPolicy(session => /* проверка прав */ false));
 
-using var ctx = builder.CreateDataContext();
+using var session = builder.CreateDataSession();
 ```
 
 Чтобы получать политики из контейнера внедрения зависимостей (DI), зарегистрируйте реализацию как сервис и вызовите `AddEntityAccessPolicy<T>()` или `AddEntityAccessPolicy(Type)`; экземпляр разрешается один раз на создание контекста:
@@ -89,8 +89,8 @@ using var ctx = builder.CreateDataContext();
 ```csharp
 services.AddScoped<ReadOnlyOrderPolicy>();
 
-services.AddNextOrmContext(builder => builder
-    .UseSqlite(connectionString)
+services.AddNextOrmSession(b => b
+    .UseSqliteSession(connectionString)
     .AddEntityAccessPolicy<ReadOnlyOrderPolicy>());
 ```
 
@@ -100,10 +100,10 @@ services.AddNextOrmContext(builder => builder
 using System;
 using NextORM.Core;
 
-public sealed class ReadOnlyOrderPolicy(Func<IDataContext, bool> isAdmin) : IEntityAccessPolicy
+public sealed class ReadOnlyOrderPolicy(Func<IDataSession, bool> isAdmin) : IEntityAccessPolicy
 {
-    public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
-        => !isAdmin(dataContext) && !(entityType == typeof(Order) && operation == EntityOperation.Select);
+    public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
+        => !isAdmin(dataSession) && !(entityType == typeof(Order) && operation == EntityOperation.Select);
 }
 ```
 
@@ -139,7 +139,7 @@ NextORM собирает каждую уникальную пару `(entityType
 Авторизация на уровне сущностей полна только при глобальном запрете прямого SQL. Вызовите `ConfigureRawSqlPolicy` один раз при старте приложения, до создания любого SQL-контекста NextORM:
 
 ```csharp
-NextORM.Core.DataContext.ConfigureRawSqlPolicy(disallowRawSql: true);
+NextORM.Core.DataSession.ConfigureRawSqlPolicy(disallowRawSql: true);
 ```
 
 Настройка действует на все SQL-контексты NextORM в процессе (созданные напрямую и через DI) и отклоняет пользовательский SQL, несопоставленные SQL-источники, а также raw SQL в подготовленных запросах и пакетах. Если не вызвать этот метод, первый SQL-контекст фиксирует значение `false`, а любой последующий вызов настройки выбросит `InvalidOperationException`. Подробнее см. в разделе [Запрет выполнения raw SQL](../guide/14-raw-sql.md#запрет-выполнения-raw-sql).
@@ -155,7 +155,7 @@ NextORM.Core.DataContext.ConfigureRawSqlPolicy(disallowRawSql: true);
 ## Область действия и ограничения
 
 * Авторизация доступа к сущностям распространяется только на выполнение SQL через NextORM.
-* Она не влияет на контексты `InMemoryDataContext`, `FileContext` и `WebContext`.
+* Она не влияет на контексты `InMemoryDataSession`, `FileContext` и `WebContext`.
 * Она не охватывает прямой доступ через ADO.NET и не заменяет построчные ограничения: для строк внутри NextORM используйте [глобальные фильтры запросов](query-filters.md), а внутри сервера — разрешения базы данных и RLS.
 * Статические политики действуют на весь процесс и замораживаются первым SQL-контекстом; разные контексты не могут нести разные статические политики. Зависящие от вызывающего правила относятся к динамическим политикам.
 * Динамические политики фиксируются при создании контекста; регистрируйте их на билдере, а не на экземпляре контекста.

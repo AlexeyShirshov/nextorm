@@ -53,7 +53,7 @@ public sealed class FileQuery<T> where T : class, new()
         foreach (var sort in sorting)
         {
             if (sort is not { NullsPosition: NullsPosition.Default, SortExpression: LambdaExpression { Parameters.Count: 1 } key })
-                throw SourceDataContext.Unsupported();
+                throw SourceDataSession.Unsupported();
 
             var left = Expression.Parameter(typeof(T));
             var right = Expression.Parameter(typeof(T));

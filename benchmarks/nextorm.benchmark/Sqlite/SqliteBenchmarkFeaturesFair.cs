@@ -30,9 +30,9 @@ public class SqliteBenchmarkFeaturesFair
 
     private static readonly long[] InValues = { 1, 3, 10 };
 
-    private readonly NextORM.Core.IDataContext _db;
+    private readonly NextORM.Core.IDataSession _db;
     private readonly TestDataRepository _ctx;
-    private readonly EFDataContext _efCtx;
+    private readonly EFDataSession _efCtx;
     private readonly SqliteConnection _conn;
     private readonly Linq2DbDataRepository _linq2Db;
 
@@ -56,9 +56,9 @@ public class SqliteBenchmarkFeaturesFair
 
     public SqliteBenchmarkFeaturesFair()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (NextORM.Core.IDataContext)builder.CreateDataSession();
+        _db = (NextORM.Core.IDataSession)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
@@ -111,12 +111,12 @@ public class SqliteBenchmarkFeaturesFair
 
         _nextormUdf = _ctx.ComplexEntity.Where(c => c.Id == 2).Select(c => Udf.ToUpper(c.String!)).PrepareBuffered();
 
-        var efBuilder = new DbContextOptionsBuilder<EFDataContext>();
+        var efBuilder = new DbContextOptionsBuilder<EFDataSession>();
         efBuilder.UseSqlite(@$"Filename={BenchDb.FilePath}");
         efBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
-        _efCtx = new EFDataContext(efBuilder.Options);
+        _efCtx = new EFDataSession(efBuilder.Options);
 
-        _conn = new SqliteConnection(((SqliteDataSession)_ctx.DataContext).ConnectionString);
+        _conn = new SqliteConnection(((SqliteDataSession)_ctx.DataSession).ConnectionString);
         _conn.Open();
 
         _linq2Db = new Linq2DbDataRepository();
@@ -130,42 +130,42 @@ public class SqliteBenchmarkFeaturesFair
 
     #region EF Core compiled queries
 
-    private static readonly Func<EFDataContext, IAsyncEnumerable<LeftJoinRow>> _efLeftJoin = EF.CompileAsyncQuery(
-        (EFDataContext ctx) => from s in ctx.SimpleEntities
+    private static readonly Func<EFDataSession, IAsyncEnumerable<LeftJoinRow>> _efLeftJoin = EF.CompileAsyncQuery(
+        (EFDataSession ctx) => from s in ctx.SimpleEntities
                                join c in ctx.ComplexEntities on (long)s.Id equals c.Id into g
                                from c in g.DefaultIfEmpty()
                                select new LeftJoinRow { Id = s.Id, RightString = c.RequiredString });
 
-    private static readonly Func<EFDataContext, IAsyncEnumerable<FourJoinRow>> _efJoin4 = EF.CompileAsyncQuery(
-        (EFDataContext ctx) => from s1 in ctx.SimpleEntities
+    private static readonly Func<EFDataSession, IAsyncEnumerable<FourJoinRow>> _efJoin4 = EF.CompileAsyncQuery(
+        (EFDataSession ctx) => from s1 in ctx.SimpleEntities
                                join c1 in ctx.ComplexEntities on (long)s1.Id equals c1.Id
                                join s2 in ctx.SimpleEntities on c1.Id equals (long)s2.Id
                                join c2 in ctx.ComplexEntities on (long)s2.Id equals c2.Id
                                select new FourJoinRow { A = s1.Id, B = c1.RequiredString, C = s2.Id, D = c2.RequiredString });
 
-    private static readonly Func<EFDataContext, IAsyncEnumerable<int?>> _efDistinct = EF.CompileAsyncQuery(
-        (EFDataContext ctx) => ctx.ComplexEntities.Select(c => c.Int).Distinct());
+    private static readonly Func<EFDataSession, IAsyncEnumerable<int?>> _efDistinct = EF.CompileAsyncQuery(
+        (EFDataSession ctx) => ctx.ComplexEntities.Select(c => c.Int).Distinct());
 
-    private static readonly Func<EFDataContext, IAsyncEnumerable<int>> _efCase = EF.CompileAsyncQuery(
-        (EFDataContext ctx) => ctx.ComplexEntities.Select(c => c.Id > 1 ? 10 : 20));
+    private static readonly Func<EFDataSession, IAsyncEnumerable<int>> _efCase = EF.CompileAsyncQuery(
+        (EFDataSession ctx) => ctx.ComplexEntities.Select(c => c.Id > 1 ? 10 : 20));
 
-    private static readonly Func<EFDataContext, IAsyncEnumerable<string>> _efToUpper = EF.CompileAsyncQuery(
-        (EFDataContext ctx) => ctx.ComplexEntities.Where(c => c.Id == 2).Select(c => c.String!.ToUpper()));
+    private static readonly Func<EFDataSession, IAsyncEnumerable<string>> _efToUpper = EF.CompileAsyncQuery(
+        (EFDataSession ctx) => ctx.ComplexEntities.Where(c => c.Id == 2).Select(c => c.String!.ToUpper()));
 
-    private static readonly Func<EFDataContext, IAsyncEnumerable<long>> _efContains = EF.CompileAsyncQuery(
-        (EFDataContext ctx) => ctx.ComplexEntities.Where(c => c.String!.Contains("df")).Select(c => c.Id));
+    private static readonly Func<EFDataSession, IAsyncEnumerable<long>> _efContains = EF.CompileAsyncQuery(
+        (EFDataSession ctx) => ctx.ComplexEntities.Where(c => c.String!.Contains("df")).Select(c => c.Id));
 
-    private static readonly Func<EFDataContext, long[], IAsyncEnumerable<long>> _efIn = EF.CompileAsyncQuery(
-        (EFDataContext ctx, long[] values) => ctx.ComplexEntities.Where(c => values.Contains(c.Id)).Select(c => c.Id));
+    private static readonly Func<EFDataSession, long[], IAsyncEnumerable<long>> _efIn = EF.CompileAsyncQuery(
+        (EFDataSession ctx, long[] values) => ctx.ComplexEntities.Where(c => values.Contains(c.Id)).Select(c => c.Id));
 
-    private static readonly Func<EFDataContext, IAsyncEnumerable<int>> _efIntersect = EF.CompileAsyncQuery(
-        (EFDataContext ctx) => ctx.SimpleEntities.Select(s => s.Id).Intersect(ctx.ComplexEntities.Select(c => (int)c.Id)));
+    private static readonly Func<EFDataSession, IAsyncEnumerable<int>> _efIntersect = EF.CompileAsyncQuery(
+        (EFDataSession ctx) => ctx.SimpleEntities.Select(s => s.Id).Intersect(ctx.ComplexEntities.Select(c => (int)c.Id)));
 
-    private static readonly Func<EFDataContext, IAsyncEnumerable<int>> _efExcept = EF.CompileAsyncQuery(
-        (EFDataContext ctx) => ctx.SimpleEntities.Select(s => s.Id).Except(ctx.ComplexEntities.Select(c => (int)c.Id)));
+    private static readonly Func<EFDataSession, IAsyncEnumerable<int>> _efExcept = EF.CompileAsyncQuery(
+        (EFDataSession ctx) => ctx.SimpleEntities.Select(s => s.Id).Except(ctx.ComplexEntities.Select(c => (int)c.Id)));
 
-    private static readonly Func<EFDataContext, IAsyncEnumerable<string>> _efUdf = EF.CompileAsyncQuery(
-        (EFDataContext ctx) => ctx.ComplexEntities.Where(c => c.Id == 2).Select(c => c.String!.ToUpper()));
+    private static readonly Func<EFDataSession, IAsyncEnumerable<string>> _efUdf = EF.CompileAsyncQuery(
+        (EFDataSession ctx) => ctx.ComplexEntities.Where(c => c.Id == 2).Select(c => c.String!.ToUpper()));
 
     #endregion
 

@@ -8,7 +8,7 @@ public sealed class SqliteStep4StringFunctionResidualTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => SqliteTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     [Fact]
     public void ToUpper_ShouldMaterialize()

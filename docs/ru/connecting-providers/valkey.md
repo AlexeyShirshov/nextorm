@@ -1,8 +1,8 @@
 # Провайдер Valkey
 
 Пакет `nextorm.valkey` читает документы HASH и JSON через существующий индекс
-Valkey Search. `ValkeyDataContext` использует клиент GLIDE для одного узла, а не
-SQL-контекст `DataContext` или диалект. Провайдер не записывает документы и не
+Valkey Search. `ValkeyDataSession` использует клиент GLIDE для одного узла, а не
+SQL-контекст `DataSession` или диалект. Провайдер не записывает документы и не
 управляет индексами.
 
 Установите пакет провайдера:
@@ -59,7 +59,7 @@ GLIDE до 16 на клиент, включая команды, ожидание
 using NextORM.Core;
 using NextORM.Valkey;
 
-using var context = new ValkeyDataContext(client, ownsClient: false);
+using var context = new ValkeyDataSession(client, ownsClient: false);
 var books = context.From<Book>(mapping =>
 {
     mapping.HasValkeyIndex("books", ValkeyStorageKind.Hash);
@@ -226,21 +226,21 @@ SQL и процедуры, соединения, пользовательски�
 
 ## Регистрация провайдера
 
-Зарегистрируйте провайдер на `DataContextBuilder` через `UseValkey`: передайте подключённый
+Зарегистрируйте провайдер на `DataSessionBuilder` через `UseValkey`: передайте подключённый
 клиент GLIDE для одного узла и признак владения им. Это та же пара «клиент + владение», которую
-принимает прямой конструктор `ValkeyDataContext(client, ownsClient)`:
+принимает прямой конструктор `ValkeyDataSession(client, ownsClient)`:
 
 ```csharp
 using NextORM.Core;
 using NextORM.Valkey;
 using Valkey.Glide;
 
-var builder = new DataContextBuilder().UseValkey(client, ownsClient: false);
-using var ctx = builder.CreateDataContext();   // ValkeyDataContext поверх зарегистрированного клиента
+var builder = new DataSessionBuilder().UseValkey(client, ownsClient: false);
+using var session = builder.CreateDataSession();   // ValkeyDataSession поверх зарегистрированного клиента
 ```
 
-При внедрении зависимостей зарегистрируйте `services.AddNextOrmContext(builder => builder.UseValkey(client, ownsClient: false))`
-и получайте `IDataContext` из области видимости. Прямое создание контекста остаётся доступно и не изменяется.
+При внедрении зависимостей зарегистрируйте `services.AddNextOrmSession(b => b.UseValkey(client, ownsClient: false))`
+и получайте `IDataSession` из области видимости. Прямое создание контекста остаётся доступно и не изменяется.
 
 Параметры построителя для контекста Valkey:
 
@@ -298,9 +298,9 @@ using var ctx = builder.CreateDataContext();   // ValkeyDataContext поверх
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-valkey"></a>[`DCX-001-VALKEY`](#dcx-001-valkey) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-valkey"></a>[`DCX-002-VALKEY`](#dcx-002-valkey) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-valkey"></a>[`DCX-003-VALKEY`](#dcx-003-valkey) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](#регистрация-провайдера) |
+| <a id="dcx-001-valkey"></a>[`DCX-001-VALKEY`](#dcx-001-valkey) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-valkey"></a>[`DCX-002-VALKEY`](#dcx-002-valkey) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-valkey"></a>[`DCX-003-VALKEY`](#dcx-003-valkey) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](#регистрация-провайдера) |
 
 ### Сопоставление данных
 
@@ -313,7 +313,7 @@ using var ctx = builder.CreateDataContext();   // ValkeyDataContext поверх
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-valkey"></a>[`SPE-001-VALKEY`](#spe-001-valkey) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-valkey"></a>[`SPE-001-VALKEY`](#spe-001-valkey) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 
 ### Операторы пакета расширений
 

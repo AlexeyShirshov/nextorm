@@ -13,8 +13,8 @@ public class ScaffoldItems
     public string? Note { get; set; }
 }
 
-public class ScaffoldContext(global::NextORM.Core.IDataContext dataContext)
-    : global::NextORM.Core.Repositories.RepositoryContext(dataContext)
+public class ScaffoldContext(global::NextORM.Core.IDataSession dataSession)
+    : global::NextORM.Core.Repositories.RepositoryContext(dataSession)
 {
     public global::NextORM.Core.IRepository<ScaffoldItems> ScaffoldItems => Repository<ScaffoldItems>();
 }

@@ -44,35 +44,35 @@ public abstract partial class CommonTestSuite
     // CONFLICT proposed row) and lives in Postgres/PostgresSpecificTests.cs, so it runs only under the
     // PostgreSQL provider instead of skipping on the other three.
 
-    private DataContext T301ADataContext => (DataContext)_sut.DataProvider;
+    private DataSession T301ADataSession => (DataSession)_sut.DataSession;
 
     /// <summary>True when the active provider renders a general multi-branch <c>MERGE</c> statement.</summary>
-    private bool T301ASupportsFullMerge => T301ADataContext.Dialect.SupportsMergeStatement;
+    private bool T301ASupportsFullMerge => T301ADataSession.Dialect.SupportsMergeStatement;
 
     /// <summary>True when the active provider has a native key-upsert form with a proposed row reference.</summary>
     private bool T301ASupportsNativeUpsert =>
-        T301ADataContext.Dialect.SupportsOnConflict || T301ADataContext.Dialect.SupportsOnDuplicateKey;
+        T301ADataSession.Dialect.SupportsOnConflict || T301ADataSession.Dialect.SupportsOnDuplicateKey;
 
     /// <summary>Recreates the fixture tables and the deterministic target row.</summary>
     private void T301AResetFixture()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         T301AExecute(ctx, T301ADdl);
         T301AExecute(ctx, T301ACreate);
         T301AExecute(ctx, $"insert into t301a_target (id, a, b, total) values ({T301ATargetId}, 7, 3, 1000)");
     }
 
-    private static void T301AExecute(IDataContext ctx, string sql)
+    private static void T301AExecute(IDataSession ctx, string sql)
     {
-        var dataContext = (DataContext)ctx;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)ctx;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
     private MergeAssignTarget T301ARead(int id)
     {
-        var rows = _sut.DataProvider.From<MergeAssignTarget>()
+        var rows = _sut.DataSession.From<MergeAssignTarget>()
             .Where(x => x.Id == id)
             .Select(x => new { x.Id, x.A, x.B, x.Total })
             .ToList();
@@ -83,10 +83,10 @@ public abstract partial class CommonTestSuite
 
     private static MergeAssignTarget T301ASource(int id, int a, int b) => new() { Id = id, A = a, B = b, Total = 0 };
 
-    private MergeCommandRecorder T301ARecord(IDataContext ctx)
+    private MergeCommandRecorder T301ARecord(IDataSession ctx)
     {
         var recorder = new MergeCommandRecorder();
-        ((DataContext)ctx).AddInterceptor(recorder);
+        ((DataSession)ctx).AddInterceptor(recorder);
         return recorder;
     }
 
@@ -99,12 +99,12 @@ public abstract partial class CommonTestSuite
         var parameters = command is null
             ? "-"
             : string.Join(", ", command.Parameters.Select(p => $"{p.Name}={p.Value ?? "null"}"));
-        T301ALog($"[T301:{T301ADataContext.Dialect.GetType().Name}] {label} | executes | {command?.Sql ?? "<none>"} | {parameters}");
+        T301ALog($"[T301:{T301ADataSession.Dialect.GetType().Name}] {label} | executes | {command?.Sql ?? "<none>"} | {parameters}");
     }
 
     /// <summary>Records the observed refusal diagnostic of one form on this engine.</summary>
     private void T301ALogRefusal(string label, string message)
-        => T301ALog($"[T301:{T301ADataContext.Dialect.GetType().Name}] {label} | refuses | - | {message}");
+        => T301ALog($"[T301:{T301ADataSession.Dialect.GetType().Name}] {label} | refuses | - | {message}");
 
     /// <summary>
     /// R1/R04: on a full-<c>MERGE</c> engine the right-hand side <c>s.A + s.B</c> reads the source row, the
@@ -115,7 +115,7 @@ public abstract partial class CommonTestSuite
     public void MergeAssignments_FullMerge_SourceExpressionShouldBindTheSourceRow()
     {
         T301AResetFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var recorder = T301ARecord(ctx);
 
         var merge = () => ctx.CreateMergeBuilder<MergeAssignTarget>()
@@ -157,7 +157,7 @@ public abstract partial class CommonTestSuite
     public void MergeAssignments_FullMerge_TargetAndSourceInOneExpressionShouldBindEachRoleSeparately()
     {
         T301AResetFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var recorder = T301ARecord(ctx);
 
         var merge = () => ctx.CreateMergeBuilder<MergeAssignTarget>()
@@ -194,7 +194,7 @@ public abstract partial class CommonTestSuite
     public void MergeAssignments_FullMerge_InsertArmShouldReadTheUnmatchedSourceRow()
     {
         T301AResetFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var recorder = T301ARecord(ctx);
 
         var merge = () => ctx.CreateMergeBuilder<MergeAssignTarget>()
@@ -233,7 +233,7 @@ public abstract partial class CommonTestSuite
     public void MergeAssignments_KeyUpsert_SourceColumnOrderShouldBindEachColumnByName()
     {
         T301AResetFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var recorder = T301ARecord(ctx);
 
         ctx.CreateMergeBuilder<MergeAssignTarget>()
@@ -261,7 +261,7 @@ public abstract partial class CommonTestSuite
     public void MergeAssignments_KeyUpsert_SourceExpressionShouldExecuteOnEveryEngine()
     {
         T301AResetFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var recorder = T301ARecord(ctx);
 
         ctx.CreateMergeBuilder<MergeAssignTarget>()
@@ -288,7 +288,7 @@ public abstract partial class CommonTestSuite
     public void MergeAssignments_KeyUpsert_ExcludedRoleShouldReadTheNativeProposedRow()
     {
         T301AResetFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var recorder = T301ARecord(ctx);
 
         var upsert = () => ctx.CreateMergeBuilder<MergeAssignTarget>()
@@ -314,7 +314,7 @@ public abstract partial class CommonTestSuite
         recorder.Commands.Should().ContainSingle(command => command.Sql.Contains("t301a_target"));
         recorder.Executing.Should().Be(1, "the expression statement executes exactly once");
         T301ALogCommand("key-upsert excluded role", recorder);
-        if (T301ADataContext.Dialect.SupportsOnDuplicateKey)
+        if (T301ADataSession.Dialect.SupportsOnDuplicateKey)
             recorder.Commands[0].Sql.Should().ContainEquivalentOf("values(", "MySQL/MariaDB spell the proposed row as VALUES(<column>)");
         else
             recorder.Commands[0].Sql.Should().ContainEquivalentOf("excluded.", "a native ON CONFLICT upsert reads excluded.<column>");
@@ -333,7 +333,7 @@ public abstract partial class CommonTestSuite
     public void MergeAssignments_KeyUpsert_ExcludedShouldReadTheProposedRowNotTheSource()
     {
         T301AResetFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var recorder = T301ARecord(ctx);
 
         var upsert = () => ctx.CreateMergeBuilder<MergeAssignTarget>()
@@ -371,7 +371,7 @@ public abstract partial class CommonTestSuite
     public void MergeAssignments_ConstantAssignmentShouldBeABoundParameter()
     {
         T301AResetFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var recorder = T301ARecord(ctx);
 
         ctx.CreateMergeBuilder<MergeAssignTarget>()
@@ -401,8 +401,8 @@ public abstract partial class CommonTestSuite
     public void MergeAssignments_BatchSourceWithSourceRoleShouldFailClosedOnNativeUpsert()
     {
         T301AResetFixture();
-        T301AExecute(_sut.DataProvider, $"insert into t301a_target (id, a, b, total) values ({T301AMissingId}, 5, 4, 2000)");
-        var ctx = _sut.DataProvider;
+        T301AExecute(_sut.DataSession, $"insert into t301a_target (id, a, b, total) values ({T301AMissingId}, 5, 4, 2000)");
+        var ctx = _sut.DataSession;
         var recorder = T301ARecord(ctx);
 
         var upsert = () => ctx.CreateMergeBuilder<MergeAssignTarget>()
@@ -444,7 +444,7 @@ public abstract partial class CommonTestSuite
     public void MergeAssignments_UnsupportedValueShapeShouldFailBeforeExecution()
     {
         T301AResetFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var recorder = T301ARecord(ctx);
 
         var merge = () => ctx.CreateMergeBuilder<MergeAssignTarget>()
@@ -473,7 +473,7 @@ public abstract partial class CommonTestSuite
     public void MergeAssignments_ParametersShouldBeBoundAndTheReadPlanReused()
     {
         T301AResetFixture();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var recorder = T301ARecord(ctx);
 
         // (a) constant assignment — one bound parameter, nothing inlined.
@@ -529,9 +529,9 @@ public abstract partial class CommonTestSuite
         ctx.PurgeQueryCache();
         recorder.Reset();
         var query = ctx.From<MergeAssignTarget>().Where(x => x.Id == T301ATargetId).Select(x => x.Total);
-        var first = T301ADataContext.GetPreparedQueryCommand(query, createEnumerator: false, storeInCache: true, CancellationToken.None);
+        var first = T301ADataSession.GetPreparedQueryCommand(query, createEnumerator: false, storeInCache: true, CancellationToken.None);
         var firstRows = ctx.ToList(first);
-        var second = T301ADataContext.GetPreparedQueryCommand(query, createEnumerator: false, storeInCache: true, CancellationToken.None);
+        var second = T301ADataSession.GetPreparedQueryCommand(query, createEnumerator: false, storeInCache: true, CancellationToken.None);
         var secondRows = ctx.ToList(second);
 
         second.Should().BeSameAs(first, "the same query shape is served from the plan cache");
@@ -539,7 +539,7 @@ public abstract partial class CommonTestSuite
         secondRows.Should().Equal(22);
         recorder.Initialized.Should().Be(1, "a cache hit does not initialize another command");
         recorder.Executing.Should().Be(2, "the stored plan is executed twice");
-        T301ALog($"[T301:{T301ADataContext.Dialect.GetType().Name}] plan-cache | executes | preparedIsSame={ReferenceEquals(first, second)} | initialized={recorder.Initialized} executed={recorder.Executing} rows=[{string.Join(",", firstRows)}]/[{string.Join(",", secondRows)}]");
+        T301ALog($"[T301:{T301ADataSession.Dialect.GetType().Name}] plan-cache | executes | preparedIsSame={ReferenceEquals(first, second)} | initialized={recorder.Initialized} executed={recorder.Executing} rows=[{string.Join(",", firstRows)}]/[{string.Join(",", secondRows)}]");
     }
 }
 

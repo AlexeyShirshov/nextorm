@@ -156,7 +156,7 @@ public sealed class ShardUpdateFanOutTests : IDisposable
     [Fact]
     public void UpdateFanOut_WithoutShardRouter_ShouldThrow()
     {
-        using var context = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var context = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
         FluentActions.Invoking(() => context.CreateUpdateBuilder<ShardUpdateRow>()
                 .Set(row => row.Name, "x")
@@ -204,15 +204,15 @@ public sealed class ShardUpdateFanOutTests : IDisposable
 
     private string ConnectionString(string name) => $"Data Source={Path.Combine(_directory, name + ".db")}";
 
-    private static SqliteDataContext CreateContext(ShardTopology topology, IQueryInterceptor? probe = null)
+    private static SqliteDataSession CreateContext(ShardTopology topology, IQueryInterceptor? probe = null)
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
         if (probe is not null)
             builder.AddInterceptor(probe);
 
-        var context = new SqliteDataContext(builder);
+        var context = new SqliteDataSession(builder);
         context.EnsureConnectionOpen();
         return context;
     }
@@ -222,7 +222,7 @@ public sealed class ShardUpdateFanOutTests : IDisposable
         var router = new ShardRouter(topology);
         foreach (var shardId in topology.ShardIds)
         {
-            using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+            using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
             context.EnsureConnectionOpen();
             for (var bucket = 0; bucket < BucketCount; bucket++)
             {
@@ -249,7 +249,7 @@ public sealed class ShardUpdateFanOutTests : IDisposable
         var router = new ShardRouter(topology);
         foreach (var shardId in topology.ShardIds)
         {
-            using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+            using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
             context.EnsureConnectionOpen();
             for (var bucket = 0; bucket < BucketCount; bucket++)
             {
@@ -274,7 +274,7 @@ public sealed class ShardUpdateFanOutTests : IDisposable
     private long CountOnShard(ShardTopology topology, int bucket, string sql)
     {
         var shardId = new ShardRouter(topology).GetShard(bucket);
-        using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+        using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         return (long)command.ExecuteScalar()!;

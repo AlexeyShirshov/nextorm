@@ -16,12 +16,12 @@
 ```csharp
 var ids = new long[] { 1, 2, 3 };
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.any(e.Id, ids))     // (id = any(@p0))
     .Select(e => new { e.Id })
     .ToList();
 
-var same = dataContext.From<IComplexEntity>()
+var same = dataSession.From<IComplexEntity>()
     .Where(e => e.Id == SqlFunctions.Postgres.any(ids))   // id = any(@p0)
     .Select(e => new { e.Id })
     .ToList();
@@ -36,7 +36,7 @@ Runtime-параметр-массив использует тот же меха�
 подготовки запроса:
 
 ```csharp
-var prepared = dataContext.From<IComplexEntity>()
+var prepared = dataSession.From<IComplexEntity>()
     .Where(e => e.Id == SqlFunctions.Postgres.any(SqlFunctions.Parameter<long[]>(0)))
     .Select(e => new { e.Id })
     .PrepareBuffered();
@@ -56,7 +56,7 @@ select id
 значения типа `float?`:
 
 ```csharp
-var elements = dataContext.From<Tensor>()
+var elements = dataSession.From<Tensor>()
     .Select(t => SqlFunctions.Postgres.array_element(t.Data, 2, 3))
     .ToList();
 ```
@@ -115,7 +115,7 @@ PostgreSQL, а не отсчитываемые от нуля смещения CL
 > напрямую: row reader материализует результат `Array(T)` как CLR `T[]`.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.array_length(SqlFunctions.Parameter<long[]>(0), 1) == 3)
     .Select(e => new { N = SqlFunctions.Postgres.cardinality(SqlFunctions.Parameter<long[]>(1)) })
     .ToList();
@@ -130,7 +130,7 @@ select cardinality(@norm_p1) as "N"
 
 `trim_array` возвращает укороченную копию одномерного массива, а формы `unnest` с несколькими
 массивами, `WITH ORDINALITY` и `generate_subscripts` разворачивают массивы в строки. Шесть
-set-returning членов — это `FROM`-источники: вызывайте их внутри `ctx.From(() => ...)` и проецируйте
+set-returning членов — это `FROM`-источники: вызывайте их внутри `session.From(() => ...)` и проецируйте
 члены интерфейса строки. Источник для одного массива `unnest(array)` (`IUnnestRow<T>`, колонка
 `unnest`) описан в разделе [Табличные функции](../guide/13-table-valued-functions.md#встроенные-табличные-функции).
 
@@ -176,7 +176,7 @@ set-returning членов — это `FROM`-источники: вызывай�
   `generate_subscripts(SqlFunctions.Parameter<long[]>(0), 1)`.
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.Postgres.unnest_with_ordinality(SqlFunctions.Parameter<long[]>(0)))
     .Select(r => new { r.Value, r.Ordinality })
     .ToList(new long[] { 10, 20 });
@@ -311,7 +311,7 @@ select value, ordinality
 > закреплённая базовая версия 25.8 — нативной `arrayExcept` нет (она существует только с ClickHouse
 > 25.9), поэтому вызов отклоняется с `NotSupportedException` на этапе трансляции и SQL не
 > генерируется. Контекст, объявляющий 25.9 или новее через версионированный конструктор
-> `ClickHouseDataContext`, рендерит нативную `arrayExcept(...)` только для формы с двумя массивами
+> `ClickHouseDataSession`, рендерит нативную `arrayExcept(...)` только для формы с двумя массивами
 > (нативная функция принимает ровно два массива; любая другая арность отклоняется до генерации SQL);
 > объявленная более старая версия
 > по-прежнему отклоняет вызов, называя требуемую `25.9` и объявленную версию. См.
@@ -424,13 +424,13 @@ CLR-метод `string.Split` рендерится как `splitByChar(separator
 `StringSplitOptions`, отличный от `None`, бросают `NotSupportedException`:
 
 ```csharp
-var parts = dataContext.From<IComplexEntity>()
+var parts = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.ClickHouse.length(e.String!.Split(',')))
     .First();
 ```
 
 ```csharp
-var tags = dataContext.From<IArrayEntity>()
+var tags = dataSession.From<IArrayEntity>()
     .Where(e => e.Id == 1)
     .Select(e => new { e.Id, Tag = SqlFunctions.ClickHouse.array_join(e.Tags) })
     .ToList();
@@ -446,7 +446,7 @@ select id, arrayJoin(tags) as `Tag`
 не привязан к CLR-члену, поэтому для проецирования/фильтрации используйте скалярный `array_join` выше.
 
 ```csharp
-var ids = dataContext.From<IArrayEntity>()
+var ids = dataSession.From<IArrayEntity>()
     .LeftArrayJoin(e => e.Tags)
     .Select(e => e.Id)
     .ToList();
@@ -464,7 +464,7 @@ select id
 транслируется в этот алиас:
 
 ```csharp
-var rows = dataContext.From<IArrayEntity>()
+var rows = dataSession.From<IArrayEntity>()
     .ArrayJoinElement(e => e.Tags)
     .Where(p => p.Element == "b")
     .Select(p => new { p.Item1.Id, Tag = p.Element })

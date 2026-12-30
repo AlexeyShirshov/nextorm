@@ -8,7 +8,7 @@ namespace NextORM.EntityFrameworkCore.Tests;
 /// <summary>
 /// <see cref="NextOrmModelMapper.Register"/> imports EF Core 10 query filters (named/keyed and
 /// anonymous) into nextorm's metadata: the translated predicate is a two-parameter
-/// <c>(entity, IDataContext)</c> lambda that reads the live owner through
+/// <c>(entity, IDataSession)</c> lambda that reads the live owner through
 /// <see cref="EfCoreFilterBinding.GetOwner"/>. Unsupported EF filter shapes are refused while the
 /// bridge is created, and an identical re-registration is idempotent.
 /// </summary>
@@ -25,14 +25,14 @@ public sealed class EfQueryFilterImportTests : EfCoreMetadataCleanup
 
         NextOrmModelMapper.Register(db.Model);
 
-        var document = DataContextCache.Metadata[typeof(Document)];
+        var document = DataSessionCache.Metadata[typeof(Document)];
         var named = document.Filters.Should().ContainSingle().Subject;
         named.Key.Should().Be("tenant");
         named.Lambda.Should().NotBeNull();
         named.Func.Should().BeNull();
         named.Lambda!.ToString().Should().Contain("GetOwner");
 
-        var audit = DataContextCache.Metadata[typeof(AuditRow)];
+        var audit = DataSessionCache.Metadata[typeof(AuditRow)];
         var anonymous = audit.Filters.Should().ContainSingle().Subject;
         anonymous.Key.Should().Be(QueryFilters.AnonymousKey);
         anonymous.Lambda.Should().NotBeNull();
@@ -46,7 +46,7 @@ public sealed class EfQueryFilterImportTests : EfCoreMetadataCleanup
 
         NextOrmModelMapper.Register(model);
 
-        var metadata = DataContextCache.Metadata[typeof(Document)];
+        var metadata = DataSessionCache.Metadata[typeof(Document)];
         var filter = metadata.Filters.Should().ContainSingle().Subject;
         filter.Key.Should().Be(QueryFilters.AnonymousKey);
         filter.Lambda.Should().NotBeNull();
@@ -120,7 +120,7 @@ public sealed class EfQueryFilterImportTests : EfCoreMetadataCleanup
         var act = () => NextOrmModelMapper.Register(BuildModel(entity => entity.HasQueryFilter(row => row.Value >= 100)));
 
         act.Should().NotThrow();
-        DataContextCache.Metadata[typeof(Document)].Filters.Should().ContainSingle();
+        DataSessionCache.Metadata[typeof(Document)].Filters.Should().ContainSingle();
     }
 
     [Fact]

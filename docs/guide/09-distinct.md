@@ -12,13 +12,13 @@ match. nextorm exposes two entry points for `SELECT DISTINCT`:
 * [`Distinct`](xref:NextORM.Core.EntityBuilder`1.Distinct) — sets the flag on the builder, before [`Select`](xref:NextORM.Core.EntityBuilder`1.Select``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})):
 
   ```csharp
-  dataContext.From<IComplexEntity>().Distinct().Select(x => new { x.Int })
+  dataSession.From<IComplexEntity>().Distinct().Select(x => new { x.Int })
   ```
 
 * [`Distinct`](xref:NextORM.Core.QueryCommand`1.Distinct) — sets the flag on an already projected command:
 
   ```csharp
-  dataContext.From<IComplexEntity>().Select(x => new { x.Int }).Distinct()
+  dataSession.From<IComplexEntity>().Select(x => new { x.Int }).Distinct()
   ```
 
 Both forms produce the same SQL. Choose either form based on whether you call `Distinct` before or
@@ -30,12 +30,12 @@ This example projects one column and removes repeated values from that result:
 
 ```csharp
 // complex_entity stores nullableint values null, 1, 1 so DISTINCT must collapse the two 1s.
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new { e.Int })
     .Distinct()
     .ToList();
 
-var same = dataContext.From<IComplexEntity>()
+var same = dataSession.From<IComplexEntity>()
     .Distinct()
     .Select(e => new { e.Int })
     .ToList();
@@ -61,7 +61,7 @@ A join can return repeated values in its projection. [`Distinct`](xref:NextORM.C
 
 ```csharp
 // complex_entity booleans are true, false, false, so the projected join has duplicate rows.
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)
     .Select(p => new { p.Item2.Boolean })
     .Distinct()
@@ -78,13 +78,13 @@ A cross join produces the full Cartesian product, which [`Distinct`](xref:NextOR
 values of the projected column:
 
 ```csharp
-var all = dataContext.From<ISimpleEntity>()
-    .CrossJoin(dataContext.From<IComplexEntity>())
+var all = dataSession.From<ISimpleEntity>()
+    .CrossJoin(dataSession.From<IComplexEntity>())
     .Select(p => new { p.Item2.Id })
     .ToList(); // 30 rows
 
-var distinct = dataContext.From<ISimpleEntity>()
-    .CrossJoin(dataContext.From<IComplexEntity>())
+var distinct = dataSession.From<ISimpleEntity>()
+    .CrossJoin(dataSession.From<IComplexEntity>())
     .Select(p => new { p.Item2.Id })
     .Distinct()
     .ToList(); // 3 rows
@@ -105,12 +105,12 @@ page. In the builder chain, call [`Limit`](xref:NextORM.Core.Paging.Limit) or
 The provider determines the SQL keyword order:
 
 ```csharp
-var distinct = dataContext.From<IComplexEntity>()
+var distinct = dataSession.From<IComplexEntity>()
     .Select(e => new { e.Boolean })
     .Distinct()
     .ToList(); // 2 rows
 
-var firstPage = dataContext.From<IComplexEntity>()
+var firstPage = dataSession.From<IComplexEntity>()
     .Limit(1)
     .Select(e => new { e.Boolean })
     .Distinct()
@@ -139,11 +139,11 @@ On SQL Server, `select top(1) distinct ...` is invalid T-SQL. The dialect emits 
 set-operation chain. It removes duplicates only from the branch where you call it:
 
 ```csharp
-var cmd = dataContext.From<IComplexEntity>().Select(it => it.Int)
+var cmd = dataSession.From<IComplexEntity>().Select(it => it.Int)
     .Distinct()
-    .Union(dataContext.From<IComplexEntity>().Select(it => it.Int));
+    .Union(dataSession.From<IComplexEntity>().Select(it => it.Int));
 
-var count = dataContext.From(cmd).Count(); // 2
+var count = dataSession.From(cmd).Count(); // 2
 ```
 
 ```sql
@@ -160,11 +160,11 @@ branches are concatenated without another deduplication step. The left branch is
 right branch is not:
 
 ```csharp
-var cmd = dataContext.From<IComplexEntity>().Select(it => it.Int)
+var cmd = dataSession.From<IComplexEntity>().Select(it => it.Int)
     .Distinct()
-    .UnionAll(dataContext.From<IComplexEntity>().Select(it => it.Int));
+    .UnionAll(dataSession.From<IComplexEntity>().Select(it => it.Int));
 
-var count = dataContext.From(cmd).Count();
+var count = dataSession.From(cmd).Count();
 // Left branch is distinct ({null, 1}); UNION ALL keeps the right branch ({null, 1, 1}) => 5 rows.
 ```
 
@@ -184,7 +184,7 @@ PostgreSQL also supports `DISTINCT ON (expr, ...)`. It keeps the first row for e
 instead of `Distinct`. PostgreSQL treats the two forms as mutually exclusive, so combining them throws.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .DistinctOn(e => e.String)
     .OrderBy(e => e.String)
     .Select(e => new { e.Id, e.String })
@@ -204,6 +204,7 @@ every other provider rejects it at SQL build time.
 | Provider | `DISTINCT` + limit | `DISTINCT` over a join |
 |---|---|---|
 | SQLite | `select distinct ... limit N` | supported |
+| libSQL | `select distinct ... limit N` | supported |
 | SQL Server | `select distinct top(N) ...` (DISTINCT before TOP) | supported |
 | PostgreSQL | `select distinct ... limit N` | supported |
 | MySQL | `select distinct ... limit N` | supported |

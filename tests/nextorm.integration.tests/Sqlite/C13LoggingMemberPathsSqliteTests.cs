@@ -16,7 +16,7 @@ namespace NextORM.Integration.Tests;
 public sealed class C13LoggingMemberPathsSqliteTests : IDisposable
 {
     private readonly string _databasePath;
-    private readonly SqliteDataContext _db;
+    private readonly SqliteDataSession _db;
 
     public C13LoggingMemberPathsSqliteTests()
     {
@@ -30,10 +30,10 @@ public sealed class C13LoggingMemberPathsSqliteTests : IDisposable
             builder.AddProvider(new TraceSink());
         });
 
-        _db = new SqliteDataContext($"Data Source='{_databasePath}'", new DataContextBuilder().UseLoggerFactory(factory));
+        _db = new SqliteDataSession($"Data Source='{_databasePath}'", new DataSessionBuilder().UseLoggerFactory(factory));
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
-        using var command = ((DataContext)_db).GetConnection().CreateCommand();
+        using var command = ((DataSession)_db).GetConnection().CreateCommand();
         command.CommandText = """
             create table c13_log (id integer primary key, name text null, when_utc text null, amount real null);
             insert into c13_log (id, name, when_utc, amount) values (1, 'alpha', '2024-05-17 13:45:30', 10.0),

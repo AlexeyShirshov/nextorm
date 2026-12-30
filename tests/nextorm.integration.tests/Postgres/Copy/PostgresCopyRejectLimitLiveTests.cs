@@ -21,7 +21,7 @@ public sealed class PostgresCopyRejectLimitLiveTests
         await using var command = connection.CreateCommand();
         command.CommandText = "CREATE TEMP TABLE copy_reject_rows (id integer NOT NULL, amount integer NOT NULL)";
         await command.ExecuteNonQueryAsync(token);
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
 
         using var atLimit = new StringReader(csv ? "1,10\n2,bad\n3,30\n" : "1\t10\n2\tbad\n3\t30\n");
         await context.CopyTextWithRejectLimit("pg_temp", "copy_reject_rows", atLimit, csv, 1, token);

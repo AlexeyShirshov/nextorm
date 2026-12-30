@@ -17,9 +17,9 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class LobDataReaderTests
 {
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
-    public LobDataReaderTests(IDataContext ctx)
+    public LobDataReaderTests(IDataSession ctx)
     {
         _ctx = ctx;
     }
@@ -49,7 +49,7 @@ public class LobDataReaderTests
     [Fact]
     public void ToDataReader_AfterContextDispose_ShouldThrowObjectDisposed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var command = ctx.From<LobTestEntity>().Where(it => it.Id == 1).Select(it => new { it.Id, it.Data });
         ctx.Dispose();
 
@@ -61,7 +61,7 @@ public class LobDataReaderTests
     [Fact]
     public async Task ToDataReaderAsync_AfterContextDispose_ShouldThrowObjectDisposed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var command = ctx.From<LobTestEntity>().Where(it => it.Id == 1).Select(it => new { it.Id, it.Data });
         ctx.Dispose();
 
@@ -230,7 +230,7 @@ public class LobDataReaderTests
         }
     }
 
-    private sealed class FakeDialectContext(ISqlDialect dialect) : DataContext(new DataContextBuilder())
+    private sealed class FakeDialectContext(ISqlDialect dialect) : DataSession(new DataSessionBuilder())
     {
         public override ISqlDialect Dialect => dialect;
 

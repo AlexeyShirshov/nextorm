@@ -9,9 +9,9 @@ namespace NextORM.EntityFrameworkCore.Tests;
 
 /// <summary>
 /// Round-4 fail-closed regressions for the EF Core query-filter bridge: when the imported filter
-/// metadata is dropped from the process-wide cache (by <see cref="DataContextCache.Clear"/> or a
+/// metadata is dropped from the process-wide cache (by <see cref="DataSessionCache.Clear"/> or a
 /// sliding-eviction miss), a bridge-bound context must refuse to run rather than silently run
-/// unfiltered. The expectation state lives outside <see cref="DataContextCache"/> and survives Clear.
+/// unfiltered. The expectation state lives outside <see cref="DataSessionCache"/> and survives Clear.
 /// </summary>
 public sealed class EfQueryFilterFailClosedTests : EfCoreMetadataCleanup
 {
@@ -24,7 +24,7 @@ public sealed class EfQueryFilterFailClosedTests : EfCoreMetadataCleanup
         using var next = owner.CreateNextOrmContext();
 
         // Drop the imported metadata; the bound context still expects the imported filter.
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
         // Strongly-typed resolve path (ResolveMetadata<TEntity> through From<T>).
         var typed = () => next.From<FailClosedRow>();
@@ -49,10 +49,10 @@ public sealed class EfQueryFilterFailClosedTests : EfCoreMetadataCleanup
         ExpectationRegistered(next, typeof(FailClosedRow)).Should().BeTrue(
             "creating a bridge context registers the imported-filter expectation");
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
         ExpectationRegistered(next, typeof(FailClosedRow)).Should().BeTrue(
-            "the expectation registry lives outside DataContextCache, so Clear must not drop it");
+            "the expectation registry lives outside DataSessionCache, so Clear must not drop it");
 
         var act = () => next.From<FailClosedRow>().ToList();
         act.Should().Throw<InvalidOperationException>().WithMessage("*unfiltered*");
@@ -100,7 +100,7 @@ public sealed class EfQueryFilterFailClosedTests : EfCoreMetadataCleanup
             .WhenNotMatchedInsert();
 
         // Drop the imported metadata; the bound context still expects the imported filter.
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
         // DML rendering must hit the same fail-closed funnel as a SELECT: the documented bridge
         // InvalidOperationException, never a provider SQL error and never unfiltered SQL.
@@ -111,16 +111,16 @@ public sealed class EfQueryFilterFailClosedTests : EfCoreMetadataCleanup
         ignoredRender.Should().Throw<InvalidOperationException>().WithMessage("*unfiltered*");
     }
 
-    private static bool ExpectationRegistered(IDataContext context, Type entityType)
+    private static bool ExpectationRegistered(IDataSession context, Type entityType)
     {
-        var type = typeof(DataContextCache).Assembly.GetType("NextORM.Core.QueryFilterExpectations");
+        var type = typeof(DataSessionCache).Assembly.GetType("NextORM.Core.QueryFilterExpectations");
         var method = type?.GetMethod("HasExpectation", BindingFlags.Static | BindingFlags.NonPublic);
         return method?.Invoke(null, [context, entityType]) is true;
     }
 
     private static int RegisteredExpectationCount()
     {
-        var type = typeof(DataContextCache).Assembly.GetType("NextORM.Core.QueryFilterExpectations");
+        var type = typeof(DataSessionCache).Assembly.GetType("NextORM.Core.QueryFilterExpectations");
         var property = type?.GetProperty("RegisteredExpectationCount", BindingFlags.Static | BindingFlags.NonPublic);
         return property?.GetValue(null) is int count ? count : 0;
     }

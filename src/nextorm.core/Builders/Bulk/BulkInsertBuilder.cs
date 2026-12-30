@@ -22,7 +22,7 @@ namespace NextORM.Core;
 /// <typeparam name="TEntity">The mapped entity type written.</typeparam>
 public sealed class BulkInsertBuilder<TEntity>
 {
-    private readonly IDataContext _dataContext;
+    private readonly IDataSession _dataSession;
     private readonly IEntityMetadata _metadata;
     private readonly BulkInsertOptions _options;
     private readonly bool _keepIdentity;
@@ -32,18 +32,18 @@ public sealed class BulkInsertBuilder<TEntity>
     private IEnumerable<TEntity>? _syncSource;
     private IAsyncEnumerable<TEntity>? _asyncSource;
 
-    internal BulkInsertBuilder(IDataContext dataContext, IEntityMetadata metadata, BulkInsertOptions options)
+    internal BulkInsertBuilder(IDataSession dataSession, IEntityMetadata metadata, BulkInsertOptions options)
     {
         options.Validate();
         if (options.MappingVariant == MappingVariant.Default
-            && dataContext is DataContext { EntityVariantResolver: IShardRouter router }
+            && dataSession is DataSession { EntityVariantResolver: IShardRouter router }
             && router.IsSharded(typeof(TEntity)))
         {
             throw new InvalidOperationException(
                 $"Entity '{typeof(TEntity)}' is sharded. Pass a bucket mapping variant in BulkInsertOptions.");
         }
 
-        _dataContext = dataContext;
+        _dataSession = dataSession;
         _metadata = metadata;
         _options = options;
         _keepIdentity = options.KeepIdentity && HasIdentityColumn(metadata);
@@ -51,7 +51,7 @@ public sealed class BulkInsertBuilder<TEntity>
     }
 
     /// <summary>The context the bulk insert executes on; used by <see cref="BulkInsertReturningBuilder{TEntity, TResult}"/>.</summary>
-    internal IDataContext DataContext => _dataContext;
+    internal IDataSession DataSession => _dataSession;
 
     /// <summary>
     /// Disables <b>all</b> global query filters declared for the target entity type, so the bulk write
@@ -126,20 +126,20 @@ public sealed class BulkInsertBuilder<TEntity>
     /// <exception cref="QueryFilterException">A written row violates an active filter.</exception>
     internal void ValidateRows(IReadOnlyList<TEntity> rows) => ValidateRows(rows, null);
 
-    internal void ValidateRows(IReadOnlyList<TEntity> rows, IDataContext? validationContext)
+    internal void ValidateRows(IReadOnlyList<TEntity> rows, IDataSession? validationContext)
     {
         if (rows.Count == 0)
             return;
 
-        var dataContext = validationContext ?? _dataContext;
-        var fill = QueryFilterValidator.CreateEntityFiller<TEntity>(_metadata.Properties, _filterScope, dataContext, _keepIdentity);
+        var dataSession = validationContext ?? _dataSession;
+        var fill = QueryFilterValidator.CreateEntityFiller<TEntity>(_metadata.Properties, _filterScope, dataSession, _keepIdentity);
         if (fill is null)
         {
-            QueryFilterValidator.ValidateEntities(rows, _filterScope, dataContext, "BULK INSERT");
+            QueryFilterValidator.ValidateEntities(rows, _filterScope, dataSession, "BULK INSERT");
             return;
         }
 
-        var check = QueryFilterValidator.CreateEntityCheck<TEntity>(_filterScope, dataContext, "BULK INSERT");
+        var check = QueryFilterValidator.CreateEntityCheck<TEntity>(_filterScope, dataSession, "BULK INSERT");
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
@@ -268,7 +268,7 @@ public sealed class BulkInsertBuilder<TEntity>
     /// <exception cref="QueryFilterException">A row violates an active filter.</exception>
     internal IReadOnlyList<TEntity> ValidateAndMaterializeSync() => ValidateAndMaterializeSync(null);
 
-    internal IReadOnlyList<TEntity> ValidateAndMaterializeSync(IDataContext? validationContext)
+    internal IReadOnlyList<TEntity> ValidateAndMaterializeSync(IDataSession? validationContext)
     {
         EnsureSyncSource();
         var rows = MaterializeSync();
@@ -294,8 +294,8 @@ public sealed class BulkInsertBuilder<TEntity>
     {
         EnsureSyncSource();
 
-        if (_dataContext is not IMutationExecutor executor)
-            throw new NotSupportedException($"{_dataContext.GetType().Name} cannot render SQL: it is not a database-backed context.");
+        if (_dataSession is not IMutationExecutor executor)
+            throw new NotSupportedException($"{_dataSession.GetType().Name} cannot render SQL: it is not a database-backed context.");
 
         var command = BuildCommand(ProjectSync(_syncSource!), null);
         var rowsPerBatch = PortableBulkInsertExecutor.RowsPerBatch(command);
@@ -485,11 +485,11 @@ public sealed class BulkInsertBuilder<TEntity>
     /// <exception cref="NotSupportedException">The context is read-only.</exception>
     internal IMutationExecutor RequireMutationExecutor()
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor;
 
         throw new NotSupportedException(
-            $"{_dataContext.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB or ClickHouse); the in-memory provider is read-only.");
+            $"{_dataSession.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB or ClickHouse); the in-memory provider is read-only.");
     }
 
     /// <summary>Validates that a synchronous <c>Values</c> source was supplied; used by the returning terminal.</summary>
@@ -502,7 +502,7 @@ public sealed class BulkInsertBuilder<TEntity>
 
     private int Execute(BulkInsertCommand command)
     {
-        var db = _dataContext as DataContext;
+        var db = _dataSession as DataSession;
         if (UseNative(db))
             return ((IBulkInsertExecutor)db!).BulkInsert(command);
 
@@ -511,7 +511,7 @@ public sealed class BulkInsertBuilder<TEntity>
 
     private Task<int> ExecuteAsync(BulkInsertCommand command, CancellationToken cancellationToken)
     {
-        var db = _dataContext as DataContext;
+        var db = _dataSession as DataSession;
         if (UseNative(db))
             return ((IBulkInsertExecutor)db!).BulkInsertAsync(command, cancellationToken);
 
@@ -528,7 +528,7 @@ public sealed class BulkInsertBuilder<TEntity>
     /// <exception cref="NotSupportedException">The request cannot be honoured by the resolved provider/path.</exception>
     internal void ValidateTarget(bool portableRequired = false)
     {
-        var db = _dataContext as DataContext;
+        var db = _dataSession as DataSession;
         var provider = BulkInsertProviders.From(db?.Dialect);
 
         _options.ValidateForProvider(provider);
@@ -544,7 +544,7 @@ public sealed class BulkInsertBuilder<TEntity>
         _options.ValidateBulkCopyFlags(provider, useNative);
     }
 
-    private bool UseNative(DataContext? db)
+    private bool UseNative(DataSession? db)
     {
         // Capability plus option compatibility, decided once here for every provider: a provider supplies
         // only its capability flags (SupportsBulkCopy on the dialect, IBulkInsertNativeOptions on the
@@ -586,7 +586,7 @@ public sealed class BulkInsertBuilder<TEntity>
     /// </summary>
     /// <param name="db">The database context the write runs on, or <see langword="null"/> for a non-SQL context.</param>
     /// <returns>The option names, empty when the native path can honour the whole request.</returns>
-    private List<string> NativeIncompatibleOptions(DataContext? db)
+    private List<string> NativeIncompatibleOptions(DataSession? db)
     {
         var native = db as IBulkInsertNativeOptions;
         var incompatible = new List<string>(2);
@@ -617,7 +617,7 @@ public sealed class BulkInsertBuilder<TEntity>
     private IEnumerable<object?[]> ProjectSync(IEnumerable<TEntity> source)
     {
         var columns = WritableColumns();
-        var dialect = ((DataContext)_dataContext).Dialect;
+        var dialect = ((DataSession)_dataSession).Dialect;
         foreach (var entity in source)
             yield return ToRow(entity, columns, dialect);
     }
@@ -625,9 +625,9 @@ public sealed class BulkInsertBuilder<TEntity>
     private async IAsyncEnumerable<object?[]> ProjectAsync(IAsyncEnumerable<TEntity> source, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var columns = WritableColumns();
-        var dialect = ((DataContext)_dataContext).Dialect;
-        var check = QueryFilterValidator.CreateEntityCheck<TEntity>(_filterScope, _dataContext, "BULK INSERT");
-        var fill = QueryFilterValidator.CreateEntityFiller<TEntity>(_metadata.Properties, _filterScope, _dataContext, _keepIdentity);
+        var dialect = ((DataSession)_dataSession).Dialect;
+        var check = QueryFilterValidator.CreateEntityCheck<TEntity>(_filterScope, _dataSession, "BULK INSERT");
+        var fill = QueryFilterValidator.CreateEntityFiller<TEntity>(_metadata.Properties, _filterScope, _dataSession, _keepIdentity);
         if (fill is not null)
             check = fill + check;
         await foreach (var entity in source.WithCancellation(cancellationToken).ConfigureAwait(false))

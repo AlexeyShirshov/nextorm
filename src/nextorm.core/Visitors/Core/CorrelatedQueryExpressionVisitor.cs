@@ -12,7 +12,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
 {
     private readonly CancellationToken _cancellationToken;
     private readonly bool _forPrepare = false;
-    private readonly IQueryMaterializer _dataProvider;
+    private readonly IQueryMaterializer _materializer;
     private readonly ILogger? _logger;
     private readonly IQueryRegistry _queryProvider;
     private readonly Type? _entityType;
@@ -45,7 +45,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// </summary>
     internal bool ProjectionMode { get; set; }
 
-    private bool IsInMemory => _forPrepare && _dataProvider is InMemoryDataContext;
+    private bool IsInMemory => _forPrepare && _materializer is InMemoryDataSession;
 
     //private ParameterExpression? _p;
 
@@ -110,13 +110,13 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// Creates the visitor used while preparing a command: it rewrites correlated subqueries and
     /// registers their outer references on <paramref name="queryProvider"/>.
     /// </summary>
-    /// <param name="dataProvider">The materializer used to execute non-prepared (Any) subqueries.</param>
+    /// <param name="materializer">The materializer used to execute non-prepared (Any) subqueries.</param>
     /// <param name="queryProvider">The registry the subqueries and outer references are registered on.</param>
     /// <param name="cancellationToken">The token passed to prepared subcommands.</param>
     /// <param name="logger">The optional logger for cache-miss diagnostics.</param>
-    public CorrelatedQueryExpressionVisitor(IQueryMaterializer dataProvider, IQueryRegistry queryProvider, CancellationToken cancellationToken, ILogger? logger)
+    public CorrelatedQueryExpressionVisitor(IQueryMaterializer materializer, IQueryRegistry queryProvider, CancellationToken cancellationToken, ILogger? logger)
     {
-        _dataProvider = dataProvider;
+        _materializer = materializer;
         _logger = logger;
         _cancellationToken = cancellationToken;
         _forPrepare = true;
@@ -128,13 +128,13 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// Creates the visitor used to evaluate a subquery against a concrete entity type rather than to
     /// prepare a command.
     /// </summary>
-    /// <param name="dataProvider">The materializer used to execute the subquery.</param>
+    /// <param name="materializer">The materializer used to execute the subquery.</param>
     /// <param name="queryProvider">The registry the subquery is resolved against.</param>
     /// <param name="entityType">The entity type the resulting subquery lambda is parameterised on.</param>
     /// <param name="logger">The optional logger for cache-miss diagnostics.</param>
-    public CorrelatedQueryExpressionVisitor(IQueryMaterializer dataProvider, IQueryRegistry queryProvider, Type entityType, ILogger? logger)
+    public CorrelatedQueryExpressionVisitor(IQueryMaterializer materializer, IQueryRegistry queryProvider, Type entityType, ILogger? logger)
     {
-        _dataProvider = dataProvider;
+        _materializer = materializer;
         _logger = logger;
         _queryProvider = queryProvider;
         _entityType = entityType;
@@ -147,12 +147,12 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     // {
     //     if (node.Value is QueryCommand cmd)
     //     {
-    //         if (_dataProvider is not null)
+    //         if (_materializer is not null)
     //         {
 
     //             // var key = new ExpressionKey(lambda);
 
-    //             // if (!_dataProvider)
+    //             // if (!_materializer)
 
 
     //         }
@@ -569,7 +569,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
 
         if (methodName == "Any")
         {
-            var anyCommand = ((IDataContext)_dataProvider).CreateCommand(sourceType, new QueryDefinition
+            var anyCommand = ((IDataSession)_materializer).CreateCommand(sourceType, new QueryDefinition
             {
                 SrcType = sourceType,
                 Condition = condition,
@@ -701,7 +701,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
 
     private static void EnsureRegisteredSource(Type entityType, string navigationName)
     {
-        if (DataContextCache.Metadata.TryGetValue(entityType, out var metadata)
+        if (DataSessionCache.Metadata.TryGetValue(entityType, out var metadata)
             && !string.IsNullOrEmpty(metadata.TableName))
             return;
 
@@ -837,7 +837,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// so the pre-composite in-memory shape is preserved.
     /// </summary>
     // Only reached under IsInMemory (the multi-hop reference-prefix arm); the integration suite
-    // never constructs InMemoryDataContext, so the gate cannot execute it.
+    // never constructs InMemoryDataSession, so the gate cannot execute it.
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private Expression BuildReferencePrefixKey(ResolvedNavigationPath path, ParameterExpression outerParam, ResolvedNavigationLeg collectionLeg)
     {
@@ -872,7 +872,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
 
         var resolution = Expression.Call(
             ResolveReferencePrefixKeyMI,
-            Expression.Constant((InMemoryDataContext)_dataProvider),
+            Expression.Constant((InMemoryDataSession)_materializer),
             Expression.Constant(chainHops),
             Expression.Constant(firstOuterKey),
             Expression.Constant(finalKey),
@@ -946,7 +946,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
             var childKeyType = childKey.PropertyType;
             var childParameter = Expression.Parameter(childType, "child");
             var declaredParameter = Expression.Parameter(typeof(object), "child");
-            var childCommand = new QueryCommand((IDataContext)_dataProvider, new QueryDefinition
+            var childCommand = new QueryCommand((IDataSession)_materializer, new QueryDefinition
             {
                 // Step 5 corrective: the declared delegate parameter is the statically named
                 // object parameter, while the body member receiver remains the childType-typed
@@ -1016,7 +1016,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         // The empty params array is a compile-time constant (count(*) over every row):
         // Expression.Constant carries it directly, so no NewArrayInit node is built at run time.
         // The count-shape consumers (NormSqlTranslator, the in-memory grouping fold and
-        // SourceDataContext.IsCount) accept this constant shape alongside the NewArrayInit shape
+        // SourceDataSession.IsCount) accept this constant shape alongside the NewArrayInit shape
         // (AggregateTerminalRewriter precedent). The projection delegate is named statically as
         // Func<object,long>: the count_big(*) body references no parameter, and the command's
         // SrcType (below) carries the source entity type, so the object-typed projection
@@ -1025,7 +1025,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         var scalar = WideCountNarrowing.ForLongCount(body);
         var projection = Expression.Lambda<Func<object, long>>(scalar, Expression.Parameter(typeof(object), condition.Parameters[0].Name));
 
-        var command = ((IDataContext)_dataProvider).CreateCommand(typeof(long), new QueryDefinition
+        var command = ((IDataSession)_materializer).CreateCommand(typeof(long), new QueryDefinition
         {
             Exp = projection,
             SrcType = sourceType,
@@ -1186,7 +1186,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         // prepared projection to Expression<Func<TEntity,TResult>>; 4 in-memory reference-scalar
         // tests fail with InvalidCastException on the object delegate).
         var projection = Expression.Lambda(body, navigation);
-        var cmd = ((IDataContext)_dataProvider).CreateCommand(resultType, new QueryDefinition
+        var cmd = ((IDataSession)_materializer).CreateCommand(resultType, new QueryDefinition
         {
             Exp = projection,
             SrcType = sourceType,
@@ -1262,7 +1262,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         var selector = Expression.Lambda<Func<object, object?>>(
             Expression.Convert(selectorBody, typeof(object)), selectorParameter).Compile();
 
-        var command = ((IDataContext)_dataProvider).CreateCommand(resultType, new QueryDefinition
+        var command = ((IDataSession)_materializer).CreateCommand(resultType, new QueryDefinition
         {
             SrcType = hops[^1].RelatedType,
             Logger = _logger,
@@ -1315,7 +1315,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         else
         {
             var (sourceType, condition) = BuildReferenceCorrelation(path);
-            cmd = ((IDataContext)_dataProvider).CreateCommand(sourceType, new QueryDefinition
+            cmd = ((IDataSession)_materializer).CreateCommand(sourceType, new QueryDefinition
             {
                 SrcType = sourceType,
                 Condition = condition,
@@ -1696,7 +1696,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     private QueryCommand GetQueryableCommand(Expression exp)
     {
         var elementType = GetQueryableElementType(exp.Type);
-        var expectedContext = (_queryProvider as QueryCommand)?.DataContext;
+        var expectedContext = (_queryProvider as QueryCommand)?.DataSession;
 
         QueryCommand Require(Expression source)
             => NativeQueryableSource.RequireCommand(
@@ -2249,14 +2249,14 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     private bool AnyRow(QueryCommand cmd)
     {
         IPreparedQueryCommand<object?> prepared;
-        if (_dataProvider is InMemoryDataContext inMemory)
+        if (_materializer is InMemoryDataSession inMemory)
             prepared = inMemory.GetObjectPreparedQueryCommand(cmd, CancellationToken.None);
-        else if (_dataProvider is DataContext dataContext)
-            prepared = dataContext.GetPreparedQueryCommand(cmd, createEnumerator: false, storeInCache: true, CancellationToken.None);
+        else if (_materializer is DataSession dataSession)
+            prepared = dataSession.GetPreparedQueryCommand(cmd, createEnumerator: false, storeInCache: true, CancellationToken.None);
         else
             throw new NotSupportedException("The untyped (boxed) execution path requires a database context.");
 
-        using var enumerator = _dataProvider.CreateEnumerator<object?>(prepared, null);
+        using var enumerator = _materializer.CreateEnumerator<object?>(prepared, null);
         return enumerator.MoveNext();
     }
 }

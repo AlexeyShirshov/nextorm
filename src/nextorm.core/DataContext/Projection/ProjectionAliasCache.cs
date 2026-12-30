@@ -81,6 +81,29 @@ internal static class ProjectionAliasCache
     }
 
     /// <summary>
+    /// Returns the zero-based position of <paramref name="member"/> among the declared properties of
+    /// its owning shaped row type (the compiler-generated transparent identifier of a query-comprehension
+    /// join, whose members carry neither <c>ItemN</c> digits nor <see cref="JoinSlotAttribute"/>), or
+    /// <c>-1</c> when the member is not a declared property of its declaring type. The preparer tags the
+    /// expansion items of such a shape with this same member order as their slot, so a shaped access
+    /// (<c>row.Right.Member</c>) resolves to the slot item instead of the first same-typed column.
+    /// </summary>
+    public static int GetShapedMemberPosition(MemberInfo member)
+    {
+        if (member.DeclaringType is not { } owner)
+            return -1;
+
+        var properties = owner.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        for (var i = 0; i < properties.Length; i++)
+        {
+            if (properties[i].Name == member.Name)
+                return i;
+        }
+
+        return -1;
+    }
+
+    /// <summary>
     /// Parses the 1-based position out of an engine projection member name (<c>Item1</c>..<c>Item8</c>):
     /// <c>Item</c> followed by one or more digits. Returns <see langword="false"/> for any other name, so
     /// a generated lexical alias that happens to end in a digit (for example <c>Buyer2</c>) is not

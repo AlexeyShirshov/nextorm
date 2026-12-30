@@ -51,14 +51,14 @@ internal static class RawMapperFactory
     private static readonly MethodInfo ValidateRecordMI = typeof(RawRowValue).GetMethod(nameof(RawRowValue.ValidateRecord))!;
     private static readonly MethodInfo ReadNamedCompositeMI = typeof(RawRowValue).GetMethod(nameof(RawRowValue.ReadNamedComposite))!;
 
-    // Raw projections start from the entity metadata, not from the shared DataContextCache.SelectListCache:
+    // Raw projections start from the entity metadata, not from the shared DataSessionCache.SelectListCache:
     // that cache is reserved for LINQ/plan-cached projections, whose entries carry a PlanHashCode. Writing
     // a raw entry there would change a later LINQ query's ColumnsPlanHash (the entry would contribute zero),
     // so raw keeps its own Type-keyed copy. Reading the shared cache is intentionally not done either, so
     // the raw and LINQ shapes can never influence each other.
     private static readonly ConcurrentDictionary<Type, SelectExpression[]> RawSelectListCache = new();
 
-    /// <summary>Clears the raw per-type projection cache; called by <see cref="DataContextCache.Clear"/>.</summary>
+    /// <summary>Clears the raw per-type projection cache; called by <see cref="DataSessionCache.Clear"/>.</summary>
     internal static void Clear() => RawSelectListCache.Clear();
 
     /// <summary>
@@ -70,7 +70,7 @@ internal static class RawMapperFactory
     /// <param name="context">The context supplying the provider type, naming convention and column mapping.</param>
     /// <param name="reader">The reader positioned on the result set whose columns drive the shape.</param>
     /// <returns>A compiled mapper from a data record to <typeparamref name="T"/>.</returns>
-    internal static Func<IDataRecord, T> GetOrBuild<T>(DataContext context, DbDataReader reader)
+    internal static Func<IDataRecord, T> GetOrBuild<T>(DataSession context, DbDataReader reader)
     {
         var resultType = typeof(T);
         var providerType = context.GetType();
@@ -119,9 +119,9 @@ internal static class RawMapperFactory
             };
         }
 
-        var entityMeta = DataContextCache.Metadata.TryGetValue(resultType, out var existing)
+        var entityMeta = DataSessionCache.Metadata.TryGetValue(resultType, out var existing)
             ? existing
-            : DataContextExtensions.ResolveMetadata<T>(context, null);
+            : DataSessionExtensions.ResolveMetadata<T>(context, null);
 
         if (entityMeta.Properties.Count == 0)
             throw Unsupported(resultType);
@@ -148,7 +148,7 @@ internal static class RawMapperFactory
     /// <see cref="NotSupportedException"/>. Returns <see langword="false"/> for every ordinary
     /// scalar/entity result set, whose behaviour is unchanged.
     /// </summary>
-    private static bool TryGetRawRowShape(DataContext context, DbDataReader reader, Type resultType, out RawRowKind kind, out string? guardReason)
+    private static bool TryGetRawRowShape(DataSession context, DbDataReader reader, Type resultType, out RawRowKind kind, out string? guardReason)
     {
         kind = RawRowKind.None;
         guardReason = null;
@@ -326,7 +326,7 @@ internal static class RawMapperFactory
     /// implements <see cref="System.Collections.IEnumerable"/> is a legitimate composite and must not be
     /// rejected by a blanket collection test.
     /// </summary>
-    private static bool IsGenuineNamedComposite(DataContext context, DbDataReader reader, int index, Type resultType)
+    private static bool IsGenuineNamedComposite(DataSession context, DbDataReader reader, int index, Type resultType)
     {
         if (resultType.IsArray || typeof(System.Collections.IDictionary).IsAssignableFrom(resultType))
             return false;
@@ -343,7 +343,7 @@ internal static class RawMapperFactory
     /// no-match behaviour. The data type name is used only for the diagnostic. Only consulted when the
     /// entity path already matched no column, so a resolvable-but-unmapped column is still ignored.
     /// </summary>
-    private static bool TryGetUnresolvableCompositeColumn(DataContext context, DbDataReader reader, out string? dataTypeName)
+    private static bool TryGetUnresolvableCompositeColumn(DataSession context, DbDataReader reader, out string? dataTypeName)
     {
         dataTypeName = null;
         for (var i = 0; i < reader.FieldCount; i++)
@@ -520,7 +520,7 @@ internal static class RawMapperFactory
             : Expression.Condition(isDbNull, Expression.Constant(null, column.PropertyType), value);
     }
 
-    private static SelectExpression[] BuildEntitySelectList(DataContext context, DbDataReader reader, Type resultType, IEntityMetadata entityMeta)
+    private static SelectExpression[] BuildEntitySelectList(DataSession context, DbDataReader reader, Type resultType, IEntityMetadata entityMeta)
     {
         var baseList = GetBaseSelectList(resultType, entityMeta);
         var properties = new Dictionary<PropertyInfo, IPropertyMetadata>();

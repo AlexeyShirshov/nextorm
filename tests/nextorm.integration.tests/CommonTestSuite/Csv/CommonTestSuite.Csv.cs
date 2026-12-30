@@ -262,7 +262,7 @@ public abstract partial class CommonTestSuite
     {
         using var destination = new MemoryStream();
 
-        var act = () => _sut.DataProvider.From<IValueConverterProbe>()
+        var act = () => _sut.DataSession.From<IValueConverterProbe>()
             .Select(x => new { x.State })
             .WriteCsv(destination);
 

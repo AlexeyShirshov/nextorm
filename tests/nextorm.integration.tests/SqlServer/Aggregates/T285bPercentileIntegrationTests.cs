@@ -205,7 +205,7 @@ public sealed class T285bPercentileSqlServerTests : ProviderTestSuite
         public int? Grp { get; set; }
     }
 
-    private EntityBuilder<T285bSsValue> Values() => _sut.DataProvider.From<T285bSsValue>();
+    private EntityBuilder<T285bSsValue> Values() => _sut.DataSession.From<T285bSsValue>();
 
     private void CreateTable(string seedValues)
     {
@@ -218,7 +218,7 @@ public sealed class T285bPercentileSqlServerTests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

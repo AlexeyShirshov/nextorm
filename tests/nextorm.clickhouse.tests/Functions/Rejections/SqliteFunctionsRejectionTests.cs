@@ -10,7 +10,7 @@ namespace NextORM.ClickHouse.Tests;
 /// </summary>
 public class SqliteFunctionsRejectionTests
 {
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     [Fact]

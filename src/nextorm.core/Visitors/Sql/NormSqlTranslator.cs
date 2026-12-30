@@ -163,6 +163,9 @@ internal static class NormSqlTranslator
 
         if (paramIdx >= 0)
         {
+            if (visitor.ParameterProvider is PrefixedParameterProvider { RuntimeVariantCount: > 0 } scoped)
+                paramIdx = checked(paramIdx * scoped.RuntimeVariantCount + scoped.RuntimeVariantIndex);
+
             // Reuse the cached norm_pN table instead of string.Format (same names, no boxing
             // and no composite-formatting pass on the SQL-build path).
             var paramName = NormParam.GetName(paramIdx);
@@ -602,7 +605,7 @@ internal static class NormSqlTranslator
             return command;
 
         var elementType = GetQueryableElementType(operandType);
-        var expectedContext = (visitor.QueryProvider as QueryCommand)?.DataContext;
+        var expectedContext = (visitor.QueryProvider as QueryCommand)?.DataSession;
         return NativeQueryableSource.RequireCommand(value!, elementType, expectedContext, "source");
     }
 

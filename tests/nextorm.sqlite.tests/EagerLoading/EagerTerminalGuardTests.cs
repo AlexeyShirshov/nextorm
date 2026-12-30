@@ -36,7 +36,7 @@ public class EagerTerminalGuardTests
         JoinIntoLimit,
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb(EagerLoadMode? contextMode = null)
+    private static (SqliteDataSession Ctx, string Path) CreateDb(EagerLoadMode? contextMode = null)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-terminal-guard-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -53,10 +53,10 @@ public class EagerTerminalGuardTests
             cmd.ExecuteNonQuery();
         }
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         if (contextMode is { } mode)
             builder.UseEagerLoadMode(mode);
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", builder);
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", builder);
         // Declare the relationships so JoinInto can resolve the collection navigation.
         ctx.From<TerminalGuardParent>(b => b
             .HasMany(p => p.Children, c => c.ParentId)
@@ -65,14 +65,14 @@ public class EagerTerminalGuardTests
         return (ctx, path);
     }
 
-    private static EntityBuilder<TerminalGuardParent> Parents(SqliteDataContext ctx)
+    private static EntityBuilder<TerminalGuardParent> Parents(SqliteDataSession ctx)
         => ctx.From<TerminalGuardParent>();
 
     private static EntityBuilder<TerminalGuardParent> WithShape(EntityBuilder<TerminalGuardParent> builder, Shape shape, Action? onFactory = null)
     {
         Action factory = onFactory ?? (() => { });
         if (shape == Shape.JoinIntoLimit)
-            builder = builder.JoinInto(builder.DataProvider.From<TerminalGuardChild>(), (p, c) => p.Id == c.ParentId, p => p.Children);
+            builder = builder.JoinInto(builder.DataSession.From<TerminalGuardChild>(), (p, c) => p.Id == c.ParentId, p => p.Children);
 
         return shape switch
         {
@@ -453,7 +453,7 @@ public class EagerTerminalGuardTests
         try
         {
             var calls = 0;
-            EntityBuilder<TerminalGuardParent> Build(SqliteDataContext ctx) => ctx.From<TerminalGuardParent>()
+            EntityBuilder<TerminalGuardParent> Build(SqliteDataSession ctx) => ctx.From<TerminalGuardParent>()
                 .LoadWith(p => p.Notes, c => { calls++; return c.From<TerminalGuardNote>(); }, p => p.Id, n => n.ParentId);
 
             Build(first).Count().Should().Be(3);

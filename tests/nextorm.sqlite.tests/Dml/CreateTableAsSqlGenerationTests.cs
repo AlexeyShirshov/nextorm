@@ -126,9 +126,9 @@ public class CreateTableAsSqlGenerationTests
     {
         using var ctx = SqliteTestContext.Create();
 
-        ((DataContext)ctx).Dialect.SupportsCreateTableAsSelect.Should().BeTrue();
-        ((DataContext)ctx).Dialect.SupportsCreateTableAsSelectColumnList.Should().BeFalse();
-        ((DataContext)ctx).Dialect.SupportsCreateTableAsSelectOnCommit.Should().BeFalse();
-        ((DataContext)ctx).Dialect.SupportsCreateTableAsSelectWithNoData.Should().BeFalse();
+        ((DataSession)ctx).Dialect.SupportsCreateTableAsSelect.Should().BeTrue();
+        ((DataSession)ctx).Dialect.SupportsCreateTableAsSelectColumnList.Should().BeFalse();
+        ((DataSession)ctx).Dialect.SupportsCreateTableAsSelectOnCommit.Should().BeFalse();
+        ((DataSession)ctx).Dialect.SupportsCreateTableAsSelectWithNoData.Should().BeFalse();
     }
 }

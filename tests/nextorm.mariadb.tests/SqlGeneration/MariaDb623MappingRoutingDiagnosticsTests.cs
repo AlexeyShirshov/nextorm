@@ -44,7 +44,7 @@ public sealed class MariaDb623MappingRoutingDiagnosticsTests
     {
         var topology = CreateTopology();
         var (tenant, bucket) = FindTenant(topology, desiredShard);
-        using var context = new MariaDbDataContext(new DataContextBuilder()
+        using var context = new MariaDbDataSession(new DataSessionBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", PlaceholderConnectionString)));
 
@@ -78,7 +78,7 @@ public sealed class MariaDb623MappingRoutingDiagnosticsTests
     public void Dob004_PreparationInterceptor_ShouldObserveTimedMissAndIsolateFaultingSubscriber()
     {
         var receiver = new TimedPreparationReceiver();
-        using var ctx = new MariaDbDataContext(PlaceholderConnectionString, new DataContextBuilder()
+        using var ctx = new MariaDbDataSession(PlaceholderConnectionString, new DataSessionBuilder()
             .AddPreparationInterceptor(new FaultingPreparationReceiver())
             .AddPreparationInterceptor(receiver));
         ctx.PurgeQueryCache();

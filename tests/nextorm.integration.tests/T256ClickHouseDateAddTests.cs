@@ -33,7 +33,7 @@ public sealed class T256ClickHouseDateAddTests : ProviderTestSuite
 
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private DataContext Context => (DataContext)_sut.DataProvider;
+    private DataSession Context => (DataSession)_sut.DataSession;
 
     private static IReadOnlyList<string> FixtureStatements() =>
     [

@@ -7,7 +7,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Fluent builder for an <c>INSERT</c> statement over a mapped entity, started with
-/// <see cref="DataContextExtensions.CreateInsertBuilder{TEntity}(IDataContext, MappingVariant)"/>. It collects the columns and values, renders
+/// <see cref="DataSessionExtensions.CreateInsertBuilder{TEntity}(IDataSession, MappingVariant)"/>. It collects the columns and values, renders
 /// them as a parameterised statement through the active dialect and executes it on the context.
 /// <para>
 /// There is deliberately no change tracking: each execution terminal issues an explicit command, as with
@@ -19,7 +19,7 @@ namespace NextORM.Core;
 /// <typeparam name="TEntity">The mapped entity type inserted.</typeparam>
 public sealed partial class InsertBuilder<TEntity>
 {
-    private readonly IDataContext _dataContext;
+    private readonly IDataSession _dataSession;
     private readonly IEntityMetadata _metadata;
     private MappingVariant _mappingVariant;
     private readonly List<ColumnAccumulator> _columns = [];
@@ -30,8 +30,8 @@ public sealed partial class InsertBuilder<TEntity>
     private IReadOnlyList<IPropertyMetadata>? _selectColumns;
     private bool _onConflictDoNothing;
     private QueryFilterScope _filterScope = QueryFilterScope.None;
-    private Action<QueryFilterScope, IDataContext>? _validate;
-    private Func<QueryFilterScope, IDataContext, CancellationToken, Task>? _validateAsync;
+    private Action<QueryFilterScope, IDataSession>? _validate;
+    private Func<QueryFilterScope, IDataSession, CancellationToken, Task>? _validateAsync;
     private ColumnValidationSnapshot? _columnSnapshot;
 
     private enum ValueMode
@@ -45,11 +45,11 @@ public sealed partial class InsertBuilder<TEntity>
         Select,
     }
 
-    internal InsertBuilder(IDataContext dataContext, IEntityMetadata metadata, MappingVariant? variant = null)
+    internal InsertBuilder(IDataSession dataSession, IEntityMetadata metadata, MappingVariant? variant = null)
     {
-        _dataContext = dataContext;
+        _dataSession = dataSession;
         _metadata = metadata;
-        _mappingVariant = DataContextExtensions.ResolveMutationVariant<TEntity>(dataContext, variant);
+        _mappingVariant = DataSessionExtensions.ResolveMutationVariant<TEntity>(dataSession, variant);
     }
 
     /// <summary>
@@ -62,7 +62,7 @@ public sealed partial class InsertBuilder<TEntity>
     /// </exception>
     public InsertBuilder<TEntity> WithShardKey(params object?[] shardKeyValues)
     {
-        if (_dataContext is not DataContext dataContext || dataContext.EntityVariantResolver is not IShardRouter router)
+        if (_dataSession is not DataSession dataSession || dataSession.EntityVariantResolver is not IShardRouter router)
             throw new InvalidOperationException("WithShardKey requires a context configured with a shard router.");
 
         if (!router.IsSharded(typeof(TEntity)))
@@ -73,7 +73,7 @@ public sealed partial class InsertBuilder<TEntity>
     }
 
     /// <summary>The context the insert executes on; used by <see cref="InsertReturningBuilder{TEntity, TResult}"/>.</summary>
-    internal IDataContext DataContext => _dataContext;
+    internal IDataSession DataSession => _dataSession;
 
     /// <summary>The number of rows this builder writes.</summary>
     internal int RowCount => _rowCount;
@@ -164,7 +164,7 @@ public sealed partial class InsertBuilder<TEntity>
         ReadPendingEntityValues();
         if (_validate is not null)
         {
-            _validate(_filterScope, _dataContext);
+            _validate(_filterScope, _dataSession);
             return;
         }
 
@@ -172,12 +172,12 @@ public sealed partial class InsertBuilder<TEntity>
         // it fail-closed against the target filters (every column it references is omitted). A builder
         // that forgot its values is left for BuildCommand to reject with the clearer message.
         if (_source is null && _columns.Count == 0 && !HasWritableColumns())
-            QueryFilterValidator.ValidateColumnRows(typeof(TEntity), [], [Array.Empty<object?>()], _filterScope, _dataContext, "INSERT");
+            QueryFilterValidator.ValidateColumnRows(typeof(TEntity), [], [Array.Empty<object?>()], _filterScope, _dataSession, "INSERT");
     }
 
     internal void EnsureNoCteWriteFilters()
     {
-        if (QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataContext).Count != 0)
+        if (QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataSession).Count != 0)
             throw new NotSupportedException("An INSERT CTE cannot pre-check active target query filters. Disable the applicable filters explicitly to compose this insert.");
     }
 
@@ -192,7 +192,7 @@ public sealed partial class InsertBuilder<TEntity>
     internal Task ValidateFiltersAsync(CancellationToken cancellationToken)
     {
         if (_validateAsync is not null)
-            return _validateAsync(_filterScope, _dataContext, cancellationToken);
+            return _validateAsync(_filterScope, _dataSession, cancellationToken);
 
         ValidateFilters();
         return Task.CompletedTask;
@@ -212,7 +212,7 @@ public sealed partial class InsertBuilder<TEntity>
         if (_pendingEntities is not { } rows)
             return;
 
-        var fill = QueryFilterValidator.CreateEntityFiller<TEntity>(_metadata.Properties, _filterScope, _dataContext);
+        var fill = QueryFilterValidator.CreateEntityFiller<TEntity>(_metadata.Properties, _filterScope, _dataSession);
         if (fill is not null)
         {
             for (var i = 0; i < rows.Count; i++)
@@ -237,7 +237,7 @@ public sealed partial class InsertBuilder<TEntity>
         _validate = ValidateColumnValues;
     }
 
-    private void ValidateColumnValues(QueryFilterScope scope, IDataContext context)
+    private void ValidateColumnValues(QueryFilterScope scope, IDataSession context)
     {
         var snapshot = _columnSnapshot ??= BuildColumnSnapshot();
         QueryFilterValidator.ValidateColumnRows(typeof(TEntity), snapshot.Columns, snapshot.Rows, scope, context, "INSERT");
@@ -394,10 +394,10 @@ public sealed partial class InsertBuilder<TEntity>
     /// <returns>The rendered SQL text.</returns>
     public string ToSql()
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Render(BuildCommand(null));
 
-        throw new NotSupportedException($"{_dataContext.GetType().Name} cannot render SQL: it is not a database-backed context.");
+        throw new NotSupportedException($"{_dataSession.GetType().Name} cannot render SQL: it is not a database-backed context.");
     }
 
     private void EnterSingleValueMode()
@@ -658,7 +658,7 @@ public sealed partial class InsertBuilder<TEntity>
     internal MutationCommand BuildBatchCommand()
     {
         ValidateFilters();
-        return BuildCommand(null);
+        return BuildCommand(null, forBatch: true);
     }
 
     /// <summary>Builds the command for a <see cref="Returning()"/> terminal. Internal so the returning builder can reach the parent's state.</summary>
@@ -674,7 +674,7 @@ public sealed partial class InsertBuilder<TEntity>
     {
         // Insert validation covers incoming rows only; it cannot establish visibility of the
         // existing row returned by DO SELECT. Refuse the operation rather than leaking that row.
-        if (QueryFilterResolver.GetFilters(typeof(TEntity), QueryFilterScope.None, _dataContext).Count != 0)
+        if (QueryFilterResolver.GetFilters(typeof(TEntity), QueryFilterScope.None, _dataSession).Count != 0)
             throw new NotSupportedException("ON CONFLICT DO SELECT cannot return conflict rows for a target with global query filters.");
 
         return BuildCommand(null, returningColumns, conflict: conflict);
@@ -719,7 +719,7 @@ public sealed partial class InsertBuilder<TEntity>
         if (_mappingVariant != MappingVariant.Default)
             return;
 
-        if (_dataContext is not DataContext dataContext || dataContext.EntityVariantResolver is not IShardRouter router)
+        if (_dataSession is not DataSession dataSession || dataSession.EntityVariantResolver is not IShardRouter router)
             return;
 
         if (!router.IsSharded(typeof(TEntity)))
@@ -759,7 +759,7 @@ public sealed partial class InsertBuilder<TEntity>
         if (_mappingVariant != MappingVariant.Default)
             return;
 
-        if (_dataContext is not DataContext dataContext || dataContext.EntityVariantResolver is not IShardRouter router)
+        if (_dataSession is not DataSession dataSession || dataSession.EntityVariantResolver is not IShardRouter router)
             return;
 
         if (!router.IsSharded(typeof(TEntity)))
@@ -769,7 +769,7 @@ public sealed partial class InsertBuilder<TEntity>
             $"Entity '{typeof(TEntity)}' is sharded. Insert entity values, call WithShardKey(...), or pass a variant to CreateInsertBuilder(...).");
     }
 
-    private InsertCommand BuildCommand(IPropertyMetadata? identityColumn, IReadOnlyList<IPropertyMetadata>? returningColumns = null, OutputIntoClause? outputInto = null, InsertConflictSelect? conflict = null)
+    private InsertCommand BuildCommand(IPropertyMetadata? identityColumn, IReadOnlyList<IPropertyMetadata>? returningColumns = null, OutputIntoClause? outputInto = null, InsertConflictSelect? conflict = null, bool forBatch = false)
     {
         if (_acrossBucketGroups is not null)
             throw new InvalidOperationException(
@@ -777,7 +777,8 @@ public sealed partial class InsertBuilder<TEntity>
                 "Use InsertAcrossBuckets or InsertAcrossBucketsAsync to execute it.");
 
         ReadPendingEntityValues();
-        EnsureShardScopeResolved();
+        if (!forBatch)
+            EnsureShardScopeResolved();
 
         if (_onConflictDoNothing)
         {
@@ -786,7 +787,7 @@ public sealed partial class InsertBuilder<TEntity>
 
             // Only use the exact trailing clause. INSERT OR IGNORE / INSERT IGNORE
             // can suppress errors other than uniqueness conflicts.
-            if (_dataContext is not DataContext { Dialect: { SupportsOnConflictDoNothing: true, SupportsInsertIgnore: false } })
+            if (_dataSession is not DataSession { Dialect: { SupportsOnConflictDoNothing: true, SupportsInsertIgnore: false } })
                 throw new NotSupportedException("ON CONFLICT DO NOTHING on InsertBuilder requires a dialect using the trailing conflict clause.");
         }
 
@@ -829,11 +830,11 @@ public sealed partial class InsertBuilder<TEntity>
 
     private IMutationExecutor RequireExecutor()
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor;
 
         throw new NotSupportedException(
-            $"{_dataContext.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB or ClickHouse); the in-memory provider is read-only.");
+            $"{_dataSession.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB or ClickHouse); the in-memory provider is read-only.");
     }
 
     /// <summary>Converts a boxed identity value to <typeparamref name="TKey"/>, tolerating <see langword="null"/>.</summary>

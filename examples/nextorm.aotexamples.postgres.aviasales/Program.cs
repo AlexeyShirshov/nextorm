@@ -35,10 +35,11 @@ Console.WriteLine("[aot-aviasales] using the provided PostgreSQL connection stri
 // is enough to run the probe.
 #if NEXTORM_SOURCE_SESSION
 await using var ctx = new PostgresDataSession(
+    connectionString, new DataSessionBuilder().UseCommandTimeout(CommandTimeoutSeconds));
 #else
 await using var ctx = new PostgresDataContext(
-#endif
     connectionString, new DataContextBuilder().UseCommandTimeout(CommandTimeoutSeconds));
+#endif
 
 var queries = new (string Name, Func<CancellationToken, Task<object>> Run)[]
 {

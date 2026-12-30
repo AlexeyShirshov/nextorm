@@ -553,5 +553,5 @@ internal sealed class BatchRunner
     }
 
     [System.Diagnostics.Conditional("DEBUG")]
-    private void CheckDisposed() => ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataContext));
+    private void CheckDisposed() => ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataSession));
 }

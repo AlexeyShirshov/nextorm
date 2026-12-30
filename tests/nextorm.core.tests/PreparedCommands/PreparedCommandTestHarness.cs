@@ -10,7 +10,7 @@ namespace NextORM.Core.Tests.PreparedCommands;
 /// Shared ADO.NET harness for the T333 prepared-command tests. Everything here is a deterministic,
 /// in-process SQLite member (no container, no network): a <see cref="DbConnection"/> subclass that
 /// mints instrumented commands, the matching command/reader pair with on-demand fault injection, a
-/// fixed connection manager and a <see cref="DataContext"/> that only provides the executor's context
+/// fixed connection manager and a <see cref="DataSession"/> that only provides the executor's context
 /// role. The prepared commands are built through the product's own <see cref="PreparedCommandFactory"/>
 /// and executed through the product's own <c>QueryExecutor</c>/<c>ResultSetEnumerator</c> paths, so the
 /// assertions observe real ownership code rather than a re-implementation of it.
@@ -80,7 +80,7 @@ internal static class PreparedCommandHarness
 
     /// <summary>Creates the production executor over a fixed connection and a mutable transaction slot.</summary>
     internal static QueryExecutor CreateExecutor(
-        IDataContext context,
+        IDataSession context,
         IConnectionManager connectionManager,
         Func<DbTransaction?>? currentTransaction = null)
         => new(
@@ -463,14 +463,14 @@ internal sealed class ProbeTransaction(DbConnection connection) : DbTransaction
 }
 
 /// <summary>
-/// The smallest <see cref="DataContext"/> the production executor needs: it only supplies the context
+/// The smallest <see cref="DataSession"/> the production executor needs: it only supplies the context
 /// role (command timeout and the disposed flag come from the base type). It never creates a connection
 /// or a dialect; every test drives the executor explicitly.
 /// </summary>
-internal sealed class ProbeHarnessContext : DataContext
+internal sealed class ProbeHarnessContext : DataSession
 {
     public ProbeHarnessContext()
-        : base(new DataContextBuilder())
+        : base(new DataSessionBuilder())
     {
     }
 

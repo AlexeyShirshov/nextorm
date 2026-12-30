@@ -44,17 +44,17 @@ public sealed class EagerLoadPerParentPagingTests
         public int Flag { get; set; }
     }
 
-    private static IDataContext CreateCtx() => SqlServerTestContext.Create();
+    private static IDataSession CreateCtx() => SqlServerTestContext.Create();
 
-    private static string SqlOf(IDataContext ctx, QueryCommand cmd)
-        => ((DbPreparedQueryCommand<object?>)((DataContext)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
+    private static string SqlOf(IDataSession ctx, QueryCommand cmd)
+        => ((DbPreparedQueryCommand<object?>)((DataSession)ctx).GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     /// <summary>
     /// Renders the split child statement the loader builds for <paramref name="builder"/>: the embedded
     /// ranked source is flipped back to a top-level statement (the only rendering difference is the
     /// trailing child ORDER BY the nested derived join drops).
     /// </summary>
-    private static string SplitChildSql(IDataContext ctx, EntityBuilder<D211Parent> builder)
+    private static string SplitChildSql(IDataSession ctx, EntityBuilder<D211Parent> builder)
     {
         var spec = builder.LoadSpecs![0];
         _ = spec.ToJoinIntoSpec(ctx, QueryFilterScope.None, out var childSource);
@@ -63,7 +63,7 @@ public sealed class EagerLoadPerParentPagingTests
         return SqlOf(ctx, child);
     }
 
-    private static string SingleQuerySql(IDataContext ctx, EntityBuilder<D211Parent> builder)
+    private static string SingleQuerySql(IDataSession ctx, EntityBuilder<D211Parent> builder)
     {
         var (specs, joins) = builder.BuildSingleQueryJoins();
         return SqlOf(ctx, builder.CreatePairCommand(specs, joins));
@@ -188,7 +188,7 @@ public sealed class EagerLoadPerParentPagingTests
         act.Should().Throw<NotSupportedException>().WithMessage("*Correlated*");
     }
 
-    private static EntityBuilder<D211Child> UnsupportedChild(IDataContext ctx, string shape) => shape switch
+    private static EntityBuilder<D211Child> UnsupportedChild(IDataSession ctx, string shape) => shape switch
     {
         "Distinct" => ctx.From<D211Child>().Distinct().OrderBy(x => x.Id).Limit(1),
         "GroupBy" => ctx.From<D211Child>().GroupBy(x => x.ParentId).OrderBy(x => x.Id).Limit(1),

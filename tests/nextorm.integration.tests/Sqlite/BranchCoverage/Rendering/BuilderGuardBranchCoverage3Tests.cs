@@ -42,7 +42,7 @@ namespace NextORM.Integration.Tests;
 /// The three <c>JoinInto</c> relationship-resolution guards that the fluent/attribute surface cannot
 /// express (kind mismatch on a collection, a many-to-many without a junction, a kind mismatch on a
 /// reference navigation and a reference navigation without a setter) are driven by injecting the
-/// relationship metadata into <see cref="DataContextCache"/> for this class's own probe types - the same
+/// relationship metadata into <see cref="DataSessionCache"/> for this class's own probe types - the same
 /// pattern as <c>Support/JoinIntoCompositeKeyFixtures.cs</c>, which also documents why the fluent surface
 /// cannot declare those shapes.
 /// </para>
@@ -142,7 +142,7 @@ public sealed class BuilderGuardBranchCoverage3Tests : ProviderTestSuite
         ExecuteRaw(Ddl);
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     // ---------------------------------------------------------------------------------------------
     // Live counterparts (each guard fact is paired with one of these and asserts real rows)
@@ -813,32 +813,32 @@ public sealed class BuilderGuardBranchCoverage3Tests : ProviderTestSuite
         FluentActions
             .Invoking(() => Context.From<Bg10FilterShapeNonGeneric>())
             .Should().Throw<InvalidOperationException>()
-            .WithMessage("*must return a Func<EntityBuilder<TEntity>, IDataContext, EntityBuilder<TEntity>>*");
+            .WithMessage("*must return a Func<EntityBuilder<TEntity>, IDataSession, EntityBuilder<TEntity>>*");
 
         FluentActions
             .Invoking(() => Context.From<Bg10FilterShapeFirstNotGeneric>())
             .Should().Throw<InvalidOperationException>()
-            .WithMessage("*must return a Func<EntityBuilder<TEntity>, IDataContext, EntityBuilder<TEntity>>*");
+            .WithMessage("*must return a Func<EntityBuilder<TEntity>, IDataSession, EntityBuilder<TEntity>>*");
 
         FluentActions
             .Invoking(() => Context.From<Bg10FilterShapeFirstValue>())
             .Should().Throw<InvalidOperationException>()
-            .WithMessage("*must return a Func<EntityBuilder<TEntity>, IDataContext, EntityBuilder<TEntity>>*");
+            .WithMessage("*must return a Func<EntityBuilder<TEntity>, IDataSession, EntityBuilder<TEntity>>*");
 
         FluentActions
             .Invoking(() => Context.From<Bg10FilterShapeSecondArg>())
             .Should().Throw<InvalidOperationException>()
-            .WithMessage("*must return a Func<EntityBuilder<TEntity>, IDataContext, EntityBuilder<TEntity>>*");
+            .WithMessage("*must return a Func<EntityBuilder<TEntity>, IDataSession, EntityBuilder<TEntity>>*");
 
         FluentActions
             .Invoking(() => Context.From<Bg10FilterShapeResult>())
             .Should().Throw<InvalidOperationException>()
-            .WithMessage("*must return a Func<EntityBuilder<TEntity>, IDataContext, EntityBuilder<TEntity>>*");
+            .WithMessage("*must return a Func<EntityBuilder<TEntity>, IDataSession, EntityBuilder<TEntity>>*");
 
         FluentActions
             .Invoking(() => Context.From<Bg10FilterShapeGenericDefinition>())
             .Should().Throw<InvalidOperationException>()
-            .WithMessage("*must return a Func<EntityBuilder<TEntity>, IDataContext, EntityBuilder<TEntity>>*");
+            .WithMessage("*must return a Func<EntityBuilder<TEntity>, IDataSession, EntityBuilder<TEntity>>*");
     }
 
     [Fact]
@@ -980,9 +980,9 @@ public sealed class BuilderGuardBranchCoverage3Tests : ProviderTestSuite
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
@@ -1009,7 +1009,7 @@ public sealed class BuilderGuardBranchCoverage3Tests : ProviderTestSuite
         var children = typeof(Bg3Parent).GetProperty(nameof(Bg3Parent.Children))!;
         var single = typeof(Bg3Parent).GetProperty(nameof(Bg3Parent.Single))!;
 
-        DataContextCache.Metadata[typeof(Bg3Parent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(Bg3Parent)] = new EntityMetadata(
             built.TableName,
             built.Properties.Where(p => p.PropertyInfo != children && p.PropertyInfo != single).ToList(),
             built.IsTableNameAuto,
@@ -1047,7 +1047,7 @@ public sealed class BuilderGuardBranchCoverage3Tests : ProviderTestSuite
         var childProps = new EntityMetadataBuilder<Bg3Child>().Build().Properties;
         var navigation = typeof(TEntity).GetProperty(navigationName)!;
 
-        DataContextCache.Metadata[typeof(TEntity)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(TEntity)] = new EntityMetadata(
             built.TableName,
             built.Properties.Where(p => p.PropertyInfo != navigation).ToList(),
             built.IsTableNameAuto,
@@ -1066,7 +1066,7 @@ public sealed class BuilderGuardBranchCoverage3Tests : ProviderTestSuite
 
     /// <summary>
     /// Relationship metadata with an arbitrary kind/related type/navigation shape, injected through
-    /// <see cref="DataContextCache"/> exactly like <c>Support/JoinIntoCompositeKeyFixtures.cs</c>.
+    /// <see cref="DataSessionCache"/> exactly like <c>Support/JoinIntoCompositeKeyFixtures.cs</c>.
     /// </summary>
     private sealed class InjectedRelationship : IRelationshipMetadata
     {
@@ -1463,7 +1463,7 @@ public sealed class BuilderGuardBranchCoverage3Tests : ProviderTestSuite
 
         public static Expression<Func<Bg10FilterValid, bool>> AboveOne => x => x.Id > 1;
 
-        public static Func<EntityBuilder<Bg10FilterValid>, IDataContext, EntityBuilder<Bg10FilterValid>> AboveOneFunc
+        public static Func<EntityBuilder<Bg10FilterValid>, IDataSession, EntityBuilder<Bg10FilterValid>> AboveOneFunc
             => (builder, _) => builder.Where(x => x.Id > 1);
     }
 
@@ -1529,7 +1529,7 @@ public sealed class BuilderGuardBranchCoverage3Tests : ProviderTestSuite
 
     /// <summary>A non-generic delegate shape.</summary>
     public delegate EntityBuilder<Bg10FilterShapeNonGeneric> Bg10ShapeDelegate(
-        EntityBuilder<Bg10FilterShapeNonGeneric> builder, IDataContext context);
+        EntityBuilder<Bg10FilterShapeNonGeneric> builder, IDataSession context);
 
     /// <summary>A function declaration returning a non-generic delegate.</summary>
     [QueryFilter(FilterFunc = nameof(Shape))]
@@ -1542,14 +1542,14 @@ public sealed class BuilderGuardBranchCoverage3Tests : ProviderTestSuite
     [QueryFilter(FilterFunc = nameof(Shape))]
     public sealed class Bg10FilterShapeFirstNotGeneric
     {
-        public static Func<List<int>, IDataContext, List<int>> Shape => (values, _) => values;
+        public static Func<List<int>, IDataSession, List<int>> Shape => (values, _) => values;
     }
 
     /// <summary>A function declaration whose first argument is a value type.</summary>
     [QueryFilter(FilterFunc = nameof(Shape))]
     public sealed class Bg10FilterShapeFirstValue
     {
-        public static Func<int, IDataContext, int> Shape => (value, _) => value;
+        public static Func<int, IDataSession, int> Shape => (value, _) => value;
     }
 
     /// <summary>A function declaration whose second argument is not the data context.</summary>
@@ -1564,7 +1564,7 @@ public sealed class BuilderGuardBranchCoverage3Tests : ProviderTestSuite
     [QueryFilter(FilterFunc = nameof(Shape))]
     public sealed class Bg10FilterShapeResult
     {
-        public static Func<EntityBuilder<Bg10FilterShapeResult>, IDataContext, EntityBuilder<Bg10FilterShapeNonGeneric>> Shape
+        public static Func<EntityBuilder<Bg10FilterShapeResult>, IDataSession, EntityBuilder<Bg10FilterShapeNonGeneric>> Shape
             => (_, _) => null!;
     }
 
@@ -1577,7 +1577,7 @@ public sealed class BuilderGuardBranchCoverage3Tests : ProviderTestSuite
     {
         public static Bg10GenericDelegate<
             EntityBuilder<Bg10FilterShapeGenericDefinition>,
-            IDataContext,
+            IDataSession,
             EntityBuilder<Bg10FilterShapeGenericDefinition>> Shape
             => (builder, _, _) => builder;
     }

@@ -18,7 +18,7 @@ public sealed class SqliteMigrationForeignKeyTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var mapping = new DataContextBuilder();
+            var mapping = new DataSessionBuilder();
             var key = new SqliteMigrationForeignKey("fk_owner", "child", "OwnerId", "parent", "Id");
             var models = new[] { typeof(Child), typeof(Parent) };
             FluentActions.Invoking(() => SqliteMigrationHistory.GenerateWithForeignKey(mapping, sql, snapshots,

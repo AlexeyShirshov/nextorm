@@ -18,7 +18,7 @@ public sealed class CapturedDelegateInvocationSqliteTests : IDisposable
 {
     private readonly string _file;
     private readonly SqliteConnection _connection;
-    private readonly SqliteDataContext _context;
+    private readonly SqliteDataSession _context;
 
     public CapturedDelegateInvocationSqliteTests()
     {
@@ -36,7 +36,7 @@ public sealed class CapturedDelegateInvocationSqliteTests : IDisposable
 
         _connection = new SqliteConnection($"Data Source={_file};Pooling=False");
         _connection.Open();
-        _context = new SqliteDataContext(_connection, new DataContextBuilder());
+        _context = new SqliteDataSession(_connection, new DataSessionBuilder());
     }
 
     [Fact]

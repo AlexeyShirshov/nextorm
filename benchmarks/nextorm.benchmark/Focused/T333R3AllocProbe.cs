@@ -21,9 +21,9 @@ internal static class T333R3AllocProbe
 
     public static int Run(string outputPath)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        using var db = (IDataContext)builder.CreateDataSession();
+        using var db = (IDataSession)builder.CreateDataSession();
 
         var repo = new TestDataRepository(db);
         ((IConnectionManager)db).EnsureConnectionOpen();
@@ -74,7 +74,7 @@ internal static class T333R3AllocProbe
     }
 
     /// <summary>One arm call: one benchmark invocation, i.e. <see cref="Iterations"/> queries.</summary>
-    private static Func<int> ArmBody(IPreparedBufferedQueryCommand<long> connectionLarge, IDataContext db) => () =>
+    private static Func<int> ArmBody(IPreparedBufferedQueryCommand<long> connectionLarge, IDataSession db) => () =>
     {
         var n = 0;
         for (var i = 0; i < Iterations; i++)
@@ -121,7 +121,7 @@ internal static class T333R3AllocProbe
     /// Allocated bytes of each of the <see cref="Iterations"/> individual queries of one warm arm call, in
     /// order, so the per-query object sizes (and therefore the chosen list capacity) are visible.
     /// </summary>
-    private static long[] SingleCallQueryDeltas(IPreparedBufferedQueryCommand<long> connectionLarge, IDataContext db)
+    private static long[] SingleCallQueryDeltas(IPreparedBufferedQueryCommand<long> connectionLarge, IDataSession db)
     {
         for (var warm = 0; warm < 3; warm++)
         {

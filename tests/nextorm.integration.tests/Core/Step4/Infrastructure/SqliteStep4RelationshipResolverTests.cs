@@ -6,7 +6,7 @@ using FluentAssertions;
 namespace NextORM.Integration.Tests;
 
 /// <summary>
-/// Step 4, batch 2 — <c>src/nextorm.core/DataContext/Meta/Implementation/RelationshipResolver.cs</c> and
+/// Step 4, batch 2 — <c>src/nextorm.core/DataSession/Meta/Implementation/RelationshipResolver.cs</c> and
 /// <c>RelationshipMetadata.cs</c> on live SQLite through the public navigation surface.
 /// <para>
 /// Accepted paths execute a real join: a navigation-first <c>JoinInto</c> for a one-to-many collection, a
@@ -59,9 +59,9 @@ public sealed class SqliteStep4RelationshipResolverTests : ProviderTestSuite
 
     public SqliteStep4RelationshipResolverTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
 
@@ -102,7 +102,7 @@ public sealed class SqliteStep4RelationshipResolverTests : ProviderTestSuite
                 l => l.TagId));
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     // ---------------------------------------------------------------------------------------------
     // Accepted paths — real SQLite joins through the declared navigation metadata
@@ -330,7 +330,7 @@ public sealed class SqliteStep4RelationshipResolverTests : ProviderTestSuite
     {
         Context.From<S4NavParent>().OrderBy(p => p.Id).Select(p => p.Id).ToList().Should().HaveCount(3);
 
-        var collection = DataContextCache.Metadata[typeof(S4NavParent)].Relationships[0];
+        var collection = DataSessionCache.Metadata[typeof(S4NavParent)].Relationships[0];
         var inverse = collection.Inverse;
 
         inverse.Should().NotBeNull();
@@ -344,7 +344,7 @@ public sealed class SqliteStep4RelationshipResolverTests : ProviderTestSuite
     [Fact]
     public void Inverse_OneToOneToManyToOne_ShouldResolveAcrossCompatibleCardinality()
     {
-        var oneToOne = DataContextCache.Metadata[typeof(S4NavParent)].Relationships[1];
+        var oneToOne = DataSessionCache.Metadata[typeof(S4NavParent)].Relationships[1];
 
         var inverse = oneToOne.Inverse;
 
@@ -357,7 +357,7 @@ public sealed class SqliteStep4RelationshipResolverTests : ProviderTestSuite
     [Fact]
     public void Inverse_ManyToManySymmetric_ShouldResolveThroughTheJunction()
     {
-        var manyToMany = DataContextCache.Metadata[typeof(S4NavParent)].Relationships[2];
+        var manyToMany = DataSessionCache.Metadata[typeof(S4NavParent)].Relationships[2];
 
         var inverse = manyToMany.Inverse;
 
@@ -377,7 +377,7 @@ public sealed class SqliteStep4RelationshipResolverTests : ProviderTestSuite
             .Select(p => p.Id)
             .ToList();
 
-        var relationship = DataContextCache.Metadata[typeof(S4LonelyParent)].Relationships[0];
+        var relationship = DataSessionCache.Metadata[typeof(S4LonelyParent)].Relationships[0];
 
         relationship.Inverse.Should().BeNull("S4LonelyChild is not mapped in this process");
     }
@@ -392,7 +392,7 @@ public sealed class SqliteStep4RelationshipResolverTests : ProviderTestSuite
             .Select(p => p.Id)
             .ToList();
 
-        var relationship = DataContextCache.Metadata[typeof(S4NoInverseParent)].Relationships[0];
+        var relationship = DataSessionCache.Metadata[typeof(S4NoInverseParent)].Relationships[0];
 
         relationship.Inverse.Should().BeNull("the declared related navigation uses OtherId, so the key mappings differ");
     }
@@ -407,7 +407,7 @@ public sealed class SqliteStep4RelationshipResolverTests : ProviderTestSuite
         Context.From<S4AmbiguousParent>((EntityMetadataBuilder<S4AmbiguousParent> b) => b
             .HasMany(p => p.Children, c => c.ParentId));
 
-        var relationship = DataContextCache.Metadata[typeof(S4AmbiguousParent)].Relationships[0];
+        var relationship = DataSessionCache.Metadata[typeof(S4AmbiguousParent)].Relationships[0];
 
         var act = () => relationship.Inverse;
 

@@ -16,7 +16,7 @@ namespace NextORM.Integration.Tests;
 /// shapes and asserts the live rows, so a wrong cache reuse would surface as a wrong row set. The marker
 /// rows belong to this class (<c>pd4_marker</c>/<c>pd4_line</c>, dropped, created and seeded from this
 /// class's own DDL in the constructor) - no global seed-table writes, no global counts and no
-/// <see cref="InMemoryDataContext"/>.
+/// <see cref="InMemoryDataSession"/>.
 ///
 /// <para>
 /// Targeted arms (each fact names a DIFFERENT one): <c>QueryPlanEqualityComparer.EqualsCore</c>
@@ -92,20 +92,20 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
         _lines = Context.From<Pd4Line>();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
 
     /// <summary>Prepares through the cached path (<c>storeInCache: true</c>), returning the plan holder.</summary>
     private IPreparedQueryCommand<TResult> Prepare<TResult>(QueryCommand<TResult> command)
-        => ((DataContext)Context).GetPreparedQueryCommand(
+        => ((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: true,

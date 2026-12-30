@@ -15,7 +15,7 @@ public sealed class OrderedVariantBatchUnsupportedClickHouseTests
     [Fact]
     public void AcrossBuckets_RefusesOnUnsupportedProvider()
     {
-        using var context = new ClickHouseDataContext(ClickHouseContainer.ConnectionString, new DataContextBuilder());
+        using var context = new ClickHouseDataSession(ClickHouseContainer.ConnectionString, new DataSessionBuilder());
 
         var act = () => context.CreateBatchBuilder()
             .AddQuery(context.FromSql("select 1 as id").Select(row => row["id"].AsInt))

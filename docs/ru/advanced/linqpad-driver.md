@@ -126,7 +126,7 @@ dotnet pack src/nextorm.linqpad/nextorm.linqpad.csproj -c Release -o $env:TEMP\n
 
 Сначала соберите сборку своего контекста. Ожидаемая драйвером форма — публичный
 незапечатанный (non-sealed) класс с единственным конструктором `string`,
-свойством `IDataContext` (или полем), свойством `EntityBuilder<T>` на каждую
+свойством `IDataSession` (или полем), свойством `EntityBuilder<T>` на каждую
 таблицу и `IDisposable`, освобождающим принадлежащий контекст:
 
 ```csharp
@@ -135,7 +135,7 @@ using NextORM.LINQPad;
 
 public class MyDb(string connectionString) : IDisposable
 {
-    public IDataContext Db { get; } = NextormSqliteContextFactory.Create(connectionString);
+    public IDataSession Db { get; } = NextormSqliteContextFactory.Create(connectionString);
 
     public EntityBuilder<IAuthor> Authors => Db.From<IAuthor>();
 

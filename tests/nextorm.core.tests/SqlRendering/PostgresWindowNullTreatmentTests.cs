@@ -58,7 +58,7 @@ public sealed class PostgresWindowNullTreatmentTests
             .And.ContainEquivalentOf(") respect nulls over w").And.ContainEquivalentOf(") over w");
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> query) =>
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> query) =>
         ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(query, false, false, CancellationToken.None))
         .DbCommand.CommandText;
 
@@ -114,11 +114,11 @@ public sealed class PostgresWindowNullTreatmentTests
         duplicate.Should().Throw<NotSupportedException>().WithMessage("*Specify one null treatment*");
     }
 
-    private sealed class Pg19Context() : PostgresDataContext(
-        "Host=localhost", new DataContextBuilder(), new Version(19, 0));
+    private sealed class Pg19Context() : PostgresDataSession(
+        "Host=localhost", new DataSessionBuilder(), new Version(19, 0));
 
-    private sealed class Pg17Context() : PostgresDataContext(
-        "Host=localhost", new DataContextBuilder(), new Version(17, 0));
+    private sealed class Pg17Context() : PostgresDataSession(
+        "Host=localhost", new DataSessionBuilder(), new Version(17, 0));
 
     private sealed class WindowRow
     {

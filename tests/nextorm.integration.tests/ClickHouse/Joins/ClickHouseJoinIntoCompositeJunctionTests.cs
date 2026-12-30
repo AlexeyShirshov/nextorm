@@ -17,14 +17,14 @@ public sealed class ClickHouseJoinIntoCompositeJunctionTests : ProviderTestSuite
     [Fact]
     public void JoinInto_CompositeJunction_Standalone_ShouldStitchGraphPreservingOccurrences()
     {
-        var (first, second) = JoinIntoCompositeJunctionFixtures.Seed(_sut.DataProvider);
+        var (first, second) = JoinIntoCompositeJunctionFixtures.Seed(_sut.DataSession);
 
         var interceptor = new JoinIntoQueryCountingInterceptor();
-        ((DataContext)_sut.DataProvider).AddInterceptor(interceptor);
+        ((DataSession)_sut.DataSession).AddInterceptor(interceptor);
 
-        var parents = _sut.DataProvider.From<JiCompositeJunctionParent>()
+        var parents = _sut.DataSession.From<JiCompositeJunctionParent>()
             .Where(p => p.RowId == first || p.RowId == second)
-            .JoinInto(_sut.DataProvider.From<JiCompositeJunctionChild>(), (p, c) => true, p => p.Children)
+            .JoinInto(_sut.DataSession.From<JiCompositeJunctionChild>(), (p, c) => true, p => p.Children)
             .OrderBy(p => p.RowId)
             .ToList();
 
@@ -42,14 +42,14 @@ public sealed class ClickHouseJoinIntoCompositeJunctionTests : ProviderTestSuite
     [Fact]
     public void JoinInto_CompositeJunction_SingleQuery_ShouldStitchGraphAndRunOneQuery()
     {
-        var (first, _) = JoinIntoCompositeJunctionFixtures.Seed(_sut.DataProvider);
+        var (first, _) = JoinIntoCompositeJunctionFixtures.Seed(_sut.DataSession);
 
         var interceptor = new JoinIntoQueryCountingInterceptor();
-        ((DataContext)_sut.DataProvider).AddInterceptor(interceptor);
+        ((DataSession)_sut.DataSession).AddInterceptor(interceptor);
 
-        var parents = _sut.DataProvider.From<JiCompositeJunctionParent>()
+        var parents = _sut.DataSession.From<JiCompositeJunctionParent>()
             .Where(p => p.RowId == first)
-            .JoinInto(_sut.DataProvider.From<JiCompositeJunctionChild>(), (p, c) => true, p => p.Children)
+            .JoinInto(_sut.DataSession.From<JiCompositeJunctionChild>(), (p, c) => true, p => p.Children)
             .LoadWith(p => p.Notes, n => n.From<JoinIntoNote>(), p => p.RowId, n => n.ParentId, EagerLoadMode.SingleQuery)
             .ToList();
 

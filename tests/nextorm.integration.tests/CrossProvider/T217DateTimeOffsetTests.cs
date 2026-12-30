@@ -36,7 +36,7 @@ public abstract class T217DateTimeOffsetTestsBase : ProviderTestSuite
     // sysdatetimeoffset() carries the server's local offset (UTC in the test container).
     protected virtual bool LocalNowUsesZeroOffset => true;
 
-    protected EntityBuilder<IT217DtoEntity> Dto => _sut.DataProvider.From<IT217DtoEntity>();
+    protected EntityBuilder<IT217DtoEntity> Dto => _sut.DataSession.From<IT217DtoEntity>();
 
     protected void EnsureFixture()
     {
@@ -45,14 +45,14 @@ public abstract class T217DateTimeOffsetTestsBase : ProviderTestSuite
             if (!Seeded.Add(Provider.Name))
                 return;
 
-            SeedFixture(_sut.DataProvider);
+            SeedFixture(_sut.DataSession);
         }
     }
 
     /// <summary>Creates the provider-specific <c>t217_dto</c> table and inserts the shared rows.</summary>
-    protected abstract void SeedFixture(IDataContext ctx);
+    protected abstract void SeedFixture(IDataSession ctx);
 
-    protected static void Exec(IDataContext ctx, string sql)
+    protected static void Exec(IDataSession ctx, string sql)
     {
         using (ctx.ExecuteRaw(sql))
         {
@@ -60,7 +60,7 @@ public abstract class T217DateTimeOffsetTestsBase : ProviderTestSuite
     }
 
     private string SqlOf<T>(QueryCommand<T> cmd)
-        => ((DbPreparedQueryCommand<T>)_sut.DataProvider.GetPreparedQueryCommand(
+        => ((DbPreparedQueryCommand<T>)_sut.DataSession.GetPreparedQueryCommand(
                 cmd, false, false, TestContext.Current.CancellationToken))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
@@ -250,7 +250,7 @@ public sealed class SqliteT217DateTimeOffsetTests : T217DateTimeOffsetTestsBase
     // millisecond add uses strftime('%f') and does keep its fraction.
     protected override TimeSpan FractionalSecondTolerance => TimeSpan.FromSeconds(1);
 
-    protected override void SeedFixture(IDataContext ctx)
+    protected override void SeedFixture(IDataSession ctx)
     {
         Exec(ctx, "drop table if exists t217_dto");
         Exec(ctx, "create table t217_dto (id integer primary key, value text not null, maybe text)");
@@ -268,7 +268,7 @@ public sealed class PostgresT217DateTimeOffsetTests : T217DateTimeOffsetTestsBas
 {
     protected override ITestProvider Provider => PostgresTestProvider.Instance;
 
-    protected override void SeedFixture(IDataContext ctx)
+    protected override void SeedFixture(IDataSession ctx)
     {
         Exec(ctx, "drop table if exists t217_dto");
         Exec(ctx, "create table t217_dto (id integer primary key, value timestamptz not null, maybe timestamptz)");
@@ -289,9 +289,9 @@ public sealed class PostgresT217DateTimeOffsetTests : T217DateTimeOffsetTestsBas
         EnsureFixture();
         // A dedicated context so the session time zone does not leak into the shared fixture checks;
         // its connection is disposed with the context, not eagerly.
-        using var ctx = new PostgresDataContext(PostgresContainer.ConnectionString, new DataContextBuilder());
+        using var ctx = new PostgresDataSession(PostgresContainer.ConnectionString, new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
-        var conn = ((DataContext)ctx).GetConnection();
+        var conn = ((DataSession)ctx).GetConnection();
         using (var cmd = conn.CreateCommand())
         {
             cmd.CommandText = "set time zone 'America/New_York'";
@@ -311,7 +311,7 @@ public sealed class MySqlT217DateTimeOffsetTests : T217DateTimeOffsetTestsBase
 {
     protected override ITestProvider Provider => MySqlTestProvider.Instance;
 
-    protected override void SeedFixture(IDataContext ctx)
+    protected override void SeedFixture(IDataSession ctx)
     {
         Exec(ctx, "drop table if exists t217_dto");
         Exec(ctx, "create table t217_dto (id int primary key, value datetime(6) not null, maybe datetime(6))");
@@ -331,7 +331,7 @@ public sealed class SqlServerT217DateTimeOffsetTests : T217DateTimeOffsetTestsBa
 
     protected override bool LocalNowUsesZeroOffset => false;
 
-    protected override void SeedFixture(IDataContext ctx)
+    protected override void SeedFixture(IDataSession ctx)
     {
         Exec(ctx, "drop table if exists t217_dto");
         Exec(ctx, "create table t217_dto (id int primary key, value datetimeoffset(7) not null, maybe datetimeoffset(7))");
@@ -371,7 +371,7 @@ public sealed class ClickHouseT217DateTimeOffsetTests : T217DateTimeOffsetTestsB
 {
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    protected override void SeedFixture(IDataContext ctx)
+    protected override void SeedFixture(IDataSession ctx)
     {
         Exec(ctx, "drop table if exists t217_dto");
         Exec(ctx, "create table t217_dto (id Int32, value DateTime64(6, 'UTC'), maybe Nullable(DateTime64(6, 'UTC'))) engine = Memory");

@@ -23,7 +23,7 @@ public class T303_AggregatePredicateTests
     /// <summary>The wide correlated count the navigation terminal renders.</summary>
     private const string NavigationCount = "count_big(";
 
-    private static IDataContext CreateContext()
+    private static IDataSession CreateContext()
     {
         var ctx = SqlServerTestContext.Create();
         ctx.From<T303Child>();
@@ -33,7 +33,7 @@ public class T303_AggregatePredicateTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     /// <summary>Drops the dialect quoting so identifier assertions read the same on every provider.</summary>

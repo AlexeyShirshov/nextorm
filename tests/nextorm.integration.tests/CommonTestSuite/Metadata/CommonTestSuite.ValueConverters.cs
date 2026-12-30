@@ -57,8 +57,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void ValueConverters_ShouldRoundTrip()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var textType = ProbeTextType(dialect);
         var engine = dialect.GetType().Name.Contains("ClickHouse", StringComparison.Ordinal) ? " engine = Memory" : string.Empty;
 
@@ -107,8 +107,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void ValueConverters_Queries_ShouldConvertConstantsAndProjections()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var textType = ProbeTextType(dialect);
         var engine = dialect.GetType().Name.Contains("ClickHouse", StringComparison.Ordinal) ? " engine = Memory" : string.Empty;
 
@@ -176,8 +176,8 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsInsertReturning, "This provider cannot return inserted rows.");
 
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var textType = ProbeTextType(dialect);
         var engine = dialect.GetType().Name.Contains("ClickHouse", StringComparison.Ordinal) ? " engine = Memory" : string.Empty;
 
@@ -202,8 +202,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void ValueConverters_CachedPlan_ShouldRefreshConditionalTestParam()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var textType = ProbeTextType(dialect);
         var engine = dialect.GetType().Name.Contains("ClickHouse", StringComparison.Ordinal) ? " engine = Memory" : string.Empty;
 
@@ -237,10 +237,10 @@ public abstract partial class CommonTestSuite
         }
     }
 
-    private static void ExecuteValueConverters(IDataContext ctx, string sql)
+    private static void ExecuteValueConverters(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

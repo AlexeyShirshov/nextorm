@@ -13,7 +13,7 @@ public sealed class PostgresSelectGroupLiveTests : SelectGroupLiveTestsBase
     [Fact]
     public void SelectGroupHaving_MemberInitializer_BindsGroupedKeyAndAggregate()
     {
-        var rows = _sut.DataProvider.From<ExtremaEntity>()
+        var rows = _sut.DataSession.From<ExtremaEntity>()
             .SelectGroupHaving(
                 row => new GroupSummary { Key = row.Category, Rows = SqlFunctions.Sql.count(row.Id) },
                 group => (group.Key == "a" || group.Key == null) && group.Rows > 1)

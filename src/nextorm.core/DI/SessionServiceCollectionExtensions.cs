@@ -7,14 +7,14 @@ public static partial class ServiceCollectionExtensions
     /// <summary>Registers a scoped session configured using the current service provider.</summary>
     /// <param name="services">The service collection.</param>
     /// <param name="optionsBuilder">Configures the session builder using services from the current scope.</param>
-    public static void AddNextOrmSession(this IServiceCollection services, Action<IServiceProvider, DataContextBuilder> optionsBuilder)
+    public static void AddNextOrmSession(this IServiceCollection services, Action<IServiceProvider, DataSessionBuilder> optionsBuilder)
         => AddKeyedNextOrmSession(services, optionsBuilder, null);
 
     /// <summary>Registers a keyed scoped session configured using the current service provider.</summary>
     /// <param name="services">The service collection.</param>
     /// <param name="optionsBuilder">Configures the session builder using services from the current scope.</param>
     /// <param name="serviceKey">The session key, or <see langword="null"/> for an unkeyed registration.</param>
-    public static void AddKeyedNextOrmSession(this IServiceCollection services, Action<IServiceProvider, DataContextBuilder> optionsBuilder, object? serviceKey)
+    public static void AddKeyedNextOrmSession(this IServiceCollection services, Action<IServiceProvider, DataSessionBuilder> optionsBuilder, object? serviceKey)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(optionsBuilder);
@@ -29,14 +29,14 @@ public static partial class ServiceCollectionExtensions
     /// <summary>Registers a scoped session configured by a builder delegate.</summary>
     /// <param name="services">The service collection.</param>
     /// <param name="optionsBuilder">Configures the session builder.</param>
-    public static void AddNextOrmSession(this IServiceCollection services, Action<DataContextBuilder> optionsBuilder)
+    public static void AddNextOrmSession(this IServiceCollection services, Action<DataSessionBuilder> optionsBuilder)
         => AddKeyedNextOrmSession(services, optionsBuilder, null);
 
     /// <summary>Registers a keyed scoped session configured by a builder delegate.</summary>
     /// <param name="services">The service collection.</param>
     /// <param name="optionsBuilder">Configures the session builder.</param>
     /// <param name="serviceKey">The session key, or <see langword="null"/> for an unkeyed registration.</param>
-    public static void AddKeyedNextOrmSession(this IServiceCollection services, Action<DataContextBuilder> optionsBuilder, object? serviceKey)
+    public static void AddKeyedNextOrmSession(this IServiceCollection services, Action<DataSessionBuilder> optionsBuilder, object? serviceKey)
     {
         ArgumentNullException.ThrowIfNull(optionsBuilder);
         AddKeyedNextOrmSession(services, (_, builder) => optionsBuilder(builder), serviceKey);
@@ -69,9 +69,9 @@ public static partial class ServiceCollectionExtensions
         }
     }
 
-    private static IDataSession CreateSession(IServiceProvider services, Action<IServiceProvider, DataContextBuilder> configure)
+    private static IDataSession CreateSession(IServiceProvider services, Action<IServiceProvider, DataSessionBuilder> configure)
     {
-        var builder = new DataContextBuilder(services);
+        var builder = new DataSessionBuilder(services);
         configure(services, builder);
         return builder.CreateDataSession();
     }

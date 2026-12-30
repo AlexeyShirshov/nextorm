@@ -13,7 +13,7 @@ namespace NextORM.Integration.Tests;
 /// </summary>
 public sealed class T296bNullableComparisonMariaDbTests : IDisposable
 {
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
     private readonly ITestOutputHelper _output;
 
     public T296bNullableComparisonMariaDbTests(ITestOutputHelper output)
@@ -21,7 +21,7 @@ public sealed class T296bNullableComparisonMariaDbTests : IDisposable
         _output = output;
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         CommonTestSuite.SeedT296bFixture(_ctx);
     }
 

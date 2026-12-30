@@ -6,17 +6,17 @@
 
 ## Registering the provider
 
-Two overloads are available on [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder)
-(`src/nextorm.mariadb/DI/MariaDbDataContextOptionsBuilderExtensions.cs`):
+Two overloads are available on [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder)
+(`src/nextorm.mariadb/DI/MariaDbDataSessionOptionsBuilderExtensions.cs`):
 
 ```csharp
 using NextORM.Core;
 using NextORM.MariaDb;
 
-var builder = new DataContextBuilder()
-    .UseMariaDb("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
+var builder = new DataSessionBuilder()
+    .UseMariaDbSession("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
 
-using var ctx = builder.CreateDataContext();   // IDataContext
+using var session = builder.CreateDataSession();   // IDataSession
 ```
 
 You can also construct the context directly:
@@ -25,13 +25,13 @@ You can also construct the context directly:
 using NextORM.Core;
 using NextORM.MariaDb;
 
-using IDataContext ctx = new MariaDbDataContext(
-    "Server=localhost;Database=app;User ID=app;Password=secret", new DataContextBuilder());
+using IDataSession session = new MariaDbDataSession(
+    "Server=localhost;Database=app;User ID=app;Password=secret", new DataSessionBuilder());
 ```
 
 ## Overview
 
-[`MariaDbDataContext`](xref:NextORM.MariaDb.MariaDbDataContext) (`src/nextorm.mariadb/MariaDbDataContext.cs`) derives from [`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext), so it uses
+[`MariaDbDataSession`](xref:NextORM.MariaDb.MariaDbDataSession) (`src/nextorm.mariadb/MariaDbDataSession.cs`) derives from [`MySqlDataSession`](xref:NextORM.MySql.MySqlDataSession), so it uses
 the same `MySqlConnector` driver and the same connection and parameter handling. It returns
 [`Instance`](xref:NextORM.MariaDb.MariaDbDialect.Instance) from its `Dialect` property.
 
@@ -69,8 +69,8 @@ version with the context constructor's `Version` parameter. Unlike PostgreSQL, a
 
 ```csharp
 // Explicit 13.0+: `UPDATE ... RETURNING` is enabled.
-using var ctx = new MariaDbDataContext(
-    "Server=localhost;Database=app;...", new DataContextBuilder(), new Version(13, 0));
+using var session = new MariaDbDataSession(
+    "Server=localhost;Database=app;...", new DataSessionBuilder(), new Version(13, 0));
 ```
 
 The same explicit version also gates the native functions MariaDB added after 11.4. Each is emitted only at or
@@ -94,9 +94,9 @@ its own dialect instance and capability predicate, so the same concrete context 
 different versions. A strongly typed subclass is still a convenient way to pin one version:
 
 ```csharp
-public sealed class MariaDb130DataContext : MariaDbDataContext
+public sealed class MariaDb130DataSession : MariaDbDataSession
 {
-    public MariaDb130DataContext(string connectionString, DataContextBuilder builder)
+    public MariaDb130DataSession(string connectionString, DataSessionBuilder builder)
         : base(connectionString, builder, new Version(13, 0)) { }
 }
 ```
@@ -139,8 +139,8 @@ The table, column, and index DDL above is application-managed; nextorm does not 
 ## Set operations
 
 ```csharp
-ctx.From<ISimpleEntity>().Select(x => x.Id).IntersectAll(ctx.From<ISimpleEntity>().Select(x => x.Id));
-ctx.From<ISimpleEntity>().Select(x => x.Id).ExceptAll(ctx.From<ISimpleEntity>().Select(x => x.Id));
+session.From<ISimpleEntity>().Select(x => x.Id).IntersectAll(session.From<ISimpleEntity>().Select(x => x.Id));
+session.From<ISimpleEntity>().Select(x => x.Id).ExceptAll(session.From<ISimpleEntity>().Select(x => x.Id));
 ```
 
 ```sql
@@ -276,9 +276,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="dcx-001-mariadb"></a>[`DCX-001-MARIADB`](#dcx-001-mariadb) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002-mariadb"></a>[`DCX-002-MARIADB`](#dcx-002-mariadb) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003-mariadb"></a>[`DCX-003-MARIADB`](#dcx-003-mariadb) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-001-mariadb"></a>[`DCX-001-MARIADB`](#dcx-001-mariadb) | [`IDataSession` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mariadb"></a>[`DCX-002-MARIADB`](#dcx-002-mariadb) | [`IDataSession` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-mariadb"></a>[`DCX-003-MARIADB`](#dcx-003-mariadb) | [Data source configuration with `DataSessionBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 | <a id="dcx-004-mariadb"></a>[`DCX-004-MARIADB`](#dcx-004-mariadb) | [Application-supplied `DbConnection`](../features/index.md#dcx-004) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 
 ### Data mapping
@@ -352,7 +352,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="spe-001-mariadb"></a>[`SPE-001-MARIADB`](#spe-001-mariadb) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001-mariadb"></a>[`SPE-001-MARIADB`](#spe-001-mariadb) | [`IDataSession` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 | <a id="spe-002-mariadb"></a>[`SPE-002-MARIADB`](#spe-002-mariadb) | [SQL provider dialect (`ISqlDialect`)](../features/index.md#spe-002) | [Map of public hooks](../advanced/extensibility.md#map-of-public-hooks) |
 | <a id="spe-003-mariadb"></a>[`SPE-003-MARIADB`](#spe-003-mariadb) | [Structural SQL query construction (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Who implements what, and who calls it](../advanced/extensibility.md#who-implements-what-and-who-calls-it) |
 
@@ -385,6 +385,6 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 ---
 
-Source: `src/nextorm.mariadb/MariaDbDialect.cs`, `src/nextorm.mariadb/MariaDbDataContext.cs`,
-`src/nextorm.mariadb/DI/MariaDbDataContextOptionsBuilderExtensions.cs`,
+Source: `src/nextorm.mariadb/MariaDbDialect.cs`, `src/nextorm.mariadb/MariaDbDataSession.cs`,
+`src/nextorm.mariadb/DI/MariaDbDataSessionOptionsBuilderExtensions.cs`,
 `tests/nextorm.mariadb.tests/Dialect/MariaDbDialectTests.cs`, `tests/nextorm.mariadb.tests/SqlGeneration/SqlGenerationTests.cs`.

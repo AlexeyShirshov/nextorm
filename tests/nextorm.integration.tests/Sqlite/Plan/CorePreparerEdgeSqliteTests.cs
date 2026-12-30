@@ -14,7 +14,7 @@ namespace NextORM.Integration.Tests;
 public sealed class CorePreparerEdgeSqliteTests : IDisposable
 {
     private readonly string _databasePath;
-    private readonly SqliteDataContext _db;
+    private readonly SqliteDataSession _db;
 
     public CorePreparerEdgeSqliteTests()
     {
@@ -22,10 +22,10 @@ public sealed class CorePreparerEdgeSqliteTests : IDisposable
             Path.GetTempPath(),
             $"nextorm.c12.edge.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
 
-        _db = new SqliteDataContext($"Data Source='{_databasePath}'", new DataContextBuilder());
+        _db = new SqliteDataSession($"Data Source='{_databasePath}'", new DataSessionBuilder());
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
-        using var command = ((DataContext)_db).GetConnection().CreateCommand();
+        using var command = ((DataSession)_db).GetConnection().CreateCommand();
         command.CommandText = """
             create table c12_edge (id integer primary key, grp text null, amount real null, qty integer null, kind integer null);
             insert into c12_edge (id, grp, amount, qty, kind) values

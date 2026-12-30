@@ -6,7 +6,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Step 4, batch 2 — the temporary-table, batch and bulk paths of
-/// <c>src/nextorm.core/DataContext/DataContext.cs</c> on a live SQLite database.
+/// <c>src/nextorm.core/DataSession/DataSession.cs</c> on a live SQLite database.
 /// <para>
 /// The accepted paths create and read real temporary tables (eager <c>ToTempTable</c>/<c>ToTempTableAsync</c>
 /// and the lazy <c>AsTempTable</c> source), run a batch that materialises a temporary table and reads it in
@@ -33,14 +33,14 @@ public sealed class SqliteStep4TemporaryTableBatchTests : ProviderTestSuite
 
     public SqliteStep4TemporaryTableBatchTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     // ---------------------------------------------------------------------------------------------
     // Temporary tables — real DROP + CREATE TEMPORARY TABLE AS + read

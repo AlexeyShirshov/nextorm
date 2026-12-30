@@ -17,7 +17,7 @@ internal interface IDeferredBulkCtePreparedQueryCommand<TResult> : IPreparedQuer
     /// </summary>
     /// <param name="context">The context that will execute the statement.</param>
     /// <returns>The execution-local prepared plan.</returns>
-    IPreparedQueryCommand<TResult> PrepareExecution(IDataContext context);
+    IPreparedQueryCommand<TResult> PrepareExecution(IDataSession context);
 
     /// <summary>The entity/operation pairs the statement will require, collected without reading the source.</summary>
     /// <returns>The statement's access requirements.</returns>
@@ -45,9 +45,9 @@ internal sealed class DeferredBulkCteQueryCommand<TResult> : IDeferredBulkCtePre
         _snapshots = snapshots;
     }
 
-    public IPreparedQueryCommand<TResult> PrepareExecution(IDataContext context)
+    public IPreparedQueryCommand<TResult> PrepareExecution(IDataSession context)
     {
-        if (context is not DataContext db)
+        if (context is not DataSession db)
             throw new NotSupportedException(
                 "A data-modifying CTE is only supported by a database-backed context.");
 
@@ -74,9 +74,9 @@ internal sealed class DeferredBulkCteObjectQueryCommand : IDeferredBulkCtePrepar
         _snapshots = snapshots;
     }
 
-    public IPreparedQueryCommand<object?> PrepareExecution(IDataContext context)
+    public IPreparedQueryCommand<object?> PrepareExecution(IDataSession context)
     {
-        if (context is not DataContext db)
+        if (context is not DataSession db)
             throw new NotSupportedException(
                 "A data-modifying CTE is only supported by a database-backed context.");
 

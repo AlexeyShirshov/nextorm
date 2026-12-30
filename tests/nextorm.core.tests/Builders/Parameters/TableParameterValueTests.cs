@@ -9,7 +9,7 @@ namespace NextORM.Core.Tests;
 
 /// <summary>
 /// Public-surface tests of the <see cref="TableParameterValue"/> carrier: JSON serialization, typed
-/// arrays and column resolution. A minimal in-test <see cref="DataContext"/> supplies the dialect and
+/// arrays and column resolution. A minimal in-test <see cref="DataSession"/> supplies the dialect and
 /// naming convention the carrier reads.
 /// </summary>
 public class TableParameterValueTests
@@ -39,9 +39,9 @@ public class TableParameterValueTests
         }
     }
 
-    private sealed class TestContext : DataContext
+    private sealed class TestContext : DataSession
     {
-        public TestContext() : base(new DataContextBuilder())
+        public TestContext() : base(new DataSessionBuilder())
         {
         }
 
@@ -66,7 +66,7 @@ public class TableParameterValueTests
 
     private static object? ToParameterValue(object? value, IPropertyMetadata property, ISqlDialect dialect)
     {
-        var method = typeof(DataContext).Assembly.GetType("NextORM.Core.DurationStorage")!
+        var method = typeof(DataSession).Assembly.GetType("NextORM.Core.DurationStorage")!
             .GetMethod("ToParameterValue", BindingFlags.NonPublic | BindingFlags.Static)!;
         return method.Invoke(null, [value, property, dialect]);
     }
@@ -329,9 +329,9 @@ public class TableParameterValueTests
         }
     }
 
-    private sealed class NativeDurationContext : DataContext
+    private sealed class NativeDurationContext : DataSession
     {
-        public NativeDurationContext() : base(new DataContextBuilder())
+        public NativeDurationContext() : base(new DataSessionBuilder())
         {
         }
 

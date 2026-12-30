@@ -20,7 +20,7 @@ ClickHouse has a native `Array(T)` type. Array functions operate on array column
 expressions, and the array-join clause expands one row per element:
 
 ```csharp
-var rows = dataContext.From<IArrayEntity>()
+var rows = dataSession.From<IArrayEntity>()
     .LeftArrayJoin(e => e.Tags)
     .Where(e => e.Id > 0)
     .Select(e => new { e.Id })
@@ -45,7 +45,7 @@ The dialect checks their support separately: `SupportsArrayFunctions` covers arr
 after `ORDER BY` and before the final `LIMIT`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .OrderBy(x => x.Id)
     .LimitBy(2, x => x.Int)
     .Select(x => new { x.Id, x.Int })
@@ -67,7 +67,7 @@ grouping, adding a totals row for the whole result set. It is orthogonal to `ROL
 be combined with `GROUPING SETS`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(x => x.Int)
     .Select(x => new { x.Int, Count = SqlFunctions.Sql.count() })
     .WithTotals()
@@ -90,7 +90,7 @@ Four builder methods render ClickHouse query-level modifiers: `Final()`, `Sample
 `PreWhere(predicate)` and `Settings(("key", "value"), ...)`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Final()
     .PreWhere(c => c.Int > 0)
     .Settings(("max_threads", "2"))
@@ -112,7 +112,7 @@ This order also lets scalar terminal operators work on a query with settings. `F
 places `SETTINGS` after that paging clause.
 
 ```csharp
-var count = dataContext.From<IComplexEntity>()
+var count = dataSession.From<IComplexEntity>()
     .Settings(("max_threads", "2"))
     .Select(c => SqlFunctions.Sql.count())
     .First();
@@ -135,7 +135,7 @@ ClickHouse join modifiers are passed to the join through its trailing lambda:
 `j => j.WithStrictness(JoinStrictness.Any | All | Asof)` and `j => j.Global()`:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .LeftJoin<IComplexEntity>((s, c) => s.Id == c.Id,
         j => j.Global().WithStrictness(JoinStrictness.Any))
     .Select(p => new { p.Item1.Id, p.Item2.String })
@@ -165,7 +165,7 @@ predicate over a subquery or a value list; negate with `!` for `GLOBAL NOT IN`:
 
 ```csharp
 var values = new int[] { 1, 3 };
-var ids = dataContext.From<ISimpleEntity>()
+var ids = dataSession.From<ISimpleEntity>()
     .Where(x => SqlFunctions.ClickHouse.global_in(x.Id, values))
     .Select(x => new { x.Id })
     .ToList();
@@ -347,7 +347,7 @@ A native `Map` result from the `map` constructor, `map_add` or `map_concat` has 
 project a map, select `map_keys`/`map_values` or use a `map_contains_*` predicate instead.
 
 ```csharp
-var rows = dataContext.From<Event>()
+var rows = dataSession.From<Event>()
     .Select(e => new
     {
         HasMatch = SqlFunctions.ClickHouse.match(e.Name, "error"),
@@ -453,7 +453,7 @@ See [Scalar functions](../../scalar-functions/index.md) and [JSON support](../16
 ## Table functions
 
 To query these sources, pass a factory lambda to
-[`From`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})): `numbers`/`numbers_mt`,
+[`From`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})): `numbers`/`numbers_mt`,
 the row-count generators `zeros`/`zeros_mt`, `generate_random`, `values`, and the server/cluster
 sources `url`, `s3`, `file`, `remote`, `remote_secure`, `cluster` and `cluster_all_replicas`. The
 dialect's `SupportsTableFunction` check accepts exactly these thirteen names. The `number` column is
@@ -461,7 +461,7 @@ dialect's `SupportsTableFunction` check accepts exactly these thirteen names. Th
 materializes directly as `byte`:
 
 ```csharp
-var rows = dataContext.From(() => SqlFunctions.ClickHouse.zeros(3))
+var rows = dataSession.From(() => SqlFunctions.ClickHouse.zeros(3))
     .Select(r => new { r.Value })
     .ToList();
 ```

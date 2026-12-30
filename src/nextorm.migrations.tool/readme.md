@@ -69,7 +69,7 @@ database; before deploying a manual migration, review both the manual SQL and th
 
 `nextorm-migrate` generates sharded artifacts for single-bucket variants, shared bucket Initial
 migrations and mixed global/bucket upgrades. Configure the same sharding topology your application
-uses in the design-time factory (`DataContextBuilder.UseSharding`), then select a mode with
+uses in the design-time factory (`DataSessionBuilder.UseSharding`), then select a mode with
 `MigrationToolSettings.Bucket` (`new MigrationBucketSettings(mode, bucketId, globalDirectory)`) or
 with the CLI flags. The generator stays offline: it does not connect to a database, provision
 buckets, apply SQL, or change goose journals.

@@ -42,7 +42,7 @@ A member chain through a reference navigation is translated to the related sourc
 `LEFT JOIN` for the path and reads the member from the joined alias:
 
 ```csharp
-var rows = ctx.From<Child>()
+var rows = session.From<Child>()
     .Where(c => c.Id == id)
     .Select(c => new { c.Id, ParentName = c.Parent!.Name })
     .ToList();
@@ -70,8 +70,8 @@ non-nullable identifying principal key of the relationship — not merely the fo
 whose foreign key points at a missing parent is treated as **absent**:
 
 ```csharp
-var withParent = ctx.From<Child>().Where(c => c.Parent != null).ToList();
-var withoutParent = ctx.From<Child>().Where(c => c.Parent == null).ToList();
+var withParent = session.From<Child>().Where(c => c.Parent != null).ToList();
+var withoutParent = session.From<Child>().Where(c => c.Parent == null).ToList();
 ```
 
 A presence check may span more than one reference hop (`c.Parent!.Parent != null`,
@@ -85,7 +85,7 @@ Projecting the reference itself yields `null` for an absent row and a fully mate
 present one on every provider, including in-memory:
 
 ```csharp
-var rows = ctx.From<Child>()
+var rows = session.From<Child>()
     .Select(c => new { c.Id, Parent = c.Parent })
     .ToList();
 
@@ -107,7 +107,7 @@ empty collection, not a failure.
 A nullable scalar derived from a reference follows the SQL null semantics of the `LEFT JOIN`:
 
 ```csharp
-var rows = ctx.From<Child>()
+var rows = session.From<Child>()
     .Select(c => new
     {
         c.Id,
@@ -136,9 +136,9 @@ correlated scalar subquery — where the hop is resolved on the outer query and 
 against the joined alias:
 
 ```csharp
-var inner = ctx.From<Child>();
+var inner = session.From<Child>();
 
-var hop1 = ctx.From<Parent>()
+var hop1 = session.From<Parent>()
     .Where(p => SqlFunctions.Sql.exists(inner.Where(c => c.ParentId == p.Id && c.GroupCode == p.Group!.Code)))
     .Select(p => p.Id)
     .ToList();
@@ -156,7 +156,7 @@ joined alias is registered as an outer reference of the nested command, so the c
 alias inside the body — hop depth is not a special case:
 
 ```csharp
-var hop2 = ctx.From<Parent>()
+var hop2 = session.From<Parent>()
     .Where(p => SqlFunctions.Sql.exists(inner.Where(c => c.ParentId == p.Id && c.GroupCode == p.Group!.Root!.Label)))
     .Select(p => p.Id)
     .ToList();
@@ -176,7 +176,7 @@ All three reference forms work in this position:
 
 The terminal that enters the body does not matter, and the body does not have to read the outer entity
 itself: a nested query whose **only** outer link is the navigation alias — for example
-`ctx.From<Child>().Where(c => c.GroupCode == p.Group!.Code).Any()` in a predicate, or the same shape
+`session.From<Child>().Where(c => c.GroupCode == p.Group!.Code).Any()` in a predicate, or the same shape
 behind `FirstOrDefault()` in a projection — registers the joined alias as an outer reference exactly as
 a direct `p.Id` read does.
 
@@ -218,7 +218,7 @@ subquery over the related source — never to an `OUTER` join that would multipl
 | `p.Children.Count` (property) | `int` | same as `Count()` |
 
 ```csharp
-var rows = ctx.From<Parent>()
+var rows = session.From<Parent>()
     .Select(p => new
     {
         p.Id,
@@ -258,7 +258,7 @@ The **collection** navigation can be adapted to a full [`EntityBuilder<T>`](xref
 with `AsEntityBuilder<T>`, then used with the same direct terminals:
 
 ```csharp
-ctx.From<Parent>()
+session.From<Parent>()
     .Select(p => new
     {
         p.Id,
@@ -348,7 +348,7 @@ client-side evaluation:
 * **Navigation in grouping/paging modifier keys** — `GROUP BY`, `DISTINCT ON`, `LIMIT BY` and
   extreme-row keys do not evaluate navigation (use explicit joins there).
 * **Temp-table / table-valued (TVP) navigation** — navigation over a temp-table/TVP source is
-  not supported: a lazy temp-table read source (`ctx.From(tempTableSource)`) is an untyped `TableAlias`
+  not supported: a lazy temp-table read source (`session.From(tempTableSource)`) is an untyped `TableAlias`
   with no navigation surface, so a navigation member cannot be read over it. Navigation declared **before** the temp-table boundary is
   expanded into the materialising `CREATE TEMPORARY TABLE ... AS SELECT`; build a navigation over
   the temp-table rows from an explicit join or from the mapped source instead.

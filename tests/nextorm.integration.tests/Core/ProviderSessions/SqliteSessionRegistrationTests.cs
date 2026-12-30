@@ -88,8 +88,8 @@ public sealed class SqliteSessionRegistrationTests
             {
                 var sp = scope.ServiceProvider;
                 var session = keyed ? sp.GetRequiredKeyedService<IDataSession>("sqlite") : sp.GetRequiredService<IDataSession>();
-                var legacy = keyed ? sp.GetRequiredKeyedService<IDataContext>("sqlite") : sp.GetRequiredService<IDataContext>();
-                legacy.Should().BeOfType<SqliteDataContext>();
+                var legacy = keyed ? sp.GetRequiredKeyedService<IDataSession>("sqlite") : sp.GetRequiredService<IDataSession>();
+                legacy.Should().BeOfType<SqliteDataSession>();
                 session.Should().BeOfType<SqliteDataSession>().Subject.GetConnection().Should().BeSameAs(connection);
                 AssertQuery(session);
             }
@@ -199,7 +199,7 @@ public sealed class SqliteSessionRegistrationTests
     }
 
     private sealed record Borrowed(SqliteConnection Connection);
-    private sealed class OwnedSession() : SqliteDataSession(SqliteSessionRegistrationTests.ConnectionString, new DataContextBuilder());
+    private sealed class OwnedSession() : SqliteDataSession(SqliteSessionRegistrationTests.ConnectionString, new DataSessionBuilder());
     private sealed class Facade(IDataSession session) : RepositoryContext(session: session)
     {
         public IRepository<Row> Rows => Repository<Row>();

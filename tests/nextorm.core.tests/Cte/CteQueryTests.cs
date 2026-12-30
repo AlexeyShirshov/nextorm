@@ -7,7 +7,7 @@ public class CteQueryTests
     [Fact]
     public void WithRecursive_ShouldAppendRecursiveDefinitionAndKeepDeclarations()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
         var query = e.Where(x => x.Id > 0).Select(x => new { x.Id });
 
@@ -25,7 +25,7 @@ public class CteQueryTests
     [Fact]
     public void Join_WithSameCteNameDeclaredOnBothSides_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
         var left = ctx.With("c", e.Where(x => x.Id > 0).Select(x => new { x.Id }));
         var right = ctx.With("c", e.Where(x => x.Id > 1).Select(x => new { x.Id }));
@@ -38,7 +38,7 @@ public class CteQueryTests
     [Fact]
     public void Hoist_AlreadyFlat_ShouldReturnSameListInstance()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var query = ctx.From<SimpleEntity>().Select(x => new { x.Id });
         var list = new[] { new CteDefinition("a", query) };
 
@@ -48,7 +48,7 @@ public class CteQueryTests
     [Fact]
     public void Hoist_RepeatedReference_ShouldKeepDeclarationOnce()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var query = ctx.From<SimpleEntity>().Select(x => new { x.Id });
         var definition = new CteDefinition("a", query);
         var list = new[] { definition, definition };
@@ -61,7 +61,7 @@ public class CteQueryTests
     [Fact]
     public void Hoist_DifferentDefinitionsUnderSameName_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
         var list = new[]
         {
@@ -77,7 +77,7 @@ public class CteQueryTests
     [Fact]
     public void Hoist_NestedDefinition_ShouldListDependencyBeforeConsumer()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
 
         var inner = ctx.With("i", e.Where(x => x.Id > 0).Select(x => new { x.Id }))
@@ -92,7 +92,7 @@ public class CteQueryTests
     [Fact]
     public void Hoist_SingleDeclarationWithNestedBody_ShouldFlattenInsteadOfTakingFastPath()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<SimpleEntity>();
 
         // Issue #200 L1: a lone declaration whose body carries a nested declaration must not take the
@@ -111,7 +111,7 @@ public class CteQueryTests
     [Fact]
     public void Hoist_SiblingReferencedBeforeItsDeclaration_ShouldListDependencyFirst()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         // The fluent API builds a body before the CTE it reads is declared, so "b" can reference "a"
         // while "a" is appended to the declaration list only afterwards.
@@ -130,7 +130,7 @@ public class CteQueryTests
     [Fact]
     public void Hoist_DeclarationCycle_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var qa = ctx.From<SimpleEntity>().Select(x => new { x.Id });
         var qb = ctx.From<SimpleEntity>().Select(x => new { x.Id });
         var a = new CteDefinition("a", qa);
@@ -157,7 +157,7 @@ public class CteQueryTests
     [Fact]
     public void EnsureNoUnhoistedCtes_NestedDeclarationOutsideHoistedSet_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         // `inner` carries its own declaration `i`; used as a derived-table source it is a nested
         // declaration the top-level WITH cannot reach, so the guard rejects it before rendering.

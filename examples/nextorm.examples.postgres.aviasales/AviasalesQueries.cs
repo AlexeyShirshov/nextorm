@@ -41,7 +41,7 @@ public static class AviasalesQueries
             .AsCte("flight_delays");
 
         // CTE delay_chains: SELECT *, CASE ... AS is_chain_link FROM flight_delays.
-        var delayChains = ctx.DataContext.From(flightDelays)
+        var delayChains = ctx.DataSession.From(flightDelays)
             .Select(d => new DelayChainRow
             {
                 FlightId = d.flight_id,
@@ -55,7 +55,7 @@ public static class AviasalesQueries
             })
             .AsCte("delay_chains");
 
-        var rows = await ctx.DataContext.From(delayChains).WithAlias(Alias.DelayChain)
+        var rows = await ctx.DataSession.From(delayChains).WithAlias(Alias.DelayChain)
             .Join(ctx.AirplanesData,
                 (dc, ac) => dc.DelayChain.AirplaneCode == ac.AirplaneCode, Alias.Airplane)
             .Where(p => p.DelayChain.DelayMinutes > 30 && p.DelayChain.PrevDelayMinutes > 30)
@@ -112,7 +112,7 @@ public static class AviasalesQueries
             .AsCte("flight_occupancy");
 
         // FROM flight_occupancy JOIN flight_business_capacity JOIN airplanes_data.
-        var rows = await ctx.DataContext.From(occupancy).WithAlias(Alias.Occupancy)
+        var rows = await ctx.DataSession.From(occupancy).WithAlias(Alias.Occupancy)
             .Join(capacity, (fo, cap) => fo.Occupancy.AirplaneCode == cap.AirplaneCode, Alias.Capacity)
             .Join(ctx.AirplanesData,
                 (p, ac) => p.Occupancy.AirplaneCode == ac.AirplaneCode, Alias.Airplane)
@@ -177,7 +177,7 @@ public static class AviasalesQueries
             .AsCte("passenger_flight_history");
 
         // CTE passenger_stats: COUNT(flight_id), SUM(is_noshow), SUM(price).
-        var stats = ctx.DataContext.From(history)
+        var stats = ctx.DataSession.From(history)
             .SelectGroup(h => new
             {
                 h.passenger_id,
@@ -188,7 +188,7 @@ public static class AviasalesQueries
             })
             .AsCte("passenger_stats");
 
-        var rows = await ctx.DataContext.From(stats)
+        var rows = await ctx.DataSession.From(stats)
             .Where(s => s.total_booked_flights >= 3 && s.total_booked_flights == s.total_noshows)
             .OrderByDescending(s => s.wasted_money)
             .OrderBy(s => s.passenger_name)
@@ -218,7 +218,7 @@ public static class AviasalesQueries
             })
             .AsCte("daily_revenue");
 
-        var rows = await ctx.DataContext.From(daily)
+        var rows = await ctx.DataSession.From(daily)
             .OrderByDescending(d => d.sales_date)
             .Select(d => new
             {
@@ -268,7 +268,7 @@ public static class AviasalesQueries
             .AsCte("route_monthly_revenue");
 
         // CTE route_aggregates: one key (`r.route`) and three aggregates, inferred the same way.
-        var aggregates = ctx.DataContext.From(monthly)
+        var aggregates = ctx.DataSession.From(monthly)
             .SelectGroup(r => new
             {
                 r.route,
@@ -279,7 +279,7 @@ public static class AviasalesQueries
             .AsCte("route_aggregates");
 
         // CTE abc_analys: the running share is a window over the route aggregate.
-        var abc = ctx.DataContext.From(aggregates)
+        var abc = ctx.DataSession.From(aggregates)
             .Select(a => new
             {
                 a.route,
@@ -292,7 +292,7 @@ public static class AviasalesQueries
             })
             .AsCte("abc_analys");
 
-        var rows = await ctx.DataContext.From(abc)
+        var rows = await ctx.DataSession.From(abc)
             .OrderByDescending(a => a.total_revenue)
             .Select(a => new
             {
@@ -330,7 +330,7 @@ public static class AviasalesQueries
 
         // RANK() OVER (PARTITION BY city ORDER BY revenue DESC) has to be computed in a derived table,
         // because a window value cannot be filtered in the same SELECT.
-        var ranked = ctx.DataContext.From(routeRevenue)
+        var ranked = ctx.DataSession.From(routeRevenue)
             .Select(r => new
             {
                 r.DepartureCity,
@@ -341,7 +341,7 @@ public static class AviasalesQueries
                     orderBy: new[] { SqlFunctions.Sql.desc(() => r.Revenue) })
             });
 
-        var rows = await ctx.DataContext.From(ranked)
+        var rows = await ctx.DataSession.From(ranked)
             .Where(r => r.Place <= 3)
             .OrderBy(r => new { r.DepartureCity, r.Place })
             .Select(r => new
@@ -374,7 +374,7 @@ public static class AviasalesQueries
                 IsCancelled = p.Timetable.Status == "Cancelled" ? 1 : 0
             });
 
-        var stats = ctx.DataContext.From(flights)
+        var stats = ctx.DataSession.From(flights)
             .SelectGroup(f => new
             {
                 f.City,
@@ -384,7 +384,7 @@ public static class AviasalesQueries
                 AvgDelayMinutes = SqlFunctions.Sql.avg(f.Delay)
             });
 
-        var rows = await ctx.DataContext.From(stats)
+        var rows = await ctx.DataSession.From(stats)
             .Where(s => s.Flights >= 50)
             .OrderByDescending(s => (double)s.Delayed / s.Flights)
             .OrderBy(s => s.City)
@@ -420,7 +420,7 @@ public static class AviasalesQueries
                     () => SqlFunctions.Sql.date_diff("minute", p.Timetable.ScheduledDeparture, p.Timetable.ActualDeparture))
             });
 
-        var rows = await ctx.DataContext.From(stats)
+        var rows = await ctx.DataSession.From(stats)
             .OrderBy(s => s.Model)
             .Select(s => new { s.Model, s.Flights, s.MedianDelay, s.P90Delay })
             .ToListAsync(ct);
@@ -470,7 +470,7 @@ public static class AviasalesQueries
                 Revenue = SqlFunctions.Sql.sum(p.Segment.Price)
             });
 
-        var withPrevious = ctx.DataContext.From(monthly)
+        var withPrevious = ctx.DataSession.From(monthly)
             .Select(m => new
             {
                 m.Month,
@@ -480,7 +480,7 @@ public static class AviasalesQueries
                     .Over(SqlFunctions.Sql.asc(() => m.Month))
             });
 
-        var rows = await ctx.DataContext.From(withPrevious)
+        var rows = await ctx.DataSession.From(withPrevious)
             .OrderBy(m => m.Month)
             .Select(m => new
             {
@@ -511,7 +511,7 @@ public static class AviasalesQueries
                 Cancelled = SqlFunctions.Sql.count(() => p.Timetable.Status == "Cancelled")
             });
 
-        var rows = await ctx.DataContext.From(perRoute)
+        var rows = await ctx.DataSession.From(perRoute)
             .Where(r => r.Flights >= 30 && r.Cancelled > 0)
             .OrderByDescending(r => (double)r.Cancelled / r.Flights)
             .Limit(15)

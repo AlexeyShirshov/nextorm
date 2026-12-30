@@ -90,9 +90,9 @@ The following features belong to this category:
 
 | Code | Feature | What it does | Guide |
 | --- | --- | --- | --- |
-| <a id="dcx-001"></a>[`DCX-001`](feature-matrix.md#dcx-001) | `IDataContext` and resource disposal | Provides the common query context interface and releases resources owned by the context on disposal. | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002"></a>[`DCX-002`](feature-matrix.md#dcx-002) | `IDataContext` registration with dependency injection | Makes the query context available through dependency injection. | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003"></a>[`DCX-003`](feature-matrix.md#dcx-003) | Data source configuration with `DataContextBuilder` | Selects and configures a data source before creating the query context. | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-001"></a>[`DCX-001`](feature-matrix.md#dcx-001) | `IDataSession` and resource disposal | Provides the common query context interface and releases resources owned by the context on disposal. | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002"></a>[`DCX-002`](feature-matrix.md#dcx-002) | `IDataSession` registration with dependency injection | Makes the query context available through dependency injection. | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003"></a>[`DCX-003`](feature-matrix.md#dcx-003) | Data source configuration with `DataSessionBuilder` | Selects and configures a data source before creating the query context. | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 | <a id="dcx-004"></a>[`DCX-004`](feature-matrix.md#dcx-004) | Application-supplied `DbConnection` | Creates a SQL context using a `DbConnection` supplied by the application. | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 
 ## Data mapping
@@ -189,7 +189,7 @@ The following features belong to this category:
 
 | Code | Feature | What it does | Guide |
 | --- | --- | --- | --- |
-| <a id="spe-001"></a>[`SPE-001`](feature-matrix.md#spe-001) | `IDataContext` planning and execution roles | Exposes query preparation and execution roles through context interfaces. | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001"></a>[`SPE-001`](feature-matrix.md#spe-001) | `IDataSession` planning and execution roles | Exposes query preparation and execution roles through context interfaces. | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 | <a id="spe-002"></a>[`SPE-002`](feature-matrix.md#spe-002) | SQL provider dialect (`ISqlDialect`) | Defines provider-specific SQL rendering rules and dialect capabilities. | [Map of public hooks](../advanced/extensibility.md#map-of-public-hooks) |
 | <a id="spe-003"></a>[`SPE-003`](feature-matrix.md#spe-003) | Structural SQL query construction (`IQueryComponent.BuildQuery`) | Lets a component extend the structure of a typed SQL query during preparation. | [Who implements what, and who calls it](../advanced/extensibility.md#who-implements-what-and-who-calls-it) |
 

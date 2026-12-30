@@ -17,13 +17,13 @@ namespace NextORM.Benchmark;
 [Config(typeof(NextormConfig))]
 public class SqliteBenchmarkConstructAllocation
 {
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
 
     public SqliteBenchmarkConstructAllocation()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
     }
 
     [GlobalSetup]

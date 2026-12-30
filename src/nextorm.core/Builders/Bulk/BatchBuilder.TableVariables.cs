@@ -64,12 +64,12 @@ public sealed partial class BatchBuilder
         return new BatchTemporaryTable<T>(new BatchTableVariable<T>(_tableVariableOwner, tableName, shape));
     }
 
-    private DataContext RequireSqlServerBatchContext(string message)
-        => _context is DataContext { Dialect: { SupportsOutputInto: true, SupportsStoredProcedures: true, BatchUsesJoinedCommand: true } } context
+    private DataSession RequireSqlServerBatchContext(string message)
+        => _context is DataSession { Dialect: { SupportsOutputInto: true, SupportsStoredProcedures: true, BatchUsesJoinedCommand: true } } context
             ? context : throw new NotSupportedException(message);
 
     private (QueryCommand<T> Shape, string Definitions) BuildTypedBatchTable<T>(
-        DataContext context, string name, Action<BatchTableVariableSchema<T>> configure)
+        DataSession context, string name, Action<BatchTableVariableSchema<T>> configure)
     {
         var dialect = context.Dialect;
         var schema = new BatchTableVariableSchema<T>();
@@ -228,7 +228,7 @@ public sealed partial class BatchBuilder
         return value is TimeSpan duration ? duration.Ticks : value;
     }
 
-    internal ISqlDialect TableVariableDialect => ((DataContext)_context).Dialect;
+    internal ISqlDialect TableVariableDialect => ((DataSession)_context).Dialect;
 
     internal string TableVariableParameterName(int ordinal)
     {

@@ -85,7 +85,7 @@ internal static class T365Scenarios
 internal static class T365Queries
 {
     internal static EntityBuilder<ComplexEntity> Ext(
-        DataContext context,
+        DataSession context,
         ExtremeKind kind,
         ExtremeRowTies ties,
         bool grouped,
@@ -93,14 +93,14 @@ internal static class T365Queries
         => Attach(context.From<ComplexEntity>(), kind, ties, grouped, composite);
 
     internal static QueryCommand<ComplexEntity> Command(
-        DataContext context,
+        DataSession context,
         ExtremeKind kind,
         ExtremeRowTies ties,
         bool grouped,
         bool composite)
         => Attach(context.From<ComplexEntity>(), kind, ties, grouped, composite);
 
-    internal static EntityBuilder<ComplexEntity> Control(DataContext context)
+    internal static EntityBuilder<ComplexEntity> Control(DataSession context)
         => context.From<ComplexEntity>().Where(e => e.Id > SqlFunctions.Parameter<int>(0));
 
     private static EntityBuilder<ComplexEntity> Attach(
@@ -129,7 +129,7 @@ internal static class T365Queries
 [Config(typeof(T365Config))]
 public class T365ExtensionsConstructionBenchmark
 {
-    private readonly SqliteDataSession _ctx = new($"Data Source={BenchDb.FilePath}", new DataContextBuilder());
+    private readonly SqliteDataSession _ctx = new($"Data Source={BenchDb.FilePath}", new DataSessionBuilder());
 
     [Benchmark]
     [BenchmarkCategory("T365", "query-components")]
@@ -162,7 +162,7 @@ public class T365ExtensionsConstructionBenchmark
 [Config(typeof(T365Config))]
 public class T365ExtensionsColdPrepareBenchmark
 {
-    private readonly SqliteDataSession _ctx = new($"Data Source={BenchDb.FilePath}", new DataContextBuilder());
+    private readonly SqliteDataSession _ctx = new($"Data Source={BenchDb.FilePath}", new DataSessionBuilder());
 
     [Benchmark]
     [BenchmarkCategory("T365", "query-components")]
@@ -205,7 +205,7 @@ public class T365ExtensionsWarmBenchmark
 {
     private const int ScenarioCount = 16;
 
-    private readonly SqliteDataSession _ctx = new($"Data Source={BenchDb.FilePath}", new DataContextBuilder());
+    private readonly SqliteDataSession _ctx = new($"Data Source={BenchDb.FilePath}", new DataSessionBuilder());
     private readonly QueryCommand<ComplexEntity>[] _extCommands = new QueryCommand<ComplexEntity>[ScenarioCount];
     private readonly IPreparedQueryCommand<ComplexEntity>[] _extPrepared = new IPreparedQueryCommand<ComplexEntity>[ScenarioCount];
     private QueryCommand<ComplexEntity> _controlCommand = null!;

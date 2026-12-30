@@ -11,7 +11,7 @@ public sealed class PostgresDeleteSchemaLiveTests : ProviderTestSuite
     [Fact]
     public void ExplicitSchema_DeleteLeavesUnqualifiedShadowUntouched()
     {
-        using var context = (DataContext)Provider.CreateContext();
+        using var context = (DataSession)Provider.CreateContext();
         using var transaction = ((ITransactionManager)context).BeginTransaction();
         var schema = $"agg_{Guid.NewGuid():N}";
         using (var setup = context.CreateCommand($"""

@@ -21,7 +21,7 @@ public class Startup
 
         services.AddScoped<EntityBuilder<ISimpleEntity>>();
 
-        services.AddNextOrmContext<InMemoryDataContext>();
+        services.AddNextOrmContext<InMemoryDataSession>();
 
         services.AddScoped<InMemoryRepository>();
     }

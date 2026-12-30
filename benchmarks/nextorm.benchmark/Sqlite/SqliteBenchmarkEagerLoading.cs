@@ -27,7 +27,7 @@ public class SqliteBenchmarkEagerLoading
     private const int ChildrenPerParent = 4;
     private const int InsertBatchSize = 250;
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly CountingInterceptor _counter = new();
     private readonly string _path;
 
@@ -51,10 +51,10 @@ public class SqliteBenchmarkEagerLoading
             create.ExecuteNonQuery();
         }
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(_path);
         builder.AddInterceptor(_counter);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         Seed();

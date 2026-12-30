@@ -11,7 +11,7 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class JoinIntoManyToManyParentPredicateInMemoryTests
 {
-    public JoinIntoManyToManyParentPredicateInMemoryTests() => DataContextCache.Clear();
+    public JoinIntoManyToManyParentPredicateInMemoryTests() => DataSessionCache.Clear();
 
     public sealed class ParentPredicateParent
     {
@@ -30,9 +30,9 @@ public class JoinIntoManyToManyParentPredicateInMemoryTests
         public int TagId { get; set; }
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<ParentPredicateParent>(b => b
                 .HasManyThrough<ParentPredicateTag, ParentPredicateLink, int, int>(
                     p => p.Tags, p => p.Id, l => l.ParentId, t => t.Id, l => l.TagId))

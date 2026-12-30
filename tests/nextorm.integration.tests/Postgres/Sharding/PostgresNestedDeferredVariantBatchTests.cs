@@ -22,7 +22,7 @@ public sealed class PostgresNestedDeferredVariantBatchTests(ITestOutputHelper ou
             INSERT INTO "NestedDeferredSeed" VALUES (303), (505);
             """;
         setup.ExecuteNonQuery();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder().UseQuotedIdentifiers(true));
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder().UseQuotedIdentifiers(true));
 
         // Unified form: one deferred source, read through a derived select for every variant.
         var source = context.From<NestedDeferredSeed>().Where(row => row.Value > 0)

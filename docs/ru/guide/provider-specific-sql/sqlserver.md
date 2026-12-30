@@ -33,7 +33,7 @@ using NetTopologySuite.Geometries;
 using NextORM.SqlServer;
 
 var origin = new SqlServerGeography(new Point(-122.13, 47.64) { SRID = 4326 });
-var nearest = dataContext.From<Place>()
+var nearest = dataSession.From<Place>()
     .Where(place => place.Location.Distance(origin) != null)
     .OrderBy(place => place.Location.Distance(origin))
     .Select(place => new { place.Id, Meters = place.Location.Distance(origin) })
@@ -52,7 +52,7 @@ SQL Server для `NULL` и расстояний специфичны для э�
 остальные провайдеры выбрасывают исключение.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new { Label = SqlFunctions.SqlServer.choose(2, "a", "b", "c") })
     .ToList();
 ```
@@ -82,7 +82,7 @@ select choose(2, 'a', 'b', 'c') as [Label]
 ([`ILockRenderer.UsesTableHints`](xref:NextORM.Core.ILockRenderer.UsesTableHints), `ILockRenderer.Render`):
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>().ForUpdate().Select(e => e.Id).ToList();
+var rows = dataSession.From<ISimpleEntity>().ForUpdate().Select(e => e.Id).ToList();
 ```
 
 ```sql
@@ -92,7 +92,7 @@ select id
 
 `ForUpdate` добавляет `updlock` (блокировка обновления до конца транзакции), а `ForShare` — `holdlock`
 (разделяемая блокировка). Хинт блокировки комбинируется с
-[`WithTableHint`](xref:NextORM.Core.FromOptions.WithTableHint(System.String[])): `dataContext.From<ISimpleEntity>(o => o.WithTableHint("rowlock")).ForUpdate()` даёт
+[`WithTableHint`](xref:NextORM.Core.FromOptions.WithTableHint(System.String[])): `dataSession.From<ISimpleEntity>(o => o.WithTableHint("rowlock")).ForUpdate()` даёт
 `with (rowlock, updlock)`. См.
 [Блокировку строк](../../guide/31-provider-specific-features.md#блокировка-строк-for-update--for-share).
 
@@ -113,7 +113,7 @@ SQL-тип обязаны быть строковыми литералами, а
 сравнивается с `1`).
 
 ```csharp
-var rows = dataContext.From<IXmlEntity>()
+var rows = dataSession.From<IXmlEntity>()
     .Select(x => new
     {
         Value = SqlFunctions.SqlServer.xml_value<string>(x.Payload, "(/root/item)[1]", "nvarchar(100)"),
@@ -134,7 +134,7 @@ select payload.value('(/root/item)[1]', 'nvarchar(100)') as [Value],
 скалярными методами выше. Операнд обязан быть колонкой внешней строки, а XQuery — строковым литералом.
 
 ```csharp
-var rows = dataContext.From<IXmlEntity>()
+var rows = dataSession.From<IXmlEntity>()
     .CrossApply(x => SqlFunctions.SqlServer.xml_nodes(x.Payload, "/root/item"))
     .Select(p => new { Id = SqlFunctions.SqlServer.xml_value<int>(p.Item2.Value, "(.)[1]/@id", "int") })
     .ToList();
@@ -151,7 +151,7 @@ select t2.value.value('(.)[1]/@id', 'int') as [Id]
 ## Табличные функции
 
 `string_split(...)` и `openjson(...)` доступны через
-[`From`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) с передачей вызова фабрики табличного источника. См.
+[`From`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) с передачей вызова фабрики табличного источника. См.
 [Табличные функции](../13-table-valued-functions.md) и
 [Поддержка JSON в разных провайдерах](../16-json.md).
 
@@ -163,7 +163,7 @@ select t2.value.value('(.)[1]/@id', 'int') as [Id]
 [`TemporalClause`](xref:NextORM.Core.TemporalClause).
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .ForSystemTime(TemporalClause.AsOf(new DateTime(2020, 1, 1)))
     .Select(e => new { e.Id })
     .ToList();
@@ -186,11 +186,11 @@ MariaDB поддерживает ту же клаузу на системно-в
 `NextORM.SqlServer`; добавьте `using NextORM.SqlServer;`, чтобы их использовать. Результат — нетипизированный
 источник: группирующие колонки и колонки-значения выбираются по имени через `TableAlias`. Операторы
 применяются к табличному выражению, поэтому источником может быть простая таблица/сущность,
-табличная функция или производный запрос (`ctx.From(derivedQuery)`); фильтры и прочие модификаторы
+табличная функция или производный запрос (`session.From(derivedQuery)`); фильтры и прочие модификаторы
 применяются к результату (а для производного источника — внутри самого запроса).
 
 ```csharp
-var rows = ctx.From<Sales>()
+var rows = session.From<Sales>()
     .Pivot(PivotAggregate.Sum, s => s.Margin, s => s.Quarter, PivotValue.Create("1"), PivotValue.Create("2"))
     .Select(t => new
     {
@@ -200,7 +200,7 @@ var rows = ctx.From<Sales>()
     })
     .ToList();
 
-var stacked = ctx.From<Quarterly>()
+var stacked = session.From<Quarterly>()
     .Unpivot("value", "quarter", UnpivotColumn.Create("q1"), UnpivotColumn.Create("q2"))
     .Select(t => new { Quarter = t.GetString("quarter"), Value = t.GetNullableDecimal("value") })
     .ToList();
@@ -211,7 +211,7 @@ var stacked = ctx.From<Quarterly>()
 имя исходной колонки, а сведённые/сложенные колонки результата читаются по имени — через методы
 чтения значения, например `GetString` или `SqlFunctions.Column<T>`. Каждое выведенное
 вхождение проходит ровно одну стадию квотирования провайдера, независимо от опции контекста
-[`UseQuotedIdentifiers`](xref:NextORM.Core.DataContextBuilder.UseQuotedIdentifiers(System.Boolean)) —
+[`UseQuotedIdentifiers`](xref:NextORM.Core.DataSessionBuilder.UseQuotedIdentifiers(System.Boolean)) —
 при выключенном квотировании доступ по имени всё равно формирует `[1]` в SQL Server / `"1"` в
 PostgreSQL и SQLite / `` `1` `` в MySQL и ClickHouse. Точка — литеральный символ имени (никогда не
 квалификатор schema/alias), SQL-подобная пунктуация остаётся внутри одного квотированного
@@ -226,7 +226,7 @@ PostgreSQL и SQLite / `` `1` `` в MySQL и ClickHouse. Точка — лите
 вычисляемые aggregate/`FOR`-колонки (эквивалент разворота CTE):
 
 ```csharp
-var orderMargins = ctx.From<OrderDetail>()
+var orderMargins = session.From<OrderDetail>()
     .Join<OrderHeader>((d, h) => d.OrderId == h.OrderId)
     .Where(p => SqlFunctions.Sql.extract("year", p.Item2.OrderDate) == 2013)
     .Select(p => new
@@ -236,7 +236,7 @@ var orderMargins = ctx.From<OrderDetail>()
         Margin = p.Item1.LineTotal - p.Item3.StandardCost * p.Item1.OrderQty
     });
 
-var byQuarter = ctx.From(orderMargins)
+var byQuarter = session.From(orderMargins)
     .Pivot(PivotAggregate.Sum, m => m.Margin, m => m.QuarterNum,
         PivotValue.Create("1"), PivotValue.Create("2"), PivotValue.Create("3"), PivotValue.Create("4"))
     .OrderBy(t => t.GetString("CategoryName"))
@@ -268,7 +268,7 @@ order by CategoryName
 один раз, а список `IN (...)` выводят из этой проекции:
 
 ```csharp
-var typed = ctx.From<Sales>()
+var typed = session.From<Sales>()
     .Pivot(PivotAggregate.Sum, s => s.Margin, s => s.Quarter,
         (s, pivot) => new
         {
@@ -303,7 +303,7 @@ select category, [Q1], [Q2]
 нужен явный `Select`.
 
 ```csharp
-var byQuarter = ctx.From(orderMargins)   // производный запрос (join + вычисляемые Margin/FOR-колонки)
+var byQuarter = session.From(orderMargins)   // производный запрос (join + вычисляемые Margin/FOR-колонки)
     .Pivot(PivotAggregate.Sum, m => m.Margin, m => m.QuarterNum,
         (m, pivot) => new { m.Category, Q4 = pivot.Value<decimal?>("4") })
     .Select(m => new { m.Category, m.Q4 })
@@ -318,7 +318,7 @@ SQL Server **исключает** ячейку источника со знач�
 смоделировать это исключение.
 
 ```csharp
-var stacked = ctx.From<Quarterly>()
+var stacked = session.From<Quarterly>()
     .Unpivot(
         (m, unpivot) => new
         {
@@ -334,7 +334,7 @@ var stacked = ctx.From<Quarterly>()
 Строки значений и ролей — **идентификаторы, проверяемые во время выполнения**, и **сырые имена**: они не проверяются ни против данных, ни против
 описания столбцов внутренней модели на этапе компиляции, и каждое выводится как один безопасно квотированный
 идентификатор независимо от опции контекста
-[`UseQuotedIdentifiers`](xref:NextORM.Core.DataContextBuilder.UseQuotedIdentifiers(System.Boolean)) —
+[`UseQuotedIdentifiers`](xref:NextORM.Core.DataSessionBuilder.UseQuotedIdentifiers(System.Boolean)) —
 точка литеральна, а встроенные скобки не являются предварительно квотированной формой, поэтому
 `Value("[1]")` называет колонку `[1]` (в SQL Server получается `[[1]]]`), а не молча `1`. Отсутствующее
 значение PIVOT всё равно добавляет свою колонку, но даёт SQL `NULL`, поэтому ячейка, объявленная
@@ -351,7 +351,7 @@ nullable; неверное имя или несовместимый тип яч�
 
 **Варианты и границы.** Типизированные операторы покрывают те же внутренние источники, что и
 нетипизированные — обычную таблицу/сущность, **табличную функцию** или производный запрос, поэтому
-`ctx.From(() => Db.MyTvf()).Pivot(...)` разворачивает вызов функции так же, как таблицу.
+`session.From(() => Db.MyTvf()).Pivot(...)` разворачивает вызов функции так же, как таблицу.
 Строки значений остаются **идентификаторами, проверяемыми во время выполнения** (сырыми именами, всегда безопасно квотируемыми, как выше): опечатка или отсутствующее значение не
 проверяются на этапе компиляции, поэтому её колонка всё равно попадает в SQL, а ячейка, которой не
 соответствует ни одна строка источника, даёт SQL `NULL` (объявляйте ячейку nullable). По-настоящему
@@ -370,7 +370,7 @@ nullable; неверное имя или несовместимый тип яч�
 (`ITableSampleMethods.Render`).
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>(o => o.TableSample(10, TableSampleMethod.System, seed: 3))
+var rows = await dataSession.From<ISimpleEntity>(o => o.TableSample(10, TableSampleMethod.System, seed: 3))
     .Select(x => x.Id)
     .ToListAsync();
 ```
@@ -434,7 +434,7 @@ T-SQL-выражение `NEXT VALUE FOR` и возвращают CLR `long`. И
 идентификатора:
 
 ```csharp
-var rows = dataContext.From<IOrderEntity>()
+var rows = dataSession.From<IOrderEntity>()
     .Select(x => new { Next = SqlFunctions.SqlServer.next_value_for("dbo.order_seq") })
     .ToList();
 ```
@@ -479,7 +479,7 @@ select next value for [dbo].[order_seq] as [Next]
 | `SqlFunctions.SqlServer.approx_percentile_cont(fraction, value)` / `approx_percentile_disc(fraction, value)` | Упорядоченный агрегат | `approx_percentile_cont(f) within group (order by value)`; форма `_disc` возвращает тип входного выражения сортировки | мажорная версия 16 (SQL Server 2022); формы `OVER` нет |
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Count = SqlFunctions.SqlServer.regexp_count(e.String, "[0-9]"),
@@ -490,7 +490,7 @@ var rows = dataContext.From<IComplexEntity>()
     })
     .ToList();
 
-var fragments = dataContext
+var fragments = dataSession
     .From(() => SqlFunctions.SqlServer.regexp_split_to_table("a,b,c", ","))
     .Select(r => new { r.Value, r.Ordinal }) // value + ordinal bigint
     .ToList();
@@ -568,7 +568,7 @@ The REGEXP_SPLIT_TO_TABLE function requires SQL Server major version 17 or later
 ```csharp
 var data = System.Text.Encoding.UTF8.GetBytes("abc");
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Pos = SqlFunctions.SqlServer.patindex("%a%", e.String),

@@ -343,7 +343,7 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
         PrepareNativeTable();
         try
         {
-            var row = _sut.DataProvider.From<T263JsonAccessProbe>()
+            var row = _sut.DataSession.From<T263JsonAccessProbe>()
                 .Where(x => x.Id == 1)
                 .Select(x => new
                 {
@@ -375,7 +375,7 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
         {
             var key = "s";
 
-            var row = _sut.DataProvider.From<T263JsonAccessProbe>()
+            var row = _sut.DataSession.From<T263JsonAccessProbe>()
                 .Where(x => x.Id == 1)
                 .Select(x => new
                 {
@@ -399,7 +399,7 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
         PrepareNativeTable();
         try
         {
-            var row = _sut.DataProvider.From<T263JsonAccessProbe>()
+            var row = _sut.DataSession.From<T263JsonAccessProbe>()
                 .Where(x => x.Id == 2)
                 .Select(x => new
                 {
@@ -425,7 +425,7 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
         {
             string?[] path = ["a", "b"];
 
-            var row = _sut.DataProvider.From<T263JsonAccessProbe>()
+            var row = _sut.DataSession.From<T263JsonAccessProbe>()
                 .Where(x => x.Id == 3)
                 .Select(x => new
                 {
@@ -613,7 +613,7 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
         PrepareNativeTable();
         try
         {
-            var row = _sut.DataProvider.From<T263JsonAccessProbe>()
+            var row = _sut.DataSession.From<T263JsonAccessProbe>()
                 .Where(x => x.Id == 1)
                 .Select(x => new
                 {
@@ -644,7 +644,7 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
         {
             var key = "s";
 
-            var row = _sut.DataProvider.From<T263JsonAccessProbe>()
+            var row = _sut.DataSession.From<T263JsonAccessProbe>()
                 .Where(x => x.Id == 1)
                 .Select(x => new
                 {
@@ -668,7 +668,7 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
         PrepareNativeTable();
         try
         {
-            var row = _sut.DataProvider.From<T263JsonAccessProbe>()
+            var row = _sut.DataSession.From<T263JsonAccessProbe>()
                 .Where(x => x.Id == 2)
                 .Select(x => new
                 {
@@ -694,7 +694,7 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
         {
             string?[] path = ["a", "b"];
 
-            var row = _sut.DataProvider.From<T263JsonAccessProbe>()
+            var row = _sut.DataSession.From<T263JsonAccessProbe>()
                 .Where(x => x.Id == 3)
                 .Select(x => new
                 {
@@ -936,10 +936,10 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
     private (string Raw, int Major) ReadServerVersion()
     {
         using var ctx = Provider.CreateContext();
-        var dataContext = (DataContext)ctx;
-        dataContext.EnsureConnectionOpen();
+        var dataSession = (DataSession)ctx;
+        dataSession.EnsureConnectionOpen();
 
-        using var command = dataContext.CreateCommand("select current_setting('server_version_num')");
+        using var command = dataSession.CreateCommand("select current_setting('server_version_num')");
         var raw = Convert.ToString(command.ExecuteScalar(), CultureInfo.InvariantCulture)!;
 
         return (raw, int.Parse(raw, CultureInfo.InvariantCulture) / 10000);
@@ -1015,7 +1015,7 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
 
     private string GeneratedSql<T>(QueryCommand<T> command)
     {
-        var prepared = (DbPreparedQueryCommand<T>)_sut.DataProvider
+        var prepared = (DbPreparedQueryCommand<T>)_sut.DataSession
             .GetPreparedQueryCommand(command, false, false, CancellationToken.None);
 
         return prepared.DbCommand.CommandText;
@@ -1024,7 +1024,7 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
     /// <summary>Reports the server type the provider binds a client value to.</summary>
     private string BindPredicate(object? value)
     {
-        using var probe = _sut.DataProvider.ExecuteRaw(
+        using var probe = _sut.DataSession.ExecuteRaw(
             "select pg_typeof(@p)::text as type",
             [new ProcedureParameter("p", value)]);
 
@@ -1033,7 +1033,7 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
 
     private void PrepareNativeTable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Exec(ctx, $"drop table if exists {NativeTable}");
         Exec(ctx, $"create table {NativeTable} (id int primary key, doc_json json, doc_jsonb jsonb)");
         Exec(ctx, $$$"""
@@ -1044,12 +1044,12 @@ public sealed class PostgresJsonAccessExecutionTests : ProviderTestSuite
             """);
     }
 
-    private void DropNativeTable() => Exec(_sut.DataProvider, $"drop table if exists {NativeTable}");
+    private void DropNativeTable() => Exec(_sut.DataSession, $"drop table if exists {NativeTable}");
 
-    private static void Exec(IDataContext ctx, string sql)
+    private static void Exec(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

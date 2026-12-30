@@ -56,7 +56,7 @@ public sealed class PostgresTidAccessorsLiveTests
             setup.ExecuteNonQuery();
         }
 
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
         var act = () => context.From<ProbeRow>().Select(_ => SqlFunctions.Postgres.tid_block(new PgTid(3, 4))).ToList();
 
         FluentActions.Invoking(act).Should().Throw<NotSupportedException>()
@@ -64,7 +64,7 @@ public sealed class PostgresTidAccessorsLiveTests
     }
 
     private sealed class Pg19Context(NpgsqlConnection connection)
-        : PostgresDataContext(connection, new DataContextBuilder(), new Version(19, 0));
+        : PostgresDataSession(connection, new DataSessionBuilder(), new Version(19, 0));
 
     [SqlTable("pg19_tid_probe")]
     public sealed class ProbeRow

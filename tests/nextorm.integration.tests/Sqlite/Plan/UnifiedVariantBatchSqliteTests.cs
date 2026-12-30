@@ -30,7 +30,7 @@ public sealed class UnifiedVariantBatchSqliteTests
             }
             var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
             topology.AddShard("one", connectionString);
-            var builder = new DataContextBuilder().UseSharding(topology)
+            var builder = new DataSessionBuilder().UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
             using var context = new ObservedContext(builder);
             const string raw = "INSERT INTO raw_audit SELECT count(*) FROM sqlite_temp_master WHERE name = 'shared'";
@@ -75,7 +75,7 @@ public sealed class UnifiedVariantBatchSqliteTests
     {
         using var connection = new ObservedConnection();
         connection.Open();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
         Execute(connection, "CREATE TEMP TABLE SeedRow (Value INTEGER NOT NULL)");
         connection.Executions.Clear();
 
@@ -104,7 +104,7 @@ public sealed class UnifiedVariantBatchSqliteTests
 
     private sealed record Execution(DbConnection? Connection, string Sql);
 
-    private sealed class ObservedContext(DataContextBuilder builder) : SqliteDataContext(builder)
+    private sealed class ObservedContext(DataSessionBuilder builder) : SqliteDataSession(builder)
     {
         public List<Execution> Calls { get; } = [];
         protected override DbConnection CreateDbConnection(string? connectionString) =>

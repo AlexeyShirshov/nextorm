@@ -17,7 +17,7 @@
 В примере показаны допустимые формы вызова:
 
 ```csharp
-var rows = ctx.From<Order>()
+var rows = session.From<Order>()
     .Select(o => new
     {
         // Без провайдера: принимается всегда.

@@ -26,7 +26,7 @@ public class TypeBinaryRejectionSqlGenerationTests
 
     private const string FrozenSubstring = "*type-test expressions (TypeIs/TypeEqual)*";
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     /// <summary>Builds an entity-dependent predicate (<see cref="IComplexEntity"/> operand) from an explicit body.</summary>

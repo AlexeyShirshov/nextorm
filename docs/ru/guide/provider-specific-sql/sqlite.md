@@ -42,7 +42,7 @@
 > или сырой SQL-фрагмент.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new
     {
         Label = SqlFunctions.Sqlite.printf("%d-%s", c.Id, c.String),
@@ -91,7 +91,7 @@ select printf('%d-%s', id, somestring) as 'Label',
 Функции JSON1 встроены в SQLite с 3.38 (до этого — опция `SQLITE_ENABLE_JSON1`).
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new
     {
         Name = SqlFunctions.Sqlite.json_extract<string>(c.String, "$.name"),
@@ -111,7 +111,7 @@ select json_extract(somestring, '$.name') as 'Name',
 Агрегаты собирают группу в JSON-массив/объект:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new
     {
         Array = SqlFunctions.Sqlite.json_group_array(c.String),
@@ -128,7 +128,7 @@ var rows = dataContext.From<IComplexEntity>()
 `id`/`parent` у `json_tree`).
 
 ```csharp
-var values = dataContext
+var values = dataSession
     .From(() => SqlFunctions.Sqlite.json_each("[\"a\",\"b\",\"c\"]"))
     .Select(r => r.Value)
     .ToList();
@@ -147,7 +147,7 @@ select value
 `sum`.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new { Total = SqlFunctions.Sqlite.total(c.NullableInt) })
     .ToList();
 ```
@@ -163,7 +163,7 @@ select total(nullableint)
 1970-01-01 (3.38+), `julianday(value)` — номер юлианского дня.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new
     {
         Seconds = SqlFunctions.Sqlite.unixepoch(c.Datetime),
@@ -182,7 +182,7 @@ var rows = dataContext.From<IComplexEntity>()
 ([`SqlFunctions.Sql`](../../scalar-functions/02-math-functions.md)), а не специфичны для SQLite.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(c => new
     {
         Pi = SqlFunctions.Sql.pi(),
@@ -232,7 +232,7 @@ create virtual table article_fts using fts5(title, body);
 ```csharp
 var query = "hello";
 
-var rows = dataContext.From<Article>()
+var rows = dataSession.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", query))
     .OrderBy(x => x.RowId)
     .Select(x => new
@@ -259,7 +259,7 @@ order by rowid
 совпадение). Передайте веса в `FTS5bm25`, чтобы оценить конкретную колонку:
 
 ```csharp
-var weighted = dataContext.From<Article>()
+var weighted = dataSession.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", query))
     .Select(x => new { x.RowId, Score = SqlFunctions.Sqlite.FTS5bm25("article_fts", 1.0, 2.0) })
     .ToList();
@@ -268,7 +268,7 @@ var weighted = dataContext.From<Article>()
 Табличная форма фильтрует в `FROM`, поэтому композируется с остальным построителем:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.Sqlite.MatchTable<Article>("article_fts", query))
     .Where(x => x.RowId > 0)
     .OrderBy(x => x.RowId)
@@ -285,7 +285,7 @@ select rowid, title
 
 Инструкции обслуживания/управления FTS5 (`automerge`, `crisismerge`, `merge`, `optimize`, `rebuild`,
 `integrity-check`) доступны через специфичный для SQLite command builder, возвращаемый
-`IDataContext.CreateSqliteFts5CommandBuilder(tableName)`. Вызов `AutoMerge`/`CrisisMerge`/`Merge`
+`IDataSession.CreateSqliteFts5CommandBuilder(tableName)`. Вызов `AutoMerge`/`CrisisMerge`/`Merge`
 рендерит двухколоночную форму `"rank"`, а `Optimize`/`Rebuild` (и `IntegrityCheck` с опущенным
 флагом) — одноколоночную:
 
@@ -303,7 +303,7 @@ Builder неизменяемый — каждая операция возвра�
 `ExecuteAsync(CancellationToken = default)` (`Task<int>`):
 
 ```csharp
-var builder = ctx.CreateSqliteFts5CommandBuilder("article_fts");
+var builder = session.CreateSqliteFts5CommandBuilder("article_fts");
 
 // Рендерит, не обращаясь к базе.
 var statement = builder.AutoMerge(4).ToSql();
@@ -357,9 +357,9 @@ connection.CreateFunction<byte[]?, long>("rank", static matchInfo =>
     return score;
 });
 
-using var dataContext = new DataContextBuilder().UseSqlite(connection).CreateDataContext();
+using var dataSession = new DataSessionBuilder().UseSqliteSession(connection).CreateDataSession();
 
-var rows = dataContext.From<Article>()
+var rows = dataSession.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", "hello"))
     .Select(x => new
     {

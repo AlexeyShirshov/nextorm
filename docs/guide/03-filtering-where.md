@@ -1,7 +1,7 @@
 # Filtering (WHERE)
 
 Use `Where` to keep only the rows that match a C# condition. This page starts with the `orders` table
-from the [quickstart](../getting-started/02-quickstart.md). The opening example uses its `dataContext`
+from the [quickstart](../getting-started/02-quickstart.md). The opening example uses its `dataSession`
 and `IOrder` entity; later reference examples use test entities and seed data noted near their results.
 
 **Before you begin:** Complete the [quickstart](../getting-started/02-quickstart.md).
@@ -9,7 +9,7 @@ and `IOrder` entity; later reference examples use test entities and seed data no
 ## Overview
 
 [`Where`](xref:NextORM.Core.EntityBuilder`1.Where(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})) keeps rows whose condition is true. Add it after
-[`From`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+[`From`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 and before the query's terminal method. The query runs when you call a terminal such as
 [`ToListAsync`](xref:NextORM.Core.EntityBuilderExtensions.ToListAsync``1(NextORM.Core.EntityBuilder{``0},System.Object[])).
 Each `Where` call returns a new query builder, leaving the original unchanged. Multiple `Where` calls
@@ -25,7 +25,7 @@ for paid orders:
 
 ```csharp
 var status = "Paid";
-var rows = await dataContext.From<IOrder>()
+var rows = await dataSession.From<IOrder>()
     .Where(order => order.Status == status)
     .OrderBy(order => order.Id)
     .Select(order => new { order.Id, order.TotalCents })
@@ -60,7 +60,7 @@ For information about mapping your own entities, see
 | `x.Id <= 1` | `(id <= 1)` | `<=` |
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Where(x => x.Id >= 9)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -79,7 +79,7 @@ Comparing a nullable column with the `null` literal — a bare `null` or a nulla
 `(int?)null` — renders `is null` / `is not null` instead of `=` / `!=`:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(x => x.String == null)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -105,7 +105,7 @@ operators `<`, `>`, `<=` and `>=` keep plain SQL comparison and are **not** rewr
 ```csharp
 int? captured = 42;
 
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(x => x.Int == captured)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -135,7 +135,7 @@ both of which return a non-nullable `bool`:
 ```csharp
 int? captured = 42;
 
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(x => SqlFunctions.Sql.is_not_distinct_from(x.Int, captured))
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -153,7 +153,7 @@ for the truth table, the per-provider rendering and the typing rules.
 standalone or as a child of `&&`/`||`:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(x => x.Int.HasValue)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -210,7 +210,7 @@ required, use the explicit
 `&&` and `||` map to `and` and `or` and are parenthesised as a group:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(x => x.Boolean == true && x.Id > 1)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -229,7 +229,7 @@ On PostgreSQL the boolean literal is `true` (`b = true`); on SQLite and SQL Serv
 `!` maps to `not (...)` and negates the whole operand:
 
 ```csharp
-var ids = await dataContext.From<ComplexEntity>()
+var ids = await dataSession.From<ComplexEntity>()
     .Where(x => !x.Boolean!.Value)
     .Select(x => x.Id)
     .ToListAsync();
@@ -267,7 +267,7 @@ When a negation is projected rather than filtered, SQL Server has to materialise
 Arithmetic operators are rendered verbatim and parenthesised: `+`, `-`, `*`, `/` and `%`.
 
 ```csharp
-var rows = await dataContext.From("simple_entity")
+var rows = await dataSession.From("simple_entity")
     .Where(tbl => tbl.GetInt64("id") + 2 == 1)
     .Select(tbl => new { Id = tbl.GetInt64("id") })
     .ToListAsync();
@@ -289,7 +289,7 @@ Unary minus is `-(x)` and the ones-complement is `~(x)`. Integral bitwise operat
 | `x.Id ^ 1` | - | XOR is **not supported** and throws `NotSupportedException` |
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Where(x => (x.Id & 1) == 1)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -308,7 +308,7 @@ select id
 `??` becomes the provider's coalesce function:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Select(x => new { x.Id, V = x.String ?? "" })
     .ToListAsync();
 ```
@@ -316,6 +316,7 @@ var rows = await dataContext.From<ComplexEntity>()
 | Provider | SQL |
 |---|---|
 | SQLite | `select id, ifnull(somestring, '') as 'V' from complex_entity` |
+| libSQL | `select id, coalesce(somestring, '') as 'V' from complex_entity` |
 | SQL Server | `select id, isnull(somestring,'') as [V] from complex_entity` |
 | PostgreSQL | `select id, coalesce(somestring, '') as "V" from complex_entity` |
 
@@ -324,7 +325,7 @@ var rows = await dataContext.From<ComplexEntity>()
 The ternary operator becomes an ANSI `CASE WHEN`:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Select(x => new { x.Id, Size = x.Id > 1 ? "big" : "small" })
     .ToListAsync();
 ```
@@ -337,7 +338,7 @@ select id, case when (id > 1) then 'big' else 'small' end as 'Size'
 A conditional can appear inside a predicate:
 
 ```csharp
-var count = await dataContext.From<ComplexEntity>()
+var count = await dataSession.From<ComplexEntity>()
     .Where(x => (x.Int == null ? 0 : x.Int) == 1)
     .CountAsync();
 ```
@@ -350,7 +351,7 @@ select count(*)
 A C# `switch` expression over constant patterns becomes a searched `CASE`:
 
 ```csharp
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Select(e => new { e.Id, Label = e.Id switch { 1 => "one", 2 => "two", _ => "other" } })
     .ToListAsync();
 ```
@@ -371,7 +372,7 @@ let the database reuse the query plan with different values:
 
 ```csharp
 var threshold = 5L;
-var rows = await dataContext.From<ComplexEntity>()
+var rows = await dataSession.From<ComplexEntity>()
     .Where(x => x.Id > threshold)
     .Select(x => new { x.Id })
     .ToListAsync();
@@ -380,6 +381,7 @@ var rows = await dataContext.From<ComplexEntity>()
 | Provider | SQL |
 |---|---|
 | SQLite | `select id from complex_entity where (id > $threshold)` |
+| libSQL | `select id from complex_entity where (id > $threshold)` |
 | SQL Server | `select id from complex_entity where (id > @threshold)` |
 | PostgreSQL | `select id from complex_entity where (id > @threshold)` |
 
@@ -387,7 +389,7 @@ var rows = await dataContext.From<ComplexEntity>()
 useful when the same query shape is prepared or cached and executed repeatedly:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
     .Select(x => new { x.Id })
     .ToListAsync(42);
@@ -409,11 +411,11 @@ command:
 
 ```csharp
 var v = 5;
-var derived = dataContext.From<ComplexEntity>()
+var derived = dataSession.From<ComplexEntity>()
     .Where(c => c.Int == v)
     .Select(c => new { c.Id });
 
-var rows = await dataContext.From<SimpleEntity>()
+var rows = await dataSession.From<SimpleEntity>()
     .Join(derived, (s, d) => s.Id == d.Id)
     .Where(p => p.Item1.Id != v || p.Item2.Id != v)   // one parameter, `@v`, reused
     .Select(p => new { p.Item1.Id })
@@ -445,7 +447,7 @@ no rows) stays on the client-side route; there is no runtime promotion between t
 
 ```csharp
 var values = new long[] { 1, 3, 10 };
-var ids = await dataContext.From<ComplexEntity>()
+var ids = await dataSession.From<ComplexEntity>()
     .Where(e => SqlFunctions.Sql.@in(e.Id, values))
     .Select(e => e.Id)
     .ToListAsync();
@@ -468,7 +470,7 @@ Output:
 
 ```csharp
 var values = new List<long> { 1, 3 };
-var ids = await dataContext.From<ComplexEntity>()
+var ids = await dataSession.From<ComplexEntity>()
     .Where(e => values.Contains(e.Id))
     .Select(e => e.Id)
     .ToListAsync();
@@ -506,7 +508,7 @@ Use `SqlFunctions.Sql.not_in` to exclude values. Like `@in`, it accepts a subque
 `IEnumerable<T>`, or individual values:
 
 ```csharp
-var ids = await dataContext.From<ComplexEntity>()
+var ids = await dataSession.From<ComplexEntity>()
     .Where(e => SqlFunctions.Sql.not_in(e.Id, 1L, 3L))
     .Select(e => e.Id)
     .ToListAsync();
@@ -535,8 +537,8 @@ Use `@in` to keep IDs that have a match in `ISimpleEntity`, and `not_in` to keep
 IDs that have no match:
 
 ```csharp
-var outer = dataContext.From<IComplexEntity>();
-var inner = dataContext.From<ISimpleEntity>();
+var outer = dataSession.From<IComplexEntity>();
+var inner = dataSession.From<ISimpleEntity>();
 
 var matchingIds = await outer
     .Where(c => SqlFunctions.Sql.@in(
@@ -577,7 +579,7 @@ left-hand column and right-hand side as [`SqlFunctions.Sql.@in`](xref:NextORM.Co
 
 ```csharp
 var values = new int[] { 1, 3 };
-var ids = dataContext.From<ComplexEntity>()
+var ids = dataSession.From<ComplexEntity>()
     .Where(e => SqlFunctions.ClickHouse.global_in(e.Id, values))
     .Select(e => e.Id)
     .ToList();
@@ -604,7 +606,7 @@ evaluates the indexer as ordinary C#.
 
 ```csharp
 var synchronised = new Dictionary<int, DateTime> { [1] = firstSync, [2] = secondSync };
-var due = await dataContext.From<Schedule>()
+var due = await dataSession.From<Schedule>()
     .Where(s => synchronised[s.TenantRegistryId] > s.ScheduleDate)
     .Select(s => s.Id)
     .ToListAsync();
@@ -714,6 +716,7 @@ array is bound as one parameter; see [Arrays](../scalar-functions/06-arrays.md#a
 | Provider | Behaviour |
 |---|---|
 | SQLite | Parameters use `$` (`$norm_p0`); `??` is `ifnull`; boolean literals are `1` / `0`; `any` / `all` are not available. |
+| libSQL | Parameters use `$` (`$norm_p0`); `??` is `coalesce`; boolean literals are `1` / `0`; `any` / `all` are not available. |
 | SQL Server | Parameters use `@`; `??` is `isnull`; boolean literals are `1` / `0`; a projected boolean predicate is wrapped in `cast(case ... as bit)`; shifts are not valid T-SQL. |
 | PostgreSQL | Parameters use `@`; `??` is `coalesce`; boolean literals are `true` / `false`; boolean scalars need no cast. |
 | MySQL | Parameters use `@`; `??` is `coalesce`; boolean literals are `1` / `0`; `any` / `all` are not available; the integer ones-complement renders as `(-(x) - 1)`. |

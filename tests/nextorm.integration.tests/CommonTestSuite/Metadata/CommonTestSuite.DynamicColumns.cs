@@ -32,7 +32,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsDynamicColumnsRead, Provider.DynamicColumnsReadSkipReason);
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = DynamicKey();
 
         // Deliberately not ordinal-sorted: the writer sorts the physical keys itself.
@@ -57,7 +57,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsDynamicColumnsRead, Provider.DynamicColumnsReadSkipReason);
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = DynamicKey();
 
         // "seeded" is omitted from the store, so the table default ("defaulted") must apply. This is the
@@ -77,7 +77,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsDynamicColumnsRead, Provider.DynamicColumnsReadSkipReason);
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var forward = DynamicRow(1, "row", ("alpha", "A"), ("beta", "B"), ("seeded", "S"));
         var reverse = DynamicRow(2, "row", ("seeded", "S"), ("beta", "B"), ("alpha", "A"));
@@ -99,8 +99,8 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsDynamicColumnsRead, Provider.DynamicColumnsReadSkipReason);
 
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         Assert.SkipUnless(dialect.SupportsUpdate, "This provider does not support UPDATE.");
 
         var id = DynamicKey();
@@ -129,8 +129,8 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsDynamicColumnsRead, Provider.DynamicColumnsReadSkipReason);
 
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         Assert.SkipUnless(
             dialect.SupportsMerge || dialect.SupportsOnConflict || dialect.SupportsOnDuplicateKey,
             "This provider has no key-upsert form (ON CONFLICT / ON DUPLICATE KEY / MERGE).");
@@ -167,8 +167,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void DynamicColumns_FullMerge_ShouldInsertThenUpdateKeys()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
 
         // SQLite has only the key-upsert form and ClickHouse no upsert at all, so a general multi-branch
         // MERGE is explicitly skipped there instead of being attempted.

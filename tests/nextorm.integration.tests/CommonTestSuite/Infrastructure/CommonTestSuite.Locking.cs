@@ -9,8 +9,8 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTransactions, "This provider does not support transactions.");
 
-        var reader = _sut.DataProvider;
-        Assert.SkipUnless(((DataContext)reader).Dialect.Lock is not null, "This provider does not support row locking.");
+        var reader = _sut.DataSession;
+        Assert.SkipUnless(((DataSession)reader).Dialect.Lock is not null, "This provider does not support row locking.");
 
         using var locker = Provider.CreateContext();
         var transactions = (ITransactionManager)locker;
@@ -46,9 +46,9 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTransactions, "This provider does not support transactions.");
 
-        var reader = _sut.DataProvider;
+        var reader = _sut.DataSession;
         Assert.SkipUnless(
-            ((DataContext)reader).Dialect.Lock is { SupportsSourceLocks: true },
+            ((DataSession)reader).Dialect.Lock is { SupportsSourceLocks: true },
             "This provider does not support source-level row locking.");
 
         using var locker = Provider.CreateContext();

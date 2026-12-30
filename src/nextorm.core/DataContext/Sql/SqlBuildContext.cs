@@ -130,7 +130,7 @@ internal readonly record struct SqlBuildContext
     /// bulk-insert CTE materializes its source against this context so the executing context's
     /// properties and row filters (not the composition context's) govern the values.
     /// </summary>
-    internal DataContext? ExecutionContext { get; init; }
+    internal DataSession? ExecutionContext { get; init; }
 
     /// <summary>
     /// Preparation-time source snapshots captured when a deferred bulk-insert CTE was prepared on a

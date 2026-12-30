@@ -31,17 +31,17 @@ public sealed class ClickHouseJoinIntoSourceLessTests : ProviderTestSuite
     [Fact]
     public void JoinIntoSourceLess_CollectionLeft_ShouldMatchTheExplicitBareSource()
     {
-        var f = NavConScenarios.Seed(_sut.DataProvider);
+        var f = NavConScenarios.Seed(_sut.DataSession);
 
-        var sourceLess = _sut.DataProvider.From<JoinIntoParent>()
+        var sourceLess = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f || p.Id == f + 1 || p.Id == f + 2)
             .JoinInto<JoinIntoChild>((p, c) => p.Id == c.ParentId, p => p.Children)
             .OrderBy(p => p.Id)
             .ToList();
 
-        var explicitBare = _sut.DataProvider.From<JoinIntoParent>()
+        var explicitBare = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f || p.Id == f + 1 || p.Id == f + 2)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children)
             .OrderBy(p => p.Id)
             .ToList();
 
@@ -54,17 +54,17 @@ public sealed class ClickHouseJoinIntoSourceLessTests : ProviderTestSuite
     [Fact]
     public void JoinIntoSourceLess_CollectionInner_ShouldMatchTheExplicitBareSource()
     {
-        var f = NavConScenarios.Seed(_sut.DataProvider);
+        var f = NavConScenarios.Seed(_sut.DataSession);
 
-        var sourceLess = _sut.DataProvider.From<JoinIntoParent>()
+        var sourceLess = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f || p.Id == f + 1 || p.Id == f + 2)
             .JoinInto<JoinIntoChild>((p, c) => p.Id == c.ParentId, p => p.Children, JoinType.Inner)
             .OrderBy(p => p.Id)
             .ToList();
 
-        var explicitBare = _sut.DataProvider.From<JoinIntoParent>()
+        var explicitBare = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f || p.Id == f + 1 || p.Id == f + 2)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children, JoinType.Inner)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children, JoinType.Inner)
             .OrderBy(p => p.Id)
             .ToList();
 
@@ -76,18 +76,18 @@ public sealed class ClickHouseJoinIntoSourceLessTests : ProviderTestSuite
     [Fact]
     public void JoinIntoSourceLess_ReferenceLeft_ShouldMatchTheExplicitBareSource()
     {
-        var f = NavConScenarios.Seed(_sut.DataProvider);
+        var f = NavConScenarios.Seed(_sut.DataSession);
 
         // "f" has two children and would trip the one-to-one backstop in both calls.
-        var sourceLess = _sut.DataProvider.From<JoinIntoParent>()
+        var sourceLess = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f + 1 || p.Id == f + 2)
             .JoinInto<JoinIntoChild>((p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
             .OrderBy(p => p.Id)
             .ToList();
 
-        var explicitBare = _sut.DataProvider.From<JoinIntoParent>()
+        var explicitBare = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f + 1 || p.Id == f + 2)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
             .OrderBy(p => p.Id)
             .ToList();
 
@@ -101,17 +101,17 @@ public sealed class ClickHouseJoinIntoSourceLessTests : ProviderTestSuite
     [Fact]
     public void JoinIntoSourceLess_ReferenceInner_ShouldMatchTheExplicitBareSource()
     {
-        var f = NavConScenarios.Seed(_sut.DataProvider);
+        var f = NavConScenarios.Seed(_sut.DataSession);
 
         // "f" has two children and would trip the one-to-one backstop in both calls.
-        var sourceLess = _sut.DataProvider.From<JoinIntoParent>()
+        var sourceLess = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f + 1 || p.Id == f + 2)
             .JoinInto<JoinIntoChild>((p, c) => p.Id == c.ParentId, p => p.PrimaryChild, JoinType.Inner)
             .ToList();
 
-        var explicitBare = _sut.DataProvider.From<JoinIntoParent>()
+        var explicitBare = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f + 1 || p.Id == f + 2)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild, JoinType.Inner)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild, JoinType.Inner)
             .ToList();
 
         sourceLess.Select(p => p.Id).Should().Equal([f + 1], "an INNER one-to-one join excludes a parent with no matching child");
@@ -122,17 +122,17 @@ public sealed class ClickHouseJoinIntoSourceLessTests : ProviderTestSuite
     [Fact]
     public void JoinIntoSourceLess_KeyForm_ShouldMatchTheExplicitBareSource()
     {
-        var f = NavConScenarios.Seed(_sut.DataProvider);
+        var f = NavConScenarios.Seed(_sut.DataSession);
 
-        var sourceLess = _sut.DataProvider.From<JoinIntoParent>()
+        var sourceLess = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f || p.Id == f + 1 || p.Id == f + 2)
             .JoinInto<JoinIntoChild, int>((p, c) => p.Id == c.ParentId, p => p.Children, p => p.Id, c => c.ParentId)
             .OrderBy(p => p.Id)
             .ToList();
 
-        var explicitBare = _sut.DataProvider.From<JoinIntoParent>()
+        var explicitBare = _sut.DataSession.From<JoinIntoParent>()
             .Where(p => p.Id == f || p.Id == f + 1 || p.Id == f + 2)
-            .JoinInto<JoinIntoChild, int>(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children, p => p.Id, c => c.ParentId)
+            .JoinInto<JoinIntoChild, int>(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children, p => p.Id, c => c.ParentId)
             .OrderBy(p => p.Id)
             .ToList();
 

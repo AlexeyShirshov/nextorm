@@ -17,7 +17,7 @@ public sealed class PostgresExtendedFunctionTests : ProviderTestSuite
     [Fact]
     public void LockWaitModes_ShouldExecute()
     {
-        using var transaction = ((ITransactionManager)_sut.DataProvider).BeginTransaction();
+        using var transaction = ((ITransactionManager)_sut.DataSession).BeginTransaction();
 
         _sut.SimpleEntity.Where(x => x.Id == 1).ForUpdate(LockWaitMode.NoWait).Select(x => x.Id).ToList().Should().Equal(1);
         _sut.SimpleEntity.Where(x => x.Id == 2).ForUpdate(LockWaitMode.SkipLocked).Select(x => x.Id).ToList().Should().Equal(2);

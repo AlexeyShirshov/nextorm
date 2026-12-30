@@ -29,7 +29,7 @@ public class SessionIdentityInMemoryTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     /// <summary>
@@ -163,7 +163,7 @@ public class SessionIdentityInMemoryTests
     [Fact]
     public void LegacySessionKeys_ShouldBeUnchanged()
     {
-        using var pg = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var pg = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         var pgEntity = pg.From<ISimpleEntity>();
         var pgSql = SqlOf(pg, pgEntity.Select(_ => new
         {
@@ -180,7 +180,7 @@ public class SessionIdentityInMemoryTests
         pgSql.Should().Contain("current_database()");
         pgSql.Should().Contain("version()");
 
-        using var ss = new SqlServerDataContext("Server=localhost", new DataContextBuilder());
+        using var ss = new SqlServerDataSession("Server=localhost", new DataSessionBuilder());
         var ssEntity = ss.From<ISimpleEntity>();
         var ssSql = SqlOf(ss, ssEntity.Select(_ => new
         {
@@ -195,7 +195,7 @@ public class SessionIdentityInMemoryTests
         ssSql.Should().Contain("db_name()");
         ssSql.Should().Contain("@@version");
 
-        using var ch = new ClickHouseDataContext("Host=localhost", new DataContextBuilder());
+        using var ch = new ClickHouseDataSession("Host=localhost", new DataSessionBuilder());
         var chEntity = ch.From<ISimpleEntity>();
         var chSql = SqlOf(ch, chEntity.Select(_ => new
         {
@@ -244,9 +244,9 @@ public class SessionIdentityInMemoryTests
         public override ISqlServerFunctions? SqlServerFunctions => FlaglessSqlServerFunctions.Instance;
     }
 
-    private sealed class FlaglessIdentityContext : DataContext
+    private sealed class FlaglessIdentityContext : DataSession
     {
-        public FlaglessIdentityContext() : base(new DataContextBuilder())
+        public FlaglessIdentityContext() : base(new DataSessionBuilder())
         {
         }
 

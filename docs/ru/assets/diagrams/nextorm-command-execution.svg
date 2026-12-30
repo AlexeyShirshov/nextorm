@@ -59,7 +59,7 @@
 <path d="M1654,434 H1676" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
 <text x="1501" y="368" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">без материализации</text>
 <text x="1644" y="428" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">сырой reader</text>
-<text x="44" y="582" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#94a3b8">QueryExecutor выполняет SQL против БД (ADO.NET); InMemoryDataContext — тот же план без SQL.</text>
+<text x="44" y="582" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#94a3b8">QueryExecutor выполняет SQL против БД (ADO.NET); InMemoryDataSession — тот же план без SQL.</text>
 <rect x="30" y="600" width="1820" height="226" rx="16" fill="#0e1729" stroke="#2b3a55" stroke-width="1.4"/>
 <text x="48" y="632" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#e2e8f0">Профиль подготовки: доли времени одного вызова</text>
 <text x="48" y="662" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#8b9bb4">Блок</text>

@@ -10,7 +10,7 @@
 
 Любой запрос проходит один и тот же путь — от описания до результата:
 
-- **Фабрика построителя** на контексте задаёт форму команды. Для запроса `ctx.From<TEntity>()` возвращает [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1), а вызовы методов (`Where`, `Join`, `Select`, ...) записывают запрос в [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1). `From` начинает запрос; для других форм команд есть свои фабрики (см. [точки входа построителей](#точки-входа-построителей)).
+- **Фабрика построителя** на контексте задаёт форму команды. Для запроса `session.From<TEntity>()` возвращает [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1), а вызовы методов (`Where`, `Join`, `Select`, ...) записывают запрос в [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1). `From` начинает запрос; для других форм команд есть свои фабрики (см. [точки входа построителей](#точки-входа-построителей)).
 - Терминал (`ToListAsync`, `FirstAsync`, `AnyAsync`, ...) запускает **подготовку**. Команда становится структурным ключом `QueryPlan`, который NextORM ищет в кэше планов.
 - При **промахе** NextORM подготавливает запрос, переводит его в SQL-текст и параметры, а затем связывает `DbCommand` со скомпилированным преобразователем строк. После этого план сохраняется в кэше.
 - Команда выполняется в базе данных. `DbDataReader` выдаёт строки результата; преобразователь формирует из них объекты, либо терминал передаёт строки потоком.
@@ -19,31 +19,31 @@
 
 | Компонент | Ответственность |
 |---|---|
-| [`IDataContext`](xref:NextORM.Core.IDataContext) / провайдерный `DataContext` | Соединение, метаданные, диалект, создание команд и **фабрики построителей** — `From*` для запросов, `Create*Builder` для DML, батчей и CTAS. |
+| [`IDataSession`](xref:NextORM.Core.IDataSession) / провайдерный `DataSession` | Соединение, метаданные, диалект, создание команд и **фабрики построителей** — `From*` для запросов, `Create*Builder` для DML, батчей и CTAS. |
 | [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1) | Построитель запроса с набором методов в стиле LINQ (`Where`, `Join`, `Select`, ...); создаётся фабрикой `From*`. |
 | [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1) | Построенный запрос — источник, проекция, фильтры, соединения, сортировка, хинты — и его терминалы. |
 | `QueryPreparer` | Превращает дерево выражений в подготовленные части запроса и хэши плана с помощью обходчиков выражений. |
 | `QueryPlan` / `QueryPlanStore` | Структурный ключ плана и общий для процесса неявный кэш SQL-планов. |
 | `SqlBuilder` + `ISqlDialect` | Формирует SQL с учётом диалекта провайдера и список параметров. |
 | `RowMapperFactory` / `RowMaterializer` | Компилирует преобразователь строки (`IDataRecord` → сущность / DTO). |
-| `DbCommand` (через `DataContext.CreateCommand`) | Провайдерная команда с SQL-текстом и привязанными параметрами. |
+| `DbCommand` (через `DataSession.CreateCommand`) | Провайдерная команда с SQL-текстом и привязанными параметрами. |
 | `QueryExecutor` | Исполняет команду и управляет временем жизни считывателя ADO.NET. |
 | `DbDataReader` | Считыватель ADO.NET для результирующего набора. |
 | Терминалы | Все формы результата: буферизованные коллекции, отдельные строки, агрегаты и скаляры, потоковая выдача, JSON/CSV и передача исходного считывателя или потока. |
 
 ## Точки входа построителей
 
-Форма команды выбирается фабрикой на [`IDataContext`](xref:NextORM.Core.IDataContext); каждая фабрика возвращает соответствующий построитель. `From` — фабрика **запросов**, но не единственная:
+Форма команды выбирается фабрикой на [`IDataSession`](xref:NextORM.Core.IDataSession); каждая фабрика возвращает соответствующий построитель. `From` — фабрика **запросов**, но не единственная:
 
 | Точка входа | Возвращает | Строит |
 |---|---|---|
-| `ctx.From<T>()`, `ctx.From<T>(o => ...)` | `EntityBuilder<T>` | `SELECT` по маппингу сущности, с [опциями источника](../guide/01-query-sources.md) |
-| `ctx.From("table")` | `EntityBuilder<TableAlias>` | `SELECT` по «сырому» имени таблицы или CTE |
-| `ctx.FromSql(sql, parameters)` | `EntityBuilder<TableAlias>` | `SELECT` по derived-table SQL |
-| `ctx.From(() => Db.MyTvf(...))` | `EntityBuilder<T>` | `SELECT` по табличной функции |
-| `ctx.From(query)` / `ctx.From(cte)` / `ctx.From(tempTable)` / `ctx.From(builder)` | `EntityBuilder<TResult>` (`EntityBuilder<TableAlias>` для временной таблицы) | `SELECT` по подзапросу, CTE, ленивой временной таблице или другому билдеру |
-| `ctx.CreateInsertBuilder<T>()`, `CreateBulkInsertBuilder<T>()`, `CreateUpdateBuilder<T>()`, `CreateDeleteBuilder<T>()`, `CreateMergeBuilder<T>()`, `CreateTruncateBuilder<T>()` | `InsertBuilder<T>`, `BulkInsertBuilder<T>`, `UpdateBuilder<T>`, `DeleteBuilder<T>`, `MergeBuilder<T>`, `TruncateBuilder<T>` | утверждения DML |
-| `ctx.CreateBatchBuilder()` | `BatchBuilder` | несколько утверждений за один round trip |
+| `session.From<T>()`, `session.From<T>(o => ...)` | `EntityBuilder<T>` | `SELECT` по маппингу сущности, с [опциями источника](../guide/01-query-sources.md) |
+| `session.From("table")` | `EntityBuilder<TableAlias>` | `SELECT` по «сырому» имени таблицы или CTE |
+| `session.FromSql(sql, parameters)` | `EntityBuilder<TableAlias>` | `SELECT` по derived-table SQL |
+| `session.From(() => Db.MyTvf(...))` | `EntityBuilder<T>` | `SELECT` по табличной функции |
+| `session.From(query)` / `session.From(cte)` / `session.From(tempTable)` / `session.From(builder)` | `EntityBuilder<TResult>` (`EntityBuilder<TableAlias>` для временной таблицы) | `SELECT` по подзапросу, CTE, ленивой временной таблице или другому билдеру |
+| `session.CreateInsertBuilder<T>()`, `CreateBulkInsertBuilder<T>()`, `CreateUpdateBuilder<T>()`, `CreateDeleteBuilder<T>()`, `CreateMergeBuilder<T>()`, `CreateTruncateBuilder<T>()` | `InsertBuilder<T>`, `BulkInsertBuilder<T>`, `UpdateBuilder<T>`, `DeleteBuilder<T>`, `MergeBuilder<T>`, `TruncateBuilder<T>` | утверждения DML |
+| `session.CreateBatchBuilder()` | `BatchBuilder` | несколько утверждений за один round trip |
 | `builder.ToTable(name)` / `.ToTempTable(name)` / `.AsTempTable()` | команда CTAS / `TempTableSource<T>` | материализация запроса в таблицу |
 
 `CreateQueryBuilder<T>()` — явный псевдоним `From<T>()`, возвращает тот же построитель. DML, батчи и CTAS разобраны в Руководстве: [INSERT](../guide/17-insert-statement.md), [UPDATE](../guide/19-update-statement.md), [DELETE](../guide/18-delete-statement.md), [MERGE](../guide/21-merge-statement.md), [массовая вставка](../guide/22-bulk-insert.md), [SQL-батч](../guide/25-sql-batch.md), [CREATE TABLE AS](../guide/20-create-table-as.md). Остальная часть раздела идёт по пути запроса (`From`).

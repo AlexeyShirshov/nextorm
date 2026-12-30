@@ -21,15 +21,15 @@ public abstract partial class CommonTestSuite
 
     private const string AllRawBindColumnsSql = "select id, tenant_id, is_deleted, name from query_filter_entity";
 
-    private IDataContext RawBindContext(int tenant)
+    private IDataSession RawBindContext(int tenant)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ctx.Properties[QueryFilterFixtures.TenantKey] = tenant;
         return ctx;
     }
 
     private void SeedRawBindRows(params QueryFilterEntity[] rows)
-        => _sut.DataProvider.CreateInsertBuilder<QueryFilterEntity>().IgnoreFilters().Values(rows).Insert();
+        => _sut.DataSession.CreateInsertBuilder<QueryFilterEntity>().IgnoreFilters().Values(rows).Insert();
 
     private static QueryFilterEntity RawBindActive(int id)
         => new() { Id = id, TenantId = 1, IsDeleted = false, Name = "raw-bind-active" };
@@ -156,7 +156,7 @@ public abstract partial class CommonTestSuite
         row.TenantId.Should().Be(1);
         row.IsDeleted.Should().BeFalse();
         row.Name.Should().Be("raw-bind-active");
-        DataContextCache.Metadata.ContainsKey(typeof(RawBindMaterializedEntity)).Should().BeTrue(
+        DataSessionCache.Metadata.ContainsKey(typeof(RawBindMaterializedEntity)).Should().BeTrue(
             "a bound class entity has a registered mapping (coldness is proven by the isolated sqlite test)");
     }
 

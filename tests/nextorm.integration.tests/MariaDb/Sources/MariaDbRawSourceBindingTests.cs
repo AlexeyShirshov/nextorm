@@ -21,13 +21,13 @@ public sealed class MariaDbRawSourceBindingTests : IDisposable
 
     private static int NextBase() => Interlocked.Add(ref _seed, -10);
 
-    private readonly MariaDbDataContext _ctx;
+    private readonly MariaDbDataSession _ctx;
 
     public MariaDbRawSourceBindingTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed();
         _ctx.From<MariaDbRawBindEntity>(b => b
             .HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey])
@@ -111,9 +111,9 @@ public sealed class MariaDbRawSourceBindingTests : IDisposable
         SeedRows(b);
 
         var sink = new LogSink();
-        using var logged = new MariaDbDataContext(
+        using var logged = new MariaDbDataSession(
             MariaDbContainer.ConnectionString,
-            new DataContextBuilder().UseLoggerFactory(LoggerFactory.Create(builder => builder.AddProvider(sink))));
+            new DataSessionBuilder().UseLoggerFactory(LoggerFactory.Create(builder => builder.AddProvider(sink))));
         logged.Properties[TenantKey] = 1;
 
         var rows = logged.FromSql("select id, is_deleted from maria_rsb_entity")

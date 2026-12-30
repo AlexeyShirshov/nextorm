@@ -15,12 +15,12 @@ public sealed class CachedPreparationParityCollectionDefinition;
 /// the <b>temporary-table</b> source (<c>QueryCommand.HasTemporaryTableSource</c>) and the
 /// <b>table-valued-parameter</b> route. Both must select the ordinary path <i>before any effect</i> and
 /// the recipe must never enter TVP parameter binding. TVP metadata resolution (automatic vs configured,
-/// configured precedence, <c>DataContextCache.Clear()</c>) is exercised against the real SQL Server
+/// configured precedence, <c>DataSessionCache.Clear()</c>) is exercised against the real SQL Server
 /// context.
 /// </para>
 /// <para>
 /// Runs in a <see cref="CollectionDefinitionAttribute.DisableParallelization"/> collection because it
-/// mutates and clears the process-wide caches (<see cref="DataContextCache"/>), exactly like the
+/// mutates and clears the process-wide caches (<see cref="DataSessionCache"/>), exactly like the
 /// existing <c>EfCoreQueryFilterLifecycleTests</c>.
 /// </para>
 /// </summary>
@@ -41,7 +41,7 @@ public sealed class SqlServerCachedPreparationSpecificTests : ProviderTestSuite
     [Fact]
     public void CachedPreparation_TempTableSourceGuardSelectsOrdinaryPathBeforeEffects()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var source = ctx.From<ISimpleEntity>().Where(x => x.Id > 0).Select(x => new { x.Id }).AsTempTable();
         var read = ctx.From(source).Select(t => new { Id = t.GetInt32("id") });
@@ -51,7 +51,7 @@ public sealed class SqlServerCachedPreparationSpecificTests : ProviderTestSuite
             "a lazy temporary-table source has no provable raw identity, so the recipe can never engage");
 
         var holdersBefore = QueryPlanStore.Values.Count();
-        Action act = () => ((DataContext)ctx).GetPreparedQueryCommand(read, false, true, CancellationToken.None);
+        Action act = () => ((DataSession)ctx).GetPreparedQueryCommand(read, false, true, CancellationToken.None);
         act.Should().Throw<NotSupportedException>(
             "the guard keeps the ordinary path, whose render rejects SQL Server temporary materialisation");
         QueryPlanStore.Values.Count().Should().Be(holdersBefore,
@@ -62,7 +62,7 @@ public sealed class SqlServerCachedPreparationSpecificTests : ProviderTestSuite
     [Fact]
     public void CachedPreparation_SessionTempTableReadsOnTheOrdinaryPath()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var name = "#t201_cached_prep_" + Guid.NewGuid().ToString("N")[..8];
 
         Execute(ctx, $"create table {name} (id int not null)");
@@ -97,7 +97,7 @@ public sealed class SqlServerCachedPreparationSpecificTests : ProviderTestSuite
     [Fact]
     public void CachedPreparation_TvpBindingNeverEntersTheRecipe()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpCachedPrep_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (value int not null)");
 
@@ -129,31 +129,31 @@ public sealed class SqlServerCachedPreparationSpecificTests : ProviderTestSuite
     /// <summary>
     /// TVP metadata resolution against the real SQL Server context: the automatic path uses the CLR
     /// property name and never seeds the configured cache, a configured registration wins (precedence),
-    /// and <see cref="DataContextCache.Clear"/> leaves no auto metadata that shadows a later configuration.
+    /// and <see cref="DataSessionCache.Clear"/> leaves no auto metadata that shadows a later configuration.
     /// </summary>
     [Fact]
     public void CachedPreparation_TvpMetadataPrecedenceAndClear()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var rowType = typeof(CachedPrepTvpRow);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
         // 1. Automatic resolution uses the CLR property name and does not seed the configured cache.
         var autoCarrier = CachedPreparationTvpCarrier(new[] { new CachedPrepTvpRow { Name = "a" } });
-        autoCarrier.GetColumns((DataContext)ctx).Select(c => c.Name).Should().Equal("Name");
-        DataContextCache.Metadata.ContainsKey(rowType).Should().BeFalse(
+        autoCarrier.GetColumns((DataSession)ctx).Select(c => c.Name).Should().Equal("Name");
+        DataSessionCache.Metadata.ContainsKey(rowType).Should().BeFalse(
             "auto-resolving a TVP row type must not register it as a configured mapping");
 
         // 2. A later configured registration is honored (configured precedence).
         ctx.From<CachedPrepTvpRow>(cfg => cfg.Property(x => x.Name!).HasColumnName("ConfiguredName"));
-        autoCarrier.GetColumns((DataContext)ctx).Select(c => c.Name).Should().Equal("ConfiguredName");
+        autoCarrier.GetColumns((DataSession)ctx).Select(c => c.Name).Should().Equal("ConfiguredName");
 
         // 3. Clear drops the auto TVP metadata with every other cache, so a fresh configuration wins.
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         ctx.From<CachedPrepTvpRow>(cfg => cfg.Property(x => x.Name!).HasColumnName("AfterClearName"));
         CachedPreparationTvpCarrier(new[] { new CachedPrepTvpRow { Name = "a" } })
-            .GetColumns((DataContext)ctx).Select(c => c.Name).Should().Equal("AfterClearName");
+            .GetColumns((DataSession)ctx).Select(c => c.Name).Should().Equal("AfterClearName");
     }
 
     // -------------------------------------------------------------------------------------------
@@ -167,15 +167,15 @@ public sealed class SqlServerCachedPreparationSpecificTests : ProviderTestSuite
     }
 
     /// <summary>Renders a prepared command's SQL without executing it (no connection is opened by preparation).</summary>
-    private static string CachedPreparationRender<TResult>(IDataContext ctx, QueryCommand<TResult> command)
-        => ((DbPreparedQueryCommand<TResult>)((DataContext)ctx)
+    private static string CachedPreparationRender<TResult>(IDataSession ctx, QueryCommand<TResult> command)
+        => ((DbPreparedQueryCommand<TResult>)((DataSession)ctx)
                 .GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: true, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

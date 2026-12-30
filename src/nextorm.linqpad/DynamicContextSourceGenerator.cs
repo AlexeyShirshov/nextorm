@@ -79,14 +79,14 @@ internal static class DynamicContextSourceGenerator
         // Not sealed: LINQPad derives its generated UserQuery type from the context type.
         sb.AppendLine("public class NextormDynamicContext : IDisposable");
         sb.AppendLine("{");
-        sb.AppendLine("    private readonly IDataContext _db;");
+        sb.AppendLine("    private readonly IDataSession _db;");
         sb.AppendLine();
         sb.AppendLine("    public NextormDynamicContext(string connectionString)");
         sb.AppendLine("    {");
         sb.AppendLine($"        _db = {factoryName}.Create(connectionString);");
         sb.AppendLine("    }");
         sb.AppendLine();
-        sb.AppendLine("    public IDataContext Db => _db;");
+        sb.AppendLine("    public IDataSession Db => _db;");
         for (var ti = 0; ti < tables.Count; ti++)
         {
             sb.AppendLine();

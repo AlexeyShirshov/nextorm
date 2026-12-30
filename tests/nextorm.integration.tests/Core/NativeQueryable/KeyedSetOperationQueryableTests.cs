@@ -26,7 +26,7 @@ public sealed class KeyedSetOperationQueryableTests
         string? Name { get; set; }
     }
 
-    private static (SqliteDataContext Context, string Path) CreateContext()
+    private static (SqliteDataSession Context, string Path) CreateContext()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-keyed-{Guid.NewGuid():N}.db");
         var connectionString = $"Data Source={path};Pooling=False";
@@ -40,7 +40,7 @@ public sealed class KeyedSetOperationQueryableTests
             setup.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext(connectionString, new DataContextBuilder()), path);
+        return (new SqliteDataSession(connectionString, new DataSessionBuilder()), path);
     }
 
     [Fact]

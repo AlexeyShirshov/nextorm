@@ -55,7 +55,7 @@ public static class PostgresCopyExtensions
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(destination);
-        if (query.DataContext is not PostgresDataContext context)
+        if (query.DataSession is not PostgresDataSession context)
             throw new NotSupportedException("Native JSON COPY requires a PostgreSQL data context.");
 
         return context.CopyQuery(query, parameters,

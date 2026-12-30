@@ -90,5 +90,5 @@ PostgreSQL, `IS`/`IS NOT` в SQLite и `<=>` в MySQL/MariaDB, а в SQL Server 
 
 ---
 
-Source: `src/nextorm.core/DataContext/Dialect/ISqlDialect.cs`, `src/nextorm.core/DataContext/Dialect/SqlDialectBase.cs`,
+Source: `src/nextorm.core/DataSession/Dialect/ISqlDialect.cs`, `src/nextorm.core/DataSession/Dialect/SqlDialectBase.cs`,
 `src/nextorm.{postgres,sqlserver,clickhouse}/*Dialect.cs`.

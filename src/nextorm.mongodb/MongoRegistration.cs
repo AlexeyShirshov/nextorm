@@ -10,11 +10,11 @@ public static class MongoRegistration
     /// <param name="builder">The context builder.</param>
     /// <param name="database">The MongoDB database to use.</param>
     /// <returns>The context builder.</returns>
-    public static DataContextBuilder UseMongoDB(this DataContextBuilder builder, IMongoDatabase database)
+    public static DataSessionBuilder UseMongoDB(this DataSessionBuilder builder, IMongoDatabase database)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(database);
-        builder.Factory = options => new MongoDataContext(database, options);
+        builder.SessionFactory = options => new MongoDataSession(database, options);
         return builder;
     }
 }

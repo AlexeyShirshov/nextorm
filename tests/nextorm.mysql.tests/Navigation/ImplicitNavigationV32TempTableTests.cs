@@ -15,7 +15,7 @@ public class ImplicitNavigationV32TempTableTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static IDataContext CreateContext()
+    private static IDataSession CreateContext()
     {
         var ctx = MySqlTestContext.Create();
         ctx.From<BoundaryParent>();

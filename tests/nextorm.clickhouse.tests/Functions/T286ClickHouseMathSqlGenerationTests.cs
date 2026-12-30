@@ -41,7 +41,7 @@ public class T286ClickHouseMathSqlGenerationTests
         double? NullableValue { get; set; }
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
@@ -155,10 +155,10 @@ public class T286ClickHouseMathSqlGenerationTests
             }
         }
 
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         using (new AssertionScope())
         {
@@ -169,7 +169,7 @@ public class T286ClickHouseMathSqlGenerationTests
             }
         }
 
-        static void AssertRejected(IDataContext ctx, string name)
+        static void AssertRejected(IDataSession ctx, string name)
         {
             Func<string> query = name switch
             {

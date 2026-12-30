@@ -419,7 +419,7 @@ internal static class CteHoister
         // another query at hoist time.
         private static bool IsMappedEntityTable(QueryCommand owner, string table)
             => owner.EntityType is { } type
-                && DataContextCache.Metadata.TryGetValue(type, out var metadata)
+                && DataSessionCache.Metadata.TryGetValue(type, out var metadata)
                 && !string.IsNullOrEmpty(metadata.TableName)
                 && string.Equals(metadata.TableName, table, StringComparison.Ordinal);
 

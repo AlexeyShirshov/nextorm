@@ -124,7 +124,7 @@ public sealed class T345PlainRow : IT345PlainRow
 #region Context types — one concrete type per declared state, because the registry is per type
 
 /// <summary>Declared Azure SQL Database: no version, edition 5.</summary>
-internal sealed class T345AzureSqlDatabaseContext : SqlServerDataContext
+internal sealed class T345AzureSqlDatabaseContext : SqlServerDataSession
 {
     public T345AzureSqlDatabaseContext()
         : base(SqlServerEngineEdition.SqlDatabase, T345JsonTestSupport.PlaceholderConnectionString)
@@ -133,7 +133,7 @@ internal sealed class T345AzureSqlDatabaseContext : SqlServerDataContext
 }
 
 /// <summary>Declared (12.0, SqlDatabase), the boxed Azure-major declaration.</summary>
-internal sealed class T345MajorTwelveSqlDatabaseContext : SqlServerDataContext
+internal sealed class T345MajorTwelveSqlDatabaseContext : SqlServerDataSession
 {
     public T345MajorTwelveSqlDatabaseContext()
         : base(new Version(12, 0), SqlServerEngineEdition.SqlDatabase, T345JsonTestSupport.PlaceholderConnectionString)
@@ -142,16 +142,16 @@ internal sealed class T345MajorTwelveSqlDatabaseContext : SqlServerDataContext
 }
 
 /// <summary>The unversioned, edition-less control.</summary>
-internal sealed class T345UnversionedContext : SqlServerDataContext
+internal sealed class T345UnversionedContext : SqlServerDataSession
 {
     public T345UnversionedContext()
-        : base(T345JsonTestSupport.PlaceholderConnectionString, new DataContextBuilder())
+        : base(T345JsonTestSupport.PlaceholderConnectionString, new DataSessionBuilder())
     {
     }
 }
 
 /// <summary>Declared major 12 with no edition: the boxed server shape, gate closed.</summary>
-internal sealed class T345MajorTwelveNoEditionContext : SqlServerDataContext
+internal sealed class T345MajorTwelveNoEditionContext : SqlServerDataSession
 {
     public T345MajorTwelveNoEditionContext()
         : base(new Version(12, 0), T345JsonTestSupport.PlaceholderConnectionString)
@@ -160,7 +160,7 @@ internal sealed class T345MajorTwelveNoEditionContext : SqlServerDataContext
 }
 
 /// <summary>Declared (16.0, Enterprise): version too old and the edition grants nothing.</summary>
-internal sealed class T345MajorSixteenEnterpriseContext : SqlServerDataContext
+internal sealed class T345MajorSixteenEnterpriseContext : SqlServerDataSession
 {
     public T345MajorSixteenEnterpriseContext()
         : base(new Version(16, 0), SqlServerEngineEdition.Enterprise, T345JsonTestSupport.PlaceholderConnectionString)
@@ -169,7 +169,7 @@ internal sealed class T345MajorSixteenEnterpriseContext : SqlServerDataContext
 }
 
 /// <summary>Declared (12.0, AzureSynapseServerlessSqlPoolOrMicrosoftFabric): edition 11 grants nothing.</summary>
-internal sealed class T345SynapseServerlessElevenContext : SqlServerDataContext
+internal sealed class T345SynapseServerlessElevenContext : SqlServerDataSession
 {
     public T345SynapseServerlessElevenContext()
         : base(new Version(12, 0), SqlServerEngineEdition.AzureSynapseServerlessSqlPoolOrMicrosoftFabric, T345JsonTestSupport.PlaceholderConnectionString)
@@ -178,16 +178,16 @@ internal sealed class T345SynapseServerlessElevenContext : SqlServerDataContext
 }
 
 /// <summary>One type constructed twice with the same unset declaration.</summary>
-internal sealed class T345RepeatedUnsetContext : SqlServerDataContext
+internal sealed class T345RepeatedUnsetContext : SqlServerDataSession
 {
     public T345RepeatedUnsetContext()
-        : base(T345JsonTestSupport.PlaceholderConnectionString, new DataContextBuilder())
+        : base(T345JsonTestSupport.PlaceholderConnectionString, new DataSessionBuilder())
     {
     }
 }
 
 /// <summary>One type constructed twice with the same Azure declaration.</summary>
-internal sealed class T345RepeatedAzureContext : SqlServerDataContext
+internal sealed class T345RepeatedAzureContext : SqlServerDataSession
 {
     public T345RepeatedAzureContext()
         : base(new Version(12, 0), SqlServerEngineEdition.SqlDatabase, T345JsonTestSupport.PlaceholderConnectionString)
@@ -196,7 +196,7 @@ internal sealed class T345RepeatedAzureContext : SqlServerDataContext
 }
 
 /// <summary>One type declared first as SQL Database, then as Managed Instance.</summary>
-internal sealed class T345EditionSwapContext : SqlServerDataContext
+internal sealed class T345EditionSwapContext : SqlServerDataSession
 {
     public T345EditionSwapContext(SqlServerEngineEdition engineEdition)
         : base(new Version(12, 0), engineEdition, T345JsonTestSupport.PlaceholderConnectionString)
@@ -205,10 +205,10 @@ internal sealed class T345EditionSwapContext : SqlServerDataContext
 }
 
 /// <summary>One type constructed unversioned first, then as declared Azure SQL Database.</summary>
-internal sealed class T345UnsetThenAzureContext : SqlServerDataContext
+internal sealed class T345UnsetThenAzureContext : SqlServerDataSession
 {
     public T345UnsetThenAzureContext()
-        : base(T345JsonTestSupport.PlaceholderConnectionString, new DataContextBuilder())
+        : base(T345JsonTestSupport.PlaceholderConnectionString, new DataSessionBuilder())
     {
     }
 
@@ -219,10 +219,10 @@ internal sealed class T345UnsetThenAzureContext : SqlServerDataContext
 }
 
 /// <summary>One type constructed unversioned first, then with version 17 and no edition (legacy path).</summary>
-internal sealed class T345LegacyVersionMixContext : SqlServerDataContext
+internal sealed class T345LegacyVersionMixContext : SqlServerDataSession
 {
     public T345LegacyVersionMixContext()
-        : base(T345JsonTestSupport.PlaceholderConnectionString, new DataContextBuilder())
+        : base(T345JsonTestSupport.PlaceholderConnectionString, new DataSessionBuilder())
     {
     }
 
@@ -233,7 +233,7 @@ internal sealed class T345LegacyVersionMixContext : SqlServerDataContext
 }
 
 /// <summary>A type declared only as Azure SQL Managed Instance (coexistence partner).</summary>
-internal sealed class T345DistinctManagedInstanceContext : SqlServerDataContext
+internal sealed class T345DistinctManagedInstanceContext : SqlServerDataSession
 {
     public T345DistinctManagedInstanceContext()
         : base(new Version(12, 0), SqlServerEngineEdition.AzureSqlManagedInstance, T345JsonTestSupport.PlaceholderConnectionString)
@@ -242,7 +242,7 @@ internal sealed class T345DistinctManagedInstanceContext : SqlServerDataContext
 }
 
 /// <summary>A type declared only as Microsoft Fabric SQL database (coexistence partner).</summary>
-internal sealed class T345DistinctFabricContext : SqlServerDataContext
+internal sealed class T345DistinctFabricContext : SqlServerDataSession
 {
     public T345DistinctFabricContext()
         : base(SqlServerEngineEdition.MicrosoftFabricSqlDatabase, T345JsonTestSupport.PlaceholderConnectionString)
@@ -251,7 +251,7 @@ internal sealed class T345DistinctFabricContext : SqlServerDataContext
 }
 
 /// <summary>A type over which undefined edition values are attempted.</summary>
-internal sealed class T345UndefinedEditionContext : SqlServerDataContext
+internal sealed class T345UndefinedEditionContext : SqlServerDataSession
 {
     public T345UndefinedEditionContext(SqlServerEngineEdition engineEdition)
         : base(engineEdition, T345JsonTestSupport.PlaceholderConnectionString)
@@ -261,15 +261,15 @@ internal sealed class T345UndefinedEditionContext : SqlServerDataContext
 
 /// <summary>A context over a caller-supplied connection double, declared as Azure SQL Database.</summary>
 internal sealed class T345ProbingSqlDatabaseContext(DbConnection connection)
-    : SqlServerDataContext(SqlServerEngineEdition.SqlDatabase, connection);
+    : SqlServerDataSession(SqlServerEngineEdition.SqlDatabase, connection);
 
 /// <summary>A context over a caller-supplied connection double, declared as Fabric on major 12.</summary>
 internal sealed class T345ProbingFabricContext(DbConnection connection)
-    : SqlServerDataContext(new Version(12, 0), SqlServerEngineEdition.MicrosoftFabricSqlDatabase, connection);
+    : SqlServerDataSession(new Version(12, 0), SqlServerEngineEdition.MicrosoftFabricSqlDatabase, connection);
 
 /// <summary>An unversioned, edition-less context over a caller-supplied connection double.</summary>
 internal sealed class T345ProbingUnversionedContext(DbConnection connection)
-    : SqlServerDataContext(connection, new DataContextBuilder());
+    : SqlServerDataSession(connection, new DataSessionBuilder());
 
 #endregion
 
@@ -475,7 +475,7 @@ public class T345ContextIdentityTests
             .WithMessage($"*{typeof(T345EditionSwapContext).FullName}*")
             .WithMessage("*SqlDatabase (5)*")
             .WithMessage("*AzureSqlManagedInstance (8)*")
-            .WithMessage("*derive a distinct DataContext subclass*");
+            .WithMessage("*derive a distinct DataSession subclass*");
     }
 
     [Fact]
@@ -489,7 +489,7 @@ public class T345ContextIdentityTests
             .WithMessage($"*{typeof(T345UnsetThenAzureContext).FullName}*")
             .WithMessage("*existing declaration [version: unset (null), engine edition: unset (null)]*")
             .WithMessage("*requested declaration [version: 12.0, engine edition: SqlDatabase (5)]*")
-            .WithMessage("*derive a distinct DataContext subclass*");
+            .WithMessage("*derive a distinct DataSession subclass*");
     }
 
     [Fact]
@@ -503,7 +503,7 @@ public class T345ContextIdentityTests
             .WithMessage($"*{nameof(T345LegacyVersionMixContext)}*")
             .WithMessage("*unset (null)*")
             .WithMessage("*17.0*")
-            .WithMessage("*derive a distinct DataContext subclass*");
+            .WithMessage("*derive a distinct DataSession subclass*");
     }
 
     [Fact]
@@ -538,12 +538,12 @@ public class T345ContextIdentityTests
     [Fact]
     public void EditionOverloads_ShouldRejectANullVersion()
     {
-        FluentActions.Invoking(() => new SqlServerDataContext(
+        FluentActions.Invoking(() => new SqlServerDataSession(
                 (Version)null!, SqlServerEngineEdition.SqlDatabase, T345JsonTestSupport.PlaceholderConnectionString))
             .Should().Throw<ArgumentNullException>().WithParameterName("serverVersion");
 
         using var connection = new SqlConnection(T345JsonTestSupport.PlaceholderConnectionString);
-        FluentActions.Invoking(() => new SqlServerDataContext(
+        FluentActions.Invoking(() => new SqlServerDataSession(
                 (Version)null!, SqlServerEngineEdition.SqlDatabase, connection))
             .Should().Throw<ArgumentNullException>().WithParameterName("serverVersion");
     }
@@ -608,7 +608,7 @@ public class T345StorageSafetyTests
         AssertNativeRefusal(new T345MajorTwelveNoEditionContext(), "an unset edition grants no capability");
     }
 
-    private static void AssertNativeRefusal(SqlServerDataContext context, string because)
+    private static void AssertNativeRefusal(SqlServerDataSession context, string because)
     {
         using var owned = context;
         var counter = new CommandCounter();
@@ -629,7 +629,7 @@ public class T345StorageSafetyTests
             $"the refusal happens while the converter is resolved, before a command exists — {because}");
     }
 
-    private static (string Sql, string[] Parameters) Prepare<TResult>(DataContext context, QueryCommand<TResult> query)
+    private static (string Sql, string[] Parameters) Prepare<TResult>(DataSession context, QueryCommand<TResult> query)
     {
         var prepared = (DbPreparedQueryCommand<TResult>)context.GetPreparedQueryCommand(
             query,

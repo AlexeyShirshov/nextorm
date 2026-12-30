@@ -94,7 +94,7 @@ public sealed class C01ConflictSelectLiveTests
     public sealed record RowProjection(string Key, string Payload);
 
     private sealed class C01Context(string connectionString)
-        : PostgresDataContext(connectionString, new DataContextBuilder(), new Version(19, 0));
+        : PostgresDataSession(connectionString, new DataSessionBuilder(), new Version(19, 0));
 
     private sealed class Scenario : IDisposable
     {

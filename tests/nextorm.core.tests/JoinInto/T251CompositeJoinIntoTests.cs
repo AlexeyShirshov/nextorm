@@ -17,7 +17,7 @@ public class T251CompositeJoinIntoTests
 {
     public T251CompositeJoinIntoTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -93,18 +93,18 @@ public class T251CompositeJoinIntoTests
                 l => new { l.BlogTenantId, l.BlogId },
                 t => new { t.TenantId, t.Id },
                 l => new { l.TagTenantId, l.TagId });
-        DataContextCache.Metadata[typeof(Blog)] = blog.Build();
+        DataSessionCache.Metadata[typeof(Blog)] = blog.Build();
 
         var tag = new EntityMetadataBuilder<Tag>();
         tag.Property(t => t.TenantId).Key();
         tag.Property(t => t.Id).Key();
-        DataContextCache.Metadata[typeof(Tag)] = tag.Build();
+        DataSessionCache.Metadata[typeof(Tag)] = tag.Build();
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
         RegisterBlog();
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<Blog>();
         ctx.From<Post>();
         ctx.From<Profile>();
@@ -363,17 +363,17 @@ public class T251CompositeJoinIntoTests
             dependentType: typeof(Entry),
             principalType: typeof(Ledger));
 
-        DataContextCache.Metadata[typeof(Ledger)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(Ledger)] = new EntityMetadata(
             typeof(Ledger).Name,
             ledgerMetadata.Properties.Where(p => p.PropertyInfo != navigation).ToList(),
             relationships: [relationship]);
-        DataContextCache.Metadata[typeof(Entry)] = entryMetadata;
+        DataSessionCache.Metadata[typeof(Entry)] = entryMetadata;
 
         relationship.PrincipalKey.Select(p => p.PropertyInfo.Name)
             .Should().ContainInOrder(nameof(Ledger.TenantId), nameof(Ledger.Code));
         relationship.PrincipalKey[1].IsKey.Should().BeFalse("the explicit principal component is a non-key mapped property");
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<Ledger>().WithData([new Ledger { TenantId = 1, Id = 1, Code = 7 }]);
         ctx.From<Entry>().WithData(
         [

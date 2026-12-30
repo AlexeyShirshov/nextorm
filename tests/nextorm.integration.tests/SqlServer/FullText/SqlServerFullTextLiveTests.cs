@@ -160,7 +160,7 @@ public sealed class SqlServerFullTextLiveTests : ProviderTestSuite
         AssertScratchDatabaseAbsent();
     }
 
-    private void RunInScratch(Action<SqlServerDataContext> body)
+    private void RunInScratch(Action<SqlServerDataSession> body)
     {
         RequireFullTextInstalled();
         CreateScratchDatabase();
@@ -168,8 +168,8 @@ public sealed class SqlServerFullTextLiveTests : ProviderTestSuite
         {
             SeedScratchDatabase(ScratchConnectionString());
             WaitForFullTextPopulation(ScratchConnectionString());
-            using var context = new SqlServerDataContext(
-                ScratchConnectionString(), new DataContextBuilder());
+            using var context = new SqlServerDataSession(
+                ScratchConnectionString(), new DataSessionBuilder());
             body(context);
         }
         finally

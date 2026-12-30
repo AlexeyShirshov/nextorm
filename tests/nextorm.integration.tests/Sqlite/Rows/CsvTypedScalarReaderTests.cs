@@ -14,17 +14,17 @@ public sealed class CsvTypedScalarReaderTests : IDisposable
         "2,false,6,7,8,9,-1.25,-2.5,-12.5,second,11111111-2222-4333-8444-555555555555,2024-02-03T04:05:06.0000000,\\N,\\N,\\N,\\N,\\N,\\N,\\N,\\N,\\N,\\N,\\N\r\n";
 
     private readonly string _databasePath;
-    private readonly SqliteDataContext _db;
+    private readonly SqliteDataSession _db;
 
     public CsvTypedScalarReaderTests()
     {
         _databasePath = Path.Combine(
             Path.GetTempPath(),
             $"nextorm.csv-typed-scalars.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
-        _db = new SqliteDataContext($"Data Source='{_databasePath}'", new DataContextBuilder());
+        _db = new SqliteDataSession($"Data Source='{_databasePath}'", new DataSessionBuilder());
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
-        using var command = ((DataContext)_db).GetConnection().CreateCommand();
+        using var command = ((DataSession)_db).GetConnection().CreateCommand();
         command.CommandText = """
             create table csv_typed_scalar (
                 id integer primary key,

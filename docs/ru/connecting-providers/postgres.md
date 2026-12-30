@@ -12,17 +12,17 @@
 using NextORM.Core;
 using NextORM.Postgres;
 
-var builder = new DataContextBuilder().UsePostgres(
+var builder = new DataSessionBuilder().UsePostgresSession(
     "Host=localhost;Database=app;Username=app;Password=secret");
-using var ctx = builder.CreateDataContext();
+using var session = builder.CreateDataSession();
 ```
 
-Чтобы повторно использовать соединение, которым владеет вызывающий код, передайте его в `UsePostgres`:
+Чтобы повторно использовать соединение, которым владеет вызывающий код, передайте его в `UsePostgresSession`:
 
 ```csharp
 using var connection = new Npgsql.NpgsqlConnection("Host=localhost;Database=app;...");
-var builder = new DataContextBuilder().UsePostgres(connection);
-using var ctx = builder.CreateDataContext();
+var builder = new DataSessionBuilder().UsePostgresSession(connection);
+using var session = builder.CreateDataSession();
 ```
 
 Можно также создать контекст напрямую:
@@ -31,13 +31,13 @@ using var ctx = builder.CreateDataContext();
 using NextORM.Core;
 using NextORM.Postgres;
 
-using IDataContext ctx = new PostgresDataContext(
-    "Host=localhost;Database=app;...", new DataContextBuilder());
+using IDataSession session = new PostgresDataSession(
+    "Host=localhost;Database=app;...", new DataSessionBuilder());
 ```
 
 ## Обзор
 
-[`PostgresDataContext`](xref:NextORM.Postgres.PostgresDataContext) (`src/nextorm.postgres/PostgresDataContext.cs`) оборачивает `Npgsql`. Он создаёт
+[`PostgresDataSession`](xref:NextORM.Postgres.PostgresDataSession) (`src/nextorm.postgres/PostgresDataSession.cs`) оборачивает `Npgsql`. Он создаёт
 `NpgsqlConnection` и передаёт значения параметров null как `DBNull` (Npgsql отклоняет значение параметра null).
 
 [`PostgresDialect`](xref:NextORM.Postgres.PostgresDialect) (`src/nextorm.postgres/PostgresDialect.cs`) — это диалект:
@@ -142,16 +142,16 @@ PostgreSQL 9.4 или новее, поэтому предложение ANSI `FI
 
 ```csharp
 // Версия не задана: фильтрующие агрегаты включены (предполагается 9.4+), а array_reverse, array_sort и uuidv7 отклоняются.
-using var current = new PostgresDataContext("Host=localhost;Database=app;...", new DataContextBuilder());
+using var current = new PostgresDataSession("Host=localhost;Database=app;...", new DataSessionBuilder());
 
 // Привязка к 9.3: предложение FILTER (WHERE ...) у агрегатов отклоняется.
-using var legacy = new PostgresDataContext("Host=localhost;Database=app;...", new DataContextBuilder(), new Version(9, 3));
+using var legacy = new PostgresDataSession("Host=localhost;Database=app;...", new DataSessionBuilder(), new Version(9, 3));
 
 // Привязка к 17: array_sort() и uuidv7() тоже отклоняются при подготовке; array_reverse отклоняется всегда.
-using var pg17 = new PostgresDataContext("Host=localhost;Database=app;...", new DataContextBuilder(), new Version(17, 0));
+using var pg17 = new PostgresDataSession("Host=localhost;Database=app;...", new DataSessionBuilder(), new Version(17, 0));
 
 // Версия 18: array_sort() и uuidv7() используют встроенные функции; array_reverse по-прежнему отклоняется.
-using var pg18 = new PostgresDataContext("Host=localhost;Database=app;...", new DataContextBuilder(), new Version(18, 0));
+using var pg18 = new PostgresDataSession("Host=localhost;Database=app;...", new DataSessionBuilder(), new Version(18, 0));
 ```
 
 Версия неизменяема и фиксируется на **конкретный тип контекста** на всё время жизни процесса. Два
@@ -160,9 +160,9 @@ using var pg18 = new PostgresDataContext("Host=localhost;Database=app;...", new 
 контекста:
 
 ```csharp
-public sealed class Postgres93DataContext : PostgresDataContext
+public sealed class Postgres93DataSession : PostgresDataSession
 {
-    public Postgres93DataContext(string connectionString, DataContextBuilder builder)
+    public Postgres93DataSession(string connectionString, DataSessionBuilder builder)
         : base(connectionString, builder, new Version(9, 3)) { }
 }
 ```
@@ -170,8 +170,8 @@ public sealed class Postgres93DataContext : PostgresDataContext
 ## Разбиение на страницы
 
 ```csharp
-ctx.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
-ctx.From<ISimpleEntity>().Offset(10).Select(x => x.Id);    // offset 10
+session.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
+session.From<ISimpleEntity>().Offset(10).Select(x => x.Id);    // offset 10
 ```
 
 ```sql
@@ -187,7 +187,7 @@ select id
 ## Coalesce, части даты и агрегаты
 
 ```csharp
-var query = ctx.From<IComplexEntity>()
+var query = session.From<IComplexEntity>()
     .Select(x => new
     {
         Fallback = x.String ?? "",
@@ -201,8 +201,8 @@ select coalesce(somestring, '') as "Fallback", extract(year from dt) as "Year"
 ```
 
 ```csharp
-var stdev = ctx.From<IComplexEntity>().Select(x => SqlFunctions.Sql.stdev((double)x.Id));  // stddev(...)
-var varp  = ctx.From<IComplexEntity>().Select(x => SqlFunctions.Sql.varp((double)x.Id));   // var_pop(...)
+var stdev = session.From<IComplexEntity>().Select(x => SqlFunctions.Sql.stdev((double)x.Id));  // stddev(...)
+var varp  = session.From<IComplexEntity>().Select(x => SqlFunctions.Sql.varp((double)x.Id));   // var_pop(...)
 ```
 
 `count` и `count_big` оба формируют `count(*)`, потому что `count` в PostgreSQL уже возвращает 64-битное
@@ -218,9 +218,9 @@ PostgreSQL — единственный поддерживаемый прова�
 ```csharp
 var ids = new long[] { 1, 2, 3 };
 
-ctx.From<IComplexEntity>().Where(e => SqlFunctions.Postgres.any(e.Id, ids));      // (id = any(@p0))
-ctx.From<IComplexEntity>().Where(e => e.Id == SqlFunctions.Postgres.any(ids));    // id = any(@p0)
-ctx.From<IComplexEntity>().Where(e => e.Id == SqlFunctions.Postgres.any(SqlFunctions.Parameter<long[]>(0))); // id = any(@norm_p0)
+session.From<IComplexEntity>().Where(e => SqlFunctions.Postgres.any(e.Id, ids));      // (id = any(@p0))
+session.From<IComplexEntity>().Where(e => e.Id == SqlFunctions.Postgres.any(ids));    // id = any(@p0)
+session.From<IComplexEntity>().Where(e => e.Id == SqlFunctions.Postgres.any(SqlFunctions.Parameter<long[]>(0))); // id = any(@norm_p0)
 ```
 
 ```sql
@@ -290,7 +290,7 @@ Npgsql и считывает обратно, сохраняя неогранич
 ```csharp
 var window = new Range<int>(15, 25);   // [15,25)
 
-ctx.From<IReservation>()
+session.From<IReservation>()
     .Where(e => SqlFunctions.Postgres.overlaps(e.During, window))
     .Select(e => e.Id)
     .ToList();                          // (during && @p0)
@@ -318,13 +318,13 @@ using System.Text.Json;
 
 var document = JsonDocument.Parse("""{"name":"Alice","tags":["a","b"]}""");
 
-using var ctx = new PostgresDataContext(connectionString, new DataContextBuilder());
-ctx.From<IComplexEntity>()
+using var session = new PostgresDataSession(connectionString, new DataSessionBuilder());
+session.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.json_get_text(SqlFunctions.Parameter<JsonDocument>(0), "name") == "Alice")
     .Select(e => e.Id)
     .ToList(document);
 
-ctx.From<IComplexEntity>()
+session.From<IComplexEntity>()
     .Select(e => SqlFunctions.Postgres.jsonb_agg(e.String));   // jsonb_agg(somestring)
 ```
 
@@ -367,7 +367,7 @@ PostgreSQL также включает `greatest`/`least`, `date_trunc`, агр�
 [`SupportsResultSchema(TableFunctionSchema)`](xref:NextORM.Core.ISqlDialect.SupportsResultSchema(NextORM.Core.TableFunctionSchema))):
 
 ```csharp
-ctx.From<IComplexEntity>()
+session.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Select(e => new
     {
@@ -395,7 +395,7 @@ PostgreSQL рассматривает `NULL` как наибольшее зна�
 набор тестов избегает зависимости от этого; тест провайдера фиксирует это явно.
 
 ```csharp
-var r = ctx.From<IComplexEntity>()
+var r = session.From<IComplexEntity>()
     .OrderByDescending(it => it.Int)
     .Select(it => new { it.Id })
     .ToList();
@@ -409,7 +409,7 @@ var r = ctx.From<IComplexEntity>()
 равен `true`:
 
 ```csharp
-var r = ctx.From<IComplexEntity>()
+var r = session.From<IComplexEntity>()
     .OrderBy(it => it.Int, NullsPosition.Last)
     .Select(it => new { it.Id })
     .ToList();
@@ -432,12 +432,12 @@ PostgreSQL — один из трёх провайдеров, поддержив
 и SQLite):
 
 ```csharp
-await using var stream = ctx.From<BinaryEntity>()
+await using var stream = session.From<BinaryEntity>()
     .Where(x => x.Id == 1)
     .Select(x => x.Payload)
     .ToStream();          // открывает DbDataReader с CommandBehavior.SequentialAccess
 
-using var reader = ctx.From<Document>()
+using var reader = session.From<Document>()
     .Where(x => x.Id == 1)
     .Select(x => x.Body)
     .ToTextReader();
@@ -597,9 +597,9 @@ select t1.value, t2.somestring as "String"
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-pg"></a>[`DCX-001-PG`](#dcx-001-pg) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-pg"></a>[`DCX-002-PG`](#dcx-002-pg) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-pg"></a>[`DCX-003-PG`](#dcx-003-pg) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-001-pg"></a>[`DCX-001-PG`](#dcx-001-pg) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-pg"></a>[`DCX-002-PG`](#dcx-002-pg) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-pg"></a>[`DCX-003-PG`](#dcx-003-pg) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 | <a id="dcx-004-pg"></a>[`DCX-004-PG`](#dcx-004-pg) | [Переданное приложением соединение `DbConnection`](../features/index.md#dcx-004) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 
 ### Сопоставление данных
@@ -677,7 +677,7 @@ select t1.value, t2.somestring as "String"
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-pg"></a>[`SPE-001-PG`](#spe-001-pg) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-pg"></a>[`SPE-001-PG`](#spe-001-pg) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 | <a id="spe-002-pg"></a>[`SPE-002-PG`](#spe-002-pg) | [Провайдерный SQL-диалект `ISqlDialect`](../features/index.md#spe-002) | [Карта публичных хуков](../advanced/extensibility.md#карта-публичных-хуков) |
 | <a id="spe-003-pg"></a>[`SPE-003-PG`](#spe-003-pg) | [Структурное построение SQL-запроса (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Кто что реализует и кто это вызывает](../advanced/extensibility.md#кто-что-реализует-и-кто-это-вызывает) |
 
@@ -712,14 +712,14 @@ select t1.value, t2.somestring as "String"
 Source: `tests/nextorm.postgres.tests/Dialect/PostgresDialectTests.cs:21,27,41,49`,
 `tests/nextorm.postgres.tests/SqlGeneration/SqlGenerationTests.cs:117,130,139,151,160,172,199,211,223,248,788,976`,
 `tests/nextorm.integration.tests/Postgres/PostgresSpecificTests.cs:15,24`,
-`src/nextorm.postgres/PostgresDialect.cs`, `src/nextorm.postgres/PostgresDataContext.cs`,
-`src/nextorm.postgres/DI/PostgresDataContextOptionsBuilderExtensions.cs`.
+`src/nextorm.postgres/PostgresDialect.cs`, `src/nextorm.postgres/PostgresDataSession.cs`,
+`src/nextorm.postgres/DI/PostgresDataSessionOptionsBuilderExtensions.cs`.
 
 ## Нативный экспорт JSON через COPY (PostgreSQL 19+)
 
 Чтобы выгрузить результат запроса с `Where` и `Select`, используйте [расширение `CopyJson`](../guide/30-streaming-data.md#postgres-copy-json).
 
-Метод `PostgresDataContext.CopyJson` передаёт таблицу через PostgreSQL `COPY TO STDOUT (FORMAT JSON)`. Передавайте имена схемы и таблицы отдельно, без кавычек. Партиционированная таблица экспортируется напрямую вместе с её секциями; клиентский запрос или объединение не нужны. При `forceArray: false` PostgreSQL выдаёт по одному JSON-объекту на строку, при `forceArray: true` — один JSON-массив.
+Метод `PostgresDataSession.CopyJson` передаёт таблицу через PostgreSQL `COPY TO STDOUT (FORMAT JSON)`. Передавайте имена схемы и таблицы отдельно, без кавычек. Партиционированная таблица экспортируется напрямую вместе с её секциями; клиентский запрос или объединение не нужны. При `forceArray: false` PostgreSQL выдаёт по одному JSON-объекту на строку, при `forceArray: true` — один JSON-массив.
 
 ```csharp
 await context.CopyJson("public", "events", writer, forceArray: true, cancellationToken);
@@ -729,7 +729,7 @@ await context.CopyJson("public", "events", writer, forceArray: true, cancellatio
 
 ## Нативный импорт текста и CSV через COPY (PostgreSQL 19+)
 
-Передайте `TextReader` с данными в формате PostgreSQL COPY в `PostgresDataContext.CopyText`. Укажите имена схемы и таблицы отдельно, без SQL-кавычек. `csv: false` выбирает текстовый формат PostgreSQL (табуляции и экранирование COPY), `csv: true` — CSV. PostgreSQL пропускает заданное число заголовков в начале; для входа без заголовков укажите `headerLines: 0`.
+Передайте `TextReader` с данными в формате PostgreSQL COPY в `PostgresDataSession.CopyText`. Укажите имена схемы и таблицы отдельно, без SQL-кавычек. `csv: false` выбирает текстовый формат PostgreSQL (табуляции и экранирование COPY), `csv: true` — CSV. PostgreSQL пропускает заданное число заголовков в начале; для входа без заголовков укажите `headerLines: 0`.
 
 ```csharp
 await context.CopyText("public", "events", reader, csv: true, headerLines: 2,
@@ -795,3 +795,30 @@ var query = context.From<SomeRow>().Select(_ => new
 ## Отказ при SQL NULL (PostgreSQL 19+)
 
 В запросе через контекст, настроенный для PostgreSQL 19+, `SqlFunctions.Postgres.error_on_null(row.Amount)` возвращает типизированный операнд без изменений или выдаёт ошибку PostgreSQL `22004`, если операнд равен SQL NULL. Используйте операнд с известным типом PostgreSQL, например типизированный столбец: нетипизированный NULL не позволяет определить полиморфную сигнатуру. Функция проверяет сам операнд, но не отдельные поля составного значения.
+
+## Встроенный PostgreSQL через PgInline
+
+Установите `nextorm.pginline` вместо `nextorm.postgres` и настройте контекст через
+`UsePgInline(dataDirectory)`, точно так же, как `UseSqliteSession(filepath)`: контекст выполняет
+параметризованные запросы, вставки, обновления и удаления Nextorm (с `RETURNING` и без) и
+транзакции контекста на встроенном движке PostgreSQL в вашем процессе, без соединения Npgsql.
+Несколько контекстов одного каталога разделяют единственный движок; результаты буферизуются
+движком. Настройку, транзакции, владение и ограничения см. на странице
+[провайдера PgInline](pginline.md).
+
+## Формирование SQL PostgreSQL без драйвера (`nextorm.postgres.sql`)
+
+Диалект PostgreSQL (`PostgresDialect`, типы значений pgvector `PgVector`/`PgHalfVector`/`PgSparseVector`/`PgBit` и имена типов диапазонов) также поставляется в пакете `nextorm.postgres.sql` — без Npgsql, поверх одного `nextorm.core`. Пакет `nextorm.postgres` зависит от него, поэтому существующие потребители сохраняют те же типы и поведение без изменений; разделение пакетов лишь убирает драйвер из графа зависимостей тех, кому нужен только SQL. Его контекст `PostgresSqlDataSession` предназначен только для планирования: он формирует параметризованные операторы PostgreSQL и никогда не подключается.
+
+```csharp
+using var session = new PostgresSqlDataSession(new DataSessionBuilder().UsePostgresSql());
+
+var prepared = session.PrepareSqlQuery(
+    session.From<Item>().Where(x => x.Id == 42 && x.Name == "alpha"),
+    CancellationToken.None);
+
+// prepared.Sql        -> параметризованный текст SELECT PostgreSQL (плейсхолдеры @name)
+// prepared.Parameters -> дескрипторы параметров (имя + значение CLR) в порядке плейсхолдеров
+```
+
+`PrepareSqlQuery` (доступен на каждом контексте базы данных, API ядра) формирует оператор через диалект контекста, не создавая ни одного объекта ADO.NET-команды или параметра и ничего не сохраняя в общий кэш планов; формы, которые нейтральный планировщик не может представить, — собственный raw SQL вызывающего, временные источники, CTE с модификацией данных или отложенной пакетной вставкой, режим документа JSON, — громко отклоняются с `NotSupportedException` вместо приближённого воспроизведения. Контекст только для планирования так же громко и до любого ввода-вывода отказывается подключаться или создавать параметр ADO.NET: исполнение на сервере остаётся за `PostgresDataSession` из пакета `nextorm.postgres`. Передавайте версию сервера (`UsePostgresSql(builder, version)` или конструктор контекста), чтобы SQL-формы, ограниченные версией, формировались только для движков, которые их поддерживают. Флаги возможностей диалекта, завязанные на драйвер (батчи Npgsql, потоковые LOB-доступы, отображение хранимых процедур), описывают подключённого провайдера и не являются обещаниями режимов исполнения этого SQL-пакета.

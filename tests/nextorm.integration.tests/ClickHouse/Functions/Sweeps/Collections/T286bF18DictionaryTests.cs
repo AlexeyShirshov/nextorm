@@ -39,7 +39,7 @@ public sealed class T286bF18DictionaryTests : ProviderTestSuite, IClassFixture<T
     private const string RegexpDictionary = "t286b_f18_rx_dict";
 
     private readonly T286bF18RegionFixture _region;
-    private IDataContext? _regionContext;
+    private IDataSession? _regionContext;
 
     public T286bF18DictionaryTests(T286bF18RegionFixture region)
     {
@@ -48,10 +48,10 @@ public sealed class T286bF18DictionaryTests : ProviderTestSuite, IClassFixture<T
 
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
-    private IDataContext RegionContext =>
-        _regionContext ??= new ClickHouseDataContext(_region.ConnectionString, new DataContextBuilder());
+    private IDataSession RegionContext =>
+        _regionContext ??= new ClickHouseDataSession(_region.ConnectionString, new DataSessionBuilder());
 
     [SqlTable("t286b_f18_marker")]
     internal interface IT286bF18Marker

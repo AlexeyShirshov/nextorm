@@ -14,7 +14,7 @@ public static class MariaDbMigrationHistory
     /// <param name="models">The full target set of ordinary, non-sharded model types.</param>
     /// <returns>The version, SQL and snapshot, or null if the schema is unchanged.</returns>
     public static (long Version, string Sql, string Snapshot)? Generate(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
         => MySqlMigrationHistory.GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, models, mariaDb: true);
 
     /// <summary>Computes the snapshot-only artifact without writing files.</summary>
@@ -30,7 +30,7 @@ public static class MariaDbMigrationHistory
     /// <exception cref="InvalidOperationException">The target is missing, ambiguous, already snapshotted, or baseline history is not empty.</exception>
     /// <exception cref="NotSupportedException">The mapping cannot be represented by the MariaDB migration projection.</exception>
     public static (string FileName, string Snapshot) GenerateSnapshotOnly(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
         => MySqlMigrationHistory.GenerateSnapshotOnlyCore(options, migrationDirectory, snapshotDirectory, null, null, models, mariaDb: true);
 
     /// <summary>Computes the snapshot-only artifact for one explicit existing SQL version without writing files.</summary>
@@ -45,7 +45,7 @@ public static class MariaDbMigrationHistory
     /// <exception cref="InvalidOperationException">The requested SQL is missing or already has a snapshot.</exception>
     /// <exception cref="NotSupportedException">The mapping cannot be represented by the MariaDB migration projection.</exception>
     public static (string FileName, string Snapshot) GenerateSnapshotOnly(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, long version, params Type[] models)
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, long version, params Type[] models)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
         return MySqlMigrationHistory.GenerateSnapshotOnlyCore(options, migrationDirectory, snapshotDirectory, version, null, models, mariaDb: true);
@@ -62,7 +62,7 @@ public static class MariaDbMigrationHistory
     /// <exception cref="InvalidOperationException">The target is missing, ambiguous, already snapshotted, or baseline history is not empty.</exception>
     /// <exception cref="NotSupportedException">The mapping cannot be represented by the MariaDB migration projection.</exception>
     public static (string FileName, string Snapshot) GenerateSnapshotOnlyForVariant(
-        DataContextBuilder options, MappingVariant mappingVariant, string migrationDirectory,
+        DataSessionBuilder options, MappingVariant mappingVariant, string migrationDirectory,
         string snapshotDirectory, params Type[] models)
         => MySqlMigrationHistory.GenerateSnapshotOnlyCore(options, migrationDirectory, snapshotDirectory, null, mappingVariant, models, mariaDb: true);
 
@@ -77,7 +77,7 @@ public static class MariaDbMigrationHistory
     /// <exception cref="InvalidOperationException">The target is missing, ambiguous, already snapshotted, or baseline history is not empty.</exception>
     /// <exception cref="NotSupportedException">The foreign key or mapping is invalid for the target schema.</exception>
     public static (string FileName, string Snapshot) GenerateSnapshotOnlyWithForeignKey(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory,
         MySqlMigrationForeignKey foreignKey, params Type[] models)
     {
         ArgumentNullException.ThrowIfNull(foreignKey);
@@ -95,7 +95,7 @@ public static class MariaDbMigrationHistory
     /// <param name="models">The full target set for this history.</param>
     /// <returns>The next version, SQL and snapshot, or null if unchanged.</returns>
     public static (long Version, string Sql, string Snapshot)? GenerateForVariant(
-        DataContextBuilder options, MappingVariant mappingVariant, string migrationDirectory,
+        DataSessionBuilder options, MappingVariant mappingVariant, string migrationDirectory,
         string snapshotDirectory, bool removeObjects, params Type[] models)
         => MySqlMigrationHistory.GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, models, mariaDb: true, mappingVariant: mappingVariant);
 
@@ -109,7 +109,7 @@ public static class MariaDbMigrationHistory
     /// <param name="model">The single bucket-local model.</param>
     /// <returns>The shared Initial or null if unchanged.</returns>
     public static (long Version, string Sql, string Snapshot)? GenerateBucketInitial(
-        DataContextBuilder options, int bucketId, string migrationDirectory, string snapshotDirectory, Type model)
+        DataSessionBuilder options, int bucketId, string migrationDirectory, string snapshotDirectory, Type model)
         => MySqlMigrationHistory.GenerateBucketInitialCore(options, bucketId, migrationDirectory, snapshotDirectory, model, mariaDb: true);
 
     /// <summary>Generates one additive release with both connection-database and bucket-local changes, without writing files.</summary>
@@ -123,20 +123,20 @@ public static class MariaDbMigrationHistory
     /// <param name="bucketModel">The bucket-local model.</param>
     /// <returns>The next version, two goose Up scripts and one shared target snapshot.</returns>
     public static (long Version, string GlobalSql, string BucketSql, string Snapshot) GenerateMixedBucketUpgrade(
-        DataContextBuilder options, int bucketId, long previousVersion, string previousSnapshotPath,
+        DataSessionBuilder options, int bucketId, long previousVersion, string previousSnapshotPath,
         Type globalModel, Type bucketModel)
         => MySqlMigrationHistory.GenerateMixedBucketUpgradeCore(options, bucketId, previousVersion, previousSnapshotPath, globalModel, bucketModel, mariaDb: true);
 
     /// <summary>Generates additive migrations when affected tables will remain empty through application.</summary>
     /// <remarks>Pause writes and verify emptiness before applying; required additions have no backfill.</remarks>
     public static (long Version, string Sql, string Snapshot)? GenerateForEmptyTables(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
         => MySqlMigrationHistory.GenerateCore(options, migrationDirectory, snapshotDirectory, false, models, mariaDb: true, requireEmptyTables: true);
 
     /// <summary>Generates an offline migration with one explicitly managed foreign key between InnoDB tables in one MariaDB database.</summary>
     /// <remarks>Existing rows must satisfy the constraint when goose applies the migration.</remarks>
     public static (long Version, string Sql, string Snapshot)? GenerateWithForeignKey(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        DataSessionBuilder options, string migrationDirectory, string snapshotDirectory,
         MySqlMigrationForeignKey foreignKey, params Type[] models)
     {
         ArgumentNullException.ThrowIfNull(foreignKey);

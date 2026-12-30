@@ -22,13 +22,13 @@ public sealed class SqlServerInsertServerExpressionTests : ProviderTestSuite
     // row carries an explicit unique id; the marker string stays the cleanup/readback key.
     private static long NextId() => BitConverter.ToInt64(Guid.NewGuid().ToByteArray(), 0) & long.MaxValue;
 
-    private static short RawSpid(IDataContext ctx)
+    private static short RawSpid(IDataSession ctx)
     {
         using var native = ctx.ExecuteRaw("select @@SPID as spid");
         return native.Read<SpidProbe>().Single().Spid;
     }
 
-    private static void Cleanup(IDataContext ctx, string marker)
+    private static void Cleanup(IDataSession ctx, string marker)
     {
         ctx.CreateDeleteBuilder<IComplexEntity>().Where(x => x.RequiredString == marker).Delete();
     }
@@ -37,7 +37,7 @@ public sealed class SqlServerInsertServerExpressionTests : ProviderTestSuite
     [Trait("PDCA", "653")]
     public void Insert_SpidExpression_ShouldWriteCurrentSessionValue()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = Marker("i653single_");
         try
         {
@@ -68,7 +68,7 @@ public sealed class SqlServerInsertServerExpressionTests : ProviderTestSuite
     [Trait("PDCA", "653")]
     public void Batch_InsertSpidExpression_ShouldEvaluateInBatchSessionBetweenSteps()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var first = Marker("i653batch_a_");
         var second = Marker("i653batch_b_");
         var variant = Marker("i653variant_");
@@ -115,7 +115,7 @@ public sealed class SqlServerInsertServerExpressionTests : ProviderTestSuite
         }
     }
 
-    private static BatchBuilder BatchSpid(IDataContext ctx, string first, string second)
+    private static BatchBuilder BatchSpid(IDataSession ctx, string first, string second)
         => ctx.CreateBatchBuilder()
             .Insert(ctx.CreateInsertBuilder<IComplexEntity>()
                 .Value(x => x.Id, NextId())

@@ -23,7 +23,7 @@ namespace NextORM.Core.Tests;
 [Collection("Query cache controls")]
 public sealed class ManyToManyPagingTests
 {
-    public ManyToManyPagingTests() => DataContextCache.Clear();
+    public ManyToManyPagingTests() => DataSessionCache.Clear();
 
     [SqlTable("t357_parent")]
     public sealed class PagedParent
@@ -72,7 +72,7 @@ public sealed class ManyToManyPagingTests
     /// dangling link to the missing tag <c>999</c>; parent <c>2</c> links tag <c>102</c> once; parent <c>3</c>
     /// has only the dangling link; parent <c>4</c> has no junction row at all.
     /// </summary>
-    private static (SqliteDataContext Ctx, string Path, SqlRecordingInterceptor Recorder) CreateDb(
+    private static (SqliteDataSession Ctx, string Path, SqlRecordingInterceptor Recorder) CreateDb(
         EagerLoadMode mode = EagerLoadMode.SplitQuery)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-t357-mn-paging-{Guid.NewGuid():N}.db");
@@ -91,15 +91,15 @@ public sealed class ManyToManyPagingTests
             cmd.ExecuteNonQuery();
         }
 
-        var context = new SqliteDataContext(
+        var context = new SqliteDataSession(
             $"Data Source={path};Pooling=False",
-            new DataContextBuilder().UseEagerLoadMode(mode));
+            new DataSessionBuilder().UseEagerLoadMode(mode));
         var recorder = new SqlRecordingInterceptor();
         context.AddInterceptor(recorder);
         return (context, path, recorder);
     }
 
-    private static void Register(SqliteDataContext context)
+    private static void Register(SqliteDataSession context)
         => _ = context.From<PagedParent>(cfg => cfg.HasManyThrough<PagedTag, PagedLink, int, int>(
             p => p.Tags,
             p => p.Id,

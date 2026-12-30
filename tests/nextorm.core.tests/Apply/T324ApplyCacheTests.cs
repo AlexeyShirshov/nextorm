@@ -29,12 +29,12 @@ namespace NextORM.Core.Tests;
 [Collection("Query cache controls")]
 public class T324ApplyCacheTests
 {
-    private static SqlServerDataContext CreateContext()
-        => new(T324ApplyFixture.SqlServerConnectionString, new DataContextBuilder());
+    private static SqlServerDataSession CreateContext()
+        => new(T324ApplyFixture.SqlServerConnectionString, new DataSessionBuilder());
 
     private static int CacheEntryCount() => QueryPlanStore.Values.Count();
 
-    private static IPreparedQueryCommand<T324FlatRow> PrepareCached(IDataContext ctx, QueryCommand<T324FlatRow> command)
+    private static IPreparedQueryCommand<T324FlatRow> PrepareCached(IDataSession ctx, QueryCommand<T324FlatRow> command)
         => ctx.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: true, CancellationToken.None);
 
     private static string PreparedSql(IPreparedQueryCommand<T324FlatRow> prepared)
@@ -251,7 +251,7 @@ public class T324ApplyCacheTests
         later.Cache.Should().BeTrue();
     }
 
-    private static IPreparedQueryCommand<int> PrepareCachedLater(IDataContext ctx, QueryCommand<int> command)
+    private static IPreparedQueryCommand<int> PrepareCachedLater(IDataSession ctx, QueryCommand<int> command)
         => ctx.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: true, CancellationToken.None);
 
     // ---------------------------------------------------------------------------------------------
@@ -263,13 +263,13 @@ public class T324ApplyCacheTests
     /// argument is the correlated column of slot 1, the second a captured value, so a stale plan shows up
     /// as the wrong bound parameter.
     /// </summary>
-    private static QueryCommand<T324FlatRow> JoinWithRuntimeTvfApply(IDataContext ctx, int capture)
+    private static QueryCommand<T324FlatRow> JoinWithRuntimeTvfApply(IDataSession ctx, int capture)
         => ctx.From<T320MatrixRow>()
             .Join(ctx.From<T320MatrixRow>(), (first, second) => first.Id == second.Id)
             .CrossApply((Projection<T320MatrixRow, T320MatrixRow> p) => T320MatrixTvf.EchoPair(p.Item1.Id, capture))
             .Select(q => new T324FlatRow { S1 = q.Item1.Id, S2 = q.Item2.Id, S3 = q.Item3.Id });
 
-    private static (DbPreparedQueryCommand<T324FlatRow> Plan, object?[]? Values) PrepareTvfCached(IDataContext ctx, QueryCommand<T324FlatRow> command)
+    private static (DbPreparedQueryCommand<T324FlatRow> Plan, object?[]? Values) PrepareTvfCached(IDataSession ctx, QueryCommand<T324FlatRow> command)
     {
         var prepared = PrepareCached(ctx, command);
         return (BoundQueryInvocation<T324FlatRow>.GetPlan(prepared)!, (prepared as BoundQueryInvocation<T324FlatRow>)?.Values);
@@ -317,7 +317,7 @@ public class T324ApplyCacheTests
     // Builders — every call evaluates a fresh lambda literal, so every parameter instance is fresh.
     // ---------------------------------------------------------------------------------------------
 
-    private static QueryCommand<T324FlatRow> PositionalAfterJoin(IDataContext ctx, JoinType kind)
+    private static QueryCommand<T324FlatRow> PositionalAfterJoin(IDataSession ctx, JoinType kind)
     {
         var joined = ctx.From<T324A>().Join(ctx.From<T324B>(), (a, b) => a.Id == b.Id);
         var applied = kind == JoinType.CrossApply
@@ -327,7 +327,7 @@ public class T324ApplyCacheTests
         return Flat3(applied);
     }
 
-    private static QueryCommand<T324FlatRow> AliasAfterJoin(IDataContext ctx, JoinType kind)
+    private static QueryCommand<T324FlatRow> AliasAfterJoin(IDataSession ctx, JoinType kind)
     {
         var aliased = ctx.From<T324A>().JoinAlias<EntityBuilder<CacheAliasOf<T324A, T324B>>, CacheAliasOf<T324A, T324B>, T324B>(
             static dc => new EntityBuilder<CacheAliasOf<T324A, T324B>>(dc),
@@ -341,13 +341,13 @@ public class T324ApplyCacheTests
         return applied.Select(q => new T324FlatRow { S1 = q.Item1.Id, S2 = q.Buyer3.Code, S3 = q.Third.Id });
     }
 
-    private static QueryCommand<T324FlatRow> SameTypeAfterJoin(IDataContext ctx)
+    private static QueryCommand<T324FlatRow> SameTypeAfterJoin(IDataSession ctx)
         => ctx.From<T324A>()
             .Join(ctx.From<T324A>(), (a, b) => a.Id == b.Id)
             .CrossApply((Projection<T324A, T324A> p) => ctx.From<T324C>().Where(c => c.Id == p.Item2.Code))
             .Select(q => new T324FlatRow { S1 = q.Item1.Id, S2 = q.Item2.Id, S3 = q.Item3.Id });
 
-    private static List<(string Name, Func<IDataContext, QueryCommand<T324FlatRow>> Build)> DistinctShapes() =>
+    private static List<(string Name, Func<IDataSession, QueryCommand<T324FlatRow>> Build)> DistinctShapes() =>
     [
         ("apply-source/EntityBuilder-return", ctx => Flat3(ctx.From<T324A>()
             .Join(ctx.From<T324B>(), (a, b) => a.Id == b.Id)

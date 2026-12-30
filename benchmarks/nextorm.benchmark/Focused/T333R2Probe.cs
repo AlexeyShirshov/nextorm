@@ -22,9 +22,9 @@ internal static class T333R2Probe
 
     public static int Run(string outputPath)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        using var db = (IDataContext)builder.CreateDataSession();
+        using var db = (IDataSession)builder.CreateDataSession();
 
         var repo = new TestDataRepository(db);
         var manager = (IConnectionManager)db;
@@ -174,7 +174,7 @@ internal static class T333R2Probe
         return Convert.ToInt32(command.ExecuteScalar());
     }
 
-    private static List<long> CountStreamed(IPreparedStreamingQueryCommand<int> prepared, IDataContext db, int id)
+    private static List<long> CountStreamed(IPreparedStreamingQueryCommand<int> prepared, IDataSession db, int id)
     {
         var rows = new List<long>();
         foreach (var value in prepared.ToEnumerable(db, id))

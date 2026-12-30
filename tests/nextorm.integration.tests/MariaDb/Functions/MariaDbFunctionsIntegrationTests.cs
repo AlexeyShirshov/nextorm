@@ -14,13 +14,13 @@ public sealed class MariaDbFunctionsIntegrationTests : IDisposable
 {
     private const string Doc = "{\"a\":1}";
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public MariaDbFunctionsIntegrationTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
@@ -360,8 +360,8 @@ public sealed class MariaDbFunctionsIntegrationTests : IDisposable
     [Fact]
     public void T280_GatedFunctions_V114Context_ShouldRefuseBeforeSendingSql()
     {
-        using var ctx = new MariaDbDataContext(
-            MariaDbContainer.ConnectionString, new DataContextBuilder(), new Version(11, 4));
+        using var ctx = new MariaDbDataSession(
+            MariaDbContainer.ConnectionString, new DataSessionBuilder(), new Version(11, 4));
 
         AssertGatedFunctionsRefused(ctx);
     }
@@ -400,8 +400,8 @@ public sealed class MariaDbFunctionsIntegrationTests : IDisposable
             Version.TryParse(core, out var serverVersion) && serverVersion >= new Version(12, 2, 1),
             "Requires MariaDB 12.2.1+.");
 
-        using var ctx = new MariaDbDataContext(
-            MariaDbContainer.ConnectionString, new DataContextBuilder(), new Version(12, 2, 1));
+        using var ctx = new MariaDbDataSession(
+            MariaDbContainer.ConnectionString, new DataSessionBuilder(), new Version(12, 2, 1));
         var e = ctx.From<IFnProbe>();
 
         var r = e.Where(x => x.Id == 1)
@@ -426,8 +426,8 @@ public sealed class MariaDbFunctionsIntegrationTests : IDisposable
             "Requires MariaDB 12.2.1+.");
 
         // to_date's floor is 12.3 (ToDateMinVersion): a 12.2-declared dialect refuses it.
-        using var ctx = new MariaDbDataContext(
-            MariaDbContainer.ConnectionString, new DataContextBuilder(), new Version(12, 2, 1));
+        using var ctx = new MariaDbDataSession(
+            MariaDbContainer.ConnectionString, new DataSessionBuilder(), new Version(12, 2, 1));
         var e = ctx.From<IFnProbe>();
 
         var act = () => ctx.GetPreparedQueryCommand(
@@ -446,8 +446,8 @@ public sealed class MariaDbFunctionsIntegrationTests : IDisposable
             Version.TryParse(core, out var serverVersion) && serverVersion >= new Version(12, 2, 1),
             "Requires MariaDB 12.2.1+.");
 
-        using var ctx = new MariaDbDataContext(
-            MariaDbContainer.ConnectionString, new DataContextBuilder(), new Version(12, 2, 1));
+        using var ctx = new MariaDbDataSession(
+            MariaDbContainer.ConnectionString, new DataSessionBuilder(), new Version(12, 2, 1));
         var e = ctx.From<IFnProbe>();
 
         var act = () => ctx.GetPreparedQueryCommand(
@@ -457,7 +457,7 @@ public sealed class MariaDbFunctionsIntegrationTests : IDisposable
             .WithMessage("*xxh3*not supported*");
     }
 
-    private static void AssertGatedFunctionsRefused(IDataContext ctx)
+    private static void AssertGatedFunctionsRefused(IDataSession ctx)
     {
         var e = ctx.From<IFnProbe>();
 
@@ -481,8 +481,8 @@ public sealed class MariaDbFunctionsIntegrationTests : IDisposable
 
     private object? Scalar(string sql)
     {
-        ((DataContext)_ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)_ctx).CreateCommand(sql);
+        ((DataSession)_ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)_ctx).CreateCommand(sql);
         return cmd.ExecuteScalar();
     }
 
@@ -497,8 +497,8 @@ public sealed class MariaDbFunctionsIntegrationTests : IDisposable
 
     private void Execute(string sql)
     {
-        ((DataContext)_ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)_ctx).CreateCommand(sql);
+        ((DataSession)_ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)_ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 

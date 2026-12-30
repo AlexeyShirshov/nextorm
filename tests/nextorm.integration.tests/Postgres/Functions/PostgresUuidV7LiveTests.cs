@@ -26,5 +26,5 @@ public sealed class PostgresUuidV7LiveTests
     }
 
     private sealed class Pg18Context(NpgsqlConnection connection)
-        : PostgresDataContext(connection, new DataContextBuilder(), new Version(18, 0));
+        : PostgresDataSession(connection, new DataSessionBuilder(), new Version(18, 0));
 }

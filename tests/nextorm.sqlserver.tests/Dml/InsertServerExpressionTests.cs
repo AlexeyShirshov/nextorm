@@ -119,7 +119,7 @@ public class InsertServerExpressionTests
         public override ISqlServerFunctions? SqlServerFunctions => sqlServer;
     }
 
-    private sealed class GateContext(ISessionInfoFunctions session, ISqlServerFunctions sqlServer) : DataContext(new DataContextBuilder())
+    private sealed class GateContext(ISessionInfoFunctions session, ISqlServerFunctions sqlServer) : DataSession(new DataSessionBuilder())
     {
         private readonly ISqlDialect _dialect = new GateDialect(session, sqlServer);
 

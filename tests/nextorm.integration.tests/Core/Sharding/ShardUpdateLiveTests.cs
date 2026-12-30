@@ -87,9 +87,9 @@ public sealed class ShardUpdateLiveTests : IDisposable
         }
     }
 
-    private static SqliteDataContext CreateContext(ShardTopology topology)
+    private static SqliteDataSession CreateContext(ShardTopology topology)
     {
-        var context = new SqliteDataContext(new DataContextBuilder()
+        var context = new SqliteDataSession(new DataSessionBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:")));
         context.EnsureConnectionOpen();
@@ -111,7 +111,7 @@ public sealed class ShardUpdateLiveTests : IDisposable
         var router = new ShardRouter(topology);
         foreach (var shardId in topology.ShardIds)
         {
-            using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+            using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
             context.EnsureConnectionOpen();
             for (var bucket = 0; bucket < BucketCount; bucket++)
             {
@@ -130,7 +130,7 @@ public sealed class ShardUpdateLiveTests : IDisposable
     private static long CountRows(ShardTopology topology, int bucket, string sql)
     {
         var shardId = new ShardRouter(topology).GetShard(bucket);
-        using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+        using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         return (long)command.ExecuteScalar()!;

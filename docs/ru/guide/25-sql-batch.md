@@ -22,12 +22,12 @@
 Материализация и немедленное чтение — частый, но не единственный случай. `ToTempTable("recent_orders")` создаёт таблицу, поэтому её можно прочитать обратно через `From("recent_orders")`:
 
 ```csharp
-ctx.From<IOrder>()
+session.From<IOrder>()
     .Where(x => x.Total > minTotal)
     .Select(x => new { x.Id, x.Total })
     .ToTempTable("recent_orders");
 
-var orders = ctx.From("recent_orders")
+var orders = session.From("recent_orders")
     .Select(t => new { Id = t.GetInt32("id"), Total = t.GetDecimal("total") })
     .ToList();
 ```
@@ -35,11 +35,11 @@ var orders = ctx.From("recent_orders")
 Это **две команды**, которые пулер уровня соединения как раз может развести по разным backend'ам, и чтение упадёт с `relation "…" does not exist`. Материализация и читающий запрос собираются в один батч:
 
 ```csharp
-var orders = ctx.CreateBatchBuilder()
-    .CreateTempTable("recent_orders", ctx.From<IOrder>()
+var orders = session.CreateBatchBuilder()
+    .CreateTempTable("recent_orders", session.From<IOrder>()
         .Where(x => x.Total > minTotal)
         .Select(x => new { x.Id, x.Total }))
-    .Query(ctx.From("recent_orders")
+    .Query(session.From("recent_orders")
         .Select(t => new { Id = t.GetInt32("id"), Total = t.GetDecimal("total") }))
     .ToList();
 ```
@@ -69,12 +69,12 @@ select id, total
 Ленивая временная таблица из [`AsTempTable`](20-create-table-as.md#ленивые-временные-таблицы-astemptable) декларативно задаёт такой батч. Построение источника ничего не выполняет; чтение через `From(...)` объединяет материализацию и чтение в один батч. Это удобно, если одна и та же материализация читается несколько раз или разными вызовами терминалов: перед каждым чтением таблица создаётся заново, поэтому пулер не сможет направить чтение на backend, где её нет.
 
 ```csharp
-var source = ctx.From<IOrder>()
+var source = session.From<IOrder>()
     .Where(x => x.Total > minTotal)
     .Select(x => new { x.Id, x.Total })
     .AsTempTable();   // ничего не выполнено
 
-var orders = ctx.From(source)   // DROP + CREATE TEMP + чтение, один батч
+var orders = session.From(source)   // DROP + CREATE TEMP + чтение, один батч
     .Select(t => new { Id = t.GetInt32("id"), Total = t.GetDecimal("total") })
     .ToList();
 ```
@@ -97,7 +97,7 @@ select id, total
 
 ## Сборка батча напрямую
 
-`ctx.CreateBatchBuilder()` возвращает `BatchBuilder` для нескольких SQL-операторов, DML- или сырого SQL-шага с побочным эффектом либо явного порядка.
+`session.CreateBatchBuilder()` возвращает `BatchBuilder` для нескольких SQL-операторов, DML- или сырого SQL-шага с побочным эффектом либо явного порядка.
 
 На схеме показаны прямой запуск, повторное выполнение после `Prepare()` и предпросмотр SQL. При каждом запуске Nextorm отправляет весь батч за один вызов драйвера, а `ToSql()` ничего не отправляет в базу.
 
@@ -106,10 +106,10 @@ select id, total
 Материализация + чтение:
 
 ```csharp
-var rows = ctx.CreateBatchBuilder()
-    .CreateTempTable("recent_orders", ctx.From<IOrder>().Where(x => x.Total > minTotal).Select(x => new { x.Id, x.Total }))
-    .CreateTempTable("recent_ids", ctx.From("recent_orders").Select(t => new { Id = t.GetInt32("id") }))
-    .Query(ctx.From("recent_ids").Select(t => new { Id = t.GetInt32("id") }))
+var rows = session.CreateBatchBuilder()
+    .CreateTempTable("recent_orders", session.From<IOrder>().Where(x => x.Total > minTotal).Select(x => new { x.Id, x.Total }))
+    .CreateTempTable("recent_ids", session.From("recent_orders").Select(t => new { Id = t.GetInt32("id") }))
+    .Query(session.From("recent_ids").Select(t => new { Id = t.GetInt32("id") }))
     .ToList();
 ```
 
@@ -127,10 +127,10 @@ select id
 Замена постоянной таблицы — `CreateTable` с `DropExisting` сначала удаляет её, поэтому шаг можно выполнять повторно, а не падать на втором прогоне:
 
 ```csharp
-var rows = ctx.CreateBatchBuilder()
-    .CreateTable("order_archive", ctx.From<IOrder>().Select(x => new { x.Id, x.Total }),
+var rows = session.CreateBatchBuilder()
+    .CreateTable("order_archive", session.From<IOrder>().Select(x => new { x.Id, x.Total }),
         o => o.DropExisting())
-    .Query(ctx.From("order_archive").Select(t => new { Id = t.GetInt32("id") }))
+    .Query(session.From("order_archive").Select(t => new { Id = t.GetInt32("id") }))
     .ToList();
 ```
 
@@ -148,9 +148,9 @@ select id
 Мутация + чтение — запрос видит обновление на той же сессии:
 
 ```csharp
-var updated = ctx.CreateBatchBuilder()
-    .Update(ctx.CreateUpdateBuilder<IOrder>().Set(x => x.Status, "shipped").Where(x => x.Id == id))
-    .Query(ctx.From<IOrder>().Where(x => x.Id == id).Select(x => new { x.Id, x.Status }))
+var updated = session.CreateBatchBuilder()
+    .Update(session.CreateUpdateBuilder<IOrder>().Set(x => x.Status, "shipped").Where(x => x.Id == id))
+    .Query(session.From<IOrder>().Where(x => x.Id == id).Select(x => new { x.Id, x.Status }))
     .ToList();
 ```
 
@@ -165,11 +165,11 @@ select id, status
 Upsert + чтение — шаг типизированного upsert записывает строки, а завершающий запрос читает их итоговое состояние на той же сессии. `Merge(merge)` принимает тот же `MergeBuilder`, что и отдельный upsert (см. [Слияние данных](21-merge-statement.md)); собственный терминал `Merge()` билдера не вызывается — оператор выполняет батч. Маппинговый вариант, с которым создан билдер, сохраняется (вариант бакета пишет в таблицу этого бакета), а значения источника привязываются параметрами и никогда не подставляются в текст SQL:
 
 ```csharp
-var rows = ctx.CreateBatchBuilder()
-    .Merge(ctx.CreateMergeBuilder<IOrder>()
+var rows = session.CreateBatchBuilder()
+    .Merge(session.CreateMergeBuilder<IOrder>()
         .Using(new Order { Id = id, Status = "shipped" })
         .OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert())
-    .Query(ctx.From<IOrder>().Where(x => x.Id == id).Select(x => new { x.Id, x.Status }))
+    .Query(session.From<IOrder>().Where(x => x.Id == id).Select(x => new { x.Id, x.Status }))
     .ToList();
 ```
 
@@ -184,11 +184,11 @@ select id, status
 На PostgreSQL батч отправляется одним нативным `NpgsqlBatch` одним обменом на одной backend-сессии, поэтому поздние шаги видят записи ранних; при отсутствии открытой явной транзакции неявная транзакция батча откатывает весь физический батч при ошибке шага — транзакция, которой управляет вызывающий код, не требуется.
 
 * `CreateTempTable(name, source, options?)` и `CreateTable(name, source, options?)` добавляют материализации, по порядку, сколько угодно. Опции можно передать как `CreateTableOptions` или как callback `CreateTableOptionsBuilder` (`o => o.DropExisting()`); постоянный `CreateTable` с `DropExisting` добавляет перед шагом `DROP TABLE IF EXISTS`, и шаг заменяет существующую таблицу.
-* `Insert(insert)`, `Update(update)`, `Delete(delete)`, `Truncate(truncate)` и `Merge(merge)` добавляют DML-оператор с побочным эффектом; таких шагов можно добавить сколько угодно, в нужном порядке. Они принимают те же билдеры, что и `ctx.CreateInsertBuilder<T>()`, `ctx.CreateUpdateBuilder<T>()`, `ctx.CreateDeleteBuilder<T>()`, `ctx.CreateTruncateBuilder<T>()` и `ctx.CreateMergeBuilder<T>()`; терминал билдера (`Insert()`, `Update()`, …, `Merge()`) не вызывается — оператор выполняет батч. `Merge(merge)` — это не-возвращающий шаг upsert выше: слияние, возвращающее строки (`Returning(...)`), попадает в батч по-прежнему только через форму захвата ниже.
+* `Insert(insert)`, `Update(update)`, `Delete(delete)`, `Truncate(truncate)` и `Merge(merge)` добавляют DML-оператор с побочным эффектом; таких шагов можно добавить сколько угодно, в нужном порядке. Они принимают те же билдеры, что и `session.CreateInsertBuilder<T>()`, `session.CreateUpdateBuilder<T>()`, `session.CreateDeleteBuilder<T>()`, `session.CreateTruncateBuilder<T>()` и `session.CreateMergeBuilder<T>()`; терминал билдера (`Insert()`, `Update()`, …, `Merge()`) не вызывается — оператор выполняет батч. `Merge(merge)` — это не-возвращающий шаг upsert выше: слияние, возвращающее строки (`Returning(...)`), попадает в батч по-прежнему только через форму захвата ниже.
 * `OutputIntoTableVariable(mutation, "@t", definitions)` добавляет **шаг захвата**: одна инструкция, которая объявляет табличную переменную и пишет в неё возвращённые строки мутации (`DECLARE @t TABLE (...); <DML> OUTPUT ... INTO @t (...)`). В отличие от fluent `Returning(...).OutputIntoTableVariable(...)` на самой мутации, эта форма не добавляет автоматического чтения и не создаёт собственного набора результатов: захваченные строки читают запросы самого батча через `FromOutput<TResult>`/`FromOutputTable`, поэтому их можно отфильтровать, соединить или агрегировать до того, как батч их вернёт. Только SQL Server; неизвестное имя или имя, захваченное в батче дважды, отклоняется при сборке батча.
 * `Raw(sql)` добавляет SQL-шаг без изменения текста и привязки параметров. `Raw(sql, parameters)` привязывает входные параметры по имени. Обе формы можно вызвать после `AddQuery(...)`, но не после терминального `Query(...)`. См. [Сырые шаги](#сырые-шаги).
 * `Query<TResult>(query)` добавляет единственный результат-несущий запрос и возвращает терминал; он должен быть последним. Второй `Query` или любой SQL-оператор после `Query` бросают `InvalidOperationException`. Чтобы пронести несколько наборов результатов, используйте `AddQuery<TResult>` и `Execute`/`ExecuteAsync` (см. [Несколько наборов результатов](#несколько-наборов-результатов)).
-* Каждый SQL-оператор должен быть построен на контексте самого батча; оператор, привязанный к другому `IDataContext`, отклоняется с `ArgumentException`.
+* Каждый SQL-оператор должен быть построен на контексте самого батча; оператор, привязанный к другому `IDataSession`, отклоняется с `ArgumentException`.
 
 Примеры, в которых соединение определяет изменяемые строки, см. в разделе
 [Захват строк UPDATE или DELETE с JOIN](#захват-строк-update-или-delete-с-join).
@@ -201,7 +201,7 @@ select id, status
 на пустой таблице `customers`:
 
 ```csharp
-var rows = ctx.CreateBatchBuilder()
+var rows = session.CreateBatchBuilder()
     .Insert<ICustomer>(insert => insert
         .Values(customers, customer => new { customer.Id, customer.Name }))
     .Query(db => db.From<ICustomer>()
@@ -221,9 +221,9 @@ public sealed class CapturedOrder
     public string? Status { get; set; }
 }
 
-var batch = ctx.CreateBatchBuilder();
+var batch = session.CreateBatchBuilder();
 batch.OutputIntoTableVariable(
-    ctx.CreateUpdateBuilder<IOrder>()
+    session.CreateUpdateBuilder<IOrder>()
         .Set(x => x.Status, "shipped")
         .Where(x => x.Id == id)
         .Returning(x => new CapturedOrder { Id = x.Id, Status = x.Status }),
@@ -246,7 +246,7 @@ declare @t table (id bigint, status nvarchar(50)); update orders set status = @p
 
 Захват не добавляет автоматического чтения и не создаёт набора результатов: объявление едет вместе с мутацией, а составной запрос — обычный шаг-запрос батча, поэтому вся операция по-прежнему требует одного обращения к базе данных.
 
-По умолчанию `ToSql()` отделяет операторы через `; `. Включите `DataContextBuilder.UseMultilineBatchSql()`, чтобы добавить перевод строки между операторами, как в примерах. Настройка не меняет форматирование внутри оператора. Чтобы создать пустую типизированную временную таблицу на SQL Server, используйте [`CreateTempTable<T>`](#прочитать-результат-процедуры-через-типизированную-временную-таблицу). Для материализации запроса используйте `CreateTable` с именем, начинающимся с `#`. NextORM сформирует `SELECT … INTO`:
+По умолчанию `ToSql()` отделяет операторы через `; `. Включите `DataSessionBuilder.UseMultilineBatchSql()`, чтобы добавить перевод строки между операторами, как в примерах. Настройка не меняет форматирование внутри оператора. Чтобы создать пустую типизированную временную таблицу на SQL Server, используйте [`CreateTempTable<T>`](#прочитать-результат-процедуры-через-типизированную-временную-таблицу). Для материализации запроса используйте `CreateTable` с именем, начинающимся с `#`. NextORM сформирует `SELECT … INTO`:
 
 ```sql
 -- SQL Server
@@ -264,10 +264,10 @@ select id, total
 
 ```csharp
 const string target = "capture_log";
-var batch = ctx.CreateBatchBuilder();
-batch.OutputInto(ctx.CreateInsertBuilder<ISimpleEntity>()
+var batch = session.CreateBatchBuilder();
+batch.OutputInto(session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Id, id).Returning(x => new { x.Id }).OutputInto(target));
-var rows = batch.Query(ctx.From(target)
+var rows = batch.Query(session.From(target)
     .Where(row => row.GetInt32("id") >= minimumId)
     .Select(row => row.GetInt32("id"))).ToList();
 ```
@@ -301,13 +301,13 @@ SQL Server для `OUTPUT INTO`. Запись и запрос отправляю
 `HasLength` или `DecimalPrecision`. Используйте возвращённый дескриптор только в
 объявившем его батче. Добавляйте объявления и записи до первого `Query` или `AddQuery`.
 
-В примере `ctx` — контекст SQL Server, а `dbo.MyProc` принимает входной параметр
+В примере `session` — сессия SQL Server, а `dbo.MyProc` принимает входной параметр
 `@p` типа `int` и возвращает одну строку с двумя столбцами `int`: `@p` и `@p + 10`
 в таком порядке. Чтобы объединить результат процедуры со значениями и строками
 из запроса, добавьте три вставки в один батч:
 
 ```csharp
-var batch = ctx.CreateBatchBuilder();
+var batch = session.CreateBatchBuilder();
 var variable = batch.DeclareTableVariable<BatchRow>("r");
 var insert = batch.InsertInto(variable, x => new { x.Id, x.Value });
 insert.FromProcedure("dbo.MyProc",
@@ -400,7 +400,7 @@ SQL-определение столбца только для этой табл�
 их идентификаторы в одном батче:
 
 ```csharp
-var batch = ctx.CreateBatchBuilder();
+var batch = session.CreateBatchBuilder();
 var table = batch.CreateTempTable<ProcRow>("#r", schema =>
     schema.Property(x => x.Total).DecimalPrecision(18, 2));
 batch.InsertInto(table, x => new { x.Id, x.Total })
@@ -455,10 +455,10 @@ select id from #r;
 record OrderTotal(int Id, decimal Total);
 record OrderLine(int Id, string Status);
 
-var result = ctx.CreateBatchBuilder()
-    .AddQuery(ctx.From<IOrder>().Where(x => x.Status == "open")
+var result = session.CreateBatchBuilder()
+    .AddQuery(session.From<IOrder>().Where(x => x.Status == "open")
         .Select(x => new OrderTotal(x.Id, x.Total)))
-    .AddQuery(ctx.From<IOrder>().Where(x => x.Status == "shipped")
+    .AddQuery(session.From<IOrder>().Where(x => x.Status == "shipped")
         .Select(x => new OrderLine(x.Id, x.Status)))
     .Execute();
 
@@ -519,18 +519,18 @@ select id, status
 `Query(...)`. Для обычного батча NextORM формирует SQL и мапперы строк при подготовке. Исключение —
 отложенный CTE с массовой вставкой при настроенных политиках доступа к сущностям: NextORM готовит
 форму, а при каждом запуске проверяет доступ и заново формирует батч. При выполнении используется
-текущая транзакция контекста, если она открыта. На билдере с `AcrossBuckets(...)` метод `Prepare()`
-недоступен.
+текущая транзакция контекста, если она открыта. Для батча с `AcrossBuckets(...)` используйте
+`AddQuery(...)` и соблюдайте [порядок параметров для вариантов сопоставления](#выполните-одну-декларацию-для-нескольких-вариантов-сопоставления).
 
 Чтобы менять значения между запусками, используйте `SqlFunctions.Parameter<T>(index)` в запросах
 результатов. Индексы начинаются с нуля и общие для всего батча:
 
 ```csharp
-var prepared = ctx.CreateBatchBuilder()
-    .AddQuery(ctx.From<IOrder>()
+var prepared = session.CreateBatchBuilder()
+    .AddQuery(session.From<IOrder>()
         .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
         .Select(x => x.Id))
-    .AddQuery(ctx.From<IOrder>()
+    .AddQuery(session.From<IOrder>()
         .Where(x => x.Id == SqlFunctions.Parameter<int>(1))
         .Select(x => x.Total))
     .Prepare();
@@ -540,8 +540,8 @@ var ids = results.Read<int>();
 var totals = results.Read<decimal>();
 ```
 
-Передайте по одному значению на каждую позицию до максимального индекса включительно. Запросы
-с одинаковым индексом получат одно и то же значение. Nextorm вычисляет захваченные значения при
+Для батча без области передайте по одному значению на каждую позицию до максимального индекса
+включительно. Запросы с одинаковым индексом получат одно и то же значение. Nextorm вычисляет захваченные значения при
 вызове `Prepare()`; позиционные параметры доступны только в запросах результатов. Для одного
 набора используйте `Query(...).Prepare()` с `ToList`, `ToListAsync` или `ToAsyncEnumerable`.
 
@@ -566,10 +566,11 @@ NextORM группирует бакеты по шарду-владельцу и 
 ### Выполните одну декларацию для нескольких вариантов сопоставления
 
 Используйте `AcrossBuckets(variants)` на билдере батча, чтобы выполнить одну декларацию для
-нескольких вариантов сопоставления. Задайте цепочку один раз обычными шагами `CreateBatchBuilder()`:
-декларация не знает о вариантах, и все захваченные входные значения одинаковы для всех вариантов
-одного вызова. NextORM определяет область каждого шага для текущего варианта при выполнении,
-группирует варианты по соединению и выполняет один физический батч в одной сессии на группу.
+нескольких вариантов сопоставления. Задайте цепочку один раз обычными шагами `CreateBatchBuilder()`.
+Захваченные декларацией значения общие для всех вариантов. При выполнении подготовленного батча
+можно передать разные значения параметров для каждого варианта. При выполнении NextORM определяет
+область каждого шага для текущего варианта, группирует варианты по соединению и выполняет один
+физический батч в одной сессии на группу.
 Группы на разных соединениях могут выполняться параллельно; шаги внутри каждого варианта идут в
 порядке декларации. `Execute()` (и `ExecuteAsync()`) буферизует плоский `BatchResult` в порядке
 вариантов, затем шагов. `AsAsyncEnumerable()` потоково отдаёт по одному `BatchResult` на вариант
@@ -578,6 +579,11 @@ NextORM группирует бакеты по шарду-владельцу и 
 которые в пределах одного варианта маршрутизируются на разные соединения, отклоняются до
 выполнения любого SQL. Вариант источника шага не закрепляет шаг за исходным соединением:
 `AcrossBuckets(...)` при маршрутизации батча применяет текущий вариант.
+
+Объявляйте типизированные шаги `Insert`, `Update`, `Delete`, `Merge` и `Truncate` без передачи
+`MappingVariant` каждому билдеру изменения. Батч задаёт текущий бакет до проверки цели записи.
+Без `AcrossBuckets(...)` шардированная запись, для которой не удалось определить бакет, отклоняется
+до отправки SQL — как при отдельном выполнении, так и в составе батча.
 Без `AcrossBuckets(...)` метод `Execute()` выполняет обычный односессионный батч.
 
 Если у сущности есть ключ шардинга и в контексте включён шардинг, обычный типизированный билдер
@@ -606,8 +612,13 @@ var second = results.Read<int>();  // вариант 5
 одноимённые временные объекты и параметры разных вариантов не конфликтуют. `Raw` может стоять
 в любом месте последовательности шагов — перед результативными запросами, между ними или
 после них — в батчах с областью и без неё. `AcrossBuckets(...)` возвращает копию с областью;
-исходный билдер остаётся без области. `Prepare()` и `ToSql()` недоступны на билдере с областью —
-используйте `Execute()`/`ExecuteAsync()`/`AsAsyncEnumerable()`. Чтобы выполнить
+исходный билдер остаётся без области. Вызовите `AcrossBuckets(variants).Prepare()`, чтобы
+переиспользовать батч с той же областью. Передавайте значения в порядке индексов
+`SqlFunctions.Parameter<T>(index)`, а для каждого индекса — в порядке вариантов. Например,
+для вариантов `[3, 5]` и одного параметра с индексом `0` вызов `prepared.Execute(11, 22)`
+привяжет `11` для бакета 3 и `22` для бакета 5. Подготовка не отправляет SQL, а каждый запуск
+по-прежнему отправляет один физический батч на соединение. `ToSql()` для батча с областью
+недоступен. Чтобы выполнить
 `OutputIntoTableVariable(...)`, использовать типизированные табличные переменные или создать пустые
 типизированные временные таблицы для нескольких вариантов, запускайте отдельный батч без
 `AcrossBuckets(...)` для каждого варианта.
@@ -796,7 +807,7 @@ var results = batch.AcrossBuckets([new("3"), new("5")]).Execute();
 не возвращает набор результатов. В примерах `batch.Query(...).ToList()`
 выполняет батч и возвращает строки последнего запроса.
 
-В обоих примерах `ctx` — контекст SQL Server с настроенным сопоставлением
+В обоих примерах `session` — сессия SQL Server с настроенным сопоставлением
 для `OrderLine` (`Id` и `OrderId` — `int`, `Status` — `nvarchar(30)`) и
 `Order` (`Id` — `int`, `Status` — строка). Первый источник `Join` — таблица,
 которую изменяем (`Item1`); второй — присоединённая таблица (`Item2`).
@@ -808,14 +819,14 @@ var results = batch.AcrossBuckets([new("3"), new("5")]).Execute();
 позиций:
 
 ```csharp
-var linesToPack = ctx.From<OrderLine>()
-    .Join(ctx.From<Order>(), (line, order) => line.OrderId == order.Id)
+var linesToPack = session.From<OrderLine>()
+    .Join(session.From<Order>(), (line, order) => line.OrderId == order.Id)
     .Where(p => p.Item2.Status == "Ready" && p.Item1.Status != "Packed");
 var update = linesToPack.CreateUpdateJoinBuilder()
     .Set(p => p.Item1.Status, "Packed")
     .Returning(p => new { p.Item1.Id, p.Item1.Status });
 
-var batch = ctx.CreateBatchBuilder();
+var batch = session.CreateBatchBuilder();
 batch.OutputIntoTableVariable(update, "@changed", "id int, status nvarchar(30)");
 
 var changed = batch.Query(batch.FromOutputTable("@changed")
@@ -834,13 +845,13 @@ var changed = batch.Query(batch.FromOutputTable("@changed")
 который у них был до удаления:
 
 ```csharp
-var linesToDelete = ctx.From<OrderLine>()
-    .Join(ctx.From<Order>(), (line, order) => line.OrderId == order.Id)
+var linesToDelete = session.From<OrderLine>()
+    .Join(session.From<Order>(), (line, order) => line.OrderId == order.Id)
     .Where(p => p.Item2.Status == "Cancelled");
 var delete = linesToDelete.CreateDeleteJoinBuilder()
     .Returning(p => new { p.Item1.Id, p.Item1.Status });
 
-var batch = ctx.CreateBatchBuilder();
+var batch = session.CreateBatchBuilder();
 batch.OutputIntoTableVariable(delete, "@removed", "id int, status nvarchar(30)");
 
 var removed = batch.Query(batch.FromOutputTable("@removed")

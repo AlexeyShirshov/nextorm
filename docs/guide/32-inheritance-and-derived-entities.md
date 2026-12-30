@@ -12,7 +12,7 @@
 
 The mapping unit is a **CLR type**. When metadata is built for `T`, its public writable properties are
 mapped, including the ones inherited from a base class (`GetProperties(FlattenHierarchy | Public | Instance)`,
-see `src/nextorm.core/DataContext/Meta/Entities/EntityMetadataBuilder.cs`). That gives you ordinary C# inheritance
+see `src/nextorm.core/DataSession/Meta/Entities/EntityMetadataBuilder.cs`). That gives you ordinary C# inheritance
 for free: a base class can hold shared columns, and each concrete type maps to its own table.
 
 What the engine does **not** do is interpret the hierarchy:
@@ -57,7 +57,7 @@ public sealed class Order
 ```
 
 ```csharp
-var express = ctx.From<Order>()
+var express = session.From<Order>()
     .Where(o => o.Kind == "express" && o.PromisedAt < cutoff)
     .ToList();
 ```
@@ -97,7 +97,7 @@ public sealed class ExpressOrder : OrderBase
 ```
 
 ```csharp
-var express = ctx.From<ExpressOrder>()
+var express = session.From<ExpressOrder>()
     .Where(o => o.Kind == "express" && o.PromisedAt < cutoff)
     .ToList();
 ```
@@ -155,11 +155,11 @@ public sealed class ExpressOrder : OrderBase
 Query and insert a concrete subtype like this:
 
 ```csharp
-var express = ctx.From<ExpressOrder>()
+var express = session.From<ExpressOrder>()
     .Where(o => o.PromisedAt < cutoff)
     .ToList();
 
-ctx.CreateInsertBuilder<ExpressOrder>()
+session.CreateInsertBuilder<ExpressOrder>()
     .Values(new ExpressOrder
     {
         Id = 10,
@@ -218,7 +218,7 @@ public sealed class OrderExpress
 Use a join to read columns from both tables:
 
 ```csharp
-var rows = ctx.From<Order>()
+var rows = session.From<Order>()
     .Join<OrderExpress>((o, e) => o.Id == e.OrderId)
     .Select(p => new
     {
@@ -238,11 +238,11 @@ navigation property. `JoinInto` then fills it in one round trip
 nextorm has no unit of work, so insert both rows explicitly in one transaction:
 
 ```csharp
-var transactions = (ITransactionManager)ctx;
+var transactions = (ITransactionManager)session;
 await using var tx = await transactions.BeginTransactionAsync();
 
-ctx.CreateInsertBuilder<Order>().Values(order).Insert();
-ctx.CreateInsertBuilder<OrderExpress>().Values(details).Insert();
+session.CreateInsertBuilder<Order>().Values(order).Insert();
+session.CreateInsertBuilder<OrderExpress>().Values(details).Insert();
 
 await tx.CommitAsync();
 ```
@@ -352,8 +352,8 @@ SQL providers only; the in-memory provider refuses it.
 Use this option when the list is small or the types are usually queried separately:
 
 ```csharp
-var standard = ctx.From<StandardOrder>().ToList();
-var express = ctx.From<ExpressOrder>().ToList();
+var standard = session.From<StandardOrder>().ToList();
+var express = session.From<ExpressOrder>().ToList();
 
 var all = standard.Cast<OrderBase>().Concat(express).ToList();
 ```
@@ -371,14 +371,14 @@ public sealed class OrderRow
     public DateTime? PromisedAt { get; set; }
 }
 
-var rows = ctx.From<StandardOrder>()
+var rows = session.From<StandardOrder>()
     .Select(o => new OrderRow
     {
         Id = o.Id,
         Kind = "standard",
         Number = o.Number,
     })
-    .UnionAll(ctx.From<ExpressOrder>()
+    .UnionAll(session.From<ExpressOrder>()
         .Select(o => new OrderRow
         {
             Id = o.Id,
@@ -415,7 +415,7 @@ public sealed class OrderView
     public DateTime? PromisedAt { get; set; }
 }
 
-var all = ctx.From<OrderView>().ToList();
+var all = session.From<OrderView>().ToList();
 ```
 
 The view, its `UNION ALL` and its discriminator are schema you own. Writes still go to the concrete

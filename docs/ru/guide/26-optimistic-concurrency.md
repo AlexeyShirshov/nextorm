@@ -62,7 +62,7 @@ public sealed class ConcurrencyException(string message) : Exception(message);
 
 var originalVersion = order.Version;
 
-var affected = ctx.CreateUpdateBuilder<IOrder>()
+var affected = session.CreateUpdateBuilder<IOrder>()
     .Set(o => o.Status, "paid")
     .Set(o => o.Version, o => o.Version + 1)          // переносимо: инкремент в SQL
     .Where(o => o.Id == order.Id && o.Version == originalVersion)
@@ -92,7 +92,7 @@ update orders set status = @p0, version = version + 1 where (id = @p1 and versio
 Успешное обновление меняет токен. Если провайдер умеет возвращать строки, запросите новое значение в том же утверждении:
 
 ```csharp
-var row = ctx.CreateUpdateBuilder<IOrder>()
+var row = session.CreateUpdateBuilder<IOrder>()
     .Set(o => o.Status, "paid")
     .Set(o => o.Version, o => o.Version + 1)
     .Where(o => o.Id == order.Id && o.Version == order.Version)
@@ -140,13 +140,13 @@ write-back такие же, как для любого токена — срав
 значение через `Returning`:
 
 ```csharp
-var affected = ctx.CreateUpdateBuilder<IOrder>()
+var affected = session.CreateUpdateBuilder<IOrder>()
     .Set(o => o.Status, "paid")
     .Where(o => o.Id == order.Id && o.Revision == order.Revision)
     .Update();                                        // устаревший токен → 0 строк
 
 // Ту же проверку и чтение назад можно объединить в одном утверждении:
-var row = ctx.CreateUpdateBuilder<IOrder>()
+var row = session.CreateUpdateBuilder<IOrder>()
     .Set(o => o.Status, "paid")
     .Where(o => o.Id == order.Id && o.Revision == order.Revision)
     .Returning(o => new { o.Id, o.Revision })         // UPDATE ... RETURNING xmin
@@ -176,7 +176,7 @@ update orders set status = @p0 where (id = @p1 and xmin = @p2) returning xmin
 отклонить устаревшее совпадение — на провайдерах, рендерящих условные ветки (SQL Server, PostgreSQL 15+):
 
 ```csharp
-ctx.CreateMergeBuilder<IOrder>()
+session.CreateMergeBuilder<IOrder>()
     .Using(order)                                     // сущность, батч или серверный запрос
     .OnKeys()
     .WhenMatched((t, s) => t.Version == s.Version)
@@ -217,10 +217,10 @@ public sealed class OrderVersion
 
 public sealed class OrderTracker
 {
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
     private readonly Dictionary<long, (IOrder Entity, long Version, string Status)> _original = new();
 
-    public OrderTracker(IDataContext ctx) => _ctx = ctx;
+    public OrderTracker(IDataSession session) => _ctx = session;
 
     public List<IOrder> Load()
     {
@@ -281,7 +281,7 @@ public sealed class OrderTracker
 Оберните `SaveChanges` в транзакцию, чтобы конфликт откатывал всю единицу работы целиком:
 
 ```csharp
-await using var tx = await ((ITransactionManager)ctx).BeginTransactionAsync();
+await using var tx = await ((ITransactionManager)session).BeginTransactionAsync();
 try
 {
     tracker.SaveChanges();
@@ -294,7 +294,7 @@ catch
 }
 ```
 
-Чтобы обобщить, сравнивайте не одно поле, а все отображённые свойства — `DataContextCache.Metadata[typeof(T)].Properties`
+Чтобы обобщить, сравнивайте не одно поле, а все отображённые свойства — `DataSessionCache.Metadata[typeof(T)].Properties`
 отдаёт маппинг ([`IPropertyMetadata`](xref:NextORM.Core.IPropertyMetadata)), — либо сгенерируйте
 типизированный трекер генератором исходников. nextorm намеренно останавливается на примитивах: identity
 map, ленивая загрузка, упорядочивание в `SaveChanges` и модель «изменённых свойств» — вне области

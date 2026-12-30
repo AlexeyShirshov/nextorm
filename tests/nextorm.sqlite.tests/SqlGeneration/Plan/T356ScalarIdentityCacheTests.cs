@@ -13,23 +13,23 @@ namespace NextORM.Sqlite.Tests;
 /// ordering is involved — by constructing the state through the public API on one context.
 /// </summary>
 /// <remarks>
-/// Joins the serialized "DataContextCache clear" collection: both tests seed and restore entries in
-/// the process-wide <see cref="DataContextCache"/>.
+/// Joins the serialized "DataSessionCache clear" collection: both tests seed and restore entries in
+/// the process-wide <see cref="DataSessionCache"/>.
 /// </remarks>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public class T356ScalarIdentityCacheTests
 {
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
-    private static QueryCommand<int> ScalarSource(IDataContext ctx)
+    private static QueryCommand<int> ScalarSource(IDataSession ctx)
         => ctx.From<ISimpleEntity>().Where(x => x.Id <= 2).Select(x => x.Id);
 
     private static void ClearScalarState()
     {
-        DataContextCache.SelectListCache.Remove(typeof(int));
-        DataContextCache.Metadata.Remove(typeof(int));
+        DataSessionCache.SelectListCache.Remove(typeof(int));
+        DataSessionCache.Metadata.Remove(typeof(int));
     }
 
     /// <summary>
@@ -49,14 +49,14 @@ public class T356ScalarIdentityCacheTests
             // Public-API seeding, exactly what an earlier raw/bind command does in a long-lived
             // process: registering the mapping of the *scalar* result type.
             _ = ctx.From<int>();
-            DataContextCache.Metadata.ContainsKey(typeof(int))
+            DataSessionCache.Metadata.ContainsKey(typeof(int))
                 .Should().BeTrue("the seeding step must really register the scalar metadata entry");
 
             var sql = SqlOf(ctx, ctx.From(ScalarSource(ctx)).Select(x => x));
 
             sql.Should().Contain("select", "the identity read must render a real projection");
             sql.Should().Contain("id", "the derived source's only column is the projection");
-            DataContextCache.SelectListCache.TryGetValue(typeof(int), out var cached);
+            DataSessionCache.SelectListCache.TryGetValue(typeof(int), out var cached);
             cached.Should().BeNull("a scalar CLR type must never receive an entity-projection entry");
         }
         finally
@@ -73,7 +73,7 @@ public class T356ScalarIdentityCacheTests
     [Fact]
     public void EmptyCachedEntityColumns_AreRebuiltAsACacheMiss()
     {
-        DataContextCache.SelectListCache[typeof(SimpleEntity)] = [];
+        DataSessionCache.SelectListCache[typeof(SimpleEntity)] = [];
         try
         {
             using var ctx = SqliteTestContext.Create();
@@ -85,7 +85,7 @@ public class T356ScalarIdentityCacheTests
         }
         finally
         {
-            DataContextCache.SelectListCache.Remove(typeof(SimpleEntity));
+            DataSessionCache.SelectListCache.Remove(typeof(SimpleEntity));
         }
     }
 }

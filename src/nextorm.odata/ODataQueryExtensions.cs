@@ -13,7 +13,7 @@ public static class ODataQueryExtensions
     public static EntityBuilder<TEntity> WithQueryBody<TEntity>(this EntityBuilder<TEntity> builder, bool enabled)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        if (builder.DataProvider is not WebDataContext)
+        if (builder.DataSession is not WebDataSession)
             throw new NotSupportedException("WithQueryBody requires the OData provider.");
         var options = builder.SourceQueryOptions as WebQueryOptions ?? WebQueryOptions.Empty;
         return builder.WithSourceQueryOptions(options with { UseQueryBody = enabled });
@@ -27,7 +27,7 @@ public static class ODataQueryExtensions
     public static QueryCommand<TResult> WithQueryBody<TResult>(this QueryCommand<TResult> command, bool enabled)
     {
         ArgumentNullException.ThrowIfNull(command);
-        if (command.DataContext is not WebDataContext || command.CustomData is not (null or WebQueryOptions))
+        if (command.DataSession is not WebDataSession || command.CustomData is not (null or WebQueryOptions))
             throw new NotSupportedException("WithQueryBody requires an OData query command.");
         var options = command.CustomData as WebQueryOptions ?? WebQueryOptions.Empty;
         var copy = (QueryCommand<TResult>)command.Clone();
@@ -45,7 +45,7 @@ public static class ODataQueryExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentException.ThrowIfNullOrWhiteSpace(expression);
         var options = builder.SourceQueryOptions as WebQueryOptions ?? WebQueryOptions.Empty;
-        if (builder.DataProvider is not WebDataContext || options.Search is not null)
+        if (builder.DataSession is not WebDataSession || options.Search is not null)
             throw new NotSupportedException("Search requires the OData provider and can only be specified once.");
 
         return builder.WithSourceQueryOptions(options with { Search = expression });
@@ -56,7 +56,7 @@ public static class ODataQueryExtensions
         this EntityBuilder<TEntity> builder, CancellationToken cancellationToken = default) where TEntity : class, new()
     {
         ArgumentNullException.ThrowIfNull(builder);
-        if (builder.DataProvider is not WebDataContext web)
+        if (builder.DataSession is not WebDataSession web)
             throw new NotSupportedException("ToListWithCount requires the OData provider.");
         return web.ReadWithCount<TEntity>(builder.ToCommand(), cancellationToken);
     }
@@ -68,7 +68,7 @@ public static class ODataQueryExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(selectors);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(selectors.Length);
-        if (builder.DataProvider is not WebDataContext)
+        if (builder.DataSession is not WebDataSession)
             throw new NotSupportedException("SelectFields requires the OData provider.");
         var options = builder.SourceQueryOptions as WebQueryOptions ?? WebQueryOptions.Empty;
         return builder.WithSourceQueryOptions(options with { Fields = [.. selectors] });

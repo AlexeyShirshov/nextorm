@@ -161,7 +161,7 @@ public sealed class ExternalSelectWhereComponent<TEntity> : IQueryComponent
     public IQueryComponentDescriptor Prepare(IQueryComponentPrepareContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (context.Command.DataContext is InMemoryDataContext)
+        if (context.Command.DataSession is InMemoryDataSession)
             throw new NotSupportedException("ExternalSelectWhereMin/Max is not supported by the in-memory provider.");
 
         // The ties value is validated here rather than at construction: attaching a component must stay
@@ -271,10 +271,10 @@ public sealed class ExternalSelectWhereComponent<TEntity> : IQueryComponent
 
         var sourceSelects = inner.SelectList;
         if (inner.From is { Table: not null } or { SourceType: not null }
-            && DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+            && DataSessionCache.Metadata.TryGetValue(entityType, out var metadata))
         {
             // The outer projection and sort still address the original entity columns.
-            var naming = (cmd.DataContext as DataContext)?.NamingConvention;
+            var naming = (cmd.DataSession as DataSession)?.NamingConvention;
             sourceSelects = metadata.Properties
                 .Where(property => !property.IsDynamicColumnsStore)
                 .SelectMany(property => property.RangeColumns is { } range
@@ -344,7 +344,7 @@ public sealed class ExternalSelectWhereComponent<TEntity> : IQueryComponent
     private static string MakeRankAlias(Type entityType)
     {
         const string seed = "__nextorm_ext_rn";
-        if (!DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+        if (!DataSessionCache.Metadata.TryGetValue(entityType, out var metadata))
             return seed;
 
         var name = seed;

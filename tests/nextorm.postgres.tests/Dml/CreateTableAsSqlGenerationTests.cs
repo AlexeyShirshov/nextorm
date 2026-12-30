@@ -113,5 +113,5 @@ public class CreateTableAsSqlGenerationTests
         sql.Should().NotContain(") create temporary table");
     }
 
-    private static ISqlDialect DialectOf(IDataContext ctx) => ((DataContext)ctx).Dialect;
+    private static ISqlDialect DialectOf(IDataSession ctx) => ((DataSession)ctx).Dialect;
 }

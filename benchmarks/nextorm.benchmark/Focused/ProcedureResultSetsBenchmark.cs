@@ -33,7 +33,7 @@ public class ProcedureResultSetsBenchmark
     public int Rows { get; set; }
 
     private SqliteConnection _connection = null!;
-    private IDataContext _db = null!;
+    private IDataSession _db = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -66,9 +66,9 @@ public class ProcedureResultSetsBenchmark
             tx.Commit();
         }
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(_connection);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
 
         VerifyChecksumsAgree();
     }

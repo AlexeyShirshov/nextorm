@@ -43,7 +43,7 @@ internal static class JoinedReturningProjection
             if (!referencedSlots.Contains(i))
                 continue;
 
-            if (DataContextCache.Metadata.TryGetValue(entityTypes[i], out var metadata))
+            if (DataSessionCache.Metadata.TryGetValue(entityTypes[i], out var metadata))
             {
                 allProperties.AddRange(metadata.Properties);
                 continue;
@@ -89,7 +89,7 @@ internal static class JoinedReturningProjection
         for (var slot = 0; slot < entityTypes.Length; slot++)
         {
             IReadOnlyList<IPropertyMetadata> slotProperties;
-            if (DataContextCache.Metadata.TryGetValue(entityTypes[slot], out var metadata) && metadata.Properties.Count > 0)
+            if (DataSessionCache.Metadata.TryGetValue(entityTypes[slot], out var metadata) && metadata.Properties.Count > 0)
             {
                 slotProperties = metadata.Properties;
             }

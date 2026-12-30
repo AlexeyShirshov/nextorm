@@ -110,9 +110,9 @@ public sealed class SqlServerVectorSearchTests
     [Fact]
     public void ApproximateVectorSearch_ShouldRenderWithApproximateGrammarWhenExplicitlyConfigured()
     {
-        using var context = (SqlServerDataContext)new DataContextBuilder()
+        using var context = (SqlServerDataSession)new DataSessionBuilder()
             .UseSqlServer(ConnectionString, new Version(17, 0), SqlServerVectorSearchSyntax.WithApproximate)
-            .CreateDataContext();
+            .CreateDataSession();
         var target = new Vector([1f, 2f, 3f]);
         var prepared = Prepared(context, context.From<VectorSearchProbe>()
             .Where(row => row.Id > 1)
@@ -159,7 +159,7 @@ public sealed class SqlServerVectorSearchTests
     [Fact]
     public void VectorDistance_ShouldGateUndeclaredAndOlderServerVersionsDuringPreparation()
     {
-        using var unversioned = new SqlServerDataContext(ConnectionString, new DataContextBuilder());
+        using var unversioned = new SqlServerDataSession(ConnectionString, new DataSessionBuilder());
         using var sqlServer16 = new SqlServer16Context(ConnectionString);
         using var sqlServer17 = Create17();
         var target = new Vector([1f, 2f, 3f]);
@@ -184,7 +184,7 @@ public sealed class SqlServerVectorSearchTests
     [Fact]
     public void ApproximateVectorSearch_ShouldGateUndeclaredAndOlderServerVersionsDuringPreparation()
     {
-        using var unversioned = new SqlServerDataContext(ConnectionString, new DataContextBuilder());
+        using var unversioned = new SqlServerDataSession(ConnectionString, new DataSessionBuilder());
         using var sqlServer16 = new SqlServer16Context(ConnectionString);
         var target = new Vector([1f, 2f, 3f]);
         var unversionedQuery = unversioned.From<VectorSearchProbe>()
@@ -252,7 +252,7 @@ public sealed class SqlServerVectorSearchTests
         }
     }
 
-    private static Vector? MaterializeVector(SqlServerDataContext context, string? text)
+    private static Vector? MaterializeVector(SqlServerDataSession context, string? text)
     {
         var column = new SelectExpression(typeof(Vector)) { Index = 0 };
         var record = Expression.Parameter(typeof(IDataRecord), "record");
@@ -282,20 +282,20 @@ public sealed class SqlServerVectorSearchTests
         sqlVector.Memory.ToArray().Should().Equal(1f, 2f, 3f);
     }
 
-    private static SqlServerDataContext Create17() => new SqlServer17Context(ConnectionString);
+    private static SqlServerDataSession Create17() => new SqlServer17Context(ConnectionString);
 
-    private static DbPreparedQueryCommand<T> Prepared<T>(SqlServerDataContext context, QueryCommand<T> command)
+    private static DbPreparedQueryCommand<T> Prepared<T>(SqlServerDataSession context, QueryCommand<T> command)
         => (DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(command, false, false, CancellationToken.None);
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
 
     private sealed class SqlServer16Context(string connectionString)
-        : SqlServerDataContext(new Version(16, 0), connectionString)
+        : SqlServerDataSession(new Version(16, 0), connectionString)
     {
     }
 
     private sealed class SqlServer17Context(string connectionString)
-        : SqlServerDataContext(new Version(17, 0), connectionString)
+        : SqlServerDataSession(new Version(17, 0), connectionString)
     {
     }
 }

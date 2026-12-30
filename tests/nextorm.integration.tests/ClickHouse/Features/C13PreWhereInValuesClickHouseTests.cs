@@ -15,7 +15,7 @@ public sealed class C13PreWhereInValuesClickHouseTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private IDataContext Db => _sut.DataProvider;
+    private IDataSession Db => _sut.DataSession;
 
     /// <summary>Captured IN lists are rebound when a prepared PREWHERE query is reused.</summary>
     [Theory]
@@ -64,7 +64,7 @@ public sealed class C13PreWhereInValuesClickHouseTests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Db;
+        var context = (DataSession)Db;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

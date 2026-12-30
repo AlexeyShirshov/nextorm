@@ -6,7 +6,7 @@ namespace NextORM.Integration.Tests;
 
 public sealed class SqliteSelectGroupExpressionShapesLiveTests : ProviderTestSuite
 {
-    private EntityBuilder<ExtremaEntity> Extrema => _sut.DataProvider.From<ExtremaEntity>();
+    private EntityBuilder<ExtremaEntity> Extrema => _sut.DataSession.From<ExtremaEntity>();
 
     protected override ITestProvider Provider => SqliteTestProvider.Instance;
 
@@ -260,7 +260,7 @@ public sealed class SqliteSelectGroupExpressionShapesLiveTests : ProviderTestSui
     [Fact]
     public void SelectGroup_UnsupportedShapes_RefuseAtPreparation()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var e = ctx.From<ExtremaEntity>();
         var token = TestContext.Current.CancellationToken;
 
@@ -308,7 +308,7 @@ public sealed class SqliteSelectGroupExpressionShapesLiveTests : ProviderTestSui
                 Rows = SqlFunctions.Sql.count(x.Id)
             });
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var token = TestContext.Current.CancellationToken;
         FluentActions.Invoking(() => ctx.GetPreparedQueryCommand(query, false, true, token))
             .Should().Throw<QueryPreparationException>()

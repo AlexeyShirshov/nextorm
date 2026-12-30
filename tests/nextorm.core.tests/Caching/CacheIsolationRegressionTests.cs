@@ -29,14 +29,14 @@ public class CacheIsolationRegressionTests
     [Fact]
     public void T342_OrderedPair_SeederThenEviction()
     {
-        DataContextCache.Metadata.ContainsKey(typeof(SimpleEntity)).Should().BeFalse(
+        DataSessionCache.Metadata.ContainsKey(typeof(SimpleEntity)).Should().BeFalse(
             "the ordered pair starts from cache state that the preceding tests handed over cleanly; "
             + "this harness never clears it to pass");
 
-        var previousWindow = DataContextCache.CacheSlidingExpiration;
+        var previousWindow = DataSessionCache.CacheSlidingExpiration;
         try
         {
-            DataContextCache.CacheSlidingExpiration = TimeSpan.Zero;
+            DataSessionCache.CacheSlidingExpiration = TimeSpan.Zero;
 
             TestContext.Current.SendDiagnosticMessage(
                 "T342: event=seeder-begin method=NextORM.Core.Tests.CachedPreparationRecipeTests."
@@ -64,8 +64,8 @@ public class CacheIsolationRegressionTests
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previousWindow;
-            DataContextCache.Clear();
+            DataSessionCache.CacheSlidingExpiration = previousWindow;
+            DataSessionCache.Clear();
         }
     }
 
@@ -99,7 +99,7 @@ public class CacheIsolationRegressionTests
     [Fact]
     public void T342_FixtureTeardown_Should_RestoreWindowAndRemoveSentinels()
     {
-        var assemblyWindow = DataContextCache.CacheSlidingExpiration;
+        var assemblyWindow = DataSessionCache.CacheSlidingExpiration;
         var finishCountBefore = ProcessWideCacheIsolationFixture.FinishCount;
         var capturedWindow = TimeSpan.FromMilliseconds(1234);
         var mutatedWindow = TimeSpan.FromMilliseconds(4321);
@@ -112,23 +112,23 @@ public class CacheIsolationRegressionTests
 
         try
         {
-            DataContextCache.CacheSlidingExpiration = capturedWindow;
+            DataSessionCache.CacheSlidingExpiration = capturedWindow;
             fixture = new ProcessWideCacheIsolationFixture();
 
-            DataContextCache.CacheSlidingExpiration = mutatedWindow;
+            DataSessionCache.CacheSlidingExpiration = mutatedWindow;
 
-            var metadata = DataContextExtensions.ResolveMetadata(null, typeof(FixtureMetadataSource));
-            DataContextCache.Metadata[sentinelType] = metadata;
-            DataContextCache.TvpMetadata[sentinelType] = metadata;
-            DataContextCache.SelectListCache[sentinelType] = [];
-            DataContextCache.ExpressionsCache[expressionKey] = (Func<FixtureSentinel, int>)(x => x.Id);
-            DataContextCache.InValuesCache[inValuesKey] = _ => null;
+            var metadata = DataSessionExtensions.ResolveMetadata(null, typeof(FixtureMetadataSource));
+            DataSessionCache.Metadata[sentinelType] = metadata;
+            DataSessionCache.TvpMetadata[sentinelType] = metadata;
+            DataSessionCache.SelectListCache[sentinelType] = [];
+            DataSessionCache.ExpressionsCache[expressionKey] = (Func<FixtureSentinel, int>)(x => x.Id);
+            DataSessionCache.InValuesCache[inValuesKey] = _ => null;
 
-            DataContextCache.Metadata.ContainsKey(sentinelType).Should().BeTrue("the control seeds the metadata cache");
-            DataContextCache.TvpMetadata.ContainsKey(sentinelType).Should().BeTrue("the control seeds the TVP metadata cache");
-            DataContextCache.SelectListCache.ContainsKey(sentinelType).Should().BeTrue("the control seeds the select-list cache");
-            DataContextCache.ExpressionsCache.ContainsKey(expressionKey).Should().BeTrue("the control seeds the expression cache");
-            DataContextCache.InValuesCache.ContainsKey(inValuesKey).Should().BeTrue("the control seeds the in-values cache");
+            DataSessionCache.Metadata.ContainsKey(sentinelType).Should().BeTrue("the control seeds the metadata cache");
+            DataSessionCache.TvpMetadata.ContainsKey(sentinelType).Should().BeTrue("the control seeds the TVP metadata cache");
+            DataSessionCache.SelectListCache.ContainsKey(sentinelType).Should().BeTrue("the control seeds the select-list cache");
+            DataSessionCache.ExpressionsCache.ContainsKey(expressionKey).Should().BeTrue("the control seeds the expression cache");
+            DataSessionCache.InValuesCache.ContainsKey(inValuesKey).Should().BeTrue("the control seeds the in-values cache");
 
             var currentTest = TestContext.Current.Test as IXunitTest;
             currentTest.Should().NotBeNull(
@@ -136,13 +136,13 @@ public class CacheIsolationRegressionTests
             fixture.Start(nameof(T342_FixtureTeardown_Should_RestoreWindowAndRemoveSentinels));
             ((INotifyTestLifecycle)fixture).OnTestFinished(currentTest!);
 
-            DataContextCache.Metadata.ContainsKey(sentinelType).Should().BeFalse("the fixture teardown clears the metadata cache");
-            DataContextCache.TvpMetadata.ContainsKey(sentinelType).Should().BeFalse("the fixture teardown clears the TVP metadata cache");
-            DataContextCache.SelectListCache.ContainsKey(sentinelType).Should().BeFalse("the fixture teardown clears the select-list cache");
-            DataContextCache.ExpressionsCache.ContainsKey(expressionKey).Should().BeFalse("the fixture teardown clears the expression cache");
-            DataContextCache.InValuesCache.ContainsKey(inValuesKey).Should().BeFalse("the fixture teardown clears the in-values cache");
+            DataSessionCache.Metadata.ContainsKey(sentinelType).Should().BeFalse("the fixture teardown clears the metadata cache");
+            DataSessionCache.TvpMetadata.ContainsKey(sentinelType).Should().BeFalse("the fixture teardown clears the TVP metadata cache");
+            DataSessionCache.SelectListCache.ContainsKey(sentinelType).Should().BeFalse("the fixture teardown clears the select-list cache");
+            DataSessionCache.ExpressionsCache.ContainsKey(expressionKey).Should().BeFalse("the fixture teardown clears the expression cache");
+            DataSessionCache.InValuesCache.ContainsKey(inValuesKey).Should().BeFalse("the fixture teardown clears the in-values cache");
 
-            DataContextCache.CacheSlidingExpiration.Should().Be(
+            DataSessionCache.CacheSlidingExpiration.Should().Be(
                 capturedWindow,
                 "the fixture restores the window it captured: neither the hard-coded default nor the window the finished test left behind");
             ProcessWideCacheIsolationFixture.LastRestoredWindow.Should().Be(
@@ -152,8 +152,8 @@ public class CacheIsolationRegressionTests
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = assemblyWindow;
-            DataContextCache.Clear();
+            DataSessionCache.CacheSlidingExpiration = assemblyWindow;
+            DataSessionCache.Clear();
         }
     }
 }

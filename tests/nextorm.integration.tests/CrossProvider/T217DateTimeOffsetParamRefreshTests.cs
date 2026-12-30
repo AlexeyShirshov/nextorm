@@ -24,7 +24,7 @@ public sealed class SqliteT217DateTimeOffsetParamRefreshTests : ProviderTestSuit
 
     protected override ITestProvider Provider => SqliteTestProvider.Instance;
 
-    private static void Exec(IDataContext ctx, string sql)
+    private static void Exec(IDataSession ctx, string sql)
     {
         using (ctx.ExecuteRaw(sql))
         {
@@ -38,7 +38,7 @@ public sealed class SqliteT217DateTimeOffsetParamRefreshTests : ProviderTestSuit
             if (_seeded)
                 return;
 
-            var ctx = _sut.DataProvider;
+            var ctx = _sut.DataSession;
             Exec(ctx, "drop table if exists t217_param");
             Exec(ctx, "create table t217_param (id integer primary key, value text not null)");
             Exec(
@@ -57,8 +57,8 @@ public sealed class SqliteT217DateTimeOffsetParamRefreshTests : ProviderTestSuit
     {
         // Verify that a warm execution binds the current captured year through the SQL plan cache.
         EnsureFixture();
-        var ctx = _sut.DataProvider;
-        ((DataContext)ctx).PurgeQueryCache();
+        var ctx = _sut.DataSession;
+        ((DataSession)ctx).PurgeQueryCache();
 
         QueryPlanner.ResetCounters();
         ParamRefreshRecipe.ResetCounters();

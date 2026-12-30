@@ -15,7 +15,7 @@
 `SqlFunctions.MySql.*` внутри выражения запроса — так же, как `SqlFunctions.Sql.*`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(x => SqlFunctions.MySql.find_in_set(x.Status, "new,open") > 0)
     .Select(x => new
     {
@@ -61,7 +61,7 @@ where find_in_set(status, 'new,open') > 0
 аргумент как JSON-строку, пока он не является корректным JSON).
 
 ```csharp
-var updated = dataContext.From<IComplexEntity>()
+var updated = dataSession.From<IComplexEntity>()
     .Select(x => SqlFunctions.MySql.json_set(x.Payload, "$.active", "true"))
     .First();
 ```
@@ -222,7 +222,7 @@ MariaDB-контекст отклоняет вызов с `NotSupportedException
 [Последовательности и генераторы UUID](../../scalar-functions/10-sequences.md).
 
 ```csharp
-var rows = dataContext.From<IOrderEntity>()
+var rows = dataSession.From<IOrderEntity>()
     .Select(x => new
     {
         Label = SqlFunctions.MySql.nvl(x.Label, "unnamed"),

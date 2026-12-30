@@ -4,7 +4,7 @@
 
 `nextorm.mysql` adds MySQL support to [Nextorm](https://github.com/AlexeyShirshov/nextorm) — a zero-SQL
 object-relational mapper for .NET that turns typed C# queries into SQL and materializes rows without
-change tracking. The package supplies the MySQL dialect and the `UseMySql` builder extension over
+change tracking. The package supplies the MySQL dialect and the `UseMySqlSession` builder extension over
 `MySqlConnector`.
 
 ## Installation
@@ -27,11 +27,11 @@ using System.ComponentModel.DataAnnotations.Schema;
 using NextORM.Core;
 using NextORM.MySql;
 
-var builder = new DataContextBuilder()
-    .UseMySql("Server=localhost;Database=app;User ID=app;Password=secret");
-using var dataContext = builder.CreateDataContext();
+var builder = new DataSessionBuilder()
+    .UseMySqlSession("Server=localhost;Database=app;User ID=app;Password=secret");
+using var dataSession = builder.CreateDataSession();
 
-await foreach (var row in dataContext.From<IOrder>()
+await foreach (var row in dataSession.From<IOrder>()
                                      .Where(order => order.Total > 100)
                                      .Select(order => new { order.Id, order.Total })
                                      .ToAsyncEnumerable())
@@ -51,7 +51,7 @@ public interface IOrder
 }
 ```
 
-Values are bound as `@name` parameters and identifiers are backtick-quoted. `UseMySql` also accepts an
+Values are bound as `@name` parameters and identifiers are backtick-quoted. `UseMySqlSession` also accepts an
 open `DbConnection`.
 
 ## Good to know

@@ -18,7 +18,7 @@ public class SoundexSqliteContractTests
 {
     private const string RefusalMessage = "The SQLite function 'soundex' is not supported by this provider.";
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     [Fact]

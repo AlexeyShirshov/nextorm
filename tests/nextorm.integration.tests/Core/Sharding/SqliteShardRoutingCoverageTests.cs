@@ -208,9 +208,9 @@ public sealed class SqliteShardRoutingCoverageTests : IDisposable
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
-    private SqliteDataContext CreateContext(ShardTopology topology)
+    private SqliteDataSession CreateContext(ShardTopology topology)
     {
-        var context = new SqliteDataContext(new DataContextBuilder()
+        var context = new SqliteDataSession(new DataSessionBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:")));
         context.EnsureConnectionOpen();
@@ -237,7 +237,7 @@ public sealed class SqliteShardRoutingCoverageTests : IDisposable
             if (statements.Length == 0)
                 continue;
 
-            using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+            using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
             context.EnsureConnectionOpen();
             using var command = context.CreateCommand(string.Join("; ", statements));
             command.ExecuteNonQuery();
@@ -272,7 +272,7 @@ public sealed class SqliteShardRoutingCoverageTests : IDisposable
 
     private static long ReadCount(string connectionString, string tableName)
     {
-        using var context = new SqliteDataContext(connectionString, new DataContextBuilder());
+        using var context = new SqliteDataSession(connectionString, new DataSessionBuilder());
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand($"SELECT COUNT(*) FROM {tableName}");
         return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);

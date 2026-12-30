@@ -247,7 +247,7 @@ internal static class MemberTranslator
     // Resolves the mapped property of an entity type, or null when the type is not mapped or the
     // member is not one of its columns.
     internal static IPropertyMetadata? FindProperty(Type? entityType, PropertyInfo property)
-        => entityType is not null && DataContextCache.Metadata.TryGetValue(entityType, out var metadata)
+        => entityType is not null && DataSessionCache.Metadata.TryGetValue(entityType, out var metadata)
             ? FindProperty(metadata, property)
             : null;
 
@@ -257,7 +257,7 @@ internal static class MemberTranslator
     // not mapped by either.
     internal static IPropertyMetadata? ResolveProperty(PropertyInfo property, IEntityMetadata? fallbackMetadata)
     {
-        if (property.DeclaringType is not null && DataContextCache.Metadata.TryGetValue(property.DeclaringType, out var byDeclaring))
+        if (property.DeclaringType is not null && DataSessionCache.Metadata.TryGetValue(property.DeclaringType, out var byDeclaring))
         {
             var byDeclaringProperty = FindProperty(byDeclaring, property);
             if (byDeclaringProperty is not null)
@@ -282,7 +282,7 @@ internal static class MemberTranslator
             return null;
 
         IPropertyMetadata? property = null;
-        if (pi.DeclaringType is not null && DataContextCache.Metadata.TryGetValue(pi.DeclaringType, out var byDeclaring))
+        if (pi.DeclaringType is not null && DataSessionCache.Metadata.TryGetValue(pi.DeclaringType, out var byDeclaring))
             property = FindProperty(byDeclaring, pi);
 
         property ??= FindProperty(visitor.EntityType, pi);
@@ -346,7 +346,7 @@ internal static class MemberTranslator
         if (dbOperand is MemberExpression { Member: PropertyInfo pi })
         {
             IPropertyMetadata? property = null;
-            if (pi.DeclaringType is not null && DataContextCache.Metadata.TryGetValue(pi.DeclaringType, out var byDeclaring))
+            if (pi.DeclaringType is not null && DataSessionCache.Metadata.TryGetValue(pi.DeclaringType, out var byDeclaring))
                 property = FindProperty(byDeclaring, pi);
 
             property ??= FindProperty(visitor.EntityType, pi);
@@ -689,7 +689,7 @@ internal static class MemberTranslator
             // (TContext)<owner-getter>(QueryFilterContext.Context). Parameterize the whole
             // owner-getter/member subtree with a host-free accessor invoked with the executing context,
             // so the owner instance and the value it produces never enter a process-wide key. A native
-            // context filter (IDataContext.Properties reads) has no owner-getter and keeps its path.
+            // context filter (IDataSession.Properties reads) has no owner-getter and keeps its path.
             if (QueryFilterContextAccessor.TryTranslate(visitor, node))
                 return node;
 
@@ -864,6 +864,23 @@ internal static class MemberTranslator
     }
 
     /// <summary>
+    /// Whether <paramref name="col"/> is the slot-tagged expansion item a transparent-identifier access
+    /// addresses: tagged with the shaped member itself, or with the member's declaration-order slot.
+    /// </summary>
+    private static bool IsShapedSlotColumn(SelectExpression col, MemberInfo shapedMember, int slot, string leafName)
+    {
+        if (col.PropertyName != leafName || col.ProjectionItem is not { } item)
+            return false;
+
+        if (item.Member is { } taggedMember
+            && taggedMember.Name == shapedMember.Name
+            && taggedMember.DeclaringType == shapedMember.DeclaringType)
+            return true;
+
+        return slot >= 0 && item.Slot == slot;
+    }
+
+    /// <summary>
     /// Resolves a member of a source whose actual <c>FROM</c> is a derived table rather than a physical
     /// table. A derived table exposes its projection under the projected (property) names, so a member
     /// access must reference the exposed name, not the physical column name. The lookup is confined to
@@ -878,6 +895,7 @@ internal static class MemberTranslator
         (int Index, QueryCommand? Command)? found;
         var slot = -1;
         var isProjectionItem = false;
+        MemberInfo? shapedMember = null;
 
         // An identity join/CTE item member (p.ItemN.Property) resolves its source
         // command through the projection parameter and its column by slot + property name, so a
@@ -930,13 +948,48 @@ internal static class MemberTranslator
             found = node.Expression is ParameterExpression parameter
                 ? visitor.ColumnsProvider.FindInScopeQueryCommand(parameter, fromProjection: false)
                 : visitor.ColumnsProvider.FindInScopeQueryCommand(node.Expression!.Type);
+
+            // A transparent-identifier access over a derived join source (row.Right.Member, where the
+            // row type is the compiler-generated anonymous shape of a query-comprehension join) carries
+            // the side in the shaped member itself. The preparer tags the expansion items with that
+            // member (or its declaration-order slot), so resolve the column by member/slot instead of
+            // collapsing both sides onto the first same-typed column.
+            if (node.Expression is MemberExpression shapedAccess
+                && shapedAccess.Expression is ParameterExpression shapedParameter
+                && !shapedParameter.Type.IsAssignableTo(typeof(IProjection))
+                && RelationshipKeySelectorParser.IsAnonymousType(shapedParameter.Type))
+            {
+                shapedMember = shapedAccess.Member;
+                slot = ProjectionAliasCache.GetShapedMemberPosition(shapedAccess.Member);
+
+
+
+                if (visitor.ColumnsProvider.FindInScopeQueryCommand(shapedParameter.Type) is { Command.SelectList: { } shapedColumns } byShaped
+                    && shapedColumns.Any(col => IsShapedSlotColumn(col, shapedMember, slot, node.Member.Name)))
+                {
+                    found = byShaped;
+                }
+                else if (found is not { Command.SelectList: { } existingColumns }
+                    || !existingColumns.Any(col => IsShapedSlotColumn(col, shapedMember, slot, node.Member.Name)))
+                {
+                    // Neither source exposes the addressed slot item; keep the existing resolution.
+                    shapedMember = null;
+                    slot = -1;
+                }
+            }
         }
 
         if (found is not { Command: { } innerQuery } || innerQuery.SelectList is null)
             return false;
 
         SelectExpression? innerCol = null;
-        if (slot >= 0)
+        if (shapedMember is not null)
+        {
+            innerCol = innerQuery.SelectList.FirstOrDefault(
+                col => IsShapedSlotColumn(col, shapedMember, slot, node.Member.Name));
+        }
+
+        if (innerCol is null && slot >= 0)
         {
             foreach (var candidate in innerQuery.SelectList)
             {
@@ -947,7 +1000,8 @@ internal static class MemberTranslator
                 }
             }
         }
-        else
+
+        if (innerCol is null && shapedMember is null && slot < 0)
         {
             innerCol = innerQuery.SelectList.SingleOrDefault(col => col.PropertyName == node.Member.Name);
         }
@@ -986,7 +1040,25 @@ internal static class MemberTranslator
             if (!hasTableAliasForColumn && !visitor.DontNeedAlias)
                 visitor.Builder!.Append(visitor.AliasProvider!.FindAlias(found.Value.Index)).Append('.');
 
-            AppendDerivedColumn(visitor, innerQuery, innerCol);
+            if (shapedMember is not null && innerCol.ProjectionItem is not null)
+            {
+                // A slot-tagged item is exposed by the derived body under its deduplicated output
+                // name (the second side's `id` surfaces as `id_2`); re-rendering the item's physical
+                // column would collapse both sides onto the first name again.
+                visitor.Builder!.Append(visitor.Dialect.MakeColumnReference(
+                    SqlBuilder.DerivedDeclaredName(innerQuery, innerCol)));
+                visitor.DerivedColumnName = innerCol.PropertyName;
+            }
+            else
+            {
+                AppendDerivedColumn(visitor, innerQuery, innerCol);
+            }
+
+            // A shaped (transparent-identifier) read names the derived column it resolved, so the
+            // enclosing select-item aliasing compares it against the projection member name instead
+            // of dropping the alias the row materializer addresses the value by.
+            if (shapedMember is not null)
+                visitor.ColumnName = innerCol.PropertyName;
         }
 
         return true;

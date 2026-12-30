@@ -32,7 +32,7 @@ public interface IContextEnvironment
     Dictionary<string, object> Properties { get; }
     /// <summary>
     /// The context-wide default for identifier quoting (see
-    /// <c>DataContextBuilder.UseQuotedIdentifiers</c>). A command can override it with
+    /// <c>DataSessionBuilder.UseQuotedIdentifiers</c>). A command can override it with
     /// <c>WithQuotedIdentifiers</c>. The default implementation returns <c>false</c> so existing
     /// external implementations keep compiling.
     /// </summary>
@@ -40,14 +40,14 @@ public interface IContextEnvironment
 
     /// <summary>
     /// The context-wide default naming convention for auto-derived names (see
-    /// <c>DataContextBuilder.UseNamingConvention</c>). A command can override it with
+    /// <c>DataSessionBuilder.UseNamingConvention</c>). A command can override it with
     /// <c>WithNamingConvention</c>. The default implementation returns <see langword="null"/> (names
     /// are emitted verbatim) so existing external implementations keep compiling.
     /// </summary>
     INamingConvention? NamingConvention => null;
 
     /// <summary>
-    /// The context-wide default case for SQL keywords (see <c>DataContextBuilder.UseKeywordCase</c>).
+    /// The context-wide default case for SQL keywords (see <c>DataSessionBuilder.UseKeywordCase</c>).
     /// A command can override it with <c>WithKeywordCase</c>. The default implementation returns
     /// <see cref="NextORM.Core.KeywordCase.Lower"/> so existing external implementations keep compiling.
     /// </summary>
@@ -55,7 +55,7 @@ public interface IContextEnvironment
 
     /// <summary>
     /// Whether rendered batch SQL places each statement on its own line (see
-    /// <c>DataContextBuilder.UseMultilineBatchSql</c>). The default implementation returns
+    /// <c>DataSessionBuilder.UseMultilineBatchSql</c>). The default implementation returns
     /// <see langword="false"/> so existing external implementations keep compiling and batch SQL stays
     /// on a single line.
     /// </summary>
@@ -63,7 +63,7 @@ public interface IContextEnvironment
 
     /// <summary>
     /// The context-wide default command timeout in seconds (see
-    /// <c>DataContextBuilder.UseCommandTimeout</c>), or <see langword="null"/> when no timeout is
+    /// <c>DataSessionBuilder.UseCommandTimeout</c>), or <see langword="null"/> when no timeout is
     /// configured and the provider default applies. A command can override it with
     /// <c>WithCommandTimeout</c>. The default implementation returns <see langword="null"/> so existing
     /// external implementations keep compiling.
@@ -72,7 +72,7 @@ public interface IContextEnvironment
 
     /// <summary>
     /// The context-wide default eager-load strategy applied to <c>LoadWith</c> collections when a query
-    /// declares no explicit mode (see <c>DataContextBuilder.UseEagerLoadMode</c>). The default
+    /// declares no explicit mode (see <c>DataSessionBuilder.UseEagerLoadMode</c>). The default
     /// implementation returns <see cref="NextORM.Core.EagerLoadMode.SplitQuery"/> so existing external
     /// implementations keep compiling and keep the historical behavior.
     /// </summary>

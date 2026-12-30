@@ -94,12 +94,12 @@ public class TableValuedParameterBindingTests
         public decimal Amount { get; set; }
     }
 
-    private sealed class ExposedContext : SqlServerDataContext
+    private sealed class ExposedContext : SqlServerDataSession
     {
         public ExposedContext()
             : base(
                 "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True",
-                new DataContextBuilder())
+                new DataSessionBuilder())
         {
         }
 

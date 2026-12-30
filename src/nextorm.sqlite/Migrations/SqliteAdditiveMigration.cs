@@ -19,7 +19,7 @@ public static class SqliteAdditiveMigration
     /// <exception cref="JsonException">The previous snapshot is not valid JSON for this schema.</exception>
     /// <exception cref="ArgumentException">The previous snapshot exceeds the size limit.</exception>
     public static (string Sql, string Snapshot)? Generate(
-        DataContextBuilder options, string previousSnapshot, params Type[] models)
+        DataSessionBuilder options, string previousSnapshot, params Type[] models)
         => GenerateCore(options, previousSnapshot, models, removalsOnly: false);
 
     /// <summary>Generates only table and ordinary column removals for a managed SQLite schema.</summary>
@@ -28,11 +28,11 @@ public static class SqliteAdditiveMigration
     /// <param name="models">All remaining managed models. Omission means removal; verify dependencies before applying.</param>
     /// <returns>Up SQL with a data-loss warning per removal and the complete target snapshot, or null for no change.</returns>
     public static (string Sql, string Snapshot)? GenerateRemovals(
-        DataContextBuilder options, string previousSnapshot, params Type[] models)
+        DataSessionBuilder options, string previousSnapshot, params Type[] models)
         => GenerateCore(options, previousSnapshot, models, removalsOnly: true);
 
     internal static (string GlobalSql, string BucketSql, string Snapshot) GenerateMixed(
-        DataContextBuilder options, string previousSnapshot, Type globalModel, Type bucketModel,
+        DataSessionBuilder options, string previousSnapshot, Type globalModel, Type bucketModel,
         MappingVariant bucketVariant)
     {
         var global = SqliteInitialMigration.Project(globalModel, options);
@@ -51,7 +51,7 @@ public static class SqliteAdditiveMigration
     }
 
     internal static (string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
+        DataSessionBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
         SqliteMigrationForeignKey? requestedKey = null, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);

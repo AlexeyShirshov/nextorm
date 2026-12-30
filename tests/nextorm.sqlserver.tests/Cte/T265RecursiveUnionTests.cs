@@ -19,15 +19,15 @@ public sealed class T265CteRow
 /// <c>UnionAll</c>, a non-recursive distinct <c>UNION</c> and a non-union recursive declaration keep
 /// their existing behavior. No database is opened: the placeholder connection is never used.
 /// </summary>
-[Collection("DataContextCache clear")] // asserts plan-store contents; see SqlGeneration/RawSourceBindingSqlGenerationTests
+[Collection("DataSessionCache clear")] // asserts plan-store contents; see SqlGeneration/RawSourceBindingSqlGenerationTests
 public class T265RecursiveUnionTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static QueryCommand<T265CteRow> BuildLegacy(IDataContext ctx, bool distinct, int? maxRecursion = null)
+    private static QueryCommand<T265CteRow> BuildLegacy(IDataSession ctx, bool distinct, int? maxRecursion = null)
     {
         var e = ctx.From<ISimpleEntity>();
         var anchor = e.Where(s => s.Id == 1).Select(s => new T265CteRow { n = s.Id });

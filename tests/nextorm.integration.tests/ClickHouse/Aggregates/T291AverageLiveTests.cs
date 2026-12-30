@@ -305,9 +305,9 @@ public sealed class ClickHouseT291AverageLiveTests : ProviderTestSuite
         double.IsNegativeInfinity((double)value!).Should().BeTrue("T291: {0} must keep the native -Inf", scenario);
     }
 
-    private void WithFixture(Action<DataContext> body)
+    private void WithFixture(Action<DataSession> body)
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         CreateFixture(context);
         try
         {
@@ -319,14 +319,14 @@ public sealed class ClickHouseT291AverageLiveTests : ProviderTestSuite
         }
     }
 
-    private static void Execute(DataContext context, string sql)
+    private static void Execute(DataSession context, string sql)
     {
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
-    private static void CreateFixture(DataContext context)
+    private static void CreateFixture(DataSession context)
     {
         Execute(context, "drop table if exists t291_avg_live");
         Execute(context, CreateTableSql);
@@ -336,7 +336,7 @@ public sealed class ClickHouseT291AverageLiveTests : ProviderTestSuite
         Execute(context, SpecialSeedSql);
     }
 
-    private static void DropFixture(DataContext context)
+    private static void DropFixture(DataSession context)
     {
         Execute(context, "drop table if exists t291_avg_live");
         Execute(context, "drop table if exists t291_avg_special");

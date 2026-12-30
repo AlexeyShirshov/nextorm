@@ -17,7 +17,7 @@ public class JoinIntoRejectionTests
 {
     public JoinIntoRejectionTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     public sealed class KeyParent
@@ -35,7 +35,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void ExplicitKeys_WithDifferentPropertyTypes_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<KeyParent>()
             .JoinInto<KeyChild, long>(ctx.From<KeyChild>(), (p, c) => p.Id == c.ParentId, p => p.Children, p => p.Id, c => c.ParentId);
@@ -58,7 +58,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void CollectionOverload_WithoutDeclaredRelationship_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<UndeclaredParent>()
             .JoinInto(ctx.From<UndeclaredChild>(), (p, c) => p.Id == c.ParentId, p => p.Children);
@@ -81,7 +81,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void ManyToManyWithoutJunction_ShouldThrow()
     {
-        DataContextCache.Metadata[typeof(RejectParent)] = MetadataWithRelationship<RejectParent>(
+        DataSessionCache.Metadata[typeof(RejectParent)] = MetadataWithRelationship<RejectParent>(
             new RelationshipMetadata(
                 RelationshipKind.ManyToMany,
                 typeof(RejectParent),
@@ -93,7 +93,7 @@ public class JoinIntoRejectionTests
                 typeof(RejectChild),
                 typeof(RejectParent)));
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<RejectParent>()
             .JoinInto(ctx.From<RejectChild>(), (p, c) => p.Id == c.ParentId, p => p.Children);
@@ -121,7 +121,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void ManyToManyWithJunction_ShouldResolve()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<JunctionParent>(b => b.HasManyThrough<JunctionChild, JunctionLink, int, int>(
             p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId));
         ctx.From<JunctionChild>();
@@ -164,7 +164,7 @@ public class JoinIntoRejectionTests
         var junctionParentForeignKey = linkProperties.First(p => p.PropertyInfo.Name == nameof(CompositeJunctionLink.ParentId)).PropertyInfo;
         var junctionChildForeignKey = linkProperties.First(p => p.PropertyInfo.Name == nameof(CompositeJunctionLink.ChildId)).PropertyInfo;
 
-        DataContextCache.Metadata[typeof(CompositeJunctionParent)] = MetadataWithRelationship<CompositeJunctionParent>(
+        DataSessionCache.Metadata[typeof(CompositeJunctionParent)] = MetadataWithRelationship<CompositeJunctionParent>(
             new RelationshipMetadata(
                 RelationshipKind.ManyToMany,
                 typeof(CompositeJunctionParent),
@@ -188,7 +188,7 @@ public class JoinIntoRejectionTests
                     JunctionChildForeignKey = [junctionChildForeignKey],
                 }));
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<CompositeJunctionParent>()
             .JoinInto(ctx.From<CompositeJunctionChild>(), (p, c) => p.Id == c.Id, p => p.Children);
@@ -199,7 +199,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void OneToOneRelationship_OnTheCollectionOverload_ShouldThrow()
     {
-        DataContextCache.Metadata[typeof(RejectParent)] = MetadataWithRelationship<RejectParent>(
+        DataSessionCache.Metadata[typeof(RejectParent)] = MetadataWithRelationship<RejectParent>(
             new RelationshipMetadata(
                 RelationshipKind.OneToOne,
                 typeof(RejectParent),
@@ -211,7 +211,7 @@ public class JoinIntoRejectionTests
                 typeof(RejectChild),
                 typeof(RejectParent)));
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         // A one-to-one relationship is lowered by the reference-navigation overload; the collection
         // overload asks the caller to use it instead of silently producing a collection shape.
@@ -248,10 +248,10 @@ public class JoinIntoRejectionTests
         // A genuinely composite declared key: two distinct properties on each side. The former fixture
         // repeated one property twice, which the shared structural validator now rejects as a duplicate
         // component instead of treating it as a multi-component stand-in.
-        DataContextCache.Metadata[typeof(CompositeRelationshipParent)] = MetadataWithRelationship<CompositeRelationshipParent>(
+        DataSessionCache.Metadata[typeof(CompositeRelationshipParent)] = MetadataWithRelationship<CompositeRelationshipParent>(
             new CompositeKeyRelationship([parentTenantKey, parentKey], [childTenantForeignKey, childForeignKey]));
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<CompositeRelationshipParent>()
             .JoinInto(ctx.From<CompositeRelationshipChild>(), (p, c) => p.Id == c.ParentId, p => p.Children);
@@ -262,7 +262,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void DerivedAsSource_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var derived = ctx.From<RejectParent>().As(p => new { p.Id });
 
@@ -284,7 +284,7 @@ public class JoinIntoRejectionTests
         public int ParentId { get; set; }
     }
 
-    private static EntityBuilder<ProjectParent> ProjectionParents(InMemoryDataContext ctx)
+    private static EntityBuilder<ProjectParent> ProjectionParents(InMemoryDataSession ctx)
     {
         ctx.From<ProjectParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         return ctx.From<ProjectParent>();
@@ -293,7 +293,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void SelectAfterJoinInto_ShouldThrowAtBuildTime()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ProjectionParents(ctx)
             .JoinInto(ctx.From<ProjectChild>(), (p, c) => p.Id == c.ParentId, p => p.Children)
@@ -305,7 +305,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void AsAfterJoinInto_ShouldThrowAtBuildTime()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ProjectionParents(ctx)
             .JoinInto(ctx.From<ProjectChild>(), (p, c) => p.Id == c.ParentId, p => p.Children)
@@ -336,7 +336,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void MoreThanSevenChildCollections_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var parents = ctx.From<ArityParent>(b => b
             .HasMany(p => p.C1, c => c.ParentId)
             .HasMany(p => p.C2, c => c.ParentId)
@@ -384,7 +384,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void ManyToManyArityOverflow_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var parents = ctx.From<ArityManyToManyParent>(b => b
             .HasManyThrough<ArityManyToManyChild, ArityManyToManyLink, int, int>(
                 p => p.T1, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId)
@@ -435,7 +435,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void SemiJoinThenJoinInto_ShouldBeRejectedAtBuildTime()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<RejectionStitchParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
 
         Action act = () => ctx.From<RejectionStitchParent>()
@@ -448,7 +448,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void JoinIntoThenAntiJoin_ShouldBeRejectedAtBuildTime()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<RejectionStitchParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
 
         Action act = () => ctx.From<RejectionStitchParent>()
@@ -461,7 +461,7 @@ public class JoinIntoRejectionTests
     [Fact]
     public void JoinIntoThenJoin_ShouldBeRejectedAtBuildTime()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<RejectionStitchParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
 
         Action act = () => ctx.From<RejectionStitchParent>()

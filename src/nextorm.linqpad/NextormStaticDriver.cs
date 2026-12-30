@@ -9,7 +9,7 @@ namespace NextORM.LINQPad;
 /// assembly/type; that type is constructed with the configured provider's connection string
 /// (<c>public MyContext(string connectionString)</c> — SQLite, PostgreSQL, SQL Server, MySQL,
 /// MariaDB or ClickHouse per the connection dialog, opened through the matching
-/// <c>Nextorm*ContextFactory</c>), exposes an <c>IDataContext</c> property or field, and is
+/// <c>Nextorm*ContextFactory</c>), exposes an <c>IDataSession</c> property or field, and is
 /// disposed through <c>TearDownContext</c> when it implements <see cref="IDisposable"/>.
 /// </summary>
 public sealed class NextormStaticDriver : StaticDataContextDriver

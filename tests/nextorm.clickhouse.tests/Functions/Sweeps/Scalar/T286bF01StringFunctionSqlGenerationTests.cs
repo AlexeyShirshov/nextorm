@@ -45,7 +45,7 @@ public class T286bF01StringFunctionSqlGenerationTests
 
     private static readonly string[] MemberNames = Arms.Select(arm => arm.Name).Distinct().ToArray();
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
@@ -285,10 +285,10 @@ public class T286bF01StringFunctionSqlGenerationTests
             }
         }
 
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         using (new AssertionScope())
         {
@@ -299,9 +299,9 @@ public class T286bF01StringFunctionSqlGenerationTests
             }
         }
 
-        static void AssertRejected(IDataContext ctx, string name)
+        static void AssertRejected(IDataSession ctx, string name)
         {
-            static string Query(IDataContext ctx, string name) => name switch
+            static string Query(IDataSession ctx, string name) => name switch
             {
                 "overlay" => SqlOf(ctx, ctx.From<IComplexEntity>().Select(x => SqlFunctions.ClickHouse.overlay(x.String, "XY", 2))),
                 "initcap" => SqlOf(ctx, ctx.From<IComplexEntity>().Select(x => SqlFunctions.ClickHouse.initcap(x.String))),

@@ -61,6 +61,7 @@ section for your provider; the [provider matrix](#provider-matrix) and
 | SQL Server | Supported ([`SupportsForJson`](xref:NextORM.Core.ISqlDialect.SupportsForJson)) | `json` on 2025+ ([`SupportsJson`](xref:NextORM.Core.ISqlDialect.SupportsJson)), opt-in through a declared major version 17+ or an Azure/Fabric SQL database engine edition; object/array roots only. Otherwise JSON lives in `nvarchar` | Supported ([`SupportsTextJson`](xref:NextORM.Core.ISqlDialect.SupportsTextJson)) | Supported |
 | PostgreSQL | No | Supported ([`SupportsJson`](xref:NextORM.Core.ISqlDialect.SupportsJson)) | No | No |
 | SQLite | No | No | No (JSON1 via `SqlFunctions.Sqlite`) | No |
+| libSQL | No | No | No (JSON1 via `SqlFunctions.Sqlite`) | No |
 | MySQL / MariaDB | No | Real `json` column (MySQL) / `JSON` = `LONGTEXT` + `json_valid()` CHECK alias (MariaDB), both used through **text** storage; `Native` refused | Supported ([`SupportsTextJson`](xref:NextORM.Core.ISqlDialect.SupportsTextJson)) | No |
 | ClickHouse | No | Native `JSON` ([`SupportsJson`](xref:NextORM.Core.ISqlDialect.SupportsJson); object-rooted, via `[JsonColumn]`/`JsonObject`/`JsonDocument`/`JsonElement`) | String JSON + JSONPath scalars + native-JSON functions (`JSONAllPaths`/`JSONAllPathsWithTypes`/`toJSONString`; [`SupportsJsonExtract`](xref:NextORM.Core.ISqlDialect.SupportsJsonExtract)) | No |
 | In-memory | Not applicable (no SQL) | Not applicable | Not applicable | Not applicable |
@@ -77,7 +78,7 @@ result set as one JSON document (the projection drives the document shape; the q
 irrelevant because the database returns a single document column):
 
 ```csharp
-string? json = dataContext.From<IComplexEntity>()
+string? json = dataSession.From<IComplexEntity>()
     .Select(e => new { e.Id, e.String })
     .ForJson(ForJsonMode.Path, root: "items", includeNullValues: true);
 ```
@@ -91,7 +92,7 @@ select id, somestring
 [`Auto`](xref:NextORM.Core.ForJsonMode.Auto) from the table structure:
 
 ```csharp
-string? json = dataContext.From<IComplexEntity>()
+string? json = dataSession.From<IComplexEntity>()
     .Select(e => new { e.Id, e.String })
     .ForJson(ForJsonMode.Auto);
 ```
@@ -133,7 +134,7 @@ modified copy. On MySQL/MariaDB the same expressions render as `json_unquote(jso
 [Native `json` on SQL Server 2025+](#native-json-on-sql-server-2025)):
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Id = SqlFunctions.SqlServer.json_value(e.String, "$.id"),
@@ -153,7 +154,7 @@ renders `(isjson(x)) = 1` because T-SQL `ISJSON` returns an `int`, and as a proj
 to `bit`; on MySQL/MariaDB it renders `json_valid(x)`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.SqlServer.isjson(e.String))
     .Select(e => new { e.Id })
     .ToList();
@@ -175,10 +176,10 @@ Azure SQL engines built on the same release have it too. nextorm reaches it thro
 
 ```csharp
 // Azure SQL Database / Fabric SQL database: declare the engine edition, not a fake major version.
-using var azure = new SqlServerDataContext(SqlServerEngineEdition.SqlDatabase, connectionString);
+using var azure = new SqlServerDataSession(SqlServerEngineEdition.SqlDatabase, connectionString);
 
 // Version-first constructor: the declared major version opens the version-gated capabilities.
-using var dataContext = new SqlServerDataContext(new Version(17, 0), connectionString);
+using var dataSession = new SqlServerDataSession(new Version(17, 0), connectionString);
 
 [JsonColumn(Storage = JsonColumnStorage.Native)]   // Auto and Text are equally valid here
 public Address Address { get; set; } = new();
@@ -204,14 +205,14 @@ deployment/migration decision.
 ### Turn JSON into rows with `openjson`
 
 `SqlFunctions.SqlServer.openjson(json)` is a table-valued function (SQL Server 2016+) used through
-[`From`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) with a factory call. Its default
+[`From`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) with a factory call. Its default
 schema yields the properties of a JSON object or the elements of a JSON array as
 [`SqlFunctions.IOpenJsonRow`](xref:NextORM.Core.SqlFunctions.IOpenJsonRow) (`Key`/`Value`/`Type`):
 
 ```csharp
 var json = """{"a":1,"b":2}""";
 
-var entries = dataContext
+var entries = dataSession
     .From(() => SqlFunctions.SqlServer.openjson(json))
     .Select(r => new { r.Key, r.Value, r.Type })
     .ToList();
@@ -240,7 +241,7 @@ using System.Text.Json;
 
 var document = JsonDocument.Parse("""{"name":"Alice","tags":["a","b"]}""");
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.json_get_text(SqlFunctions.Parameter<JsonDocument>(0), "name") == "Alice")
     .Select(e => new { e.Id })
     .ToList(document);
@@ -339,7 +340,7 @@ Construction functions build a `json`/`jsonb` value from ordinary SQL expression
 are constants become the keys:
 
 ```csharp
-var document = dataContext.From<IComplexEntity>()
+var document = dataSession.From<IComplexEntity>()
     .Select(e => new { V = SqlFunctions.Postgres.jsonb_build_object("id", e.Id, "name", e.String) })
     .First()
     .V;
@@ -363,7 +364,7 @@ PostgreSQL has no `FOR JSON` suffix; the equivalent is the `jsonb_agg` aggregate
 `jsonb_agg`/`json_agg` for an array of values or `jsonb_object_agg` for a key/value map:
 
 ```csharp
-var json = dataContext.From<IComplexEntity>()
+var json = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.Postgres.jsonb_agg(
         SqlFunctions.Postgres.jsonb_build_object("id", e.Id, "name", e.String)))
     .First();
@@ -378,7 +379,7 @@ Nesting is expressed with `GroupBy`: the outer aggregate makes the document, the
 group's array:
 
 ```csharp
-var groups = dataContext.From<IComplexEntity>()
+var groups = dataSession.From<IComplexEntity>()
     .GroupBy(e => new { e.Int })
     .Select(e => new
     {
@@ -427,7 +428,7 @@ functions keep their own independent behavior.
 ```csharp
 var path = new[] { "a", "b" };
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.json_contains(
         SqlFunctions.Parameter<JsonDocument>(0),
         SqlFunctions.Parameter<JsonDocument>(1)))
@@ -455,7 +456,7 @@ than a key:
 ```csharp
 var json = SqlFunctions.Postgres.jsonb_build_object("a", 1);
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Value = SqlFunctions.Postgres.json_value(json, "$.a"),
@@ -548,7 +549,7 @@ The construction and aggregation functions return `string?`; deserialize with
 
 Source: `src/nextorm.core/Visitors/Structured/JsonSqlTranslator.cs`, `src/nextorm.core/Query/SqlFunctions/SqlFunctions.Postgres.cs`,
 `src/nextorm.core/Query/SqlFunctions/SqlFunctions.SqlServer.cs`, `src/nextorm.core/Expressions/Formats/ForJson.cs`,
-`src/nextorm.core/DataContext/Dialect/ISqlDialect.cs`, `src/nextorm.sqlserver/SqlServerDialect.cs`,
+`src/nextorm.core/DataSession/Dialect/ISqlDialect.cs`, `src/nextorm.sqlserver/SqlServerDialect.cs`,
 `src/nextorm.postgres/PostgresDialect.cs`; tests `tests/nextorm.sqlserver.tests/SqlGeneration/SqlGenerationTests.cs:443,695,1313,1390`,
 `tests/nextorm.postgres.tests/SqlGeneration/SqlGenerationTests.cs:848,868,887,930,950,1831,1861`,
 `tests/nextorm.sqlite.tests/SqlGeneration/SqlGenerationTests.cs:1773`.

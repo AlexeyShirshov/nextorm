@@ -9,7 +9,7 @@ namespace NextORM.Sqlite.Tests;
 /// <summary>
 /// Live regression tests for #501: a correlated <c>CrossJoin</c> chain over SQLite
 /// <c>json_each</c> table functions must prepare and execute on a used
-/// <see cref="SqliteDataContext"/> — on repeat preparation on the same context and as the
+/// <see cref="SqliteDataSession"/> — on repeat preparation on the same context and as the
 /// first correlated query after any other prepared query — with the plan cache enabled and
 /// disabled. A fresh context alone is not the fix.
 /// </summary>
@@ -27,10 +27,10 @@ public class Issue501CorrelatedTvfReprepareTests
         return connection;
     }
 
-    private static SqliteDataContext NewDb(SqliteConnection connection, bool queryCacheEnabled)
-        => new(connection, new DataContextBuilder().UseQuotedIdentifiers().UseQueryCache(queryCacheEnabled));
+    private static SqliteDataSession NewDb(SqliteConnection connection, bool queryCacheEnabled)
+        => new(connection, new DataSessionBuilder().UseQuotedIdentifiers().UseQueryCache(queryCacheEnabled));
 
-    private static JoinedEntityBuilder<Issue501InstructionState, SqlFunctions.IJsonEachRow, SqlFunctions.IJsonEachRow> Q(SqliteDataContext db)
+    private static JoinedEntityBuilder<Issue501InstructionState, SqlFunctions.IJsonEachRow, SqlFunctions.IJsonEachRow> Q(SqliteDataSession db)
         => db.From<Issue501InstructionState>()
             .CrossJoin(i => SqlFunctions.Sqlite.json_each(SqlFunctions.Sqlite.json_array(
                 SqlFunctions.Sqlite.json(i.InitialValues),

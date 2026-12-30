@@ -233,7 +233,7 @@ public sealed class ShardRoutingTests
     [Fact]
     public void GroupByBucket_OfAnUnshardedContext_ShouldFailFast()
     {
-        using var context = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var context = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
         FluentActions.Invoking(() => context.GroupByBucket(new[] { new ShardedRow() }))
             .Should().Throw<InvalidOperationException>().WithMessage("*no shard router*");
@@ -288,7 +288,7 @@ public sealed class ShardRoutingTests
     [Fact]
     public void ValuesAcrossBuckets_ForAnUnshardedContext_ShouldFailFast()
     {
-        using var context = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var context = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
         FluentActions.Invoking(() => context.CreateInsertBuilder<ShardedRow>().ValuesAcrossBuckets(new[] { new ShardedRow() }))
             .Should().Throw<InvalidOperationException>().WithMessage("*no shard router*");
@@ -349,8 +349,8 @@ public sealed class ShardRoutingTests
         return topology;
     }
 
-    private static SqliteDataContext CreateContext(ShardTopology topology)
-        => new(new DataContextBuilder()
+    private static SqliteDataSession CreateContext(ShardTopology topology)
+        => new(new DataSessionBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:")));
 
@@ -369,10 +369,10 @@ public sealed class ShardRoutingTests
         throw new InvalidOperationException($"No tenant mapped to shard '{desiredShard}'.");
     }
 
-    private static string PrepareSelect(SqliteDataContext context, string tenant)
+    private static string PrepareSelect(SqliteDataSession context, string tenant)
         => PrepareSelect(context, context.From<ShardedRow>().Where(row => row.Tenant == tenant).Select(row => row.Id));
 
-    private static string PrepareSelect(SqliteDataContext context, QueryCommand<int> query)
+    private static string PrepareSelect(SqliteDataSession context, QueryCommand<int> query)
     {
         var prepared = BoundQueryInvocation<int>.GetPlan(context.GetPreparedQueryCommand(
             query, false, true, CancellationToken.None))!;

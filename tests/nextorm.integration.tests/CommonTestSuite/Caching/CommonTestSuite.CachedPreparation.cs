@@ -29,9 +29,9 @@ public abstract partial class CommonTestSuite
     /// Renders the SQL a fresh command is prepared with, without executing it and without opening a
     /// connection, so it is safe on a placeholder-free integration provider.
     /// </summary>
-    private static string CachedPreparationSql<TResult>(IDataContext ctx, QueryCommand<TResult> command, bool storeInCache)
+    private static string CachedPreparationSql<TResult>(IDataSession ctx, QueryCommand<TResult> command, bool storeInCache)
     {
-        var prepared = (DbPreparedQueryCommand<TResult>)((DataContext)ctx)
+        var prepared = (DbPreparedQueryCommand<TResult>)((DataSession)ctx)
             .GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: storeInCache, CancellationToken.None);
         return prepared.DbCommand.CommandText.Replace("\r\n", "\n");
     }
@@ -44,7 +44,7 @@ public abstract partial class CommonTestSuite
     /// thread-local raw index is untouched by other providers' collections, so — unlike the counters —
     /// this cannot be satisfied by a concurrent test.
     /// </summary>
-    private static bool CachedPreparationRawCandidateIsLive(IDataContext ctx, QueryCommand command)
+    private static bool CachedPreparationRawCandidateIsLive(IDataSession ctx, QueryCommand command)
     {
         var shape = QueryCommand.CaptureRawShape(command);
         return shape is not null && QueryPlanStore.TryGetRaw(ctx.GetType(), shape, command, out _);
@@ -61,7 +61,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void CachedPreparation_ReuseMatchesOrdinaryPreparation()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var publishes = QueryPlanner.RecipePublishes;
         var first = CachedPreparationSql(ctx, ctx.From<ISimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id), storeInCache: true);
@@ -89,7 +89,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void CachedPreparation_DifferentRawGraphIsNotReused()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var first = CachedPreparationSql(ctx, ctx.From<ISimpleEntity>().Where(x => x.Id > 11).Select(x => x.Id), storeInCache: true);
         CachedPreparationRawCandidateIsLive(ctx, ctx.From<ISimpleEntity>().Where(x => x.Id > 11).Select(x => x.Id))
@@ -111,12 +111,12 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void CachedPreparation_ResultsMatchBetweenCachedAndOrdinaryPaths()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         QueryCommand<int> Build() => ctx.From<ISimpleEntity>().Where(x => x.Id > 6).Select(x => x.Id);
 
-        var cachedFirst = ctx.ToList(((DataContext)ctx).GetPreparedQueryCommand(Build(), false, true, CancellationToken.None));
-        var cachedSecond = ctx.ToList(((DataContext)ctx).GetPreparedQueryCommand(Build(), false, true, CancellationToken.None));
-        var ordinary = ctx.ToList(((DataContext)ctx).GetPreparedQueryCommand(Build(), false, false, CancellationToken.None));
+        var cachedFirst = ctx.ToList(((DataSession)ctx).GetPreparedQueryCommand(Build(), false, true, CancellationToken.None));
+        var cachedSecond = ctx.ToList(((DataSession)ctx).GetPreparedQueryCommand(Build(), false, true, CancellationToken.None));
+        var ordinary = ctx.ToList(((DataSession)ctx).GetPreparedQueryCommand(Build(), false, false, CancellationToken.None));
 
         cachedFirst.Should().Equal(CachedPreparationIdsAbove(6));
         cachedSecond.Should().Equal(cachedFirst);
@@ -130,7 +130,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task CachedPreparation_StreamingAndNonStreamingResultsMatch()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var buffered = ctx.From<ISimpleEntity>().Where(x => x.Id > 7).Select(x => x.Id).ToList();
 
@@ -155,7 +155,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task CachedPreparation_CancellationBeforeExecutionKeepsThePathUsable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var act = () => ctx.From<ISimpleEntity>().Where(x => x.Id > 8).Select(x => x.Id)
             .ToListAsync(new CancellationToken(canceled: true));
@@ -171,7 +171,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task CachedPreparation_PartialEnumerationThenFullReadKeepsThePathUsable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var rows = 0;
         await foreach (var _ in ctx.From<ISimpleEntity>().Where(x => x.Id > 9).Select(x => x.Id)
@@ -194,7 +194,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void CachedPreparation_LaterCacheHitAfterSharedTerminalRoute()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // The shared terminal route reuses ONE command instance per context (QueryCache.AnyCommand).
         _sut.SimpleEntity.Where(x => x.Id > 900_000).Any().Should().BeFalse();
@@ -216,7 +216,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void CachedPreparation_CteWholeGraphMatchesOrdinaryPreparation()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         QueryCommand<int> Build()
         {
@@ -242,7 +242,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void CachedPreparation_RecursiveCteWholeGraphMatchesOrdinaryPreparation()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         QueryCommand<CteNumberRow> Build()
         {
@@ -267,7 +267,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void CachedPreparation_SetOperationsWholeGraphMatchesOrdinaryPreparation()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         QueryCommand<int> BuildExcept()
         {
@@ -299,7 +299,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void CachedPreparation_DistinctWholeGraphMatchesOrdinaryPreparation()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         QueryCommand<int> Build() => _sut.SimpleEntity.Select(it => it.Id).Distinct();
 
         var first = CachedPreparationSql(ctx, Build(), storeInCache: true);

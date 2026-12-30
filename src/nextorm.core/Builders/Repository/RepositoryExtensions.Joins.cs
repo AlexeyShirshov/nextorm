@@ -8,29 +8,29 @@ public static partial class RepositoryExtensions
     /// <exception cref="ArgumentException">The repository belongs to a different data context.</exception>
     public static TNext JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(
         this EntityBuilder<TEntity> builder,
-        Func<IDataContext, TNext> create,
+        Func<IDataSession, TNext> create,
         IRepository<TJoinEntity> source,
         Expression<Func<TEntity, TJoinEntity, bool>> joinCondition,
         JoinType joinType)
         where TNext : EntityBuilder<TNextEntity>
-        => builder.JoinAlias<TNext, TNextEntity, TJoinEntity>(create, builder.DataProvider.From(source), joinCondition, joinType);
+        => builder.JoinAlias<TNext, TNextEntity, TJoinEntity>(create, builder.DataSession.From(source), joinCondition, joinType);
 
     /// <summary>Adds a conditionless alias join to a repository mapped in the builder's data context.</summary>
     /// <exception cref="ArgumentException">The repository belongs to a different data context.</exception>
     public static TNext JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(
         this EntityBuilder<TEntity> builder,
-        Func<IDataContext, TNext> create,
+        Func<IDataSession, TNext> create,
         IRepository<TJoinEntity> source,
         JoinType joinType)
         where TNext : EntityBuilder<TNextEntity>
-        => builder.JoinAlias<TNext, TNextEntity, TJoinEntity>(create, builder.DataProvider.From(source), joinType);
+        => builder.JoinAlias<TNext, TNextEntity, TJoinEntity>(create, builder.DataSession.From(source), joinType);
 
     extension<TEntity>(IRepository<TEntity> repository)
     {
         /// <summary>Starts an inner join to the repository's mapped source with the given options.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> Join<TJoinEntity>(
             IRepository<TJoinEntity> source, Expression<Func<TEntity, TJoinEntity, bool>> predicate, Action<JoinOptions>? options) =>
-            repository.Query().Join(repository.DataContext.From(source), predicate, options);
+            repository.Query().Join(repository.DataSession.From(source), predicate, options);
 
         /// <summary>Starts an inner join to a builder source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> Join<TJoinEntity>(
@@ -60,7 +60,7 @@ public static partial class RepositoryExtensions
         /// <summary>Starts a left join to the repository's mapped source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> LeftJoin<TJoinEntity>(
             IRepository<TJoinEntity> source, Expression<Func<TEntity, TJoinEntity, bool>> predicate, Action<JoinOptions>? options = null) =>
-            repository.Query().LeftJoin(repository.DataContext.From(source), predicate, options);
+            repository.Query().LeftJoin(repository.DataSession.From(source), predicate, options);
 
         /// <summary>Starts a left join to a builder source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> LeftJoin<TJoinEntity>(
@@ -90,7 +90,7 @@ public static partial class RepositoryExtensions
         /// <summary>Starts a right join to the repository's mapped source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> RightJoin<TJoinEntity>(
             IRepository<TJoinEntity> source, Expression<Func<TEntity, TJoinEntity, bool>> predicate, Action<JoinOptions>? options = null) =>
-            repository.Query().RightJoin(repository.DataContext.From(source), predicate, options);
+            repository.Query().RightJoin(repository.DataSession.From(source), predicate, options);
 
         /// <summary>Starts a right join to a builder source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> RightJoin<TJoinEntity>(
@@ -120,7 +120,7 @@ public static partial class RepositoryExtensions
         /// <summary>Starts a full outer join to the repository's mapped source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> FullJoin<TJoinEntity>(
             IRepository<TJoinEntity> source, Expression<Func<TEntity, TJoinEntity, bool>> predicate, Action<JoinOptions>? options = null) =>
-            repository.Query().FullJoin(repository.DataContext.From(source), predicate, options);
+            repository.Query().FullJoin(repository.DataSession.From(source), predicate, options);
 
         /// <summary>Starts a full outer join to a builder source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> FullJoin<TJoinEntity>(
@@ -150,7 +150,7 @@ public static partial class RepositoryExtensions
         /// <summary>Starts a cross join to the repository's mapped source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> CrossJoin<TJoinEntity>(
             IRepository<TJoinEntity> source, Action<JoinOptions>? options = null) =>
-            repository.Query().CrossJoin(repository.DataContext.From(source), options);
+            repository.Query().CrossJoin(repository.DataSession.From(source), options);
 
         /// <summary>Starts a cross join to a builder source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> CrossJoin<TJoinEntity>(
@@ -177,7 +177,7 @@ public static partial class RepositoryExtensions
         /// <summary>Starts a cross apply of the repository's mapped source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> CrossApply<TJoinEntity>(
             IRepository<TJoinEntity> source, Action<JoinOptions>? options = null) =>
-            repository.Query().CrossApply(repository.DataContext.From(source), options);
+            repository.Query().CrossApply(repository.DataSession.From(source), options);
 
         /// <summary>Starts a cross apply of a builder source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> CrossApply<TJoinEntity>(
@@ -214,7 +214,7 @@ public static partial class RepositoryExtensions
         /// <summary>Starts an outer apply of the repository's mapped source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> OuterApply<TJoinEntity>(
             IRepository<TJoinEntity> source, Action<JoinOptions>? options = null) =>
-            repository.Query().OuterApply(repository.DataContext.From(source), options);
+            repository.Query().OuterApply(repository.DataSession.From(source), options);
 
         /// <summary>Starts an outer apply of a builder source.</summary>
         public JoinedEntityBuilder<TEntity, TJoinEntity> OuterApply<TJoinEntity>(

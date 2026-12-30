@@ -13,7 +13,7 @@ see [EF Core integration](../advanced/integration-efcore.md). The fluent builder
 itself stays the primary API; the provider is an additional composition surface
 over the same engine, not a replacement for it.
 
-**Before you begin:** Map your entities and obtain an `IDataContext`
+**Before you begin:** Map your entities and obtain an `IDataSession`
 (see [Entities and metadata](../getting-started/03-entities-and-metadata.md) and
 [Dependency injection](../getting-started/04-dependency-injection.md)). The
 repository examples also assume an application context with mapped properties

@@ -50,7 +50,7 @@ public sealed class T320ClickHouseTvfTests(ITestOutputHelper output) : ProviderT
     private static readonly object FixtureGate = new();
     private static string? _serverVersion;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>Reads the server version once per process; ClickHouse needs no fixture DDL here.</summary>
     private string EnsureFixture()
@@ -70,7 +70,7 @@ public sealed class T320ClickHouseTvfTests(ITestOutputHelper output) : ProviderT
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static IPreparedQueryCommand<T> Prepare<T>(IDataContext context, QueryCommand<T> command, bool storeInCache)
+    private static IPreparedQueryCommand<T> Prepare<T>(IDataSession context, QueryCommand<T> command, bool storeInCache)
         => context.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None);
 
     private static List<string> ParametersOf<T>(IPreparedQueryCommand<T> prepared)

@@ -22,10 +22,10 @@ public class T286bF18DictionarySqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
 
     [SqlTable("t286b_f18_entity")]
@@ -174,10 +174,10 @@ public class T286bF18DictionarySqlGenerationTests
     [Fact]
     public void PostgresAndSqlServer_ShouldRejectEveryDeliveredMember()
     {
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         using (new AssertionScope())
         {
@@ -188,7 +188,7 @@ public class T286bF18DictionarySqlGenerationTests
             }
         }
 
-        static void AssertRejected(IDataContext ctx, string name)
+        static void AssertRejected(IDataSession ctx, string name)
         {
             Func<string> query = name switch
             {
@@ -218,11 +218,11 @@ public class T286bF18DictionarySqlGenerationTests
     public void VersionAbsentMembers_ShouldFailClosedOnEveryProviderWithThePreciseReason()
     {
         using var clickHouse = ClickHouseTestContext.Create();
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
 
         using (new AssertionScope())
         {
-            foreach (var ctx in new IDataContext[] { clickHouse, postgres })
+            foreach (var ctx in new IDataSession[] { clickHouse, postgres })
             {
                 AssertRefusal(ctx, "dictGetKeys was introduced in ClickHouse 25.12",
                     () => SqlOf(ctx, ctx.From<IT286bDictionaryEntity>().Select(x => new { V = SqlFunctions.ClickHouse.dict_get_keys<long, string>("d", "a", "v") })));
@@ -235,7 +235,7 @@ public class T286bF18DictionarySqlGenerationTests
             }
         }
 
-        static void AssertRefusal(IDataContext ctx, string reason, Func<string> query)
+        static void AssertRefusal(IDataSession ctx, string reason, Func<string> query)
             => FluentActions.Invoking(query).Should().Throw<NotSupportedException>()
                 .WithMessage($"*{reason}*");
     }

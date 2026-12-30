@@ -9,7 +9,7 @@ namespace NextORM.Integration.Tests;
 /// T289 (issue #289): the live savepoint matrix for MariaDB 11.4. MariaDB has no
 /// <see cref="ITestProvider"/>, so the shared <see cref="CommonTestSuite"/> facts never reach it; the
 /// same cells are re-pinned here through the established harness route
-/// (<see cref="MariaDbContainer.ConnectionString"/> + <see cref="MariaDbDataContext"/>). MariaDB is
+/// (<see cref="MariaDbContainer.ConnectionString"/> + <see cref="MariaDbDataSession"/>). MariaDB is
 /// never run through the MySQL container, and every assertion reads rows back from the database, so a
 /// driver that silently ignores a savepoint cannot pass.
 /// <para>
@@ -19,7 +19,7 @@ namespace NextORM.Integration.Tests;
 /// </summary>
 public sealed class MariaDbSavepointLiveTests : IDisposable
 {
-    private readonly MariaDbDataContext _ctx;
+    private readonly MariaDbDataSession _ctx;
 
     public MariaDbSavepointLiveTests(ITestOutputHelper output)
     {
@@ -27,7 +27,7 @@ public sealed class MariaDbSavepointLiveTests : IDisposable
             "the MariaDB container must be reachable for the T289 savepoint matrix: " +
             $"{MariaDbContainer.Failure ?? "unavailable without a reported reason"}");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
 
         using (var version = _ctx.ExecuteRaw("select version() as version"))
         {
@@ -384,8 +384,8 @@ public sealed class MariaDbSavepointLiveTests : IDisposable
         var discard = Marker();
         var point = Point("enlisted");
 
-        ((DataContext)_ctx).EnsureConnectionOpen();
-        var connection = ((DataContext)_ctx).GetConnection();
+        ((DataSession)_ctx).EnsureConnectionOpen();
+        var connection = ((DataSession)_ctx).GetConnection();
         using var raw = asyncForm
             ? await connection.BeginTransactionAsync(TestContext.Current.CancellationToken)
             : connection.BeginTransaction();

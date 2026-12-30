@@ -27,7 +27,7 @@ public sealed class MySql625LiveTests : Issue625LiveBase
             EnsureRoutedDatabase();
             SeedRoutedTables();
 
-            using var context = new MySqlDataContext(new DataContextBuilder()
+            using var context = new MySqlDataSession(new DataSessionBuilder()
                 .UseDataRouting(routing => routing
                     .UseDefaultTopology("main", MySqlContainer.ConnectionString)
                     .AddTopology(new I625FixedTopology("i625crm", WithDatabase(RoutedDatabase)))));

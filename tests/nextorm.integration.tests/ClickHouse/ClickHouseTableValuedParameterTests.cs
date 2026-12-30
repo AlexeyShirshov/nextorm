@@ -153,7 +153,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_Scalar_ShouldExpandWithArrayJoin()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select arrayJoin(@ids) as value order by value",
@@ -165,7 +165,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public async Task ExecuteRawAsync_TableParameter_Scalar_ShouldExpandWithArrayJoin()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         await using var result = await ctx.ExecuteRawAsync(
             "select arrayJoin(@ids) as value order by value",
@@ -182,7 +182,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_Entity_ShouldExpandTupleRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select t.1 as Id, t.2 as Name from (select arrayJoin(@rows) as t) order by Id",
@@ -204,7 +204,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_EmptyScalar_ShouldReturnNoRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select arrayJoin(@ids) as value",
@@ -216,7 +216,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_EmptyEntity_ShouldReturnNoRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select t.1 as Id, t.2 as Name from (select arrayJoin(@rows) as t)",
@@ -228,7 +228,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameterWithTypeName_ShouldThrowArgumentException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var act = () => ctx.ExecuteRaw("select 1", [ProcedureParameter.Table("p", "dbo.TvpRow", new[] { 1 })]);
 
@@ -238,7 +238,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_ScalarTimeOnly_ShouldBindInvariantStrings()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select arrayJoin(@times) as value order by value",
@@ -250,7 +250,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_ScalarTimeSpan_ShouldBindTicks()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select arrayJoin(@durations) as value order by value",
@@ -262,7 +262,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_EntityTemporal_ShouldMatchScalarRepresentation()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select t.1 as Id, t.2 as At, t.3 as Elapsed from (select arrayJoin(@rows) as t) order by Id",
@@ -282,7 +282,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_NullableTemporalEntity_ShouldKeepNulls()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select t.1 as Id, t.2 as At, t.3 as Elapsed from (select arrayJoin(@rows) as t) order by Id",
@@ -304,7 +304,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_EmptyTemporalEntity_ShouldReturnNoRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select t.1 as Id, t.2 as At, t.3 as Elapsed from (select arrayJoin(@rows) as t)",
@@ -316,7 +316,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_ScalarEnum_ShouldBindUnderlyingNumber()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select arrayJoin(@levels) as value order by value",
@@ -328,7 +328,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_EntityEnum_ShouldBindUnderlyingNumber()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select t.1 as Id, t.2 as Kind from (select arrayJoin(@rows) as t) order by Id",
@@ -343,7 +343,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_ScalarBytes_ShouldBindStringElement()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select arrayJoin(@blobs) as value order by value",
@@ -355,7 +355,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_EntityBytes_ShouldBindStringElement()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select t.1 as Id, t.2 as Data from (select arrayJoin(@rows) as t)",
@@ -370,7 +370,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_DecimalColumn_ShouldUseDeclaredAndDefaultPrecision()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select toTypeName(t.2) as AmountType, toString(t.2) as AmountValue, toTypeName(t.3) as PlainType "
@@ -389,7 +389,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_DecimalNegativeValue_ShouldUseDeclaredPrecision()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select toTypeName(t.2) as AmountType, toString(t.2) as AmountValue "
@@ -406,7 +406,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_NullableDecimalColumn_ShouldBeNullableAndKeepNull()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select t.1 as Id, toTypeName(t.2) as AmountType, isNull(t.2) as IsNull, toString(t.2) as AmountValue "
@@ -432,7 +432,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_DecimalOverflow_ShouldThrowServerException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // 123456789.1234 needs 13 digits but Decimal(12, 4) holds 12; the server rejects the tuple
         // parameter (ARGUMENT_OUT_OF_BOUND) instead of silently corrupting the value.
@@ -459,7 +459,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
 
     private void AssertScalarTypeMatchesEntityTuple<T>(T[] scalar, int entityIndex, string expected)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             $"select toTypeName(@scalar) as ScalarType, toTypeName(t.{entityIndex}) as EntityType "
@@ -486,7 +486,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
 
     private string ReadJoined<T>(T[] values)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select toString(v) as value from (select arrayJoin(@v) as v) order by v",
@@ -498,7 +498,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_EmptyNativeScalar_ShouldReturnNoRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select arrayJoin(@v) as value",
@@ -510,7 +510,7 @@ public sealed class ClickHouseTableValuedParameterTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_TableParameter_EntityConverterToTimeSpan_OnNonNativeProvider_ShouldThrow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // ClickHouse has no native duration type, so a value converter whose provider type is TimeSpan
         // has no bindable column representation: the parameter is rejected when the columns are built,

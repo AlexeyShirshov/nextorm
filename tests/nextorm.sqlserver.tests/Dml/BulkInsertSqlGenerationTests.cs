@@ -155,7 +155,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public void MapBulkCopyOptions_ShouldSetEveryEnabledFlag()
     {
-        var options = SqlServerDataContext.MapBulkCopyOptions(checkConstraints: true, tableLock: true, keepNulls: true, fireTriggers: true);
+        var options = SqlServerDataSession.MapBulkCopyOptions(checkConstraints: true, tableLock: true, keepNulls: true, fireTriggers: true);
 
         options.Should().HaveFlag(SqlBulkCopyOptions.CheckConstraints);
         options.Should().HaveFlag(SqlBulkCopyOptions.TableLock);
@@ -166,7 +166,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public void MapBulkCopyOptions_None_ShouldBeDefault()
     {
-        var options = SqlServerDataContext.MapBulkCopyOptions(checkConstraints: false, tableLock: false, keepNulls: false, fireTriggers: false);
+        var options = SqlServerDataSession.MapBulkCopyOptions(checkConstraints: false, tableLock: false, keepNulls: false, fireTriggers: false);
 
         options.Should().Be(SqlBulkCopyOptions.Default);
     }
@@ -174,12 +174,12 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public void BulkInsert_UseInternalTransactionTrue_ShouldMapTheDriverFlag()
     {
-        var internalTransaction = SqlServerDataContext.MapBulkCopyOptions(
+        var internalTransaction = SqlServerDataSession.MapBulkCopyOptions(
             checkConstraints: false, tableLock: false, keepNulls: false, fireTriggers: false, useInternalTransaction: true);
 
         internalTransaction.Should().HaveFlag(SqlBulkCopyOptions.UseInternalTransaction);
 
-        var noInternalTransaction = SqlServerDataContext.MapBulkCopyOptions(
+        var noInternalTransaction = SqlServerDataSession.MapBulkCopyOptions(
             checkConstraints: false, tableLock: false, keepNulls: false, fireTriggers: false, useInternalTransaction: false);
 
         noInternalTransaction.Should().NotHaveFlag(SqlBulkCopyOptions.UseInternalTransaction);
@@ -190,29 +190,29 @@ public class BulkInsertSqlGenerationTests
     {
         using var transaction = new FakeDbTransaction();
 
-        var act = () => SqlServerDataContext.ValidateInternalTransaction(useInternalTransaction: true, transaction);
+        var act = () => SqlServerDataSession.ValidateInternalTransaction(useInternalTransaction: true, transaction);
 
         act.Should().Throw<NotSupportedException>()
             .WithMessage("*UseInternalTransaction=true*external transaction*FakeDbTransaction*");
 
-        var withoutInternal = () => SqlServerDataContext.ValidateInternalTransaction(useInternalTransaction: false, transaction);
+        var withoutInternal = () => SqlServerDataSession.ValidateInternalTransaction(useInternalTransaction: false, transaction);
         withoutInternal.Should().NotThrow();
     }
 
     [Fact]
     public void BulkInsert_BatchSizeNull_ShouldStayTheDriverDefaultZero()
     {
-        SqlServerDataContext.ResolveBatchSize(null).Should().Be(0);
-        SqlServerDataContext.ResolveBatchSize(5).Should().Be(5);
+        SqlServerDataSession.ResolveBatchSize(null).Should().Be(0);
+        SqlServerDataSession.ResolveBatchSize(5).Should().Be(5);
 
         using var connection = new SqlConnection(PlaceholderConnectionString);
-        using var bulk = SqlServerDataContext.CreateBulkCopy(
+        using var bulk = SqlServerDataSession.CreateBulkCopy(
             connection,
             transaction: null,
             tableName: "[bulk_target]",
             columnNames: ["name"],
             bulkCopyTimeoutSeconds: 30,
-            batchSize: SqlServerDataContext.ResolveBatchSize(maxBatchSize: null),
+            batchSize: SqlServerDataSession.ResolveBatchSize(maxBatchSize: null),
             progress: null,
             notifyEvery: 1,
             BulkCopyFlags.None,
@@ -226,10 +226,10 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public void BulkInsert_Timeout_ShouldGiveTheDriverTheRemainingBudget()
     {
-        SqlServerDataContext.ResolveBulkCopyTimeout(TimeSpan.FromSeconds(5.2), configuredSeconds: 9).Should().Be(6);
-        SqlServerDataContext.ResolveBulkCopyTimeout(TimeSpan.FromMilliseconds(100), configuredSeconds: 9).Should().Be(1);
-        SqlServerDataContext.ResolveBulkCopyTimeout(remaining: null, configuredSeconds: 9).Should().Be(9);
-        SqlServerDataContext.ResolveBulkCopyTimeout(remaining: null, configuredSeconds: null).Should().Be(30);
+        SqlServerDataSession.ResolveBulkCopyTimeout(TimeSpan.FromSeconds(5.2), configuredSeconds: 9).Should().Be(6);
+        SqlServerDataSession.ResolveBulkCopyTimeout(TimeSpan.FromMilliseconds(100), configuredSeconds: 9).Should().Be(1);
+        SqlServerDataSession.ResolveBulkCopyTimeout(remaining: null, configuredSeconds: 9).Should().Be(9);
+        SqlServerDataSession.ResolveBulkCopyTimeout(remaining: null, configuredSeconds: null).Should().Be(30);
     }
 
     [Fact]
@@ -302,7 +302,7 @@ public class BulkInsertSqlGenerationTests
     [Fact]
     public void BulkInsert_KeepIdentity_ShouldSetTheKeepIdentityBulkCopyFlag()
     {
-        var options = SqlServerDataContext.MapBulkCopyOptions(
+        var options = SqlServerDataSession.MapBulkCopyOptions(
             checkConstraints: false,
             tableLock: false,
             keepNulls: false,
@@ -443,7 +443,7 @@ public class BulkInsertSqlGenerationTests
     {
         // The metadata half passes (every written column is nullable); the catalog half does not, because
         // `note` declares a SQL default that writing NULL would silently skip.
-        using var ctx = new DefaultedSqlServerContext(PlaceholderConnectionString, new DataContextBuilder());
+        using var ctx = new DefaultedSqlServerContext(PlaceholderConnectionString, new DataSessionBuilder());
 
         var act = () => ctx.CreateBulkInsertBuilder<SqlNullableRow>(o => o.Mode(BulkInsertMode.Portable).KeepNulls(false))
             .Values([new SqlNullableRow { Id = 1, Note = null }])
@@ -457,8 +457,8 @@ public class BulkInsertSqlGenerationTests
 /// A SQL Server context whose destination declares a SQL default on <c>note</c>: the catalog half of the
 /// <c>KeepNulls=false</c> equivalence is then not satisfied, and no connection is opened to learn it.
 /// </summary>
-internal sealed class DefaultedSqlServerContext(string connectionString, DataContextBuilder builder)
-    : SqlServerDataContext(connectionString, builder)
+internal sealed class DefaultedSqlServerContext(string connectionString, DataSessionBuilder builder)
+    : SqlServerDataSession(connectionString, builder)
 {
     /// <inheritdoc/>
     internal override IReadOnlyList<string> ReadColumnsWithSqlDefault(string table, string? schema) => ["note"];

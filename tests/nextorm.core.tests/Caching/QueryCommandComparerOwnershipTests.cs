@@ -37,7 +37,7 @@ public class QueryCommandComparerOwnershipTests
     [Fact]
     public void Clone_Should_Give_The_Copy_Its_Own_Plan_Comparers()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = CreateCommand(ctx);
         var sourceComparers = CreateComparers(source);
 
@@ -54,7 +54,7 @@ public class QueryCommandComparerOwnershipTests
     [Fact]
     public void CloneForCache_Should_Give_The_Copy_Its_Own_Plan_Comparers()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = CreateCommand(ctx);
         var sourceComparers = CreateComparers(source);
 
@@ -67,7 +67,7 @@ public class QueryCommandComparerOwnershipTests
     [Fact]
     public void CacheClone_Should_Preserve_Scalar_Projection_On_Preparation_Adoption()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.From<SimpleEntity>().Select(row => row.Id);
         source.PrepareCommand(CancellationToken.None);
         source.OneColumn.Should().BeTrue();
@@ -88,7 +88,7 @@ public class QueryCommandComparerOwnershipTests
     [Fact]
     public void Discarded_Preparation_Adoption_Should_Keep_The_Destination_Plan_Comparers()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var stored = CreateCommand(ctx);
         var storedComparers = CreateComparers(stored);
 
@@ -128,7 +128,7 @@ public class QueryCommandComparerOwnershipTests
     [Fact]
     public void Clone_Should_Preserve_The_Structural_Hash_Of_The_Same_Sort_Key()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = CreateCommand(ctx);
         _ = source.GetSortingExpressionPlanEqualityComparer();
 
@@ -147,7 +147,7 @@ public class QueryCommandComparerOwnershipTests
 
     // The command shape only matters in that it builds a real prepared-capable command; the
     // comparers are lazy and exist independently of preparation.
-    private static QueryCommand CreateCommand(InMemoryDataContext ctx)
+    private static QueryCommand CreateCommand(InMemoryDataSession ctx)
         => ctx.From<SimpleEntity>().Where(x => x.Id > 0).OrderBy(x => x.Id).Select(x => x.Id);
 
     private static object[] CreateComparers(QueryCommand command) =>

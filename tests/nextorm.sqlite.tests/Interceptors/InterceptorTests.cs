@@ -16,7 +16,7 @@ namespace NextORM.Sqlite.Tests;
 public class InterceptorTests
 {
     private sealed class CustomPlannerContext(string path) :
-        SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), IDataContext
+        SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), IDataSession
     {
         internal int PrepareCalls { get; private set; }
 
@@ -139,7 +139,7 @@ public class InterceptorTests
     public void PreparationMetrics_KeepOneTimedLogicalMissAndIsolateFaultingSubscriber()
     {
         var receiver = new TimedPreparationReceiver();
-        var (ctx, path) = CreateDb(new DataContextBuilder()
+        var (ctx, path) = CreateDb(new DataSessionBuilder()
             .AddPreparationInterceptor(new FaultingPreparationReceiver())
             .AddPreparationInterceptor(receiver));
         try
@@ -249,7 +249,7 @@ public class InterceptorTests
         public void CommandExecuting(CommandEventData eventData, DbCommand command) => _log.Add(_name);
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb(DataContextBuilder? builder = null)
+    private static (SqliteDataSession Ctx, string Path) CreateDb(DataSessionBuilder? builder = null)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-interceptors-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -262,14 +262,14 @@ public class InterceptorTests
             cmd.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", builder ?? new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", builder ?? new DataSessionBuilder()), path);
     }
 
     [Fact]
     public void BuilderInterceptor_RecordsCommandLifecycleInOrder()
     {
         var interceptor = new RecordingQueryInterceptor();
-        var (ctx, path) = CreateDb(new DataContextBuilder().AddInterceptor(interceptor));
+        var (ctx, path) = CreateDb(new DataSessionBuilder().AddInterceptor(interceptor));
         try
         {
             ctx.PurgeQueryCache();
@@ -278,7 +278,7 @@ public class InterceptorTests
 
             ids.Should().Equal(42, 43);
             interceptor.Events.Should().Equal("initialized", "executing", "executed");
-            interceptor.LastEventData.DataContext.Should().BeSameAs(ctx);
+            interceptor.LastEventData.DataSession.Should().BeSameAs(ctx);
             interceptor.LastEventData.Sql.Should().NotBeNullOrEmpty();
             interceptor.LastCommand.Should().NotBeNull();
             interceptor.LastElapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.Zero);
@@ -294,7 +294,7 @@ public class InterceptorTests
     public void Interceptor_SeesBoundParameters()
     {
         var interceptor = new RecordingQueryInterceptor();
-        var (ctx, path) = CreateDb(new DataContextBuilder().AddInterceptor(interceptor));
+        var (ctx, path) = CreateDb(new DataSessionBuilder().AddInterceptor(interceptor));
         try
         {
             ctx.PurgeQueryCache();
@@ -317,7 +317,7 @@ public class InterceptorTests
     public void Interceptors_AreInvokedInRegistrationOrder()
     {
         var log = new List<string>();
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .AddInterceptor(new OrderProbe("first", log))
             .AddInterceptor(new OrderProbe2("second", log));
         var (ctx, path) = CreateDb(builder);
@@ -363,7 +363,7 @@ public class InterceptorTests
         var interceptor = new RecordingQueryInterceptor();
         using var supplied = new SqliteConnection("Data Source=:memory:");
         supplied.Open();
-        using var ctx = new SqliteDataContext(supplied, new DataContextBuilder().AddInterceptor(interceptor));
+        using var ctx = new SqliteDataSession(supplied, new DataSessionBuilder().AddInterceptor(interceptor));
         ctx.PurgeQueryCache();
 
         // The entity is mapped, but the database has no such table: planning succeeds, execution throws.
@@ -378,7 +378,7 @@ public class InterceptorTests
     public async Task Streaming_RaisesCommandLifecycleEvents()
     {
         var interceptor = new RecordingQueryInterceptor();
-        var (ctx, path) = CreateDb(new DataContextBuilder().AddInterceptor(interceptor));
+        var (ctx, path) = CreateDb(new DataSessionBuilder().AddInterceptor(interceptor));
         try
         {
             ctx.PurgeQueryCache();
@@ -401,7 +401,7 @@ public class InterceptorTests
     public async Task AsyncTerminal_RaisesCommandLifecycleEvents()
     {
         var interceptor = new RecordingQueryInterceptor();
-        var (ctx, path) = CreateDb(new DataContextBuilder().AddInterceptor(interceptor));
+        var (ctx, path) = CreateDb(new DataSessionBuilder().AddInterceptor(interceptor));
         try
         {
             ctx.PurgeQueryCache();
@@ -422,13 +422,13 @@ public class InterceptorTests
     public void ConnectionInterceptor_RaisesOpeningAndOpenedOnce()
     {
         var interceptor = new RecordingConnectionInterceptor();
-        var (ctx, path) = CreateDb(new DataContextBuilder().AddInterceptor(interceptor));
+        var (ctx, path) = CreateDb(new DataSessionBuilder().AddInterceptor(interceptor));
         try
         {
             ctx.EnsureConnectionOpen();
 
             interceptor.Events.Should().Equal("opening", "opened");
-            interceptor.LastEventData.DataContext.Should().BeSameAs(ctx);
+            interceptor.LastEventData.DataSession.Should().BeSameAs(ctx);
             interceptor.LastEventData.Connection.Should().BeSameAs(ctx.GetConnection());
 
             ctx.EnsureConnectionOpen();
@@ -446,7 +446,7 @@ public class InterceptorTests
     public async Task ConnectionInterceptor_RaisesOpeningAndOpenedOnAsyncOpen()
     {
         var interceptor = new RecordingConnectionInterceptor();
-        var (ctx, path) = CreateDb(new DataContextBuilder().AddInterceptor(interceptor));
+        var (ctx, path) = CreateDb(new DataSessionBuilder().AddInterceptor(interceptor));
         try
         {
             await ctx.EnsureConnectionOpenAsync(TestContext.Current.CancellationToken);

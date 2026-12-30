@@ -13,17 +13,17 @@ existing `DbConnection` when your application owns it:
 using NextORM.Core;
 using NextORM.SqlServer;
 
-var builder = new DataContextBuilder()
-    .UseSqlServer("Server=localhost;Database=app;Trusted_Connection=True;TrustServerCertificate=True");
-using var ctx = builder.CreateDataContext();
+var builder = new DataSessionBuilder()
+    .UseSqlServerSession("Server=localhost;Database=app;Trusted_Connection=True;TrustServerCertificate=True");
+using var session = builder.CreateDataSession();
 ```
 
-To reuse a caller-owned connection, pass it to `UseSqlServer`:
+To reuse a caller-owned connection, pass it to `UseSqlServerSession`:
 
 ```csharp
 using var connection = new Microsoft.Data.SqlClient.SqlConnection("Server=localhost;Database=app;...");
-var builder = new DataContextBuilder().UseSqlServer(connection);
-using var ctx = builder.CreateDataContext();
+var builder = new DataSessionBuilder().UseSqlServerSession(connection);
+using var session = builder.CreateDataSession();
 ```
 
 You can also construct the context directly:
@@ -32,13 +32,13 @@ You can also construct the context directly:
 using NextORM.Core;
 using NextORM.SqlServer;
 
-using IDataContext ctx = new SqlServerDataContext(
-    "Server=localhost;Database=app;...", new DataContextBuilder());
+using IDataSession session = new SqlServerDataSession(
+    "Server=localhost;Database=app;...", new DataSessionBuilder());
 ```
 
 ## Overview
 
-[`SqlServerDataContext`](xref:NextORM.SqlServer.SqlServerDataContext) (`src/nextorm.sqlserver/SqlServerDataContext.cs`) wraps `Microsoft.Data.SqlClient`. It
+[`SqlServerDataSession`](xref:NextORM.SqlServer.SqlServerDataSession) (`src/nextorm.sqlserver/SqlServerDataSession.cs`) wraps `Microsoft.Data.SqlClient`. It
 creates a `SqlConnection`, passes null parameter values as `DBNull` (SqlClient otherwise sends no value at
 all), and overrides `MapColumnExpression` to read numeric columns without boxing: because SqlClient's
 typed getters are strict about widening and the column's storage type is known only once the reader is
@@ -68,11 +68,11 @@ exposes `option (maxrecursion n)` to raise the default depth.
 ## Paging: `TOP` and `OFFSET … FETCH`
 
 ```csharp
-ctx.From<ISimpleEntity>().Limit(5).Select(x => x.Id);
+session.From<ISimpleEntity>().Limit(5).Select(x => x.Id);
 // select top(5) id
 // from simple_entity
 
-ctx.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);
+session.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);
 // select id
 // from simple_entity order by (select null as anyorder)
 // offset 10 rows
@@ -84,7 +84,7 @@ injects the constant sort `(select null as anyorder)` ([`GetPagingOrderBy`](xref
 `offset m rows` and no `fetch`. When the query already has an `ORDER BY`, nothing is injected.
 
 ```csharp
-ctx.From<ISimpleEntity>().Offset(10).OrderBy(x => x.Id).Select(x => x.Id);
+session.From<ISimpleEntity>().Offset(10).OrderBy(x => x.Id).Select(x => x.Id);
 // ... order by id offset 10 rows
 ```
 
@@ -97,8 +97,8 @@ sent or cached. T-SQL accepts `WITH TIES` with `TOP`, not with `OFFSET … FETCH
 ## Aggregates and scalar functions
 
 ```csharp
-var count = ctx.From<IComplexEntity>().Select(x => SqlFunctions.Sql.count_big());        // count_big(*)
-var std   = ctx.From<IComplexEntity>().Select(x => SqlFunctions.Sql.stdev((double)x.Id)); // stdev(...)
+var count = session.From<IComplexEntity>().Select(x => SqlFunctions.Sql.count_big());        // count_big(*)
+var std   = session.From<IComplexEntity>().Select(x => SqlFunctions.Sql.stdev((double)x.Id)); // stdev(...)
 ```
 
 `count_big` / `count_big_distinct` render `count_big(...)`; plain `count`/`count_distinct` render
@@ -144,7 +144,7 @@ full-text index on the column. `SqlFunctions.Sql.iif(condition, whenTrue, whenFa
 ([`Iif`](xref:NextORM.Core.ISqlDialect.Iif), spelled through [`IIifRenderer.Render`](xref:NextORM.Core.IIifRenderer.Render(System.String,System.String,System.String))) and
 `SqlFunctions.SqlServer.choose(index, ...)` renders `choose(...)` ([`SupportsChoose`](xref:NextORM.Core.ISqlDialect.SupportsChoose)); the
 specialized `SqlFunctions.SqlServer.iif` spelling still works by inheritance. Locking table hints ([`SupportsTableHints`](xref:NextORM.Core.ISqlDialect.SupportsTableHints)) render as `WITH (hint, ...)` after the
-source (after its alias when one is present): `ctx.From<IComplexEntity>(o => o.WithTableHint("nolock"))` emits
+source (after its alias when one is present): `session.From<IComplexEntity>(o => o.WithTableHint("nolock"))` emits
 `from complex_entity with (nolock)`, and an aliased source emits `... as [t1] with (nolock)`. Row locking reuses the same mechanism:
 `ForUpdate`/`ForShare` ([`Lock`](xref:NextORM.Core.ISqlDialect.Lock),
 [`ILockRenderer.UsesTableHints`](xref:NextORM.Core.ILockRenderer.UsesTableHints)) attach `with (updlock)`/
@@ -219,10 +219,10 @@ stay on the same surface. See the
 public sealed class CteNumberRow { public int n { get; set; } }
 
 var anchor = e.Where(s => s.Id == 1).Select(s => new CteNumberRow { n = s.Id });
-var step = ctx.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });
+var step = session.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });
 var body = anchor.UnionAll(step);
 
-var sql = ctx.WithRecursive("nums", body, 100).From("nums")
+var sql = session.WithRecursive("nums", body, 100).From("nums")
     .Select(t => new CteNumberRow { n = t["n"].AsInt });
 ```
 
@@ -268,7 +268,7 @@ create type dbo.IdList as table (value int not null);
 ```
 
 ```csharp
-using var result = dataContext.ExecuteRaw(
+using var result = dataSession.ExecuteRaw(
     "select sum(value) as total from @p",
     [ProcedureParameter.Table("p", "dbo.IdList", new[] { 1, 2, 3 })]);
 
@@ -305,12 +305,12 @@ A `decimal` column's precision/scale comes from `[DecimalPrecision]` or the flue
 A single `byte[]` or `string` column can be read as a `Stream`/`TextReader` without loading the value into managed memory. SqlClient implements `GetStream`/`GetTextReader` for `varbinary(max)` and `nvarchar(max)`; the streaming mode requires `CommandBehavior.SequentialAccess` (without it the value is buffered), which nextorm sets on the LOB path:
 
 ```csharp
-await using var stream = ctx.From<BinaryEntity>()
+await using var stream = session.From<BinaryEntity>()
     .Where(x => x.Id == 1)
     .Select(x => x.Payload)
     .ToStream();          // opens the reader with CommandBehavior.SequentialAccess
 
-using var reader = ctx.From<Document>()
+using var reader = session.From<Document>()
     .Where(x => x.Id == 1)
     .Select(x => x.Body)
     .ToTextReader();
@@ -355,10 +355,10 @@ compatibility level or a metadata round-trip.
 
 | Context construction | `SupportsJson` | `[JsonColumn]` storage on a `json` column |
 |---|---|---|
-| `new SqlServerDataContext(connectionString, builder)` — default, unversioned | `false` | text only: `Auto`/`Text` write `nvarchar`, `Native` throws `NotSupportedException` |
-| `new SqlServerDataContext(new Version(16, 0), connectionString)` — SQL Server 2016–2022 | `false` | same as the unversioned context: text only, `Native` refused before any command runs |
-| `new SqlServerDataContext(new Version(17, 0), connectionString)` — SQL Server 2025+ | `true` | `json`: `Auto`/`Text`/`Native` all resolve to the same text converter |
-| `new SqlServerDataContext(SqlServerEngineEdition.SqlDatabase, connectionString)` — Azure SQL Database | `true` | edition-derived: the engine reports major version 12, so the edition must be declared (`Auto`/`Text`/`Native` resolve to the same text converter). Unit-only: no live Azure instance was available |
+| `new SqlServerDataSession(connectionString, builder)` — default, unversioned | `false` | text only: `Auto`/`Text` write `nvarchar`, `Native` throws `NotSupportedException` |
+| `new SqlServerDataSession(new Version(16, 0), connectionString)` — SQL Server 2016–2022 | `false` | same as the unversioned context: text only, `Native` refused before any command runs |
+| `new SqlServerDataSession(new Version(17, 0), connectionString)` — SQL Server 2025+ | `true` | `json`: `Auto`/`Text`/`Native` all resolve to the same text converter |
+| `new SqlServerDataSession(SqlServerEngineEdition.SqlDatabase, connectionString)` — Azure SQL Database | `true` | edition-derived: the engine reports major version 12, so the edition must be declared (`Auto`/`Text`/`Native` resolve to the same text converter). Unit-only: no live Azure instance was available |
 | `…AzureSqlManagedInstance` / `…MicrosoftFabricSqlDatabase` — Azure SQL Managed Instance / Fabric SQL database | `true` | same as above; Fabric **SQL database** is edition 12 — edition 11 ("Azure Synapse serverless SQL pool, or Microsoft Fabric") does **not** enable it. Unit-only |
 
 The edition is a **caller declaration**: nextorm never reads `SERVERPROPERTY('EngineEdition')`, so SQL
@@ -369,14 +369,14 @@ not migrate an `nvarchar` column to `json`, and `Auto` keeps the text transport.
 
 ```csharp
 // Version-first constructor: the declared version opens the version-gated capabilities.
-using var dataContext = new SqlServerDataContext(new Version(17, 0), connectionString);
+using var dataSession = new SqlServerDataSession(new Version(17, 0), connectionString);
 ```
 
 `(Version, DbConnection)` is the second overload, for a caller-owned connection. A context type owns one
 immutable `(version, engine edition)` declaration — the plan cache is keyed by the context type — so
 constructing the *same* type with a conflicting declaration of either component (a different version, a
 different engine edition, or unversioned and then declared) throws `InvalidOperationException` before any
-command runs; derive a distinct `SqlServerDataContext` subclass per declaration.
+command runs; derive a distinct `SqlServerDataSession` subclass per declaration.
 
 ### Transport and limits
 
@@ -406,7 +406,7 @@ edition is equally a library-side declaration: it never alters a column.
 The shared nearest-neighbor API works with a `Vector` property mapped to SQL Server `VECTOR(n)`. The
 dimension is part of the database schema and must be declared there; nextorm does not infer it for
 automatic DDL. Vector-distance and vector-search capabilities require a caller-declared SQL Server
-major version of at least 17. The version is not probed, so the ordinary unversioned `UseSqlServer`
+major version of at least 17. The version is not probed, so the ordinary unversioned `UseSqlServerSession`
 overload does not enable them.
 
 Select the `VECTOR_SEARCH` grammar explicitly when configuring the builder; the choice is not inferred
@@ -416,9 +416,9 @@ from the major version:
 using NextORM.Core;
 using NextORM.SqlServer;
 
-var builder = new DataContextBuilder().UseSqlServer(
+var builder = new DataSessionBuilder().UseSqlServerSession(
     connectionString, new Version(17, 0), SqlServerVectorSearchSyntax.TopN);
-using var ctx = builder.CreateDataContext();
+using var session = builder.CreateDataSession();
 ```
 
 `SqlServerVectorSearchSyntax.TopN` emits `TOP (k)` and `TOP_N = k` in the `VECTOR_SEARCH` call. Choose
@@ -574,9 +574,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="dcx-001-mssql"></a>[`DCX-001-MSSQL`](#dcx-001-mssql) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002-mssql"></a>[`DCX-002-MSSQL`](#dcx-002-mssql) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003-mssql"></a>[`DCX-003-MSSQL`](#dcx-003-mssql) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-001-mssql"></a>[`DCX-001-MSSQL`](#dcx-001-mssql) | [`IDataSession` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mssql"></a>[`DCX-002-MSSQL`](#dcx-002-mssql) | [`IDataSession` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-mssql"></a>[`DCX-003-MSSQL`](#dcx-003-mssql) | [Data source configuration with `DataSessionBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 | <a id="dcx-004-mssql"></a>[`DCX-004-MSSQL`](#dcx-004-mssql) | [Application-supplied `DbConnection`](../features/index.md#dcx-004) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 
 ### Data mapping
@@ -653,7 +653,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="spe-001-mssql"></a>[`SPE-001-MSSQL`](#spe-001-mssql) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001-mssql"></a>[`SPE-001-MSSQL`](#spe-001-mssql) | [`IDataSession` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 | <a id="spe-002-mssql"></a>[`SPE-002-MSSQL`](#spe-002-mssql) | [SQL provider dialect (`ISqlDialect`)](../features/index.md#spe-002) | [Map of public hooks](../advanced/extensibility.md#map-of-public-hooks) |
 | <a id="spe-003-mssql"></a>[`SPE-003-MSSQL`](#spe-003-mssql) | [Structural SQL query construction (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Who implements what, and who calls it](../advanced/extensibility.md#who-implements-what-and-who-calls-it) |
 
@@ -688,5 +688,5 @@ For version and mode restrictions, see the [support requirements](../features/fe
 Source: `tests/nextorm.sqlserver.tests/Dialect/SqlServerDialectTests.cs:25,37,43,52,60,69,84,93,102`,
 `tests/nextorm.sqlserver.tests/SqlGeneration/SqlGenerationTests.cs:133,146,160,185,218,231,249,268,856,1044`,
 `tests/nextorm.integration.tests/SqlServer/SqlServerSpecificTests.cs:24,43`,
-`src/nextorm.sqlserver/SqlServerDialect.cs`, `src/nextorm.sqlserver/SqlServerDataContext.cs`,
-`src/nextorm.sqlserver/DI/SqlServerDataContextOptionsBuilderExtensions.cs`.
+`src/nextorm.sqlserver/SqlServerDialect.cs`, `src/nextorm.sqlserver/SqlServerDataSession.cs`,
+`src/nextorm.sqlserver/DI/SqlServerDataSessionOptionsBuilderExtensions.cs`.

@@ -954,6 +954,18 @@ public static partial class SqlFunctions
     }
 
     /// <summary>
+    /// Row shape produced by <see cref="ClickHouseFunctions.array_join_source{T}(T[])"/>: a single
+    /// column named <c>value</c> holding one expanded array element.
+    /// </summary>
+    /// <typeparam name="T">The corresponding array element type.</typeparam>
+    public interface IArrayJoinRow<T>
+    {
+        /// <summary>The expanded array element.</summary>
+        [Column("value")]
+        T Value { get; set; }
+    }
+
+    /// <summary>
     /// Row shape produced by <see cref="ClickHouseFunctions.zeros(long)"/> and
     /// <see cref="ClickHouseFunctions.zeros_mt(long)"/>: a single column named <c>zero</c> holding the
     /// byte <c>0</c> (ClickHouse <c>UInt8</c>).

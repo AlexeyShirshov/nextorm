@@ -88,14 +88,14 @@ public sealed class OrderedVariantBatchPolicySqliteTests
         return file;
     }
 
-    private static SqliteDataContext CreateContext(string file, IEntityAccessPolicy policy)
+    private static SqliteDataSession CreateContext(string file, IEntityAccessPolicy policy)
     {
         var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
         topology.AddShard("one", $"Data Source={file};Pooling=False");
-        var builder = new DataContextBuilder().UseSharding(topology)
+        var builder = new DataSessionBuilder().UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"))
             .AddEntityAccessPolicy(policy);
-        return new SqliteDataContext(builder);
+        return new SqliteDataSession(builder);
     }
 
     private sealed class RecordingPolicy : IEntityAccessPolicy
@@ -103,7 +103,7 @@ public sealed class OrderedVariantBatchPolicySqliteTests
         public EntityOperation? DeniedOperation { get; set; }
         public List<(Type EntityType, EntityOperation Operation)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
             Requests.Add((entityType, operation));
             return operation == DeniedOperation;

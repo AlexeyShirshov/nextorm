@@ -181,7 +181,7 @@ public static class ClickHouseEntityBuilderExtensions
         options?.Invoke(opts);
         return AddSemiAntiJoin(builder, new JoinExpression(joinCondition, JoinType.Semi)
         {
-            From = JoinSourceLock.Apply(builder.DataProvider.GetFrom(typeof(TJoinEntity), null)!, opts),
+            From = JoinSourceLock.Apply(builder.DataSession.GetFrom(typeof(TJoinEntity), null)!, opts),
             Strictness = opts.Strictness ?? JoinStrictness.Default,
             IsGlobal = opts.IsGlobal,
             JoinHint = opts.JoinHint,
@@ -196,7 +196,7 @@ public static class ClickHouseEntityBuilderExtensions
         options?.Invoke(opts);
         return AddSemiAntiJoin(builder, new JoinExpression(joinCondition, JoinType.Anti)
         {
-            From = JoinSourceLock.Apply(builder.DataProvider.GetFrom(typeof(TJoinEntity), null)!, opts),
+            From = JoinSourceLock.Apply(builder.DataSession.GetFrom(typeof(TJoinEntity), null)!, opts),
             Strictness = opts.Strictness ?? JoinStrictness.Default,
             IsGlobal = opts.IsGlobal,
             JoinHint = opts.JoinHint,
@@ -247,7 +247,7 @@ public static class ClickHouseEntityBuilderExtensions
         if (builder.Windows is not null)
             throw new InvalidOperationException("Named windows must be declared after joins; Window cannot be applied before ArrayJoinElement/LeftArrayJoinElement.");
 
-        var b = new EntityBuilder<ArrayJoinProjection<TEntity, TElement>>(builder.DataProvider)
+        var b = new EntityBuilder<ArrayJoinProjection<TEntity, TElement>>(builder.DataSession)
         {
             Logger = builder.Logger,
             SourceEntityType = typeof(TEntity)

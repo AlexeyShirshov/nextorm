@@ -14,7 +14,7 @@ public sealed class SqlServerDecimalMigrationTests
     public void Initial_preserves_decimal_storage_type(Type model, string sqlType)
     {
         using var history = new History();
-        var initial = SqlServerMigrationHistory.Generate(new DataContextBuilder(), history.Sql, history.Snapshots, false, model)!.Value;
+        var initial = SqlServerMigrationHistory.Generate(new DataSessionBuilder(), history.Sql, history.Snapshots, false, model)!.Value;
         initial.Sql.Should().Contain($"[amount] {sqlType} NOT NULL").And.Contain("PRIMARY KEY ([id])")
             .And.NotContain("DEFAULT").And.NotContain("IDENTITY");
         initial.Snapshot.Should().Contain($"\"Name\":\"amount\",\"Type\":\"{sqlType}\",\"Nullable\":false,\"Key\":false");
@@ -35,7 +35,7 @@ public sealed class SqlServerDecimalMigrationTests
         File.WriteAllText(sql, initialSql);
         File.WriteAllText(snapshot, initialSnapshot);
 
-        var migration = SqlServerMigrationHistory.Generate(new DataContextBuilder(), history.Sql, history.Snapshots, false, model);
+        var migration = SqlServerMigrationHistory.Generate(new DataSessionBuilder(), history.Sql, history.Snapshots, false, model);
 
         migration.HasValue.Should().BeFalse();
         Directory.GetFiles(history.Sql).Should().Equal(sql);

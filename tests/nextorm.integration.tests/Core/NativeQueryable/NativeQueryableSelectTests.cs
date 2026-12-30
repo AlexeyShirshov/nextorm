@@ -26,7 +26,7 @@ public sealed class NativeQueryableSelectTests : ProviderTestSuite
                 setup.ExecuteNonQuery();
             }
 
-            using var context = new SqliteDataContext(connectionString, new DataContextBuilder().AddInterceptor(observer));
+            using var context = new SqliteDataSession(connectionString, new DataSessionBuilder().AddInterceptor(observer));
             var source = context.From<ISimpleEntity>().Where(row => row.Id == 42);
             var query = Queryable.Select(source.AsQueryable(), row => row.Id * 2);
             observer.Commands.Should().BeEmpty();
@@ -59,7 +59,7 @@ public sealed class NativeQueryableSelectTests : ProviderTestSuite
     [InlineData(3)]
     public void SelectEnumeratesNativeRows(int limit)
     {
-        var source = _sut.DataProvider.From<ISimpleEntity>().Where(row => row.Id <= limit);
+        var source = _sut.DataSession.From<ISimpleEntity>().Where(row => row.Id <= limit);
         var root = source.AsQueryable();
         var query = Queryable.Select(root, row => new { row.Id, Doubled = row.Id * 2 });
 
@@ -70,7 +70,7 @@ public sealed class NativeQueryableSelectTests : ProviderTestSuite
         var recreated = root.Provider.CreateQuery(query.Expression);
         recreated.ElementType.Should().Be(query.ElementType);
         Enumerable.Cast<object>(recreated).ToArray().Should().BeEquivalentTo(expected.Cast<object>());
-        query.Count().Should().Be(_sut.DataProvider.From(command).Count()).And.Be(limit);
+        query.Count().Should().Be(_sut.DataSession.From(command).Count()).And.Be(limit);
         root.ToArray().Select(row => row.Id).Should().BeEquivalentTo(expected.Select(row => row.Id));
         query.Select(row => row.Doubled + 1).ToArray()
             .Should().BeEquivalentTo(expected.Select(row => row.Doubled + 1));
@@ -79,7 +79,7 @@ public sealed class NativeQueryableSelectTests : ProviderTestSuite
     [Fact]
     public void UnsupportedOperatorsRefuseRatherThanExecuteLocally()
     {
-        var source = _sut.DataProvider.From<ISimpleEntity>();
+        var source = _sut.DataSession.From<ISimpleEntity>();
         var root = source.AsQueryable();
         var projection = Queryable.Select(root, row => row.Id);
 

@@ -375,15 +375,15 @@ public sealed class CachedPreparationRecipeTests
     private const string SqlServerPlaceholder =
         "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True";
 
-    private static SqlServerDataContext CreateSqlServerContext()
-        => new(SqlServerPlaceholder, new DataContextBuilder());
+    private static SqlServerDataSession CreateSqlServerContext()
+        => new(SqlServerPlaceholder, new DataSessionBuilder());
 
     /// <summary>Builds a placeholder-connection context. No connection is ever opened.</summary>
-    private static string PrepareSql<T>(IDataContext ctx, QueryCommand<T> command, bool storeInCache = true)
+    private static string PrepareSql<T>(IDataSession ctx, QueryCommand<T> command, bool storeInCache = true)
         => BoundQueryInvocation<T>.GetPlan(ctx.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None))!
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> PrepareCommand<T>(IDataContext ctx, QueryCommand<T> command, bool storeInCache = true)
+    private static DbPreparedQueryCommand<T> PrepareCommand<T>(IDataSession ctx, QueryCommand<T> command, bool storeInCache = true)
         => BoundQueryInvocation<T>.GetPlan(ctx.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None))!;
 
     private static void ResetRecipeCache()
@@ -394,11 +394,11 @@ public sealed class CachedPreparationRecipeTests
 
     // --- shape builders (runtime-equivalent forms of the five approved Category B arms) -------------
 
-    private static QueryCommand<int> SimpleShape(IDataContext ctx)
+    private static QueryCommand<int> SimpleShape(IDataSession ctx)
         => ctx.From<SimpleEntity>().Where(x => x.Id > 10).Select(x => x.Id);
 
     /// <summary>B_Cte arm shape: a CTE read by name joined to an entity.</summary>
-    private static QueryCommand<int> CteShape(IDataContext ctx)
+    private static QueryCommand<int> CteShape(IDataSession ctx)
     {
         var recent = ctx.From<SimpleEntity>().Where(c => c.Id > 1).Select(c => new { c.Id });
         return ctx.With("recent", recent)
@@ -408,21 +408,21 @@ public sealed class CachedPreparationRecipeTests
     }
 
     /// <summary>B_RecursiveCte arm shape: a recursive CTE over anchor UNION ALL step.</summary>
-    private static QueryCommand<int> RecursiveCteShape(IDataContext ctx)
+    private static QueryCommand<int> RecursiveCteShape(IDataSession ctx)
     {
         var anchor = ctx.From<SimpleEntity>().Where(s => s.Id == 1).Select(s => s.Id);
         var step = ctx.From("nums").Where(t => t["n"].AsInt < 5).Select(t => t["n"].AsInt + 1);
         return ctx.WithRecursive("nums", anchor.UnionAll(step)).From("nums").Select(t => t["n"].AsInt);
     }
 
-    private static QueryCommand<int> SetOperationShape(IDataContext ctx, bool except)
+    private static QueryCommand<int> SetOperationShape(IDataSession ctx, bool except)
     {
         var left = ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id);
         var right = ctx.From<SimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id);
         return except ? left.Except(right) : left.Intersect(right);
     }
 
-    private static QueryCommand<int> DistinctShape(IDataContext ctx)
+    private static QueryCommand<int> DistinctShape(IDataSession ctx)
         => ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id).Distinct();
 
     /// <summary>
@@ -478,7 +478,7 @@ public sealed class CachedPreparationRecipeTests
     }
 
     /// <summary>The T7 paging arm shape: projection + ORDER BY + OFFSET/LIMIT.</summary>
-    private static QueryCommand<int> SortedPageShape(IDataContext ctx)
+    private static QueryCommand<int> SortedPageShape(IDataSession ctx)
         => ctx.From<SimpleEntity>()
             .Select(x => x.Id)
             .OrderBy(x => x)
@@ -687,7 +687,7 @@ public sealed class CachedPreparationRecipeTests
         reversed.Should().NotBe(except);
     }
 
-    private static QueryCommand<int> ReverseSetOperation(IDataContext ctx)
+    private static QueryCommand<int> ReverseSetOperation(IDataSession ctx)
     {
         var left = ctx.From<SimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id);
         var right = ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id);
@@ -851,7 +851,7 @@ public sealed class CachedPreparationRecipeTests
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        (string Name, Func<IDataContext, QueryCommand<int>> Build)[] arms =
+        (string Name, Func<IDataSession, QueryCommand<int>> Build)[] arms =
         [
             ("Cte", CteShape),
             ("RecursiveCte", RecursiveCteShape),
@@ -925,27 +925,27 @@ public sealed class CachedPreparationRecipeTests
 
     private int _ctxFilterInvocations;
 
-    private static SqlServerDataContext CreateRecipeContext(int tenant, Action<IDataContext>? register = null)
+    private static SqlServerDataSession CreateRecipeContext(int tenant, Action<IDataSession>? register = null)
     {
-        var ctx = new SqlServerDataContext(SqlServerPlaceholder, new DataContextBuilder());
+        var ctx = new SqlServerDataSession(SqlServerPlaceholder, new DataSessionBuilder());
         ctx.Properties[RecipeFilterKey] = tenant;
         register?.Invoke(ctx);
         return ctx;
     }
 
     /// <summary>A context-dependent builder filter: property 1 selects a permissive predicate, otherwise a restrictive one.</summary>
-    private static void RegisterContextFilter(IDataContext ctx)
+    private static void RegisterContextFilter(IDataSession ctx)
         => ctx.From<RecipeCtxEntity>(b => b.HasQueryFilter("ccorr201-ctx", (eb, x) => (int)x.Properties[RecipeFilterKey] == 1
             ? eb.Where(e => e.TenantId > 0)
             : eb.Where(e => e.TenantId == 2)));
 
-    private static void RegisterScopeFilter(IDataContext ctx)
+    private static void RegisterScopeFilter(IDataSession ctx)
         => ctx.From<RecipeScopeEntity>(b => b.HasQueryFilter("tenant", (e, _) => e.TenantId == 1));
 
-    private static QueryCommand<int> CtxShape(IDataContext ctx)
+    private static QueryCommand<int> CtxShape(IDataSession ctx)
         => ctx.From<RecipeCtxEntity>().Where(x => x.Id > 10).Select(x => x.Id);
 
-    private static QueryCommand<int> ScopeShape(IDataContext ctx, bool all = false, string? disabledKey = null)
+    private static QueryCommand<int> ScopeShape(IDataSession ctx, bool all = false, string? disabledKey = null)
     {
         var builder = ctx.From<RecipeScopeEntity>().Where(x => x.Id > 10);
         if (all)
@@ -1121,20 +1121,20 @@ public sealed class CachedPreparationRecipeTests
         cached.Should().Be(ordinary, "the eligibility probe must not add an invocation over ordinary preparation");
     }
 
-    private void RegisterCountingFilter(IDataContext ctx)
+    private void RegisterCountingFilter(IDataSession ctx)
         => ctx.From<RecipeCounterEntity>(b => b.HasQueryFilter("ccorr201-count", (eb, x) =>
         {
             Interlocked.Increment(ref _ctxFilterInvocations);
             return (int)x.Properties[RecipeFilterKey] == 1 ? eb.Where(e => e.TenantId == 1) : eb.Where(e => e.Id == 1);
         }));
 
-    private static QueryCommand<int> CounterShape(IDataContext ctx)
+    private static QueryCommand<int> CounterShape(IDataSession ctx)
         => ctx.From<RecipeCounterEntity>().Where(x => x.Id > 10).Select(x => x.Id);
 
     // --- D01c fail-closed guard: an indeterminable entity type; a raw TableAlias stays eligible ------
 
     /// <summary>A named raw (untyped) source — read through TableAlias accessors.</summary>
-    private static QueryCommand<int> GuardRawShape(IDataContext ctx)
+    private static QueryCommand<int> GuardRawShape(IDataSession ctx)
         => ctx.From("ccorr201_guard_raw").Select(x => x["id"].AsInt);
 
     /// <summary>

@@ -13,12 +13,12 @@ public class ImplicitNavigationR22InMemoryTests
 {
     public ImplicitNavigationR22InMemoryTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
-    private static InMemoryDataContext CreateSelf()
+    private static InMemoryDataSession CreateSelf()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<R22Node>(b => b.HasOne(n => n.Parent, n => n.ParentId));
         ctx.From<R22Node>().WithData([
             new R22Node { Id = 1, ParentId = 0, Name = "root" },
@@ -29,9 +29,9 @@ public class ImplicitNavigationR22InMemoryTests
         return ctx;
     }
 
-    private static InMemoryDataContext CreateDual()
+    private static InMemoryDataSession CreateDual()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<R22Node>();
         ctx.From<R22Pair>(b =>
         {

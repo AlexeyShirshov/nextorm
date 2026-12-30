@@ -13,13 +13,13 @@ public class JoinIntoLocalConfigTests
 {
     public JoinIntoLocalConfigTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     [Fact]
     public void OneToOne_LocalConfig_ShouldResolveWithoutRegistration()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<LocalConfigParent>()
             .JoinInto(
@@ -34,7 +34,7 @@ public class JoinIntoLocalConfigTests
     [Fact]
     public void ManyToMany_LocalConfig_ShouldResolveWithoutRegistration()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<LocalConfigParent>()
             .JoinInto(
@@ -50,7 +50,7 @@ public class JoinIntoLocalConfigTests
     [Fact]
     public void RepeatedLocalConfig_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<LocalConfigParent>()
             .JoinInto(
@@ -69,7 +69,7 @@ public class JoinIntoLocalConfigTests
     [Fact]
     public void MixedLocalConfig_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<LocalConfigParent>()
             .JoinInto(
@@ -89,7 +89,7 @@ public class JoinIntoLocalConfigTests
     [Fact]
     public void OneToOneLocalConfig_OnCollectionOverload_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<LocalConfigParent>()
             .JoinInto(
@@ -104,7 +104,7 @@ public class JoinIntoLocalConfigTests
     [Fact]
     public void ManyToManyLocalConfig_OnReferenceOverload_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<LocalConfigParent>()
             .JoinInto(
@@ -120,7 +120,7 @@ public class JoinIntoLocalConfigTests
     [Fact]
     public void ManyToManyLocalConfig_KeyTypeMismatch_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => ctx.From<LocalConfigParent>()
             .JoinInto(

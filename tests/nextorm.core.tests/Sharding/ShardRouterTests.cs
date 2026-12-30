@@ -63,7 +63,7 @@ public sealed class ShardRouterTests
         router.GetShardKey(typeof(FluentOverrideRow)).Select(property => property.Name)
             .Should().Equal(nameof(FluentOverrideRow.Tenant));
 
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<FluentOverrideRow>(map => map.HasShardKey(x => new { x.Region, x.Tenant }));
 
         router.GetShardKey(typeof(FluentOverrideRow)).Select(property => property.Name)
@@ -97,7 +97,7 @@ public sealed class ShardRouterTests
     {
         var topology = CreateTopology();
         var metadata = new MarkerMetadataProvider();
-        var builder = new DataContextBuilder().UseEntityMetadataProvider(metadata);
+        var builder = new DataSessionBuilder().UseEntityMetadataProvider(metadata);
 
         builder.UseSharding(topology);
         builder.EntityVariantResolver.Should().BeOfType<ShardRouter>();
@@ -106,7 +106,7 @@ public sealed class ShardRouterTests
             .Should().Be("custom_Id");
 
         var resolver = new CustomDefaultResolver();
-        var conflictingBuilder = new DataContextBuilder().UseVariantResolver(resolver);
+        var conflictingBuilder = new DataSessionBuilder().UseVariantResolver(resolver);
         FluentActions.Invoking(() => conflictingBuilder.UseSharding(topology))
             .Should().Throw<InvalidOperationException>();
         conflictingBuilder.EntityVariantResolver.Should().BeSameAs(resolver);
@@ -115,10 +115,10 @@ public sealed class ShardRouterTests
     [Fact]
     public void Context_ShouldExposeTheRouterItRoutesWith()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseSharding(CreateTopology())
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
-        using var context = new SqliteDataContext(builder);
+        using var context = new SqliteDataSession(builder);
 
         context.TryGetShardRouter(out var router).Should().BeTrue();
         router.Should().BeSameAs(builder.EntityVariantResolver);
@@ -128,7 +128,7 @@ public sealed class ShardRouterTests
     [Fact]
     public void ContextWithoutSharding_ShouldExposeNoRouter()
     {
-        using var context = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var context = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
         context.TryGetShardRouter(out _).Should().BeFalse();
         FluentActions.Invoking(() => context.GetShardRouter())
@@ -138,10 +138,10 @@ public sealed class ShardRouterTests
     [Fact]
     public void GetBucketFromTheContext_ShouldMatchTheSameRowQuery()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseSharding(CreateTopology())
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
-        using var context = new SqliteDataContext(builder);
+        using var context = new SqliteDataSession(builder);
         var router = context.GetShardRouter();
         var row = new ShardedRow { Tenant = "tenant-1", Id = 42 };
 
@@ -158,8 +158,8 @@ public sealed class ShardRouterTests
     [Fact]
     public void GetBucket_ForAnUnshardedEntity_ShouldFailFast()
     {
-        using var context = new SqliteDataContext(
-            new DataContextBuilder()
+        using var context = new SqliteDataSession(
+            new DataSessionBuilder()
                 .UseSharding(CreateTopology())
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:")));
         var router = context.GetShardRouter();

@@ -31,7 +31,7 @@ public sealed class TableAttributeSchemaTests
         metadata.Schema.Should().BeNull();
     }
 
-    private static string SqlOf<T>(IDataContext db, QueryCommand<T> query)
+    private static string SqlOf<T>(IDataSession db, QueryCommand<T> query)
         => ((DbPreparedQueryCommand<T>)db.GetPreparedQueryCommand(query, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     [Fact]

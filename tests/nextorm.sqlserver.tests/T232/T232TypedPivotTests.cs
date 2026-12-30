@@ -78,7 +78,7 @@ public class T232TypedPivotTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     // ------------------------------------------------------------------ V01: exact typed SQL
@@ -187,9 +187,9 @@ public class T232TypedPivotTests
     [Fact]
     public void TypedPivot_EntityInner_UsesTheNamingConventionColumnName()
     {
-        using var ctx = new SqlServerDataContext(
+        using var ctx = new SqlServerDataSession(
             PlaceholderConnectionString,
-            new DataContextBuilder().UseNamingConvention(SnakeCaseNamingConvention.Instance));
+            new DataSessionBuilder().UseNamingConvention(SnakeCaseNamingConvention.Instance));
 
         // Region/MarginValue are auto-mapped, so the active convention resolves their SQL names both in
         // the grouping reference and in the pivot clause.

@@ -27,14 +27,14 @@ public class LobSqlGenerationTests
     /// is constructed with the context's own context type and a provider-style command factory; the
     /// column mapper is never invoked on the sequential path, which prepares without a compiled mapper.
     /// </summary>
-    private static string SequentialSql<TResult>(IDataContext ctx, ISqlDialect dialect, QueryCommand<TResult> command)
+    private static string SequentialSql<TResult>(IDataSession ctx, ISqlDialect dialect, QueryCommand<TResult> command)
         => Normalize(SequentialCommand(ctx, dialect, command).DbCommand.CommandText);
 
     /// <summary>
     /// Prepares a command through the real planner with <c>sequentialAccess: true</c> and returns the
     /// prepared command so its <see cref="DbPreparedQueryCommand{TResult}.Behavior"/> can be asserted.
     /// </summary>
-    private static DbPreparedQueryCommand<TResult> SequentialCommand<TResult>(IDataContext ctx, ISqlDialect dialect, QueryCommand<TResult> command)
+    private static DbPreparedQueryCommand<TResult> SequentialCommand<TResult>(IDataSession ctx, ISqlDialect dialect, QueryCommand<TResult> command)
         => (DbPreparedQueryCommand<TResult>)CreatePlanner(ctx, dialect).GetPreparedQueryCommand(command, false, false, PreparedCommandCache.Connection, true, CancellationToken.None);
 
     /// <summary>
@@ -43,10 +43,10 @@ public class LobSqlGenerationTests
     /// promote a row projection containing a live <see cref="Stream"/>/<see cref="TextReader"/>; it
     /// also compiles the real provider mapper, unlike the sequential-SQL helper above.
     /// </summary>
-    private static DbPreparedQueryCommand<TResult> StreamingRowsCommand<TResult>(IDataContext ctx, QueryCommand<TResult> command)
-        => (DbPreparedQueryCommand<TResult>)((DataContext)ctx).GetStreamingRowsQueryCommand(command, CancellationToken.None);
+    private static DbPreparedQueryCommand<TResult> StreamingRowsCommand<TResult>(IDataSession ctx, QueryCommand<TResult> command)
+        => (DbPreparedQueryCommand<TResult>)((DataSession)ctx).GetStreamingRowsQueryCommand(command, CancellationToken.None);
 
-    private static QueryPlanner CreatePlanner(IDataContext ctx, ISqlDialect dialect)
+    private static QueryPlanner CreatePlanner(IDataSession ctx, ISqlDialect dialect)
         => new(
             ctx,
             () => dialect,

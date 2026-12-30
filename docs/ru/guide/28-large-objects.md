@@ -47,10 +47,10 @@ public static Task<TextReader> ToTextReaderAsync(this QueryCommand<string> comma
 ## Использование
 
 ```csharp
-using var ctx = new DataContextBuilder().UsePostgres(connectionString).CreateDataContext();
+using var session = new DataSessionBuilder().UsePostgresSession(connectionString).CreateDataSession();
 
 // BLOB
-await using var stream = ctx.From<BinaryEntity>()
+await using var stream = session.From<BinaryEntity>()
     .Where(x => x.Id == 1)
     .Select(x => x.Payload)
     .ToStream();                         // reader открыт с CommandBehavior.SequentialAccess
@@ -61,7 +61,7 @@ while ((read = await stream.ReadAsync(buffer)) > 0)
     await destination.WriteAsync(buffer.AsMemory(0, read));
 
 // CLOB
-using var reader = ctx.From<Document>()
+using var reader = session.From<Document>()
     .Where(x => x.Id == 1)
     .Select(x => x.Body)
     .ToTextReader();
@@ -75,7 +75,7 @@ while ((n = await reader.ReadAsync(chars, 0, chars.Length)) > 0)
 Асинхронная форма открывает команду на базе; свои параметры передавайте в завершающем списке `params`:
 
 ```csharp
-Stream stream = await ctx.From<BinaryEntity>()
+Stream stream = await session.From<BinaryEntity>()
     .Where(x => x.Id == id)
     .Select(x => x.Payload)
     .ToStreamAsync(cancellationToken, id);
@@ -92,7 +92,7 @@ Stream stream = await ctx.From<BinaryEntity>()
 3. Считайте handle недействительным сразу после перехода `MoveNext`. Не полагайтесь на поведение при его последующем использовании: PostgreSQL может вернуть байты **следующей** строки, SQL Server бросает `ObjectDisposedException`, а SQLite возвращает конец потока в конце blob'а. Единственная гарантия — устаревший handle не вернёт данные прочитанной строки.
 
 ```csharp
-await foreach (var row in ctx.From("documents")
+await foreach (var row in session.From("documents")
     .Where(t => t.GetInt32("id") == id)
     .Select(t => new { Id = t.GetInt32("id"), Data = t.GetStream("data") })
     .ToAsyncEnumerable(cancellationToken))
@@ -143,7 +143,7 @@ await foreach (var row in ctx.From("documents")
 
 ### In-memory
 
-У [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) нет `DbDataReader`, поэтому скалярные LOB-терминалы не открывают провайдерский reader. Они выполняют запрос к in-memory источнику как обычно и оборачивают единственное спроецированное значение в обычный BCL-объект, принадлежащий вызывающему: `ToStream`/`ToStreamAsync` возвращают `MemoryStream` над `byte[]`, а `ToTextReader`/`ToTextReaderAsync` — `StringReader` над `string`. Проекция по-прежнему обязана быть ровно одной колонкой `byte[]`/`string`.
+У [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) нет `DbDataReader`, поэтому скалярные LOB-терминалы не открывают провайдерский reader. Они выполняют запрос к in-memory источнику как обычно и оборачивают единственное спроецированное значение в обычный BCL-объект, принадлежащий вызывающему: `ToStream`/`ToStreamAsync` возвращают `MemoryStream` над `byte[]`, а `ToTextReader`/`ToTextReaderAsync` — `StringReader` над `string`. Проекция по-прежнему обязана быть ровно одной колонкой `byte[]`/`string`.
 
 Читается только первая строка. Пустой результат и `NULL` в первом значении оба возвращают `Stream.Null`/`TextReader.Null` — скалярный API in-memory не различает «нет строки» и «строка с `NULL` LOB». На контексте нечего освобождать, и контексту не нужно оставаться живым, пока читается возвращённый объект: это обычный `MemoryStream`/`StringReader`, который не владеет ни reader'ом, ни командой. Поскольку значение уже материализовано, выигрыша O(буфера) в памяти нет — всё значение и так находится в managed-памяти.
 
@@ -172,7 +172,7 @@ public static Task<DbDataReader> ToDataReaderAsync<TResult>(this QueryCommand<TR
 ```
 
 ```csharp
-using var reader = ctx.From<Document>()
+using var reader = session.From<Document>()
     .Where(x => x.Id == id)
     .Select(x => new { x.Id, x.Body })
     .ToDataReader(id);
@@ -199,7 +199,7 @@ while (reader.Read())
 
 ## Владение и освобождение
 
-Возвращённый `Stream`/`TextReader` **владеет** нижележащим `DbDataReader` и per-call `DbCommand`. Освобождение потока (предпочтительно через `await using` на асинхронном пути) освобождает и то и другое и возвращает соединение в пул; сам [`DataContext`](xref:NextORM.Core.DataContext) при этом **не** закрывается и может обслуживать дальнейшие запросы. Контекст должен оставаться живым, пока поток читается: открытие терминала на уже освобождённом контексте бросает `ObjectDisposedException`.
+Возвращённый `Stream`/`TextReader` **владеет** нижележащим `DbDataReader` и per-call `DbCommand`. Освобождение потока (предпочтительно через `await using` на асинхронном пути) освобождает и то и другое и возвращает соединение в пул; сам [`DataSession`](xref:NextORM.Core.DataSession) при этом **не** закрывается и может обслуживать дальнейшие запросы. Контекст должен оставаться живым, пока поток читается: открытие терминала на уже освобождённом контексте бросает `ObjectDisposedException`.
 
 На провайдере in-memory ничего из этого не действует: возвращённый `MemoryStream`/`StringReader` не владеет ни reader'ом, ни командой, поэтому его освобождение ничего не освобождает на контексте, и контексту не нужно оставаться живым, пока объект читается (открытие самого терминала на уже освобождённом контексте по-прежнему бросает `ObjectDisposedException`).
 
@@ -228,6 +228,6 @@ while (reader.Read())
 
 ---
 
-Источник: `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs`, `src/nextorm.core/DataContext/Results/CommandReaderOwner.cs`,
-`src/nextorm.core/DataContext/Lob/LobDataReader.cs`,
+Источник: `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs`, `src/nextorm.core/DataSession/Results/CommandReaderOwner.cs`,
+`src/nextorm.core/DataSession/Lob/LobDataReader.cs`,
 `tests/nextorm.integration.tests/CommonTestSuite/Lob/CommonTestSuite.Lob.cs` и тесты SQL-генерации/диалектов для `SupportsSequentialAccess`.

@@ -146,7 +146,7 @@ public class MixedJoinChainTests
     [Fact]
     public void A_mixed_alias_chain_fails_closed_on_the_in_memory_provider()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var orders = ctx.From<Order>();
         var people = ctx.From<Person>();
 
@@ -159,7 +159,7 @@ public class MixedJoinChainTests
     [Fact]
     public void Pure_positional_in_memory_chain_is_not_refused()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var orders = ctx.From<Order>();
         var people = ctx.From<Person>();
 

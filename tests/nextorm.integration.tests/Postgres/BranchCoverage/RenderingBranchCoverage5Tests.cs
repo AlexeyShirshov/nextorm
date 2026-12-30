@@ -36,11 +36,11 @@ public sealed class PostgresRenderingBranchCoverage5Tests : ProviderTestSuite
 {
     protected override ITestProvider Provider => PostgresTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

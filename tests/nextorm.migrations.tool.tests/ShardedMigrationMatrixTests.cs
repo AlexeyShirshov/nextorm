@@ -771,13 +771,13 @@ internal static class ShardedTestSupport
     internal static BucketPlacementMode DefaultPlacement(MigrationProviderKind provider) =>
         provider == MigrationProviderKind.Sqlite ? BucketPlacementMode.TableSuffix : BucketPlacementMode.SchemaPerBucket;
 
-    internal static DataContextBuilder BuildOptions(
+    internal static DataSessionBuilder BuildOptions(
         MigrationProviderKind provider,
         BucketPlacementMode placement,
         string shardConnection = "Host=west.invalid;Database=unused",
         bool useSharding = true)
     {
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         options = provider switch
         {
             MigrationProviderKind.Sqlite => options.UseSqlite(),
@@ -853,7 +853,7 @@ internal static class ShardedTestSupport
 internal static class ShardedExpected
 {
     internal static (long Version, string Sql, string Snapshot)? GenerateVariant(
-        MigrationProviderKind provider, DataContextBuilder options, int bucketId,
+        MigrationProviderKind provider, DataSessionBuilder options, int bucketId,
         string migrationDirectory, string snapshotDirectory, bool removeObjects, Type[] models)
     {
         var variant = new MappingVariant(bucketId.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -870,7 +870,7 @@ internal static class ShardedExpected
     }
 
     internal static (long Version, string Sql, string Snapshot)? GenerateBucketInitial(
-        MigrationProviderKind provider, DataContextBuilder options, int bucketId,
+        MigrationProviderKind provider, DataSessionBuilder options, int bucketId,
         string migrationDirectory, string snapshotDirectory, Type model) => provider switch
     {
         MigrationProviderKind.Sqlite => SqliteMigrationHistory.GenerateBucketInitial(options, bucketId, migrationDirectory, snapshotDirectory, model),
@@ -883,7 +883,7 @@ internal static class ShardedExpected
     };
 
     internal static (long Version, string GlobalSql, string BucketSql, string Snapshot) GenerateMixed(
-        MigrationProviderKind provider, DataContextBuilder options, int bucketId, long previousVersion,
+        MigrationProviderKind provider, DataSessionBuilder options, int bucketId, long previousVersion,
         string previousSnapshotPath, Type globalModel, Type bucketModel) => provider switch
     {
         MigrationProviderKind.Sqlite => SqliteMigrationHistory.GenerateMixedBucketUpgrade(options, bucketId, previousVersion, previousSnapshotPath, globalModel, bucketModel),
@@ -896,7 +896,7 @@ internal static class ShardedExpected
     };
 
     internal static (string FileName, string Snapshot) GenerateSnapshotOnlyForVariant(
-        MigrationProviderKind provider, DataContextBuilder options, int bucketId,
+        MigrationProviderKind provider, DataSessionBuilder options, int bucketId,
         string migrationDirectory, string snapshotDirectory, Type[] models)
     {
         var variant = new MappingVariant(bucketId.ToString(System.Globalization.CultureInfo.InvariantCulture));

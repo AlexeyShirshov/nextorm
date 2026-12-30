@@ -206,7 +206,7 @@ public sealed class CountDerivedRegressionTests
 
     private static void AssertNativeAndBridge(
         string name,
-        SqliteDataContext context,
+        SqliteDataSession context,
         CommandObserver observer,
         QueryCommand<int> command,
         int expected)
@@ -235,7 +235,7 @@ public sealed class CountDerivedRegressionTests
 
     private static void AssertEmptyNativeAndBridge(
         string name,
-        SqliteDataContext context,
+        SqliteDataSession context,
         CommandObserver observer,
         QueryCommand<int> command)
     {
@@ -262,7 +262,7 @@ public sealed class CountDerivedRegressionTests
             .Which.ToUpperInvariant().Should().Contain("COUNT(");
     }
 
-    private static void WithSource(Action<SqliteDataContext, CommandObserver, EntityBuilder<DerivedLeft>> test)
+    private static void WithSource(Action<SqliteDataSession, CommandObserver, EntityBuilder<DerivedLeft>> test)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-count-derived-{Guid.NewGuid():N}.db");
         try
@@ -278,7 +278,7 @@ public sealed class CountDerivedRegressionTests
             setup.ExecuteNonQuery();
 
             var observer = new CommandObserver();
-            using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(observer));
+            using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(observer));
             test(context, observer, context.From<DerivedLeft>());
         }
         finally
@@ -287,7 +287,7 @@ public sealed class CountDerivedRegressionTests
         }
     }
 
-    private static void WithEmptySource(Action<SqliteDataContext, CommandObserver, EntityBuilder<DerivedLeft>> test)
+    private static void WithEmptySource(Action<SqliteDataSession, CommandObserver, EntityBuilder<DerivedLeft>> test)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-count-derived-empty-{Guid.NewGuid():N}.db");
         try
@@ -301,7 +301,7 @@ public sealed class CountDerivedRegressionTests
             setup.ExecuteNonQuery();
 
             var observer = new CommandObserver();
-            using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(observer));
+            using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(observer));
             test(context, observer, context.From<DerivedLeft>());
         }
         finally

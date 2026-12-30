@@ -23,7 +23,7 @@
 <!-- Row A: user code -> component -> command -->
 <rect class="card" x="40" y="140" width="300" height="88" rx="12"/>
 <text class="chip green" x="60" y="164">YOUR CODE</text>
-<text class="mono code" x="60" y="189">ctx.From&lt;Player&gt;()</text>
+<text class="mono code" x="60" y="189">session.From&lt;Player&gt;()</text>
 <text class="note" x="60" y="211">fluent call, no SQL yet</text>
 
 <rect class="card" x="392" y="140" width="352" height="88" rx="12"/>

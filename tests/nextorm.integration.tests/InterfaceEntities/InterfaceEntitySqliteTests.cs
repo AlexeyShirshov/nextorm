@@ -9,11 +9,11 @@ public sealed class InterfaceEntitySqliteTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => SqliteTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     public InterfaceEntitySqliteTests()
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.GetConnection().CreateCommand();
         command.CommandText = """

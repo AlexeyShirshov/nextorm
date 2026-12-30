@@ -626,7 +626,7 @@ public sealed class SqlServerFunctionExecutionTests : ProviderTestSuite
     [Trait("Issue", "259")]
     public void Time_columns_materialise_nullable_and_required_TimeSpan()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var table = CreateTimeTable(ctx);
 
         try
@@ -708,7 +708,7 @@ public sealed class SqlServerFunctionExecutionTests : ProviderTestSuite
     [Trait("Issue", "259")]
     public void Raw_time_scalar_remains_supported()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw("select cast('01:02:03.004' as time(3)) as t");
 
@@ -723,7 +723,7 @@ public sealed class SqlServerFunctionExecutionTests : ProviderTestSuite
     [Trait("Issue", "259")]
     public void Bigint_duration_projection_retains_signed_unbounded_values()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var table = CreateTimeTable(ctx);
 
         try
@@ -755,7 +755,7 @@ public sealed class SqlServerFunctionExecutionTests : ProviderTestSuite
     /// Creates the T259 test-owned table and seeds the two rows the time and duration cases read: the
     /// fractional/precision matrix with NULL nullable columns, and a 25:01:01 bigint duration.
     /// </summary>
-    private static string CreateTimeTable(IDataContext ctx)
+    private static string CreateTimeTable(IDataSession ctx)
     {
         var table = "t259_time_" + Guid.NewGuid().ToString("N")[..8];
 
@@ -786,7 +786,7 @@ public sealed class SqlServerFunctionExecutionTests : ProviderTestSuite
     [Trait("Issue", "248")]
     public void LiveConnectionStateFunctions_ShouldReadNativeValues()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists ss_fn_state");
         Execute(ctx, "create table ss_fn_state (id int identity(1,1) primary key, note nvarchar(20) null)");
         try
@@ -815,7 +815,7 @@ public sealed class SqlServerFunctionExecutionTests : ProviderTestSuite
     [Trait("Issue", "248")]
     public void LiveTransactionStateFunctions_ShouldReadNativeValues()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var transaction = ((ITransactionManager)ctx).BeginTransaction();
         var r = _sut.SimpleEntity
@@ -863,17 +863,17 @@ public sealed class SqlServerFunctionExecutionTests : ProviderTestSuite
         rowVersion.Should().HaveCount(8, "the native return type is binary(8)");
     }
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        var context = (DataContext)ctx;
+        var context = (DataSession)ctx;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
-    private static object? Scalar(IDataContext ctx, string sql)
+    private static object? Scalar(IDataSession ctx, string sql)
     {
-        var context = (DataContext)ctx;
+        var context = (DataSession)ctx;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         return command.ExecuteScalar();

@@ -45,7 +45,7 @@ public sealed class SqliteStep4AggregateGuardTests : ProviderTestSuite
 
     /// <summary>A SQL Server 2022 declaration rolled back to major 15, the pre-percentile engine.</summary>
     private sealed class S4Declared15Context()
-        : SqlServerDataContext(new Version(15, 0), "Server=127.0.0.1,1;Database=s4;Connect Timeout=1");
+        : SqlServerDataSession(new Version(15, 0), "Server=127.0.0.1,1;Database=s4;Connect Timeout=1");
 
     /// <summary>The continuous percentile refuses on a declared-15 engine before any command is dispatched.</summary>
     [Fact]
@@ -207,5 +207,5 @@ public sealed class SqliteStep4AggregateGuardTests : ProviderTestSuite
             .WithMessage("*any*not supported*");
     }
 
-    private IDataContext Context() => _sut.DataProvider;
+    private IDataSession Context() => _sut.DataSession;
 }

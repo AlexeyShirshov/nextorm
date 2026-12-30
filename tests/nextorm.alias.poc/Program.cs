@@ -72,7 +72,7 @@ public static class Program
         {
             Seed(path);
 
-            using var ctx = new SqliteDataContext($"Data Source={path}", new DataContextBuilder().AddInterceptor(interceptor));
+            using var ctx = new SqliteDataSession($"Data Source={path}", new DataSessionBuilder().AddInterceptor(interceptor));
             var people = ctx.From<Person>(b => b.Table("person"));
 
             // Point 3: a local variable holds the intermediate; a method adds the second join and
@@ -122,7 +122,7 @@ public static class Program
         {
             SeedOperators(path);
             var interceptor = new SqlRecordingInterceptor();
-            using var ctx = new SqliteDataContext($"Data Source={path}", new DataContextBuilder().AddInterceptor(interceptor));
+            using var ctx = new SqliteDataSession($"Data Source={path}", new DataSessionBuilder().AddInterceptor(interceptor));
             var people = ctx.From<Person>(b => b.Table("person"));
 
             // INNER
@@ -187,7 +187,7 @@ public static class Program
     /// Compile-only coverage for the conditionless APPLY operators: SQLite cannot render APPLY, but the
     /// generated overloads must bind and forward their <c>JoinType</c> (this method is never invoked).
     /// </summary>
-    internal static void CheckApplyCompiles(IDataContext ctx)
+    internal static void CheckApplyCompiles(IDataSession ctx)
     {
         var people = ctx.From<Person>(b => b.Table("person"));
         _ = ctx.From<Order>(b => b.Table("orders")).CrossApply(people, Alias.Buyer);

@@ -12,7 +12,7 @@ public sealed class ZebraFactory : IMigrationDesignTimeFactory
     public static Type[] Models { get; set; } = [typeof(SingleFixtureModel)];
 
     public MigrationDesignTime CreateMigrationDesignTime() => new(
-        new DataContextBuilder(),
+        new DataSessionBuilder(),
         Models,
         new MigrationToolSettings(MigrationProviderKind.Sqlite, MigrationDirectory, SnapshotDirectory));
 }

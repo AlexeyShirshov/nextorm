@@ -23,7 +23,7 @@ public sealed class QueryFilterInMemoryParityTests
 
         public static Expression<Func<ParityFilterEntity, bool>> ActiveOnly() => e => !e.IsDeleted;
 
-        public static Expression<Func<ParityFilterEntity, IDataContext, bool>> Tenant()
+        public static Expression<Func<ParityFilterEntity, IDataSession, bool>> Tenant()
             => (e, c) => e.TenantId == (int)c.Properties[TenantKey];
     }
 
@@ -34,14 +34,14 @@ public sealed class QueryFilterInMemoryParityTests
         public int Id { get; set; }
         public int TenantId { get; set; }
 
-        public static Expression<Func<ParityFilterSiblingEntity, IDataContext, bool>> Tenant()
+        public static Expression<Func<ParityFilterSiblingEntity, IDataSession, bool>> Tenant()
             => (e, c) => e.TenantId == (int)c.Properties[TenantKey];
     }
 
     [Fact]
     public void SelectiveIgnores_ShouldMatchProviderFilterSemantics()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = 1;
         ctx.From<ParityFilterEntity>().WithData(
         [

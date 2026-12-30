@@ -19,7 +19,7 @@ public sealed class QueryPreparerRawPolicyTests
         seed.CommandText = "create table qp_rows (id integer); insert into qp_rows values (42);";
         seed.ExecuteNonQuery();
         var interceptor = new EntityPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
 
         var mapped = context.From<MappedRow>().Select(row => row.Id);
         mapped.ToList().Should().Equal(42);
@@ -52,7 +52,7 @@ public sealed class QueryPreparerRawPolicyTests
         using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
         var interceptor = new EntityPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var bound = context.FromSql("select 42 as id")
             .BindEntity<MappedRow>(["id"])
             .Select(row => row.Id);
@@ -77,7 +77,7 @@ public sealed class QueryPreparerRawPolicyTests
         public bool Allowed { get; set; } = true;
         public int Calls { get; private set; }
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
             Calls++;
             return !Allowed;
@@ -100,9 +100,9 @@ public sealed class QueryPreparerRawPolicyTests
     public Task UnmappedTableFunctionPlan_UsesTheExistingRawPolicyOnExecution()
         => RawPolicyProcess.Run<QueryPreparerRawPolicyTests>(nameof(UnmappedTableFunctionPlan_UsesTheExistingRawPolicyOnExecution), restricted =>
     {
-        using var origin = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var origin = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         using var connection = new SqliteConnection("Data Source=:memory:");
-        using var other = new SqliteDataContext(connection, new DataContextBuilder());
+        using var other = new SqliteDataSession(connection, new DataSessionBuilder());
         var plan = origin.From(() => SqlFunctions.Sqlite.json_each("[\"a\"]"))
             .Select(row => row.Value).PrepareBuffered(new PrepareOptions(), TestContext.Current.CancellationToken);
 
@@ -130,7 +130,7 @@ public sealed class QueryPreparerRawPolicyTests
         using var seed = connection.CreateCommand();
         seed.CommandText = "create table qp_rows (id integer); insert into qp_rows values (42);";
         seed.ExecuteNonQuery();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
 
         var source = context.From<MappedRow>().Select(row => new { row.Id }).AsCte("qp_mapped");
         for (var i = 0; i < 2; i++)
@@ -141,8 +141,8 @@ public sealed class QueryPreparerRawPolicyTests
     public Task ReusedMappedPlan_RemainsNonRawInARestrictedContext()
         => RawPolicyProcess.Run<QueryPreparerRawPolicyTests>(nameof(ReusedMappedPlan_RemainsNonRawInARestrictedContext), _ =>
     {
-        using var origin = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
-        using var restricted = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var origin = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
+        using var restricted = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var cancellationToken = TestContext.Current.CancellationToken;
         var first = origin.From<MappedRow>().WithTag("mapped raw-policy cache reuse").Select(row => row.Id);
         var second = restricted.From<MappedRow>().WithTag("mapped raw-policy cache reuse").Select(row => row.Id);
@@ -158,9 +158,9 @@ public sealed class QueryPreparerRawPolicyTests
     public Task ReusedTableFunctionPlan_EnforcesTheProcessPolicy()
         => RawPolicyProcess.Run<QueryPreparerRawPolicyTests>(nameof(ReusedTableFunctionPlan_EnforcesTheProcessPolicy), restricted =>
     {
-        using var origin = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var origin = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         using var connection = new SqliteConnection("Data Source=:memory:");
-        using var other = new SqliteDataContext(connection, new DataContextBuilder());
+        using var other = new SqliteDataSession(connection, new DataSessionBuilder());
         var cancellationToken = TestContext.Current.CancellationToken;
         var first = TableFunctionQuery(origin);
         var second = TableFunctionQuery(other);
@@ -180,7 +180,7 @@ public sealed class QueryPreparerRawPolicyTests
             .WithMessage("Raw SQL execution is disabled for this data context.");
         connection.State.Should().Be(ConnectionState.Closed);
 
-        static QueryCommand<string?> TableFunctionQuery(SqliteDataContext context) =>
+        static QueryCommand<string?> TableFunctionQuery(SqliteDataSession context) =>
             context.From(() => SqlFunctions.Sqlite.json_each("[\"cache\"]"))
                 .WithTag("table function raw-policy cache reuse").Select(row => row.Value);
     }, bothPolicies: true);

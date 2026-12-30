@@ -1,6 +1,6 @@
 # Data modification (INSERT)
 
-> Use [`CreateInsertBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateInsertBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) to insert one row, a batch, or rows selected by a query. Choose the terminal for the result you need: an affected-row count, a generated key, or the inserted rows.
+> Use [`CreateInsertBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateInsertBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) to insert one row, a batch, or rows selected by a query. Choose the terminal for the result you need: an affected-row count, a generated key, or the inserted rows.
 
 **Prerequisites:** [Querying and projections](../engine/index.md) · [Entities and metadata](../getting-started/03-entities-and-metadata.md) · [Provider overview](../connecting-providers/overview.md)
 
@@ -19,9 +19,9 @@ columns to write, then execute the command. The active dialect renders the state
 every value, as it does for a query:
 
 ```csharp
-using var ctx = new DataContextBuilder().UsePostgres(connectionString).CreateDataContext();
+using var session = new DataSessionBuilder().UsePostgresSession(connectionString).CreateDataSession();
 
-var affected = ctx.CreateInsertBuilder<ISimpleEntity>()
+var affected = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Id, 1)
     .Value(x => x.Name, "a")
     .Insert();
@@ -68,7 +68,7 @@ public class Order            // no attributes
     public decimal TotalWithVat { get; set; }
 }
 
-ctx.CreateInsertBuilder<Order>(cfg =>
+session.CreateInsertBuilder<Order>(cfg =>
 {
     cfg.Table("orders");
     cfg.Property(x => x.Id).HasColumnName("id").Key().Identity();
@@ -88,7 +88,7 @@ Every value is bound as a parameter. Several shapes are available; they are mutu
 **Column by column** (single row). The value is a CLR value:
 
 ```csharp
-ctx.CreateInsertBuilder<ISimpleEntity>()
+session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Id, 1)
     .Value(x => x.Name, "a")
     .Insert();
@@ -103,7 +103,7 @@ The value may also be another mapped column of the same entity, which renders a 
 instead of a parameter:
 
 ```csharp
-ctx.CreateInsertBuilder<ISimpleEntity>()
+session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, x => x.OtherName)
     .Insert();
 ```
@@ -120,7 +120,7 @@ Only a mapped property access (or a parameter-free expression) is accepted here;
 excluded automatically:
 
 ```csharp
-ctx.CreateInsertBuilder<ISimpleEntity>().Values(entity).Insert();
+session.CreateInsertBuilder<ISimpleEntity>().Values(entity).Insert();
 ```
 
 ```sql
@@ -131,7 +131,7 @@ insert into simple_entity (name) values (@p0)
 **A batch of entities.** The same as the previous form, repeated over a sequence:
 
 ```csharp
-ctx.CreateInsertBuilder<ISimpleEntity>().Values(new[] { e1, e2, e3 }).Insert();
+session.CreateInsertBuilder<ISimpleEntity>().Values(new[] { e1, e2, e3 }).Insert();
 ```
 
 ```sql
@@ -144,11 +144,11 @@ select the columns. A concrete entity uses an object initializer, an interface-m
 anonymous type; every member name must match an entity property:
 
 ```csharp
-ctx.CreateInsertBuilder<Order>()
+session.CreateInsertBuilder<Order>()
     .Values(dtos, d => new Order { Total = d.Total })
     .Insert();
 
-ctx.CreateInsertBuilder<ISimpleEntity>()
+session.CreateInsertBuilder<ISimpleEntity>()
     .Values(dtos, d => new { Name = d.Name })
     .Insert();
 ```
@@ -166,8 +166,8 @@ copying or filtering rows on the server. The mapping selects the written columns
 example:
 
 ```csharp
-ctx.CreateInsertBuilder<IOrder>()
-    .Values(ctx.From<OrderDto>().Where(d => d.Active), d => new { d.Id, d.Amount })
+session.CreateInsertBuilder<IOrder>()
+    .Values(session.From<OrderDto>().Where(d => d.Active), d => new { d.Id, d.Amount })
     .Insert();
 ```
 
@@ -193,13 +193,13 @@ the resulting `EntityBuilder<TableAlias>` to `Values`. CTE columns are read by n
 the CTE body's output aliases:
 
 ```csharp
-var source = ctx
-    .With("recent", ctx.From<ISimpleEntity>()
+var source = session
+    .With("recent", session.From<ISimpleEntity>()
         .Where(s => s.Id > 1)
         .Select(s => new { s.Id }))
     .From("recent");
 
-ctx.CreateInsertBuilder<IOrder>()
+session.CreateInsertBuilder<IOrder>()
     .Values(source, t => new { CustomerId = t.GetInt32("id") })
     .Insert();
 // with recent as (select id
@@ -208,7 +208,7 @@ ctx.CreateInsertBuilder<IOrder>()
 // from recent as "t1"
 ```
 
-On PostgreSQL the source may even be a data-modifying CTE (`ctx.With(name, insert.Returning(...))`); see
+On PostgreSQL the source may even be a data-modifying CTE (`session.With(name, insert.Returning(...))`); see
 [Data-modifying CTE (PostgreSQL)](#data-modifying-cte-postgresql).
 
 A **table-valued function** is a valid source too: the runtime-factory source yields an `EntityBuilder<TSource>`,
@@ -218,8 +218,8 @@ variable - the runtime `SqlFunctions.Parameter` placeholder is rejected (as abov
 ```csharp
 var ids = new long[] { 1, 2, 3 };
 
-ctx.CreateInsertBuilder<IdRow>()
-    .Values(ctx.From(() => SqlFunctions.Postgres.unnest(ids)), r => new { r.Value })
+session.CreateInsertBuilder<IdRow>()
+    .Values(session.From(() => SqlFunctions.Postgres.unnest(ids)), r => new { r.Value })
     .Insert();
 // insert into id_row (value) select unnest as "Value"
 // from (select unnest
@@ -232,8 +232,8 @@ ctx.CreateInsertBuilder<IdRow>()
 `Computed`), pass the value or values directly, without a selector or a projection:
 
 ```csharp
-ctx.CreateInsertBuilder<ISimpleEntity>().Value("a").Insert();                      // one row
-ctx.CreateInsertBuilder<ISimpleEntity>().Values(new[] { "a", "b", "c" }).Insert(); // three rows
+session.CreateInsertBuilder<ISimpleEntity>().Value("a").Insert();                      // one row
+session.CreateInsertBuilder<ISimpleEntity>().Values(new[] { "a", "b", "c" }).Insert(); // three rows
 ```
 
 ```sql
@@ -246,13 +246,13 @@ insert into simple_entity (name) values (@p0), (@p1), (@p2)
 The scalar form needs **exactly one** writable column: with several, use a mapping or name the column
 instead (both throw `InvalidOperationException` when called on a scalar). With none (every column is
 `Identity`/`Computed`) there is nothing to pass - insert the all-defaults row with
-`ctx.CreateInsertBuilder<T>().Insert()` (see [Defaults](#writing-values)).
+`session.CreateInsertBuilder<T>().Insert()` (see [Defaults](#writing-values)).
 
 **A batch by column.** For column-oriented data, chain one call per column; every column must supply
 the same number of values:
 
 ```csharp
-ctx.CreateInsertBuilder<Product>()
+session.CreateInsertBuilder<Product>()
     .Values(x => x.Name, new[] { "a", "b" })
     .Values(x => x.Price, new[] { 1m, 2m })
     .Insert();
@@ -289,7 +289,7 @@ because a `VALUES` row cannot reference the target table's columns. A refused SQ
 evaluated by the server in the batch session, between the batch steps:
 
 ```csharp
-ctx.CreateInsertBuilder<AuditRow>()
+session.CreateInsertBuilder<AuditRow>()
     .Value(x => x.SessionId, x => SqlFunctions.SqlServer.spid())
     .Insert();
 ```
@@ -303,10 +303,10 @@ insert into audit_row (session_id) values (@@SPID)
 is generated (`Identity`/`Computed`) needs no values at all - it inserts a single all-defaults row:
 
 ```csharp
-ctx.CreateInsertBuilder<ISimpleEntity>().Value(x => x.Name, SqlDefault.Value).Insert();
+session.CreateInsertBuilder<ISimpleEntity>().Value(x => x.Name, SqlDefault.Value).Insert();
 
 // every column is Identity/Computed:
-ctx.CreateInsertBuilder<AuditRow>().Insert();
+session.CreateInsertBuilder<AuditRow>().Insert();
 ```
 
 ```sql
@@ -340,11 +340,11 @@ table, therefore a multi-row `Values(...)` has to stay inside **one** bucket —
 are rejected before SQL. Group them first, or supply the key explicitly:
 
 ```csharp
-foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
-    ctx.CreateInsertBuilder<Order>().Values(entitiesPerBucket.Rows).Insert();
+foreach (var entitiesPerBucket in session.GroupByBucket(orders))
+    session.CreateInsertBuilder<Order>().Values(entitiesPerBucket.Rows).Insert();
 
 // nothing to route from — the key is supplied directly
-ctx.CreateInsertBuilder<Order>().WithShardKey(tenant).Value(x => x.Id, 1).Insert();
+session.CreateInsertBuilder<Order>().WithShardKey(tenant).Value(x => x.Id, 1).Insert();
 ```
 
 To insert a mixed list in one call, `ValuesAcrossBuckets(rows)` groups the rows by bucket itself, and
@@ -352,7 +352,7 @@ To insert a mixed list in one call, `ValuesAcrossBuckets(rows)` groups the rows 
 within a shard, in parallel across shards up to the parallelism limit — and returns the total inserted:
 
 ```csharp
-var inserted = await ctx.CreateInsertBuilder<Order>()
+var inserted = await session.CreateInsertBuilder<Order>()
     .ValuesAcrossBuckets(orders)
     .InsertAcrossBucketsAsync(parallelism: 4, cancellationToken);  // sync twin: InsertAcrossBuckets(...)
 ```
@@ -376,8 +376,8 @@ mutation and returns a
 Read the returned rows with `From(name)` (typed):
 
 ```csharp
-var rows = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var rows = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.Id, x.Total }))
     .From("ins")
@@ -399,11 +399,11 @@ order and page — and the projection may rename them (`Returning(x => new { x.T
 accompanying read CTE as a regular [`TableAlias`](xref:NextORM.Core.TableAlias) source:
 
 ```csharp
-var rows = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var rows = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.Id }))
-    .With("src", dataContext.From<IOrder>().Select(x => new { x.Total }))
+    .With("src", dataSession.From<IOrder>().Select(x => new { x.Total }))
     .FromTable("src")
     .Select(t => new { total = t["Total"].AsInt })
     .ToList();
@@ -426,11 +426,11 @@ The body may be a `VALUES` insert or an `INSERT ... SELECT` (`Values(source, map
 the data-modifying CTE **after** the read CTEs collected so far, so its body may read them:
 
 ```csharp
-var scope = dataContext.With("src",
-    dataContext.From<ICustomer>().Where(c => c.Active).Select(c => new { c.Id }));
+var scope = dataSession.With("src",
+    dataSession.From<ICustomer>().Where(c => c.Active).Select(c => new { c.Id }));
 
 var rows = scope
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Values(scope.From("src"), a => new { CustomerId = a.GetInt32("Id") })
         .Returning(x => new { x.Id }))
     .From("ins")
@@ -451,13 +451,13 @@ A data-modifying CTE can also feed a main `INSERT ... SELECT`: the `WITH` is hoi
 (PostgreSQL requires the data-modifying statement at the top level):
 
 ```csharp
-var source = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var source = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.CustomerId }))
     .From("ins");
 
-dataContext.CreateInsertBuilder<IOrder>()
+dataSession.CreateInsertBuilder<IOrder>()
     .Values(source, r => new { r.CustomerId })
     .Insert();
 ```
@@ -493,6 +493,7 @@ The provider's native form is used:
 | Provider | Column selector / key | Identity function |
 |---|---|---|
 | SQLite | `INSERT ... RETURNING id` | `SELECT last_insert_rowid()` |
+| libSQL | `INSERT ... RETURNING id` | `SELECT last_insert_rowid()` |
 | PostgreSQL | `INSERT ... RETURNING id` | `SELECT lastval()` |
 | SQL Server | `OUTPUT inserted.id` | `SELECT SCOPE_IDENTITY()` (same batch as the insert) |
 | MySQL / MariaDB | `SELECT LAST_INSERT_ID()` fallback | `SELECT LAST_INSERT_ID()` |
@@ -500,17 +501,17 @@ The provider's native form is used:
 | In-memory | not expressible | not expressible (read-only) |
 
 ```csharp
-long fromColumn = ctx.CreateInsertBuilder<ISimpleEntity>()
+long fromColumn = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, "a")
     .ReturningIdentity(x => x.Id)
     .Single();
 
-long fromFunction = ctx.CreateInsertBuilder<ISimpleEntity>()
+long fromFunction = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, "a")
     .ReturningIdentity<long>()
     .Single();
 
-long fromMetadata = ctx.CreateInsertBuilder<ISimpleEntity>()
+long fromMetadata = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, "a")
     .ReturningKey<long>()
     .Single();
@@ -542,17 +543,17 @@ including identity and computed columns - through the provider's native `RETURNI
 without a second `SELECT`:
 
 ```csharp
-var row = ctx.CreateInsertBuilder<Order>()
+var row = session.CreateInsertBuilder<Order>()
     .Value(x => x.Name, "a")
     .Returning()
     .Single();                        // an Order carrying the generated Id
 
-var projected = ctx.CreateInsertBuilder<Order>()
+var projected = session.CreateInsertBuilder<Order>()
     .Value(x => x.Name, "a")
     .Returning(x => new { x.Id, x.Name })
     .Single();                        // an anonymous { Id, Name }
 
-var rows = ctx.CreateInsertBuilder<Order>()
+var rows = session.CreateInsertBuilder<Order>()
     .Values([o1, o2])
     .Returning()
     .ToList();                        // IReadOnlyList<Order>, one entry per inserted row
@@ -571,6 +572,7 @@ var rows = ctx.CreateInsertBuilder<Order>()
 | Provider | Form | Support |
 |---|---|---|
 | SQLite | `INSERT ... RETURNING <cols>` (3.35.0+) | yes |
+| libSQL | `INSERT ... RETURNING <cols>` | yes |
 | PostgreSQL | `INSERT ... RETURNING <cols>` | yes |
 | SQL Server | `INSERT ... OUTPUT inserted.<cols>` (placed between the column list and `VALUES`) | yes |
 | MySQL | — | `NotSupportedException` |
@@ -593,7 +595,7 @@ including conflicts with concurrent inserts. You can use it with multi-row `VALU
 `INSERT ... SELECT` source:
 
 ```csharp
-var inserted = ctx.CreateInsertBuilder<Order>()
+var inserted = session.CreateInsertBuilder<Order>()
     .Values([o1, o2])
     .OnConflictDoNothing()
     .Returning(x => new { x.Id, x.Name })
@@ -635,14 +637,14 @@ builder and call `OutputInto(targetTable)`:
 
 ```csharp
 // write the inserted rows into audit_log; nothing is returned to the client
-var written = ctx.CreateInsertBuilder<ISimpleEntity>()
+var written = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, "a")
     .Returning(x => new { x.Id, x.Name })
     .OutputInto("audit_log")
     .Execute();                       // int: affected-row count
 
 // write into audit_log and also return the same rows to the client (second OUTPUT)
-var rows = ctx.CreateInsertBuilder<ISimpleEntity>()
+var rows = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, "a")
     .Returning(x => new { x.Id, x.Name })
     .OutputIntoThenOutput("audit_log")
@@ -676,7 +678,7 @@ declaration, the DML and the read-back as one batch, so the variable is still in
 read:
 
 ```csharp
-var sql = ctx.CreateInsertBuilder<ISimpleEntity>()
+var sql = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, "a")
     .Returning(x => new { x.Id, x.Name })
     .OutputIntoTableVariable("@t", "id bigint, name nvarchar(100)")
@@ -736,10 +738,10 @@ public sealed class CapturedRow
     public string? Name { get; set; }
 }
 
-var batch = ctx.CreateBatchBuilder();
+var batch = session.CreateBatchBuilder();
 
 batch.OutputIntoTableVariable(
-    ctx.CreateInsertBuilder<ISimpleEntity>()
+    session.CreateInsertBuilder<ISimpleEntity>()
         .Value(x => x.Name, name)
         .Returning(x => new CapturedRow { Id = x.Id, Name = x.Name }),
     "@t",
@@ -806,7 +808,7 @@ is documented in its own guide: [Bulk insert](22-bulk-insert.md).
 
 ## Upsert and MERGE
 
-The same builder family also writes rows through a `MERGE`: a portable **key upsert** (`OnKeys()` + `WhenMatchedUpdate()` + `WhenNotMatchedInsert()`, rendered as `INSERT ... ON CONFLICT` / `ON DUPLICATE KEY` / `MERGE`) and a general **full `MERGE`** with `WHEN MATCHED`/`WHEN NOT MATCHED` branches, arbitrary conditions, `THEN DELETE`/`THEN DO NOTHING` and `RETURNING`/`OUTPUT`. Both start from `ctx.CreateMergeBuilder<TEntity>()` and are documented in their own guide:
+The same builder family also writes rows through a `MERGE`: a portable **key upsert** (`OnKeys()` + `WhenMatchedUpdate()` + `WhenNotMatchedInsert()`, rendered as `INSERT ... ON CONFLICT` / `ON DUPLICATE KEY` / `MERGE`) and a general **full `MERGE`** with `WHEN MATCHED`/`WHEN NOT MATCHED` branches, arbitrary conditions, `THEN DELETE`/`THEN DO NOTHING` and `RETURNING`/`OUTPUT`. Both start from `session.CreateMergeBuilder<TEntity>()` and are documented in their own guide:
 
 - [Data merging (MERGE / upsert)](21-merge-statement.md)
 
@@ -819,7 +821,7 @@ Under an active [global query filter](../advanced/query-filters.md), the portabl
 SQL-generation tests.
 
 ```csharp
-var sql = ctx.CreateInsertBuilder<ISimpleEntity>().Value(x => x.Name, "a").ToSql();
+var sql = session.CreateInsertBuilder<ISimpleEntity>().Value(x => x.Name, "a").ToSql();
 // insert into simple_entity (name) values (@p0)
 ```
 
@@ -828,6 +830,7 @@ var sql = ctx.CreateInsertBuilder<ISimpleEntity>().Value(x => x.Name, "a").ToSql
 | Provider | `INSERT ... VALUES` | Generated key | Returns rows | Notes |
 |---|---|---|---|---|
 | SQLite | yes | `RETURNING` (also `last_insert_rowid()`) | yes | |
+| libSQL | yes | `RETURNING` (also `last_insert_rowid()`) | yes | |
 | PostgreSQL | yes | `RETURNING` | yes | |
 | SQL Server | yes | `OUTPUT inserted.<col>` | yes | |
 | MySQL | yes | `LAST_INSERT_ID()` | — | no `RETURNING` |

@@ -43,11 +43,11 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
 {
     protected override ITestProvider Provider => PostgresTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -64,7 +64,7 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
 
     /// <summary>Prepares through the requested cache mode, returning the plan holder.</summary>
     private IPreparedQueryCommand<TResult> Prepare<TResult>(QueryCommand<TResult> command, bool storeInCache)
-        => ((DataContext)Context).GetPreparedQueryCommand(
+        => ((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: storeInCache,

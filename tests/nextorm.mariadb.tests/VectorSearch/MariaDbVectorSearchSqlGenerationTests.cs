@@ -38,14 +38,14 @@ public sealed class MariaDbVectorSearchSqlGenerationTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
 
-    private static DbPreparedQueryCommand<T> Prepared<T>(IDataContext context, QueryCommand<T> command)
+    private static DbPreparedQueryCommand<T> Prepared<T>(IDataSession context, QueryCommand<T> command)
         => (DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(command, false, false, CancellationToken.None);
 
-    private static string PreparedSql<T>(IDataContext context, QueryCommand<T> command)
+    private static string PreparedSql<T>(IDataSession context, QueryCommand<T> command)
         => Normalize(Prepared(context, command).DbCommand.CommandText);
 
     private static QueryCommand<VectorSearchResult<VectorProbe>> Search(
-        IDataContext context, VectorDistanceMetric metric, VectorSearchMode mode, int topK = 4)
+        IDataSession context, VectorDistanceMetric metric, VectorSearchMode mode, int topK = 4)
         => context.From<VectorProbe>().VectorSearch(row => row.Embedding, Query, metric, topK, mode);
 
     [Theory]

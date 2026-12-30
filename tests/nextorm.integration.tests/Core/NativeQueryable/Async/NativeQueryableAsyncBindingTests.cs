@@ -21,7 +21,7 @@ public sealed class NativeQueryableAsyncBindingTests
         setup.CommandText = "create table async_probe (Id integer primary key); insert into async_probe values (1), (2);";
         setup.ExecuteNonQuery();
         var observer = new CancelAtExecution();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(observer));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(observer));
         var repository = new App(context).Rows;
         IQueryable<Row> rows = repository;
         var query = rows.OrderBy(row => row.Id).Select(row => row.Id);
@@ -54,7 +54,7 @@ public sealed class NativeQueryableAsyncBindingTests
         }
     }
 
-    private sealed class App(IDataContext context) : RepositoryContext(context)
+    private sealed class App(IDataSession context) : RepositoryContext(context)
     {
         public IRepository<Row> Rows => Repository<Row>();
     }

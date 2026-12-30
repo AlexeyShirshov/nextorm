@@ -40,7 +40,7 @@ internal static class SourceExpressionLowerer
     /// </exception>
     /// <exception cref="ArgumentException">A declared verbatim argument index is out of range.</exception>
     internal static EntityBuilder<T> LowerTvfSource<T>(
-        IDataContext context,
+        IDataSession context,
         Expression<Func<EntityBuilder<T>>> source,
         string parameterName)
     {
@@ -139,7 +139,7 @@ internal static class SourceExpressionLowerer
     /// closures stay expression trees and are not executed here.
     /// </summary>
     private static EntityBuilder<TResult> LowerComposed<TRow, TSource, TResult>(
-        IDataContext context,
+        IDataSession context,
         MethodCallExpression call,
         MethodCallExpression[] operations,
         bool withOrdinality)
@@ -331,7 +331,7 @@ internal static class SourceExpressionLowerer
     /// <returns><see langword="true"/> when <paramref name="source"/> is a TVF factory call.</returns>
     internal static bool TryCreateCorrelatedTvfApply<T>(
         LambdaExpression source,
-        IDataContext context,
+        IDataSession context,
         [NotNullWhen(true)] out LambdaExpression? applySource)
     {
         applySource = null;
@@ -379,17 +379,17 @@ internal static class SourceExpressionLowerer
         }
 
         var command = Expression.Convert(
-            Expression.Call(applyMethod, Expression.Constant(context, typeof(IDataContext)), factory),
+            Expression.Call(applyMethod, Expression.Constant(context, typeof(IDataSession)), factory),
             typeof(QueryCommand));
 
         applySource = Expression.Lambda(command, source.Parameters);
         return true;
     }
 
-    private static QueryCommand BuildCorrelatedApply<T>(IDataContext context, Expression<Func<EntityBuilder<T>>> source)
+    private static QueryCommand BuildCorrelatedApply<T>(IDataSession context, Expression<Func<EntityBuilder<T>>> source)
         => context.From(source).ToCommand();
 
-    private static QueryCommand BuildCorrelatedApplyFromOuter<TEntity, T>(IDataContext context, Expression<Func<TEntity, EntityBuilder<T>>> source)
+    private static QueryCommand BuildCorrelatedApplyFromOuter<TEntity, T>(IDataSession context, Expression<Func<TEntity, EntityBuilder<T>>> source)
         // The outer member reads are already rewritten to outer-reference markers by the preparation
         // visitor; the parameter list is dropped here because From(...) carries the call, not the
         // correlation, and the rewritten body no longer references the outer parameter.

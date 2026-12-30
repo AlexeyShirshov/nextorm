@@ -42,9 +42,9 @@ public class MergeTargetFilterGuardTests
         public int Rank { get; set; }
     }
 
-    private static InMemoryDataContext GuardedContext(int tenant, out List<GuardedEntity> rows)
+    private static InMemoryDataSession GuardedContext(int tenant, out List<GuardedEntity> rows)
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.Properties[TenantKey] = tenant;
         ctx.From<GuardedEntity>(b => b
             .HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey]));
@@ -53,7 +53,7 @@ public class MergeTargetFilterGuardTests
         return ctx;
     }
 
-    private static MergeBuilder<GuardedEntity> KeyUpsert(InMemoryDataContext ctx, GuardedEntity source)
+    private static MergeBuilder<GuardedEntity> KeyUpsert(InMemoryDataSession ctx, GuardedEntity source)
         => ctx.CreateMergeBuilder<GuardedEntity>()
             .Using(source)
             .OnKeys()
@@ -140,7 +140,7 @@ public class MergeTargetFilterGuardTests
     [Fact]
     public void NoFilterConfigured_ShouldUpsertAsBefore()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var rows = new List<PlainEntity>();
         ctx.Data[typeof(PlainEntity)] = rows;
 
@@ -158,7 +158,7 @@ public class MergeTargetFilterGuardTests
     [Fact]
     public async Task NoFilterConfigured_Async_ShouldUpsertAsBefore()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var rows = new List<PlainEntity>();
         ctx.Data[typeof(PlainEntity)] = rows;
 
@@ -221,7 +221,7 @@ public class MergeTargetFilterGuardTests
     [Fact]
     public void ActiveFilter_ReferenceAndValueColumns_ShouldRefuse()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Properties[CodeKey] = "visible";
         ctx.From<ReferenceValueEntity>(b => b
             .HasQueryFilter("code", (e, c) => e.Code == (string)c.Properties[CodeKey]));

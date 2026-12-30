@@ -6,7 +6,7 @@ using NextORM.Core;
 namespace NextORM.Sqlite.Tests;
 
 /// <summary>
-/// Coverage for the #112 plain multi-column reader seam (<c>DataContext.OpenResultReader</c>): SQLite
+/// Coverage for the #112 plain multi-column reader seam (<c>DataSession.OpenResultReader</c>): SQLite
 /// used to reject every multi-column reader because the LOB path appends a <c>rowid</c> locator, which
 /// the single-column guard then rejects. The plain seam prepares without sequential access, so a
 /// multi-column projection must execute end to end on an in-process SQLite database.
@@ -26,7 +26,7 @@ public class ResultReaderTests
         public bool Flag { get; set; }
     }
 
-    private static SqliteDataContext CreateDb(out string path)
+    private static SqliteDataSession CreateDb(out string path)
     {
         path = Path.Combine(Path.GetTempPath(), $"nextorm-resultreader-{Guid.NewGuid():N}.db");
         using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -39,7 +39,7 @@ public class ResultReaderTests
             command.ExecuteNonQuery();
         }
 
-        return new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        return new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
     }
 
     [Fact]

@@ -58,15 +58,15 @@ public sealed class OutputIntoBuilder
     /// <returns>The rendered SQL text.</returns>
     public string ToSql()
     {
-        if (_mutation.DataContext is IMutationExecutor executor)
+        if (_mutation.DataSession is IMutationExecutor executor)
             return executor.Render(BuildCommand());
 
-        throw new NotSupportedException($"{_mutation.DataContext.GetType().Name} cannot render SQL: it is not a database-backed context.");
+        throw new NotSupportedException($"{_mutation.DataSession.GetType().Name} cannot render SQL: it is not a database-backed context.");
     }
 
     private MutationCommand BuildCommand() => _mutation.BuildOutputIntoCommand(_target);
 
-    internal IDataContext DataContext => _mutation.DataContext;
+    internal IDataSession DataSession => _mutation.DataSession;
 
     internal bool TargetsTableVariable => _target.IsTableVariable;
 
@@ -81,11 +81,11 @@ public sealed class OutputIntoBuilder
 
     private IMutationExecutor RequireExecutor()
     {
-        if (_mutation.DataContext is IMutationExecutor executor)
+        if (_mutation.DataSession is IMutationExecutor executor)
             return executor;
 
         throw new NotSupportedException(
-            $"{_mutation.DataContext.GetType().Name} does not support data modification. Use a database-backed context (SQL Server) for OUTPUT ... INTO.");
+            $"{_mutation.DataSession.GetType().Name} does not support data modification. Use a database-backed context (SQL Server) for OUTPUT ... INTO.");
     }
 }
 
@@ -101,7 +101,7 @@ internal interface IOutputIntoMutation
     MutationCommand BuildOutputIntoCommand(OutputIntoClause outputInto);
 
     /// <summary>The context the mutation executes on.</summary>
-    IDataContext DataContext { get; }
+    IDataSession DataSession { get; }
 
     /// <summary>
     /// Validates the written rows against the target entity's active global query filters. The default

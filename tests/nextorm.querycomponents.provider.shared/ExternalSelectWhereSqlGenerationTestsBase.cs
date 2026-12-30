@@ -8,7 +8,7 @@ namespace NextORM.QueryComponents.ProviderTests;
 
 public abstract class ExternalSelectWhereSqlGenerationTestsBase
 {
-    protected abstract IDataContext CreateContext();
+    protected abstract IDataSession CreateContext();
 
     protected sealed class Entity
     {
@@ -18,14 +18,14 @@ public abstract class ExternalSelectWhereSqlGenerationTestsBase
         public int? GroupKey { get; set; }
     }
 
-    protected static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    protected static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None))
             .SqlStmt!.Replace("\r\n", "\n");
 
-    private static void Reset(IDataContext ctx)
+    private static void Reset(IDataSession ctx)
     {
-        if (ctx is DataContext dataContext)
-            dataContext.PurgeQueryCache();
+        if (ctx is DataSession dataSession)
+            dataSession.PurgeQueryCache();
     }
 
     private static string OuterSelect(string sql)

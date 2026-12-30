@@ -92,11 +92,11 @@ internal static class StageADiagnostics
         Console.Error.WriteLine($"stage-a diagnostics written to: {outPath}");
     }
 
-    private static (IDataContext Db, TestDataRepository Repo) Create()
+    private static (IDataSession Db, TestDataRepository Repo) Create()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        var db = (IDataContext)builder.CreateDataSession();
+        var db = (IDataSession)builder.CreateDataSession();
         var repo = new TestDataRepository(db);
         ((IConnectionManager)db).EnsureConnectionOpen();
         return (db, repo);
@@ -153,7 +153,7 @@ internal static class StageADiagnostics
         bool NeedsParamRefresh);
 
     private static HitLoopMeasurement MeasureHitLoop(
-        IDataContext db,
+        IDataSession db,
         Func<int, QueryCommand<int>> build,
         int iterations)
     {
@@ -192,7 +192,7 @@ internal static class StageADiagnostics
             cached?.NeedsParamRefresh ?? false);
     }
 
-    private static Dictionary<string, object?> MeasureParamRefresh(IDataContext db, TestDataRepository repo)
+    private static Dictionary<string, object?> MeasureParamRefresh(IDataSession db, TestDataRepository repo)
     {
         const int iterations = 2_000;
 
@@ -240,7 +240,7 @@ internal static class StageADiagnostics
     };
 
     private static Dictionary<string, object?> FreshHitProof<T>(
-        IDataContext db,
+        IDataSession db,
         Func<int, QueryCommand<T>> build,
         int iterations)
     {
@@ -421,7 +421,7 @@ internal static class StageADiagnostics
         return sum;
     }
 
-    private static long WhereCachedPlanOnly(IDataContext db, TestDataRepository repo, int value)
+    private static long WhereCachedPlanOnly(IDataSession db, TestDataRepository repo, int value)
     {
         var command = repo.SimpleEntity.Where(it => it.Id == value).Select(it => it.Id);
         var invocation = db.GetPreparedQueryCommand(command, false, true, Ct);

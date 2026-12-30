@@ -6,7 +6,7 @@ namespace NextORM.Postgres.Tests;
 
 public sealed class PostgresTvfShortcutSqlTests
 {
-    private static string Sql<T>(IDataContext context, QueryCommand<T> query)
+    private static string Sql<T>(IDataSession context, QueryCommand<T> query)
         => ((DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(query, false, false, CancellationToken.None))
             .DbCommand.CommandText;
 
@@ -36,7 +36,7 @@ public sealed class PostgresTvfShortcutSqlTests
     [Fact]
     public void Unnest_UsesExistingUnsupportedProviderError()
     {
-        using var context = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var context = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         long[] values = [1, 2];
 
         var original = FluentActions.Invoking(() => Sql(context,

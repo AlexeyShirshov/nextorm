@@ -25,7 +25,7 @@ public sealed class PostgresRawRowCollection;
 /// Anonymous <c>ROW(a, ...)</c> of arity 1..7 materializes into the matching <see cref="Tuple"/> from
 /// the driver's null-preserving <c>System.Object[]</c>; a caller-registered named composite (S5) is read
 /// through a caller-owned <see cref="NpgsqlDataSource"/> passed to the existing external-connection
-/// <see cref="PostgresDataContext"/> ctor. The NULL and guard matrices mirror the core unit tests.
+/// <see cref="PostgresDataSession"/> ctor. The NULL and guard matrices mirror the core unit tests.
 /// </summary>
 [Collection("PostgresRawRow")]
 public sealed class PostgresRawRowTests : ProviderTestSuite
@@ -181,7 +181,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
                 .MapComposite<PtComposite>($"{schema}.pt_composite")
                 .Build();
             using var connection = dataSource.CreateConnection();
-            using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
 
             var rows = ctx.ExecuteRaw(
                 $"select row(1::integer, 'a'::text)::{schema}.pt_composite as v").Read<PtComposite>();
@@ -269,7 +269,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
                 .MapComposite<PtComposite>($"{schema}.pt_composite")
                 .Build();
             using var connection = dataSource.CreateConnection();
-            using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
 
             using var result = ctx.ExecuteRaw($"select null::{schema}.pt_composite as v");
             var rows = result.Read<PtComposite>();
@@ -296,7 +296,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
                 .MapComposite<PtStruct>($"{schema}.pt_composite")
                 .Build();
             using var connection = dataSource.CreateConnection();
-            using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
 
             var act = () =>
             {
@@ -327,7 +327,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
                 .MapComposite<PtStruct>($"{schema}.pt_composite")
                 .Build();
             using var connection = dataSource.CreateConnection();
-            using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
 
             using (var result = ctx.ExecuteRaw($"select row(2::integer, 'b'::text)::{schema}.pt_composite as v"))
             {
@@ -361,7 +361,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
             .EnableRecordsAsTuples()
             .Build();
         using var connection = dataSource.CreateConnection();
-        using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+        using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
 
         using var result = ctx.ExecuteRaw("select row(1::integer, 'a'::text) as v");
         result.Read<Tuple<int, string>>().Should().ContainSingle().Which.Should().Be(Tuple.Create(1, "a"));
@@ -378,7 +378,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
             .EnableRecordsAsTuples()
             .Build();
         using var connection = dataSource.CreateConnection();
-        using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+        using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
 
         var act = () =>
         {
@@ -413,7 +413,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
                 .MapComposite<PtComposite>($"{schema}.pt_composite")
                 .Build();
             using var connection = dataSource.CreateConnection();
-            using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
 
             var act = () =>
             {
@@ -503,7 +503,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
                 .MapComposite<PtComposite>($"{schema}.pt_composite")
                 .Build();
             using var connection = dataSource.CreateConnection();
-            using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
             using var result = ctx.ExecuteRaw(
                 $"select row(1::integer, 'a'::text)::{schema}.pt_composite as v where false");
 
@@ -560,7 +560,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
                 .MapComposite<PtComposite>($"{schema}.pt_composite")
                 .Build();
             using var connection = dataSource.CreateConnection();
-            using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
 
             var act = () =>
             {
@@ -713,7 +713,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
             AssertExtensionPresent(connectionString, "hstore");
             AssertFixtureCatalogCold(cleanConnectionString, "select 'a=>1'::hstore as v");
 
-            using var ctx = new PostgresDataContext(cleanConnectionString, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(cleanConnectionString, new DataSessionBuilder());
             var act = () =>
             {
                 using var result = ctx.ExecuteRaw("select 'a=>1'::hstore as v, 5::integer as n");
@@ -763,7 +763,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
             AssertExtensionPresent(connectionString, "hstore");
             AssertFixtureCatalogCold(cleanConnectionString, "select 'a=>1'::hstore as v");
 
-            using var ctx = new PostgresDataContext(cleanConnectionString, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(cleanConnectionString, new DataSessionBuilder());
             var act = () =>
             {
                 using var result = ctx.ExecuteRaw("select 'a=>1'::hstore as v");
@@ -812,7 +812,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
             AssertExtensionPresent(connectionString, "ltree");
             AssertFixtureCatalogCold(cleanConnectionString, "select 'a.b.c'::ltree as v");
 
-            using var ctx = new PostgresDataContext(cleanConnectionString, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(cleanConnectionString, new DataSessionBuilder());
             var act = () =>
             {
                 using var result = ctx.ExecuteRaw("select 'a.b.c'::ltree as v, 5::integer as n");
@@ -861,7 +861,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
             AssertExtensionPresent(connectionString, "ltree");
             AssertFixtureCatalogCold(cleanConnectionString, "select 'a.b.c'::ltree as v");
 
-            using var ctx = new PostgresDataContext(cleanConnectionString, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(cleanConnectionString, new DataSessionBuilder());
             var act = () =>
             {
                 using var result = ctx.ExecuteRaw("select 'a.b.c'::ltree as v");
@@ -912,7 +912,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
             // cannot classify it.
             AssertExtensionPresent(connectionString, $"{schema}.pt_composite");
 
-            using var ctx = new PostgresDataContext(coldConnectionString, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(coldConnectionString, new DataSessionBuilder());
 
             AssertFixtureCatalogCold(coldConnectionString,
                 $"select row(1::integer, 'a'::text)::{schema}.pt_composite as v");
@@ -975,7 +975,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
                 setup.ExecuteNonQuery();
             }
 
-            using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
             ((ITransactionManager)ctx).UseTransaction(transaction);
 
             ctx.GetConnection().Should().BeSameAs(
@@ -1013,7 +1013,7 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
                 .MapComposite<PtComposite>($"{schema}.pt_composite")
                 .Build();
             using var connection = dataSource.CreateConnection();
-            using var ctx = new PostgresDataContext(connection, new DataContextBuilder());
+            using var ctx = new PostgresDataSession(connection, new DataSessionBuilder());
 
             var act = () =>
             {
@@ -1156,10 +1156,10 @@ public sealed class PostgresRawRowTests : ProviderTestSuite
     private static void DropCompositeSchema(string schema)
         => ExecuteDdl(PostgresContainer.ConnectionString, $"drop schema if exists {schema} cascade");
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 

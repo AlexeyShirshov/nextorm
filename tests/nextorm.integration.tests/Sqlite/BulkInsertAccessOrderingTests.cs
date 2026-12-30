@@ -22,7 +22,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy(allowed: true);
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         var written = context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable).MaxBatchSize(1))
             .Values([Row(1), Row(2), Row(3)])
@@ -30,7 +30,7 @@ public sealed class BulkInsertAccessOrderingTests
 
         written.Should().Be(3);
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
+            .Which.Should().Be((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
         Count(connection).Should().Be(3);
     }
 
@@ -39,7 +39,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy(allowed: true);
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         var written = await context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable).MaxBatchSize(1))
             .Values([Row(1), Row(2), Row(3)])
@@ -47,7 +47,7 @@ public sealed class BulkInsertAccessOrderingTests
 
         written.Should().Be(3);
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
+            .Which.Should().Be((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
         Count(connection).Should().Be(3);
     }
 
@@ -56,7 +56,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy(allowed: true);
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         BulkInsert(context, Row(1)).Should().Be(1);
 
@@ -77,7 +77,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy(allowed: false);
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
             .Values(Array.Empty<AccessBulkRow>())
@@ -86,7 +86,7 @@ public sealed class BulkInsertAccessOrderingTests
         act.Should().Throw<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Insert on '*{nameof(AccessBulkRow)}'*");
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
+            .Which.Should().Be((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
         Count(connection).Should().Be(0);
     }
 
@@ -94,7 +94,7 @@ public sealed class BulkInsertAccessOrderingTests
     public void PortableBulkInsert_WithoutInterceptor_ShouldWrite()
     {
         using var connection = OpenDatabase();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
 
         var written = BulkInsert(context, Row(1), Row(2));
 
@@ -107,14 +107,14 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => Returning(context, Row(1));
 
         act.Should().Throw<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Select on '*{nameof(AccessBulkRow)}'*");
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataContext)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataSession)context));
         Count(connection).Should().Be(0);
     }
 
@@ -123,14 +123,14 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ReturningAsync(context, Row(1));
 
         await act.Should().ThrowAsync<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Select on '*{nameof(AccessBulkRow)}'*");
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataContext)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataSession)context));
         Count(connection).Should().Be(0);
     }
 
@@ -142,13 +142,13 @@ public sealed class BulkInsertAccessOrderingTests
         {
             SeedFileDatabase(path);
             var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-            using var context = new SqliteDataContext($"Data Source='{path}'", new DataContextBuilder().AddEntityAccessPolicy(policy));
+            using var context = new SqliteDataSession($"Data Source='{path}'", new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
             Action act = () => Returning(context, Row(1));
 
             act.Should().Throw<UnauthorizedAccessException>()
                 .WithMessage($"*Entity access denied: Select on '*{nameof(AccessBulkRow)}'*");
-            ((DataContext)context).GetConnection().State.Should().Be(ConnectionState.Closed,
+            ((DataSession)context).GetConnection().State.Should().Be(ConnectionState.Closed,
                 "the decision must precede the first provider request of the operation");
             Count(path).Should().Be(0);
         }
@@ -166,13 +166,13 @@ public sealed class BulkInsertAccessOrderingTests
         {
             SeedFileDatabase(path);
             var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-            using var context = new SqliteDataContext($"Data Source='{path}'", new DataContextBuilder().AddEntityAccessPolicy(policy));
+            using var context = new SqliteDataSession($"Data Source='{path}'", new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
             Func<Task> act = async () => await ReturningAsync(context, Row(1));
 
             await act.Should().ThrowAsync<UnauthorizedAccessException>()
                 .WithMessage($"*Entity access denied: Select on '*{nameof(AccessBulkRow)}'*");
-            ((DataContext)context).GetConnection().State.Should().Be(ConnectionState.Closed,
+            ((DataSession)context).GetConnection().State.Should().Be(ConnectionState.Closed,
                 "the decision must precede the first provider request of the operation");
             Count(path).Should().Be(0);
         }
@@ -187,13 +187,13 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         var result = Returning(context, Row(1));
 
         result.Should().ContainSingle().Which.Should().Be(1);
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataContext)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataSession)context));
         Count(connection).Should().Be(1);
     }
 
@@ -202,13 +202,13 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         var result = await ReturningAsync(context, Row(1));
 
         result.Should().ContainSingle().Which.Should().Be(1);
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataContext)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataSession)context));
         Count(connection).Should().Be(1);
     }
 
@@ -217,7 +217,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
         var source = new CountingEnumerable(Row(1));
 
         Action act = () => context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
@@ -229,8 +229,8 @@ public sealed class BulkInsertAccessOrderingTests
             .WithMessage($"*Entity access denied: Select on '*{nameof(AccessBulkRow)}'*");
         source.GetEnumeratorCalls.Should().Be(0, "the access decision must precede the first source access");
         source.MoveNextCalls.Should().Be(0);
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataContext)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataSession)context));
         Count(connection).Should().Be(0);
     }
 
@@ -239,7 +239,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
         var source = new CountingEnumerable(Row(1));
 
         Func<Task> act = async () => await context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
@@ -251,8 +251,8 @@ public sealed class BulkInsertAccessOrderingTests
             .WithMessage($"*Entity access denied: Select on '*{nameof(AccessBulkRow)}'*");
         source.GetEnumeratorCalls.Should().Be(0, "the access decision must precede the first source access");
         source.MoveNextCalls.Should().Be(0);
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataContext)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataSession)context));
         Count(connection).Should().Be(0);
     }
 
@@ -261,7 +261,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
         var source = new CountingAsyncEnumerable(Row(1));
 
         Func<Task> act = async () => await context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
@@ -273,8 +273,8 @@ public sealed class BulkInsertAccessOrderingTests
             .WithMessage($"*Entity access denied: Select on '*{nameof(AccessBulkRow)}'*");
         source.GetAsyncEnumeratorCalls.Should().Be(0, "the access decision must precede the first source access");
         source.MoveNextAsyncCalls.Should().Be(0);
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataContext)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataSession)context));
         Count(connection).Should().Be(0);
     }
 
@@ -283,7 +283,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
         var source = new CountingEnumerable(Row(1));
 
         var result = context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
@@ -294,8 +294,8 @@ public sealed class BulkInsertAccessOrderingTests
         result.Should().ContainSingle().Which.Should().Be(1);
         source.GetEnumeratorCalls.Should().Be(1);
         source.MoveNextCalls.Should().BeGreaterThan(0);
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataContext)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataSession)context));
         Count(connection).Should().Be(1);
     }
 
@@ -304,7 +304,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
         var source = new CountingEnumerable(Row(1));
 
         var result = await context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
@@ -315,8 +315,8 @@ public sealed class BulkInsertAccessOrderingTests
         result.Should().ContainSingle().Which.Should().Be(1);
         source.GetEnumeratorCalls.Should().Be(1);
         source.MoveNextCalls.Should().BeGreaterThan(0);
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataContext)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataSession)context));
         Count(connection).Should().Be(1);
     }
 
@@ -325,7 +325,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
         var source = new CountingAsyncEnumerable(Row(1));
 
         var result = await context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
@@ -336,23 +336,23 @@ public sealed class BulkInsertAccessOrderingTests
         result.Should().ContainSingle().Which.Should().Be(1);
         source.GetAsyncEnumeratorCalls.Should().Be(1);
         source.MoveNextAsyncCalls.Should().BeGreaterThan(0);
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataContext)context));
-        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataContext)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Insert, (IDataSession)context));
+        policy.Requests.Should().Contain((typeof(AccessBulkRow), EntityOperation.Select, (IDataSession)context));
         Count(connection).Should().Be(1);
     }
 
-    private static int BulkInsert(SqliteDataContext context, params AccessBulkRow[] rows)
+    private static int BulkInsert(SqliteDataSession context, params AccessBulkRow[] rows)
         => context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
             .Values(rows)
             .BulkInsert();
 
-    private static IReadOnlyList<int> Returning(SqliteDataContext context, params AccessBulkRow[] rows)
+    private static IReadOnlyList<int> Returning(SqliteDataSession context, params AccessBulkRow[] rows)
         => context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
             .Values(rows)
             .Returning(row => row.Id)
             .ToList();
 
-    private static Task<IReadOnlyList<int>> ReturningAsync(SqliteDataContext context, params AccessBulkRow[] rows)
+    private static Task<IReadOnlyList<int>> ReturningAsync(SqliteDataSession context, params AccessBulkRow[] rows)
         => context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
             .Values(rows)
             .Returning(row => row.Id)
@@ -365,7 +365,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy(allowed: true);
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(policy));
         context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
             .Values([Row(1)])
             .BulkInsert().Should().Be(1);
@@ -398,7 +398,7 @@ public sealed class BulkInsertAccessOrderingTests
         var token = TestContext.Current.CancellationToken;
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy(allowed: true);
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(policy));
         await context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
             .Values([Row(1)])
             .BulkInsertAsync(token);
@@ -555,11 +555,11 @@ public sealed class BulkInsertAccessOrderingTests
 
         public EntityOperation? DeniedOperation { get; set; }
 
-        public List<(Type Entity, EntityOperation Operation, IDataContext Context)> Requests { get; } = [];
+        public List<(Type Entity, EntityOperation Operation, IDataSession Context)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
-            Requests.Add((entityType, operation, dataContext));
+            Requests.Add((entityType, operation, dataSession));
             return !Allowed || operation == DeniedOperation;
         }
     }

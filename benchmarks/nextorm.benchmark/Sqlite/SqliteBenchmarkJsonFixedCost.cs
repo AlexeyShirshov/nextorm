@@ -29,7 +29,7 @@ public class SqliteBenchmarkJsonFixedCost
     [Params(1, 10, 100, 1000, 10000)]
     public int Rows { get; set; }
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _ctx;
     private readonly MemoryStream _destination = new(1 << 18);
     private long _sink;
@@ -44,9 +44,9 @@ public class SqliteBenchmarkJsonFixedCost
 
     public SqliteBenchmarkJsonFixedCost()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 

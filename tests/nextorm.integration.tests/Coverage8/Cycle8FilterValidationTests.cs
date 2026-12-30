@@ -14,7 +14,7 @@ namespace NextORM.Integration.Tests;
 /// the unchanged database state measured by a raw <c>count(*)</c>.
 ///
 /// <para>
-/// Targeted arms of <c>src/nextorm.core/DataContext/Meta/QueryFilters/QueryFilterValidator.cs</c>:
+/// Targeted arms of <c>src/nextorm.core/DataSession/Meta/QueryFilters/QueryFilterValidator.cs</c>:
 /// <c>CreateEntityCheck</c> (:42-56, async bulk stream), <c>ValidateSourceAsync</c> (:161-172),
 /// <c>BuildEntityPredicates</c> (:174-202), <c>BuildColumnPredicates</c> (:204-251, omitted and
 /// unsupported rewrites), <c>CanonicalPropertyKey</c>/<c>ResolveOnConcreteType</c> (:258-291),
@@ -87,13 +87,13 @@ public sealed class Cycle8FilterValidationTests : ProviderTestSuite
         Context.Properties[TenantKey] = 1;
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
@@ -101,9 +101,9 @@ public sealed class Cycle8FilterValidationTests : ProviderTestSuite
     /// <summary>The live row count of one id in a class-owned table, independent of any filter.</summary>
     private int RawCount(string table, int id)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = $"select count(*) from {table} where id = {id}";
         return Convert.ToInt32(command.ExecuteScalar());
     }

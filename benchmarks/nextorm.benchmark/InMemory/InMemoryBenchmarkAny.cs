@@ -12,8 +12,8 @@ public class InMemoryBenchmarkAny
     private readonly InMemoryDataRepository _ctx;
     private readonly IPreparedBufferedQueryCommand<bool> _cmd;
     private readonly IEnumerable<SimpleEntity> _data;
-    private EFInMemoryDataContext? _efCtx;
-    private Func<EFInMemoryDataContext, bool>? _efCompiled;
+    private EFInMemoryDataSession? _efCtx;
+    private Func<EFInMemoryDataSession, bool>? _efCompiled;
 
     // Consumed by every benchmark to keep the JIT from eliminating the (otherwise unused) work.
     private int _sink;
@@ -25,19 +25,19 @@ public class InMemoryBenchmarkAny
             data.Add(new SimpleEntity { Id = 1 });
         _data = data;
 
-        var provider = new InMemoryDataSession();
-        _ctx = new InMemoryDataRepository(provider);
+        var session = new InMemoryDataSession();
+        _ctx = new InMemoryDataRepository(session);
         _ctx.SimpleEntity.WithData(_data);
 
         _cmd = _ctx.SimpleEntity.AnyCommand().PrepareBuffered();
     }
 
-    private EFInMemoryDataContext EfContext => _efCtx ??= EfInMemory.Create(10_000);
+    private EFInMemoryDataSession EfContext => _efCtx ??= EfInMemory.Create(10_000);
 
     [Benchmark()]
     public void NextormPrepared()
     {
-        _sink += _cmd.ExecuteScalar(_ctx.DataProvider, throwIfNull: true) ? 1 : 0;
+        _sink += _cmd.ExecuteScalar(_ctx.DataSession, throwIfNull: true) ? 1 : 0;
     }
     [Benchmark]
     public void Linq()
@@ -47,7 +47,7 @@ public class InMemoryBenchmarkAny
     [Benchmark]
     public void EFCoreInMemory_Compiled()
     {
-        _efCompiled ??= EF.CompileQuery((EFInMemoryDataContext ctx) => ctx.SimpleEntities.Any());
+        _efCompiled ??= EF.CompileQuery((EFInMemoryDataSession ctx) => ctx.SimpleEntities.Any());
         _sink += _efCompiled(EfContext) ? 1 : 0;
     }
 }

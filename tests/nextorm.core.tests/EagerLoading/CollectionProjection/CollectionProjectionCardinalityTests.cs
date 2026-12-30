@@ -26,7 +26,7 @@ public sealed class CollectionProjectionCardinalityTests
 {
     public CollectionProjectionCardinalityTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     [SqlTable("t353g_parent")]
@@ -112,7 +112,7 @@ public sealed class CollectionProjectionCardinalityTests
             => Statements.Add(command.CommandText.Replace("\r\n", "\n"));
     }
 
-    private static (SqliteDataContext Ctx, string Path, SqlRecordingInterceptor Recorder) CreateDb(
+    private static (SqliteDataSession Ctx, string Path, SqlRecordingInterceptor Recorder) CreateDb(
         EagerLoadMode mode,
         Witness witness = Witness.Valid)
     {
@@ -152,7 +152,7 @@ public sealed class CollectionProjectionCardinalityTests
             cmd.ExecuteNonQuery();
         }
 
-        var context = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder().UseEagerLoadMode(mode));
+        var context = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder().UseEagerLoadMode(mode));
         _ = context.From<Parent>(cfg => cfg
             .HasMany(p => p.Items, i => i.ParentId)
             .HasOneToOne(p => p.Contact, p => p.Id, c => c.ParentId));

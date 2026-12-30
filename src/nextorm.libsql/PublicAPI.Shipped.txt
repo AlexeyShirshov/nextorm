@@ -1,18 +1,18 @@
 #nullable enable
-NextORM.LibSql.LibSqlDataContext
-NextORM.LibSql.LibSqlDataContext.Push(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-NextORM.LibSql.LibSqlDataContext.Sync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-NextORM.LibSql.LibSqlDataContextOptionsBuilderExtensions
+NextORM.LibSql.LibSqlDataSession
+NextORM.LibSql.LibSqlDataSession.Push(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+NextORM.LibSql.LibSqlDataSession.Sync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+NextORM.LibSql.LibSqlDataSessionOptionsBuilderExtensions
 NextORM.LibSql.LibSqlMigrationHistory
-override NextORM.LibSql.LibSqlDataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
-override NextORM.LibSql.LibSqlDataContext.Dialect.get -> NextORM.Core.ISqlDialect!
-static NextORM.LibSql.LibSqlDataContextOptionsBuilderExtensions.UseLibSql(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
-static NextORM.LibSql.LibSqlDataContextOptionsBuilderExtensions.UseLibSql(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
-static NextORM.LibSql.LibSqlMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
-static NextORM.LibSql.LibSqlMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
-static NextORM.LibSql.LibSqlMigrationHistory.GenerateForVariant(NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
-static NextORM.LibSql.LibSqlMigrationHistory.GenerateSnapshotOnly(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, long version, params System.Type![]! models) -> (string! FileName, string! Snapshot)
-static NextORM.LibSql.LibSqlMigrationHistory.GenerateSnapshotOnly(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
-static NextORM.LibSql.LibSqlMigrationHistory.GenerateSnapshotOnlyForVariant(NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
-static NextORM.LibSql.LibSqlMigrationHistory.GenerateSnapshotOnlyWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.Sqlite.SqliteMigrationForeignKey! foreignKey, params System.Type![]! models) -> (string! FileName, string! Snapshot)
-static NextORM.LibSql.LibSqlMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.Sqlite.SqliteMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+override NextORM.LibSql.LibSqlDataSession.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
+override NextORM.LibSql.LibSqlDataSession.Dialect.get -> NextORM.Core.ISqlDialect!
+static NextORM.LibSql.LibSqlDataSessionOptionsBuilderExtensions.UseLibSql(this NextORM.Core.DataSessionBuilder! builder) -> NextORM.Core.DataSessionBuilder!
+static NextORM.LibSql.LibSqlDataSessionOptionsBuilderExtensions.UseLibSql(this NextORM.Core.DataSessionBuilder! builder, string! connectionString) -> NextORM.Core.DataSessionBuilder!
+static NextORM.LibSql.LibSqlMigrationHistory.Generate(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.LibSql.LibSqlMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.LibSql.LibSqlMigrationHistory.GenerateForVariant(NextORM.Core.DataSessionBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.LibSql.LibSqlMigrationHistory.GenerateSnapshotOnly(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, long version, params System.Type![]! models) -> (string! FileName, string! Snapshot)
+static NextORM.LibSql.LibSqlMigrationHistory.GenerateSnapshotOnly(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
+static NextORM.LibSql.LibSqlMigrationHistory.GenerateSnapshotOnlyForVariant(NextORM.Core.DataSessionBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
+static NextORM.LibSql.LibSqlMigrationHistory.GenerateSnapshotOnlyWithForeignKey(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.Sqlite.SqliteMigrationForeignKey! foreignKey, params System.Type![]! models) -> (string! FileName, string! Snapshot)
+static NextORM.LibSql.LibSqlMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.Sqlite.SqliteMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?

@@ -5,5 +5,5 @@ namespace NextORM.Postgres.Tests.QueryComponents;
 
 public sealed class ExternalSelectWhereSqlGenerationTests : ExternalSelectWhereSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => PostgresTestContext.Create();
+    protected override IDataSession CreateContext() => PostgresTestContext.Create();
 }

@@ -27,7 +27,7 @@ public sealed class NativeQueryableCompositionTests
                 setup.ExecuteNonQuery();
             }
 
-            using var context = new SqliteDataContext(connectionString, new DataContextBuilder().AddInterceptor(observer));
+            using var context = new SqliteDataSession(connectionString, new DataSessionBuilder().AddInterceptor(observer));
             var source = context.From<ISimpleEntity>().Where(row => row.Id > 40);
             var root = source.AsQueryable();
             var filtered = Queryable.Where(root, row => row.Id <= 40 + count);

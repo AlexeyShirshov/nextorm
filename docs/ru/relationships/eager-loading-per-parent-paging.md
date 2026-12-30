@@ -15,7 +15,7 @@
 Обычная `LoadWith` загружает **все** подходящие дочерние строки для каждого родителя, а порядок навигации оставляет дочернему запросу. Когда дочерний запрос несёт собственный пейджинг (`Take`/`Skip`, доступный как `Limit`/`Offset`/`Page`), nextorm трактует этот пейджинг как **на родителя**, а не как один глобальный лимит на весь дочерний результат:
 
 ```csharp
-var parents = ctx.From<Order>()
+var parents = session.From<Order>()
     .LoadWith(o => o.Items,
         c => c.From<OrderItem>().OrderBy(i => i.CreatedAt).Offset(1).Limit(2), // 2-й и 3-й элемент каждого заказа
         o => o.Id, i => i.OrderId)
@@ -80,7 +80,7 @@ var parents = ctx.From<Order>()
 Пейджинг родителей и пейджинг детей — разные границы разных источников. `.Offset(...)`/`.Limit(...)` на внешнем билдере по-прежнему выбирают строки родителей; дочерняя страница разрешается для каждого родителя после этого и никогда не меняет набор родителей:
 
 ```csharp
-var parents = ctx.From<Order>()
+var parents = session.From<Order>()
     .LoadWith(o => o.Items, c => c.From<OrderItem>().OrderBy(i => i.CreatedAt).Limit(2), o => o.Id, i => i.OrderId)
     .OrderBy(o => o.Id)
     .Offset(10)   // корень: родители 11..20

@@ -97,7 +97,7 @@ A composite extreme key is written as an anonymous type (or a value tuple) and i
 
 ```csharp
 // One row per (TeamId, Season) with the greatest (Score, Assists).
-var best = dataContext.From<Player>()
+var best = dataSession.From<Player>()
     .SelectWhereMax(p => new { p.Score, p.Assists }, ExtremeRowTies.One, p => new { p.TeamId, p.Season })
     .ToList();
 ```
@@ -246,7 +246,7 @@ public sealed class Player
     public int? Assists { get; set; }
 }
 
-using var db = new SqliteDataContext("Data Source=app.db", new DataContextBuilder());
+using var db = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 
 // Whole-entity rows: global top scorer (one row; ties resolved by the provider).
 var top = db.From<Player>()

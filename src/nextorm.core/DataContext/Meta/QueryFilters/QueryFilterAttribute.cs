@@ -27,13 +27,13 @@ public sealed class QueryFilterAttribute : Attribute
     /// <summary>
     /// The name of a static member of the attributed type that returns the filter lambda as an
     /// <see cref="System.Linq.Expressions.Expression{TDelegate}"/> over the entity and, optionally, the
-    /// <see cref="IDataContext"/>. The member may be a field, a property or a parameterless method.
+    /// <see cref="IDataSession"/>. The member may be a field, a property or a parameterless method.
     /// </summary>
     public string? FilterLambda { get; set; }
 
     /// <summary>
     /// The name of a static member of the attributed type that returns the builder-function form of the
-    /// filter as a <c>Func&lt;EntityBuilder&lt;T&gt;, IDataContext, EntityBuilder&lt;T&gt;&gt;</c>. The
+    /// filter as a <c>Func&lt;EntityBuilder&lt;T&gt;, IDataSession, EntityBuilder&lt;T&gt;&gt;</c>. The
     /// member may be a field, a property or a parameterless method. The function is invoked once while
     /// the plan is built and only the predicate it adds with <c>Where</c> is merged into the query; a
     /// declaration must set either <see cref="FilterLambda"/> or <see cref="FilterFunc"/>, not both.

@@ -51,11 +51,11 @@ public class TupleContextSafetyTests
         public string? RenderElement(string row, int oneBasedIndex) => null;
     }
 
-    private sealed class FlatTupleTestContext : DataContext
+    private sealed class FlatTupleTestContext : DataSession
     {
         private readonly FakeConnection _connection = new();
 
-        public FlatTupleTestContext() : base(new DataContextBuilder())
+        public FlatTupleTestContext() : base(new DataSessionBuilder())
         {
         }
 
@@ -66,7 +66,7 @@ public class TupleContextSafetyTests
         protected override DbConnection CreateDbConnection(string? connectionString) => _connection;
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     [Fact]

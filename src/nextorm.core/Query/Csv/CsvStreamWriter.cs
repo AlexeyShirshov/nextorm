@@ -60,7 +60,7 @@ internal sealed class CsvPlan
 /// <summary>
 /// Compiles a query projection into a per-column CSV plan and streams the rows to a caller-provided
 /// stream. Columns are read through the provider's typed column hook
-/// (<see cref="DataContext.MapTypedColumnExpression(SelectExpression, Expression, Type)"/> on a real
+/// (<see cref="DataSession.MapTypedColumnExpression(SelectExpression, Expression, Type)"/> on a real
 /// context) with the reader's storage type, so provider-specific reader accessors and value converters
 /// are honoured without an <c>object</c> round-trip. A column whose actual mapped accessor reads through
 /// <see cref="IDataRecord.GetValue"/>/<c>Convert.ChangeType(object)</c> for a value type, or applies a
@@ -110,14 +110,14 @@ internal static class CsvStreamWriter
     /// value-type column whose untyped provider mapping (<paramref name="mapColumn"/>) boxes through
     /// <see cref="IDataRecord.GetValue"/>/<see cref="Convert.ChangeType(object, Type)"/> are rejected
     /// outright, unless <paramref name="canMapTyped"/> declares that the provider's typed hook
-    /// (<see cref="DataContext.MapTypedColumnExpression(SelectExpression, Expression, Type)"/>) can
+    /// (<see cref="DataSession.MapTypedColumnExpression(SelectExpression, Expression, Type)"/>) can
     /// bind the column box-free once the reader's storage type is known (SQL Server numeric widening).
     /// Running this before the reader is opened guarantees an unsupported projection executes no SQL
     /// and writes no byte.
     /// </summary>
     /// <param name="selectList">The prepared projection, or <see langword="null"/> when none is available.</param>
-    /// <param name="mapColumn">The provider's untyped column mapper (<see cref="DataContext.MapColumnExpression"/>).</param>
-    /// <param name="canMapTyped">The provider capability predicate (<see cref="DataContext.SupportsTypedColumn"/>).</param>
+    /// <param name="mapColumn">The provider's untyped column mapper (<see cref="DataSession.MapColumnExpression"/>).</param>
+    /// <param name="canMapTyped">The provider capability predicate (<see cref="DataSession.SupportsTypedColumn"/>).</param>
     public static void ValidateProjection(
         SelectExpression[]? selectList,
         Func<SelectExpression, Expression, Expression> mapColumn,
@@ -149,7 +149,7 @@ internal static class CsvStreamWriter
     /// </summary>
     /// <param name="selectList">The prepared projection, or <see langword="null"/> when none is available.</param>
     /// <param name="schema">The open reader, used to read each column's storage type, or <see langword="null"/> for a schema-less plan (tests).</param>
-    /// <param name="mapTypedColumn">The provider's typed column mapper (<see cref="DataContext.MapTypedColumnExpression(SelectExpression, Expression, Type)"/>).</param>
+    /// <param name="mapTypedColumn">The provider's typed column mapper (<see cref="DataSession.MapTypedColumnExpression(SelectExpression, Expression, Type)"/>).</param>
     /// <param name="sequentialAccess">The mode the preparation actually applied to the reader; carried on the plan for the binary path.</param>
     /// <param name="options">The call's CSV options, needed to decide whether a binary column's framing is knowable before it is read; <see langword="null"/> keeps every column buffered.</param>
     /// <param name="allowDirectColumnWriters">
@@ -530,7 +530,7 @@ internal static class CsvStreamWriter
     /// <summary>True when the property is registered in the entity metadata and is not a computed column.</summary>
     private static bool IsMappedNonComputedProperty(PropertyInfo property)
         => property.DeclaringType is { } declaringType
-            && DataContextCache.Metadata.TryGetValue(declaringType, property, out var metadata)
+            && DataSessionCache.Metadata.TryGetValue(declaringType, property, out var metadata)
             && !metadata!.IsComputed;
 
     /// <summary>
@@ -569,7 +569,7 @@ internal static class CsvStreamWriter
     /// <see cref="IPropertyValueConverter.ConvertFromProvider"/> bridge all box. <c>byte[]</c> is read
     /// through the typed <c>GetFieldValue&lt;byte[]&gt;</c> instead and so is box-free (written as
     /// Base64); the SQL Server CSV path is box-free through
-    /// <see cref="DataContext.MapTypedColumnExpression(SelectExpression, Expression, Type)"/>.
+    /// <see cref="DataSession.MapTypedColumnExpression(SelectExpression, Expression, Type)"/>.
     /// </summary>
     /// <param name="column">The projected column whose accessor is inspected.</param>
     /// <param name="mappedValue">The mapped reader accessor expression.</param>

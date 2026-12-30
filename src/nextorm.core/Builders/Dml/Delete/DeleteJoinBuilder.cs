@@ -4,7 +4,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Fluent starter for the row-returning form of a multi-table <c>DELETE</c>, produced by
-/// <see cref="DataContextExtensions.CreateDeleteJoinBuilder{T1, T2}(JoinedEntityBuilder{T1, T2})"/>. It
+/// <see cref="DataSessionExtensions.CreateDeleteJoinBuilder{T1, T2}(JoinedEntityBuilder{T1, T2})"/>. It
 /// switches an already-built joined query to the returning terminal through <see cref="Returning"/> or
 /// <see cref="Returning{TResult}"/>; the target is the first table of the join chain and the removed-row
 /// values come from every joined table the selector reads. The whole-projection (identity) form returns
@@ -13,7 +13,7 @@ namespace NextORM.Core;
 /// <para>
 /// PostgreSQL only, on INNER joins and for arities 2–8; every other provider and every outer join
 /// rejects. The same builder is also accepted as a data-modifying CTE body through
-/// <see cref="DataContextExtensions.With{TProjection, TResult}(IDataContext, string, DeleteJoinReturningBuilder{TProjection, TResult})"/>.
+/// <see cref="DataSessionExtensions.With{TProjection, TResult}(IDataSession, string, DeleteJoinReturningBuilder{TProjection, TResult})"/>.
 /// </para>
 /// </summary>
 /// <typeparam name="TProjection">The positional join projection (<c>Projection&lt;T1, ...&gt;</c>).</typeparam>

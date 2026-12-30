@@ -10,9 +10,9 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class TypeSelectionInMemoryRefusalTests
 {
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<TypeSelectionMemoryPerson>().WithData(
         [
             new TypeSelectionMemoryPerson { Id = 1, Name = "Alice" },

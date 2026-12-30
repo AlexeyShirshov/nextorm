@@ -29,7 +29,7 @@ public abstract partial class CommonTestSuite
     /// </summary>
     [Fact]
     public void IdentifierSafety_QuotingRequiredNames_ReadByIdenticallyInBothQuotingModes()
-        => IdentifierSafetyFixture.AssertQuotingRequiredNamesRead(_sut.DataProvider, Provider.Name);
+        => IdentifierSafetyFixture.AssertQuotingRequiredNamesRead(_sut.DataSession, Provider.Name);
 }
 
 /// <summary>
@@ -44,7 +44,7 @@ public sealed class ClickHouseIdentifierSafetyTests : ProviderTestSuite
     /// <summary>Executes the shared identifier-safety case against the ClickHouse container.</summary>
     [Fact]
     public void IdentifierSafety_QuotingRequiredNames_ReadByIdenticallyInBothQuotingModes()
-        => IdentifierSafetyFixture.AssertQuotingRequiredNamesRead(_sut.DataProvider, Provider.Name);
+        => IdentifierSafetyFixture.AssertQuotingRequiredNamesRead(_sut.DataSession, Provider.Name);
 }
 
 /// <summary>
@@ -73,7 +73,7 @@ internal static class IdentifierSafetyFixture
     /// </summary>
     /// <param name="ctx">The provider context under test.</param>
     /// <param name="provider">The provider name (<c>sqlite</c>/<c>sqlserver</c>/<c>postgres</c>/<c>mysql</c>/<c>clickhouse</c>).</param>
-    internal static void AssertQuotingRequiredNamesRead(IDataContext ctx, string provider)
+    internal static void AssertQuotingRequiredNamesRead(IDataSession ctx, string provider)
     {
         EnsureSeeded(ctx, provider);
 
@@ -98,7 +98,7 @@ internal static class IdentifierSafetyFixture
             $"{provider}: the legacy TableAlias raw accessor for a plain name keeps working");
     }
 
-    private static List<(int Id, int Price, int Dotted, int Reserved)> Read(IDataContext ctx, bool quoted)
+    private static List<(int Id, int Price, int Dotted, int Reserved)> Read(IDataSession ctx, bool quoted)
     {
         var builder = ctx.From(Table);
         if (quoted)
@@ -118,7 +118,7 @@ internal static class IdentifierSafetyFixture
             .ToList();
     }
 
-    private static void EnsureSeeded(IDataContext ctx, string provider)
+    private static void EnsureSeeded(IDataSession ctx, string provider)
     {
         lock (Gate)
         {
@@ -128,7 +128,7 @@ internal static class IdentifierSafetyFixture
             // The fixture scaffolding quotes the physical names with the provider's own delimiter so
             // the DDL is provider-correct; the assertion never uses it as an oracle (the expectation
             // is the frozen row set and the mode independence above).
-            var dialect = ((DataContext)ctx).Dialect;
+            var dialect = ((DataSession)ctx).Dialect;
             var table = dialect.QuoteIdentifier(Table);
             var price = dialect.QuoteIdentifier("unit price");
             var dotted = dialect.QuoteIdentifier("a.b");
@@ -145,7 +145,7 @@ internal static class IdentifierSafetyFixture
         }
     }
 
-    private static void Exec(IDataContext ctx, string sql)
+    private static void Exec(IDataSession ctx, string sql)
     {
         using var _ = ctx.ExecuteRaw(sql);
     }

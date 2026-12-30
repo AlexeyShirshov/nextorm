@@ -156,7 +156,7 @@ internal static class WebResult
             NewExpression n when n.Arguments.Count > 0 => n.Update(n.Arguments.Select(Bind)),
             MemberInitExpression m when m.NewExpression.Arguments.Count == 0 && m.Bindings.Count != 0 =>
                 m.Update(m.NewExpression, m.Bindings.Select(b => b is MemberAssignment a
-                    ? a.Update(Bind(a.Expression)) : throw SourceDataContext.Unsupported())),
+                    ? a.Update(Bind(a.Expression)) : throw SourceDataSession.Unsupported())),
             _ => Bind(selector.Body)
         };
         return Expression.Lambda<Func<JsonElement, TResult>>(Expression.Convert(body, typeof(TResult)), row)

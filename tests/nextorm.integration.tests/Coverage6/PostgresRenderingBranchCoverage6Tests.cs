@@ -67,11 +67,11 @@ public sealed class PostgresRenderingBranchCoverage6Tests : ProviderTestSuite
 
     protected override ITestProvider Provider => PostgresTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -86,7 +86,7 @@ public sealed class PostgresRenderingBranchCoverage6Tests : ProviderTestSuite
 
     /// <summary>Prepares without the plan store and executes the command against the live server.</summary>
     private List<TResult> Run<TResult>(QueryCommand<TResult> command)
-        => Context.ToList(((DataContext)Context).GetPreparedQueryCommand(
+        => Context.ToList(((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: false,

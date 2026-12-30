@@ -12,7 +12,7 @@ namespace NextORM.ClickHouse.Tests;
 /// </summary>
 public class ClickHouseFunctionGapSqlGenerationTests
 {
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
@@ -21,7 +21,7 @@ public class ClickHouseFunctionGapSqlGenerationTests
     /// shape is a cache hit whose parameters are collected by the parameter-only pass — the pass that
     /// walks the query tree without emitting SQL.
     /// </summary>
-    private static string SqlOfCached<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOfCached<T>(IDataSession ctx, QueryCommand<T> cmd)
         => BoundQueryInvocation<T>.GetPlan(ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None))!
             .CommandText.Replace("\r\n", "\n");
 

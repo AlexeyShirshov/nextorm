@@ -9,7 +9,7 @@
 Выберите форму подзапроса по тому, что внешнему запросу нужно получить от внутреннего:
 
 * Используйте **производную таблицу**, если внешнему запросу нужны строки внутреннего запроса как
-  источник. Передайте команду в [`From`](xref:NextORM.Core.DataContext.From(System.String)).
+  источник. Передайте команду в [`From`](xref:NextORM.Core.DataSession.From(System.String)).
 * Используйте **скалярный подзапрос**, если внешнему запросу нужно одно значение в проекции, `WHERE`,
   `ORDER BY` или `HAVING`. Вызовите внутри внешнего выражения метод для одной строки, например
   [`First`](xref:NextORM.Core.EntityBuilderExtensions.First``1(NextORM.Core.EntityBuilder{``0})) или
@@ -34,12 +34,12 @@ nextorm независимо подготавливает внутренний �
 
 ## Подзапрос как источник FROM
 
-[`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)) принимает подготовленный `QueryCommand<T>` (или `EntityBuilder<T>`) и создаёт построитель по его
+[`From`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)) принимает подготовленный `QueryCommand<T>` (или `EntityBuilder<T>`) и создаёт построитель по его
 столбцам:
 
 ```csharp
-var nested = dataContext.From<IComplexEntity>().Select(x => new { x.Id });
-var rows = dataContext.From(nested).Select(t => new { t.Id }).ToList();
+var nested = dataSession.From<IComplexEntity>().Select(x => new { x.Id });
+var rows = dataSession.From(nested).Select(t => new { t.Id }).ToList();
 ```
 
 ```sql
@@ -61,8 +61,8 @@ select id
 имени:
 
 ```csharp
-var nested = dataContext.From<IComplexEntity>().Select(x => new { x.Id, Calc = x.String + x.String });
-var rows = dataContext.From(nested).Select(t => new { t.Id, t.Calc }).ToList();
+var nested = dataSession.From<IComplexEntity>().Select(x => new { x.Id, Calc = x.String + x.String });
+var rows = dataSession.From(nested).Select(t => new { t.Id, t.Calc }).ToList();
 ```
 
 `From(nested)` создаёт производный источник; чтение его строк — отдельный шаг. В обычном случае
@@ -101,8 +101,8 @@ var rows = dataContext.From(nested).Select(t => new { t.Id, t.Calc }).ToList();
 Получайте значение через построитель, а не по жёстко заданному имени:
 
 ```csharp
-var inner = dataContext.From<IComplexEntity>().Where(x => x.Id <= 2).Select(x => x.Id * 2);
-var rows = dataContext.From(inner).OrderBy(x => x).Select(x => x * 3).ToList(); // 6, 12
+var inner = dataSession.From<IComplexEntity>().Where(x => x.Id <= 2).Select(x => x.Id * 2);
+var rows = dataSession.From(inner).OrderBy(x => x).Select(x => x * 3).ToList(); // 6, 12
 ```
 
 ## Именование производной таблицы через `As`
@@ -114,7 +114,7 @@ var rows = dataContext.From(inner).OrderBy(x => x).Select(x => x * 3).ToList(); 
 восьмитабличным потолком:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)
     .As(p => new { OrderId = p.Item1.Id, CustomerName = p.Item2.String })
     .Where(d => d.OrderId > 100)
@@ -149,8 +149,8 @@ where (t3.OrderId > 100)
 Имя внешнего свойства становится псевдонимом скалярного столбца:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
-    .Select(it => new { it.Id, sid = dataContext.From<ISimpleEntity>().Where(it => it.Id == 1).Select(it => it.Id).First() })
+var rows = await dataSession.From<IComplexEntity>()
+    .Select(it => new { it.Id, sid = dataSession.From<ISimpleEntity>().Where(it => it.Id == 1).Select(it => it.Id).First() })
     .ToListAsync();
 ```
 
@@ -173,8 +173,8 @@ select id, (select id
 Внутренний запрос также можно отсортировать:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
-    .Select(it => new { it.Id, sid = dataContext.From<ISimpleEntity>().OrderByDescending(it => it.Id).Select(it => it.Id).First() })
+var rows = await dataSession.From<IComplexEntity>()
+    .Select(it => new { it.Id, sid = dataSession.From<ISimpleEntity>().OrderByDescending(it => it.Id).Select(it => it.Id).First() })
     .ToListAsync();
 ```
 
@@ -192,8 +192,8 @@ var rows = await dataContext.From<IComplexEntity>()
 правой части:
 
 ```csharp
-var row = await dataContext.From<IComplexEntity>()
-    .Where(it => it.Id == dataContext.From<ISimpleEntity>().OrderBy(it => it.Id).Select(it => it.Id).First())
+var row = await dataSession.From<IComplexEntity>()
+    .Where(it => it.Id == dataSession.From<ISimpleEntity>().OrderBy(it => it.Id).Select(it => it.Id).First())
     .Select(it => new { it.Id })
     .FirstOrDefaultAsync();
 ```
@@ -224,8 +224,8 @@ limit 1
 подзапрос, второй разрешает равенство:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
-    .OrderBy(_ => dataContext.From<ISimpleEntity>().Where(it => it.Id == 1).Select(it => it.Id).First())
+var rows = dataSession.From<IComplexEntity>()
+    .OrderBy(_ => dataSession.From<ISimpleEntity>().Where(it => it.Id == 1).Select(it => it.Id).First())
     .OrderBy(it => it.Id)
     .Select(it => new { it.Id })
     .ToList();
@@ -260,8 +260,8 @@ order by (
 `WHERE`, `ORDER BY`, `HAVING`):
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
-    .Select(it => new { it.Id, sid = dataContext.From<ISimpleEntity>().Where(s => s.Id == it.Id).Select(s => s.Id).First() })
+var rows = await dataSession.From<IComplexEntity>()
+    .Select(it => new { it.Id, sid = dataSession.From<ISimpleEntity>().Where(s => s.Id == it.Id).Select(s => s.Id).First() })
     .ToListAsync();
 ```
 
@@ -279,9 +279,9 @@ select t1.id, (select t2.id
 любым из соединённых источников:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
+var rows = await dataSession.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)
-    .Select(p => new { p.Item1.Id, cid = dataContext.From<IComplexEntity>().Where(c => c.Id == p.Item1.Id).Select(c => c.Id).First() })
+    .Select(p => new { p.Item1.Id, cid = dataSession.From<IComplexEntity>().Where(c => c.Id == p.Item1.Id).Select(c => c.Id).First() })
     .ToListAsync();
 ```
 
@@ -297,10 +297,10 @@ select t1.id, (select top(1) t3.id
 подготавливается тем же коррелированным visitor'ом, что и `WHERE`:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
+var rows = await dataSession.From<IComplexEntity>()
     .Where(e => e.Int != null)
     .GroupBy(e => new { e.Int })
-    .Having(g => SqlFunctions.Sql.exists(dataContext.From<IComplexEntity>().Where(c => c.Int == g.Int)))
+    .Having(g => SqlFunctions.Sql.exists(dataSession.From<IComplexEntity>().Where(c => c.Int == g.Int)))
     .Select(g => new { g.Int, count = SqlFunctions.Sql.count() })
     .ToListAsync();
 ```
@@ -320,8 +320,8 @@ var rows = await dataContext.From<IComplexEntity>()
 `WHERE`:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
-    .Select(it => new { it.Id, cnt = dataContext.From<IComplexEntity>().Where(c => c.Id == it.Id).Count() })
+var rows = await dataSession.From<IComplexEntity>()
+    .Select(it => new { it.Id, cnt = dataSession.From<IComplexEntity>().Where(c => c.Id == it.Id).Count() })
     .ToListAsync();
 ```
 
@@ -338,13 +338,13 @@ limit 1) as 'cnt'
 `0L`.
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
+var rows = await dataSession.From<IComplexEntity>()
     .OrderBy(it => it.Id)
     .Select(it => new
     {
         it.Id,
-        cnt = dataContext.From<IComplexEntity>().Where(c => c.Id == it.Id).Count(),
-        longCnt = dataContext.From<IComplexEntity>().Where(c => c.Id == it.Id).LongCount()
+        cnt = dataSession.From<IComplexEntity>().Where(c => c.Id == it.Id).Count(),
+        longCnt = dataSession.From<IComplexEntity>().Where(c => c.Id == it.Id).LongCount()
     })
     .ToListAsync();
 // cnt:     [1, 2, 3]
@@ -358,8 +358,8 @@ var rows = await dataContext.From<IComplexEntity>()
 коррелированным скалярным подзапросом, который вычисляется для каждой внешней строки:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
-    .Where(it => dataContext.From<IComplexEntity>().Where(c => c.Id == it.Id).Sum(c => c.Int) > 6)
+var rows = await dataSession.From<IComplexEntity>()
+    .Where(it => dataSession.From<IComplexEntity>().Where(c => c.Id == it.Id).Sum(c => c.Int) > 6)
     .Select(it => it.Id)
     .ToListAsync();
 ```
@@ -407,8 +407,8 @@ limit 1) > 6)
 псевдоним внутри внутреннего предиката:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
-    .Where(s => SqlFunctions.Sql.exists(dataContext.From<IComplexEntity>().Where(c => c.Id == s.Id)))
+var rows = dataSession.From<ISimpleEntity>()
+    .Where(s => SqlFunctions.Sql.exists(dataSession.From<IComplexEntity>().Where(c => c.Id == s.Id)))
     .Select(it => it.Id)
     .ToList();
 ```
@@ -430,8 +430,8 @@ select t1.id
 `EntityBuilder<T>` также можно передать напрямую в `exists`, когда важно лишь её существование:
 
 ```csharp
-var all = await dataContext.From<IComplexEntity>().Select(it => new { it.Id, exists = SqlFunctions.Sql.exists(dataContext.From<ISimpleEntity>()) }).ToListAsync();
-var none = await dataContext.From<IComplexEntity>().Select(it => new { it.Id, exists = SqlFunctions.Sql.exists(dataContext.From<ISimpleEntity>().Where(it => it.Id == 100)) }).ToListAsync();
+var all = await dataSession.From<IComplexEntity>().Select(it => new { it.Id, exists = SqlFunctions.Sql.exists(dataSession.From<ISimpleEntity>()) }).ToListAsync();
+var none = await dataSession.From<IComplexEntity>().Select(it => new { it.Id, exists = SqlFunctions.Sql.exists(dataSession.From<ISimpleEntity>().Where(it => it.Id == 100)) }).ToListAsync();
 ```
 
 Коррелированный `exists` (как и `@in`, `any`, `all`) — это булев предикат, поэтому он свободно
@@ -439,8 +439,8 @@ var none = await dataContext.From<IComplexEntity>().Select(it => new { it.Id, ex
 `exists`/`and`/`or`/`not`:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .Where(s => SqlFunctions.Sql.exists(dataContext.From<IComplexEntity>().Where(c => c.Id == s.Id))
+var rows = await dataSession.From<ISimpleEntity>()
+    .Where(s => SqlFunctions.Sql.exists(dataSession.From<IComplexEntity>().Where(c => c.Id == s.Id))
                 || s.Id == 100)
     .Select(s => s.Id)
     .ToListAsync();
@@ -462,8 +462,8 @@ In-memory провайдер вычисляет такие комбинации 
 `SqlFunctions.Sql.@in(column, query)` генерирует `IN (SELECT ...)`:
 
 ```csharp
-var row = await dataContext.From<IComplexEntity>()
-    .Where(it => SqlFunctions.Sql.@in((int)it.Id, dataContext.From<ISimpleEntity>().Where(it => it.Id == 2).Select(it => it.Id)))
+var row = await dataSession.From<IComplexEntity>()
+    .Where(it => SqlFunctions.Sql.@in((int)it.Id, dataSession.From<ISimpleEntity>().Where(it => it.Id == 2).Select(it => it.Id)))
     .Select(it => it.Id)
     .FirstOrDefaultAsync();
 ```
@@ -489,8 +489,8 @@ select id
 столбцом:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .Where(it => it.Id == SqlFunctions.Sql.any(dataContext.From<IComplexEntity>().Select(it => it.Id)))
+var rows = await dataSession.From<ISimpleEntity>()
+    .Where(it => it.Id == SqlFunctions.Sql.any(dataSession.From<IComplexEntity>().Select(it => it.Id)))
     .Select(it => it.Id)
     .ToListAsync();
 ```
@@ -511,6 +511,7 @@ SQLite не реализует `ANY` или `ALL`; тот же запрос пр
 | Провайдер | Псевдоним производной таблицы | Скалярный подзапрос | `any` / `all` |
 |---|---|---|---|
 | SQLite | необязателен | поддерживается (в т. ч. коррелированный) | **не поддерживается** - `SqliteException` при выполнении |
+| libSQL | необязателен | поддерживается (в т. ч. коррелированный) | **не поддерживается** - выбрасывает исключение при выполнении |
 | SQL Server | обязателен (`as [t1]`) | поддерживается (в т. ч. коррелированный) | поддерживается |
 | PostgreSQL | обязателен (`as "t1"`) | поддерживается (в т. ч. коррелированный) | поддерживается |
 | MySQL | обязателен (`` as `t1` ``) | поддерживается (в т. ч. коррелированный) | поддерживается |

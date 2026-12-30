@@ -7,19 +7,19 @@ namespace NextORM.Core;
 /// Query-preparation axis of the in-memory provider: builds the compiled query, the enumerator
 /// factory and the enumerator itself.
 /// <para>
-/// The reflection-addressed entry points stay as thin wrappers on <see cref="InMemoryDataContext"/>
+/// The reflection-addressed entry points stay as thin wrappers on <see cref="InMemoryDataSession"/>
 /// (identical signatures and visibility) and delegate here, so
-/// <c>typeof(InMemoryDataContext).GetMethod(nameof(...), NonPublic | Instance)</c> and
+/// <c>typeof(InMemoryDataSession).GetMethod(nameof(...), NonPublic | Instance)</c> and
 /// <c>Expression.Call(@this, mi...)</c> keep resolving unchanged. Compiled delegates are cached in
-/// the caller-owned per-instance dictionaries (<see cref="InMemoryDataContext.ExpressionsCache"/> etc.),
+/// the caller-owned per-instance dictionaries (<see cref="InMemoryDataSession.ExpressionsCache"/> etc.),
 /// so caching stays per-instance and the embedded <c>Expression.Constant(context)</c> still calls
 /// back into the context the delegate was compiled for. Bodies are moved verbatim from
-/// <see cref="InMemoryDataContext"/> (F13 follow-up).
+/// <see cref="InMemoryDataSession"/> (F13 follow-up).
 /// </para>
 /// </summary>
 internal static class InMemoryQueryBuilder
 {
-    public static IPreparedQueryCommand<TResult> GetPreparedQueryCommand<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, bool createEnumerator, bool storeInCache, PreparedCommandCache cache, CancellationToken cancellationToken)
+    public static IPreparedQueryCommand<TResult> GetPreparedQueryCommand<TResult>(InMemoryDataSession context, QueryCommand<TResult> queryCommand, bool createEnumerator, bool storeInCache, PreparedCommandCache cache, CancellationToken cancellationToken)
     {
         // The command-reuse policy travels as this call's parameter only: None means a command per
         // execution, so the in-memory plan cache is neither read nor filled. QueryCommand.Cache (shared,
@@ -68,7 +68,7 @@ internal static class InMemoryQueryBuilder
         {
             var @this = Expression.Constant(context);
             var param = Expression.Parameter(typeof(QueryCommand<TResult>));
-            var callExp = Expression.Call(@this, InMemoryDataContext.miCreateCompiledQuery.MakeGenericMethod(typeof(TResult), queryCommand.EntityType!),
+            var callExp = Expression.Call(@this, InMemoryDataSession.miCreateCompiledQuery.MakeGenericMethod(typeof(TResult), queryCommand.EntityType!),
                 param
             );
 
@@ -96,12 +96,12 @@ internal static class InMemoryQueryBuilder
         return planCache!;
     }
 
-    private static InMemoryPreparedQueryCommand<TResult> GetCacheEntry<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, CancellationToken cancellationToken)
+    private static InMemoryPreparedQueryCommand<TResult> GetCacheEntry<TResult>(InMemoryDataSession context, QueryCommand<TResult> queryCommand, CancellationToken cancellationToken)
     {
         return (InMemoryPreparedQueryCommand<TResult>)GetPreparedQueryCommand(context, queryCommand, false, true, PreparedCommandCache.Connection, cancellationToken);
     }
 
-    public static CreateEnumeratorDelegate<TResult> BuildCreateEnumeratorDelegate<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, CancellationToken cancellationToken)
+    public static CreateEnumeratorDelegate<TResult> BuildCreateEnumeratorDelegate<TResult>(InMemoryDataSession context, QueryCommand<TResult> queryCommand, CancellationToken cancellationToken)
     {
         if (queryCommand.LimitBy is not null)
             throw new NotSupportedException("The LIMIT BY clause is not supported by the in-memory provider.");
@@ -148,7 +148,7 @@ internal static class InMemoryQueryBuilder
             throw new NotSupportedException("The PIVOT/UNPIVOT source construct is not supported by the in-memory provider.");
 
         if (queryCommand.From?.LinqSource is { } linqSource)
-            return InMemoryLinqSource.BuildLinqSourceDelegate<TResult>(linqSource, context, InMemoryDataContext.miApplySelectMany, InMemoryDataContext.miApplyGroupJoin, InMemoryDataContext.miCreateEnumeratorAdapter);
+            return InMemoryLinqSource.BuildLinqSourceDelegate<TResult>(linqSource, context, InMemoryDataSession.miApplySelectMany, InMemoryDataSession.miApplyGroupJoin, InMemoryDataSession.miCreateEnumeratorAdapter);
 
         // A set operation over a derived source must take the generic factory below, whose
         // CreateEnumerator routes on UnionQuery first, only when a keyed set operation (#510) is
@@ -159,12 +159,12 @@ internal static class InMemoryQueryBuilder
         if (queryCommand.From?.SubQuery is not null && !InvolvesKeyedSetOperation(queryCommand))
         {
             if (!string.IsNullOrEmpty(queryCommand.From.Table))
-                throw new DataContextException("Cannot use table as source for in-memory provider");
+                throw new DataSessionException("Cannot use table as source for in-memory provider");
 
             var subQuery = queryCommand.From.SubQuery;
             var subQueryType = subQuery.GetType();
             if (!subQueryType.IsGenericType)
-                throw new DataContextException("Cannot use table as source for in-memory provider");
+                throw new DataSessionException("Cannot use table as source for in-memory provider");
 
             var resultType = subQueryType.GenericTypeArguments[0];
 
@@ -176,12 +176,12 @@ internal static class InMemoryQueryBuilder
             var p2 = Expression.Parameter(typeof(InMemoryPreparedQueryCommand<TResult>));
             var p3 = Expression.Parameter(typeof(CancellationToken));
             var p4 = Expression.Parameter(typeof(object[]));
-            var callCreateEnumerator = Expression.Call(@this, InMemoryDataContext.miCreateAsyncEnumerator.MakeGenericMethod(resultType),
+            var callCreateEnumerator = Expression.Call(@this, InMemoryDataSession.miCreateAsyncEnumerator.MakeGenericMethod(resultType),
                 Expression.Convert(Expression.Property(p1, nameof(QueryCommand.FromQuery)), subQueryType), p4, p3
             );
 
 
-            var callCreateEnumeratorAdapter = Expression.Call(@this, InMemoryDataContext.miCreateEnumeratorAdapter.MakeGenericMethod(typeof(TResult), resultType),
+            var callCreateEnumeratorAdapter = Expression.Call(@this, InMemoryDataSession.miCreateEnumeratorAdapter.MakeGenericMethod(typeof(TResult), resultType),
                 p1, p2, callCreateEnumerator, p4
             );
 
@@ -201,7 +201,7 @@ internal static class InMemoryQueryBuilder
             var p2 = Expression.Parameter(typeof(InMemoryPreparedQueryCommand<TResult>));
             var p3 = Expression.Parameter(typeof(CancellationToken));
             var p4 = Expression.Parameter(typeof(object[]));
-            var callExp = Expression.Call(@this, InMemoryDataContext.miCreateEnumerator.MakeGenericMethod(typeof(TResult), queryCommand.EntityType!),
+            var callExp = Expression.Call(@this, InMemoryDataSession.miCreateEnumerator.MakeGenericMethod(typeof(TResult), queryCommand.EntityType!),
                 p1, p2, p4, p3
             );
 
@@ -240,14 +240,14 @@ internal static class InMemoryQueryBuilder
         return false;
     }
 
-    public static IAsyncEnumerator<TResult> CreateAsyncEnumerator<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
+    public static IAsyncEnumerator<TResult> CreateAsyncEnumerator<TResult>(InMemoryDataSession context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
     {
         var cacheEntry = GetCacheEntry(context, queryCommand, cancellationToken);
         var enumerator = cacheEntry.CreateEnumerator(cacheEntry.QueryCommand, cacheEntry, @params, cancellationToken)!;
         return InMemoryPaging.Apply(enumerator, cacheEntry.QueryCommand.Paging);
     }
 
-    public static IAsyncEnumerator<TResult> CreateEnumerator<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, object[] @params, CancellationToken cancellationToken)
+    public static IAsyncEnumerator<TResult> CreateEnumerator<TResult, TEntity>(InMemoryDataSession context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, object[] @params, CancellationToken cancellationToken)
     {
         if (queryCommand.UnionQuery is not null)
             return InMemorySetOperations.CreateSetOperationEnumerator(context, queryCommand, @params, cancellationToken);
@@ -309,7 +309,7 @@ internal static class InMemoryQueryBuilder
                     var p2 = Expression.Parameter(typeof(object));
                     var p3 = Expression.Parameter(typeof(JoinExpression));
                     var p4 = Expression.Parameter(typeof(int));
-                    var callExp = Expression.Call(@this, InMemoryDataContext.miLoopJoin.MakeGenericMethod(firstType, secondType, prjType),
+                    var callExp = Expression.Call(@this, InMemoryDataSession.miLoopJoin.MakeGenericMethod(firstType, secondType, prjType),
                         p1,
                         Expression.Convert(p2, typeof(IEnumerable<>).MakeGenericType(firstType)),
                         p3,
@@ -419,7 +419,7 @@ internal static class InMemoryQueryBuilder
         }
     }
 
-    public static IAsyncEnumerator<TResult> CreateEnumeratorAdapter<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, IAsyncEnumerator<TEntity> enumerator, object[]? @params)
+    public static IAsyncEnumerator<TResult> CreateEnumeratorAdapter<TResult, TEntity>(InMemoryDataSession context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, IAsyncEnumerator<TEntity> enumerator, object[]? @params)
     {
         if (queryCommand.Joins is { Length: > 0 } && !typeof(TEntity).IsAssignableTo(typeof(IProjection)))
             throw new NotSupportedException($"The {queryCommand.Joins[0].JoinType} join is not supported by the in-memory provider.");
@@ -481,7 +481,7 @@ internal static class InMemoryQueryBuilder
         return new InMemoryEnumeratorAdapter<TResult, TEntity>(compiledQuery, enumerator, queryCommand.IsDistinct);
     }
 
-    public static PreparedQueryCommand<TResult, TEntity> CreateCompiledQuery<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> query)
+    public static PreparedQueryCommand<TResult, TEntity> CreateCompiledQuery<TResult, TEntity>(InMemoryDataSession context, QueryCommand<TResult> query)
     {
         Func<TEntity, object[]?, bool>? conditionDelegate = null;
         Func<object[]?, Func<TEntity, bool>>? conditionFactory = null;
@@ -514,7 +514,7 @@ internal static class InMemoryQueryBuilder
         return new InMemoryCompiledQuery<TResult, TEntity>(context.GetMap<TResult, TEntity>(query), conditionDelegate, conditionFactory, conditionDirect);
     }
 
-    private static IEnumerable<TEntity> ApplyJunctionChildFilter<TEntity>(InMemoryDataContext context, IEnumerable<TEntity> data, JunctionChildFilter filter)
+    private static IEnumerable<TEntity> ApplyJunctionChildFilter<TEntity>(InMemoryDataSession context, IEnumerable<TEntity> data, JunctionChildFilter filter)
     {
         // #148-B R2.1: keep only the junction rows whose mapped child key exists in the registered child
         // data. The key set is read once per enumerator from the live context data, so a later WithData is

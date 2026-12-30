@@ -8,18 +8,18 @@ using NextORM.Core;
 namespace NextORM.Sqlite.Tests;
 
 /// <summary>
-/// Pins the connection contract of <see cref="DataContext"/>: who owns the connection, what
-/// <see cref="DataContext.ConnectionString"/> resolves to, and that provider setup runs on every
+/// Pins the connection contract of <see cref="DataSession"/>: who owns the connection, what
+/// <see cref="DataSession.ConnectionString"/> resolves to, and that provider setup runs on every
 /// connection the context starts using. The supplied-connection path is not covered by the
 /// behavioural suite, so it is verified here.
 /// </summary>
 public class ConnectionManagementTests
 {
-    private static SqliteDataContext WithConnectionString(string connectionString = "Data Source=:memory:")
-        => new(connectionString, new DataContextBuilder());
+    private static SqliteDataSession WithConnectionString(string connectionString = "Data Source=:memory:")
+        => new(connectionString, new DataSessionBuilder());
 
-    private static SqliteDataContext WithConnection(DbConnection connection)
-        => new(connection, new DataContextBuilder());
+    private static SqliteDataSession WithConnection(DbConnection connection)
+        => new(connection, new DataSessionBuilder());
 
     [Fact]
     public void GetConnection_WithConnectionString_CreatesProviderConnection()

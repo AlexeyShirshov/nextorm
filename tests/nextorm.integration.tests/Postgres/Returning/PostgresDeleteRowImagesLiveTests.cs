@@ -22,7 +22,7 @@ public sealed class PostgresDeleteRowImagesLiveTests
             INSERT INTO pg18_delete_images VALUES (1, 10), (2, 20), (3, 99);
             """;
         command.ExecuteNonQuery();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
 
         using (var result = context.ExecuteRaw(
             "DELETE FROM pg_temp.pg18_delete_images WHERE id = @id RETURNING old.amount AS before_amount, new.amount AS after_amount",

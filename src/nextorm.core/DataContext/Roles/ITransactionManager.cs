@@ -7,7 +7,7 @@ namespace NextORM.Core;
 /// <summary>
 /// Owns the transaction associated with the context's connection: starting one, enlisting in a
 /// caller-supplied one, and exposing the active transaction to the execution path. Deliberately
-/// separate from <see cref="IConnectionManager"/> (SRP) and not part of <see cref="IDataContext"/>,
+/// separate from <see cref="IConnectionManager"/> (SRP) and not part of <see cref="IDataSession"/>,
 /// so the in-memory context is not forced to implement it.
 /// </summary>
 /// <remarks>

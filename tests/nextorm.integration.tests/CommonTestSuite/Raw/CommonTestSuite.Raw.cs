@@ -35,7 +35,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void ExecuteRaw_ScalarWithParameter_ShouldReturnParameterValue()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var value = RawKey();
 
         using var result = ctx.ExecuteRaw("select @v as value", [new ProcedureParameter("v", value)]);
@@ -46,7 +46,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void ExecuteRaw_EntityMappedByColumnName_ShouldIgnorePropertyOrder()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // The reader columns (somestring, nullableint, id) are deliberately not in property order
         // (Id, String, Int): raw mapping must bind by column name, not by position.
@@ -65,7 +65,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void ExecuteRaw_Dml_ShouldPersistRowReadableByLinq()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = RawKey();
 
         using (ctx.ExecuteRaw(
@@ -91,7 +91,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task ExecuteRawAsync_ScalarAndDml_ShouldRoundTrip()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var value = RawKey();
         var id = RawKey();
 
@@ -128,7 +128,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot execute a multi-statement batch in one round trip.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw("select 1 as a; select 2 as b");
 
@@ -141,7 +141,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot execute a multi-statement batch in one round trip.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw("select 1 as a; select 'two' as b");
 
@@ -167,7 +167,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot execute a multi-statement batch in one round trip.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var ct = TestContext.Current.CancellationToken;
 
         await using var result = await ctx.ExecuteRawAsync("select 1 as a; select 'two' as b", [], ct);
@@ -197,7 +197,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot execute a multi-statement batch in one round trip.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // The no-op DML statements match no rows but still surface as zero-column results between and
         // around the selects, so they exercise leading/intermediate/trailing skipping.
@@ -225,7 +225,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot execute a multi-statement batch in one round trip.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw("select 1 as a; select 2 as b");
 
@@ -244,7 +244,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot execute a multi-statement batch in one round trip.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw("select 1 as a, 2 as b; select 3 as c");
 
@@ -264,7 +264,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot execute a multi-statement batch in one round trip.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw("select 1 as a union all select 10; select 2 as b");
 
@@ -280,7 +280,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot execute a multi-statement batch in one round trip.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw("select 1 as a; select 2 as b");
 
@@ -302,7 +302,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot execute a multi-statement batch in one round trip.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw("select 1 as a; select 2 as b");
 
@@ -319,7 +319,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot execute a multi-statement batch in one round trip.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw("select 1 as a; select 2 as b");
 
@@ -339,7 +339,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsTransactions, "This provider does not support transactions.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var transactions = (ITransactionManager)ctx;
         var id = RawKey();
 
@@ -366,7 +366,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsAffectedRowMetadata, "This provider's driver does not report an affected-row total.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = RawKey();
 
         using (ctx.ExecuteRaw(
@@ -394,7 +394,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsAffectedRowMetadata, "This provider's driver does not report an affected-row total.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = RawKey();
         var ct = TestContext.Current.CancellationToken;
 
@@ -427,7 +427,7 @@ public abstract partial class CommonTestSuite
     {
         Assert.SkipUnless(Provider.SupportsAffectedRowMetadata, "This provider's driver does not report an affected-row total.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw("select @v as value", [new ProcedureParameter("v", 1)]);
 

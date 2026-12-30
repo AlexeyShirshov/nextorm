@@ -8,14 +8,14 @@ namespace NextORM.Core.Tests;
 /// declarations, the <see cref="RelationshipAttribute"/> parity, the navigation-vs-column mapping rule,
 /// inverse resolution, first-registration-wins and the <see cref="NotSupportedException"/> rejections.
 /// No database is involved: the tests exercise <see cref="EntityMetadataBuilder{T}"/> directly and read
-/// the metadata model (and the configured <see cref="DataContextCache.Metadata"/> seam) without a query.
+/// the metadata model (and the configured <see cref="DataSessionCache.Metadata"/> seam) without a query.
 /// </summary>
 [Collection("Query cache controls")]
 public class RelationshipMetadataTests
 {
     public RelationshipMetadataTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     public sealed class ParentA
@@ -483,8 +483,8 @@ public class RelationshipMetadataTests
             .Build();
         var childMetadata = new EntityMetadataBuilder<LoneChild>().Build();
 
-        DataContextCache.Metadata[typeof(OneSidedParent)] = parentMetadata;
-        DataContextCache.Metadata[typeof(LoneChild)] = childMetadata;
+        DataSessionCache.Metadata[typeof(OneSidedParent)] = parentMetadata;
+        DataSessionCache.Metadata[typeof(LoneChild)] = childMetadata;
 
         parentMetadata.Relationships[0].Inverse.Should().BeNull("the inverse is never inferred from convention");
     }
@@ -499,8 +499,8 @@ public class RelationshipMetadataTests
             .HasOne(c => c.Parent, c => c.ParentId)
             .Build();
 
-        DataContextCache.Metadata[typeof(InvParent)] = parentMetadata;
-        DataContextCache.Metadata[typeof(InvChild)] = childMetadata;
+        DataSessionCache.Metadata[typeof(InvParent)] = parentMetadata;
+        DataSessionCache.Metadata[typeof(InvChild)] = childMetadata;
 
         parentMetadata.Relationships[0].Inverse.Should().BeSameAs(childMetadata.Relationships[0]);
         childMetadata.Relationships[0].Inverse.Should().BeSameAs(parentMetadata.Relationships[0]);
@@ -509,11 +509,11 @@ public class RelationshipMetadataTests
     [Fact]
     public void SecondRegistration_ShouldBeIgnored_FirstRegistrationWins()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<FirstWinsParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         context.From<FirstWinsParent>(b => b.HasMany(p => p.Children, c => c.OtherParentId));
 
-        var metadata = DataContextCache.Metadata[typeof(FirstWinsParent)];
+        var metadata = DataSessionCache.Metadata[typeof(FirstWinsParent)];
 
         metadata.Relationships.Should().ContainSingle();
         metadata.Relationships[0].ForeignKey[0].PropertyInfo.Name.Should().Be(nameof(FirstWinsChild.ParentId));
@@ -568,7 +568,7 @@ public class RelationshipMetadataTests
     {
         var narrowChildBuilder = new EntityMetadataBuilder<NarrowChild>();
         _ = narrowChildBuilder.Property(c => c.Id);
-        DataContextCache.Metadata[typeof(NarrowChild)] = narrowChildBuilder.Build();
+        DataSessionCache.Metadata[typeof(NarrowChild)] = narrowChildBuilder.Build();
 
         var relationship = new EntityMetadataBuilder<NarrowParent>()
             .HasMany(p => p.Children, c => c.ParentId)

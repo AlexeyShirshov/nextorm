@@ -17,13 +17,13 @@ public sealed class MariaDbSessionIdentitySpecificTests : IDisposable
 {
     private const string ProbeTable = "t219_identity_probe";
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public MariaDbSessionIdentitySpecificTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
 
         Execute($"drop table if exists {ProbeTable}");
         Execute($"create table {ProbeTable} (id int not null primary key)");
@@ -70,7 +70,7 @@ public sealed class MariaDbSessionIdentitySpecificTests : IDisposable
 
     private void Execute(string sql)
     {
-        var ctx = (DataContext)_ctx;
+        var ctx = (DataSession)_ctx;
         ctx.EnsureConnectionOpen();
         using var cmd = ctx.CreateCommand(sql);
         cmd.ExecuteNonQuery();

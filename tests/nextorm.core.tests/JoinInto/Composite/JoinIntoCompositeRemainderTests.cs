@@ -15,7 +15,7 @@ public class JoinIntoCompositeRemainderTests
 {
     public JoinIntoCompositeRemainderTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     private static IReadOnlyList<IPropertyMetadata> Props<T>()
@@ -35,7 +35,7 @@ public class JoinIntoCompositeRemainderTests
             .Where(p => navigation is null || p.PropertyInfo != navigation)
             .ToList();
 
-        DataContextCache.Metadata[typeof(T)] =
+        DataSessionCache.Metadata[typeof(T)] =
             new EntityMetadata(typeof(T).Name, properties, relationships: [relationship]);
     }
 
@@ -108,7 +108,7 @@ public class JoinIntoCompositeRemainderTests
             foreignKey: [Prop(childProps, nameof(CompositeOneToManyChild.TenantId)), Prop(childProps, nameof(CompositeOneToManyChild.ParentId))],
             principalKey: [Prop(parentProps, nameof(CompositeOneToManyParent.TenantId)), Prop(parentProps, nameof(CompositeOneToManyParent.Id))]));
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<CompositeOneToManyParent>().WithData([
             new CompositeOneToManyParent { TenantId = 1, Id = 1, Name = "p" },
         ]);
@@ -158,7 +158,7 @@ public class JoinIntoCompositeRemainderTests
             foreignKey: [Prop(childProps, nameof(CompositeOneToOneChild.TenantId)), Prop(childProps, nameof(CompositeOneToOneChild.ParentId))],
             principalKey: [Prop(parentProps, nameof(CompositeOneToOneParent.TenantId)), Prop(parentProps, nameof(CompositeOneToOneParent.Id))]));
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<CompositeOneToOneParent>().WithData([
             new CompositeOneToOneParent { TenantId = 1, Id = 1 },
         ]);
@@ -209,7 +209,7 @@ public class JoinIntoCompositeRemainderTests
         var childKey = Prop(childProps, nameof(CompositeJunctionChild.Id)).PropertyInfo;
         var navigation = typeof(CompositeJunctionParent).GetProperty(nameof(CompositeJunctionParent.Children));
 
-        DataContextCache.Metadata[typeof(CompositeJunctionParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(CompositeJunctionParent)] = new EntityMetadata(
             typeof(CompositeJunctionParent).Name,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             relationships:
@@ -238,7 +238,7 @@ public class JoinIntoCompositeRemainderTests
                     }),
             ]);
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<CompositeJunctionParent>().WithData([new CompositeJunctionParent { TenantId = 1, Id = 1 }]);
         ctx.From<CompositeJunctionChild>().WithData([new CompositeJunctionChild { Id = 10 }]);
         ctx.From<CompositeJunctionLink>().WithData([
@@ -282,9 +282,9 @@ public class JoinIntoCompositeRemainderTests
         public string? Text { get; set; }
     }
 
-    private static InMemoryDataContext CreateSingleQueryRemainderContext()
+    private static InMemoryDataSession CreateSingleQueryRemainderContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<SingleQueryRemainderParent>(b => b
                 .HasManyThrough<SingleQueryRemainderChild, SingleQueryRemainderLink, int, int>(
                     p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId)
@@ -361,7 +361,7 @@ public class JoinIntoCompositeRemainderTests
         var junctionParentForeignKeys = junctionParentForeignKeyNames.Select(name => Prop(linkProps, name).PropertyInfo).ToArray();
         var junctionChildForeignKeys = junctionChildForeignKeyNames.Select(name => Prop(linkProps, name).PropertyInfo).ToArray();
 
-        DataContextCache.Metadata[typeof(TEntity)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(TEntity)] = new EntityMetadata(
             typeof(TEntity).Name,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             relationships:
@@ -411,7 +411,7 @@ public class JoinIntoCompositeRemainderTests
     [Fact]
     public void CompositeJunction_ArityOneTwo_ShouldMatchEveryChildComponent()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterManyToManyJunction<Arity12Parent, Arity12Child, Arity12Link>(
             nameof(Arity12Parent.Children),
             [nameof(Arity12Parent.Id)],
@@ -419,7 +419,7 @@ public class JoinIntoCompositeRemainderTests
             [nameof(Arity12Link.ParentId)],
             [nameof(Arity12Link.ChildPod), nameof(Arity12Link.ChildId)]);
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<Arity12Parent>().WithData([new Arity12Parent { Id = 1 }]);
         ctx.From<Arity12Child>().WithData([
             new Arity12Child { Pod = 1, Id = 10 },
@@ -463,7 +463,7 @@ public class JoinIntoCompositeRemainderTests
     [Fact]
     public void CompositeJunction_ArityTwoTwo_ShouldMatchEveryParentAndChildComponent()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterManyToManyJunction<Arity22Parent, Arity22Child, Arity22Link>(
             nameof(Arity22Parent.Children),
             [nameof(Arity22Parent.TenantId), nameof(Arity22Parent.Id)],
@@ -471,7 +471,7 @@ public class JoinIntoCompositeRemainderTests
             [nameof(Arity22Link.ParentTenant), nameof(Arity22Link.ParentId)],
             [nameof(Arity22Link.ChildPod), nameof(Arity22Link.ChildId)]);
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<Arity22Parent>().WithData([
             new Arity22Parent { TenantId = 1, Id = 1 },
             new Arity22Parent { TenantId = 1, Id = 2 },
@@ -523,7 +523,7 @@ public class JoinIntoCompositeRemainderTests
     [Fact]
     public void CompositeJunction_ArityOneThree_ShouldMatchEveryChildComponent()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterManyToManyJunction<Arity13Parent, Arity13Child, Arity13Link>(
             nameof(Arity13Parent.Children),
             [nameof(Arity13Parent.Id)],
@@ -531,7 +531,7 @@ public class JoinIntoCompositeRemainderTests
             [nameof(Arity13Link.ParentId)],
             [nameof(Arity13Link.ChildA), nameof(Arity13Link.ChildB), nameof(Arity13Link.ChildC)]);
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<Arity13Parent>().WithData([new Arity13Parent { Id = 1 }]);
         ctx.From<Arity13Child>().WithData([
             new Arity13Child { A = 1, B = 1, C = 10 },
@@ -579,7 +579,7 @@ public class JoinIntoCompositeRemainderTests
     [Fact]
     public void CompositeJunction_ArityThreeThree_ShouldMatchEveryParentAndChildComponent()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterManyToManyJunction<Arity33Parent, Arity33Child, Arity33Link>(
             nameof(Arity33Parent.Children),
             [nameof(Arity33Parent.A), nameof(Arity33Parent.B), nameof(Arity33Parent.C)],
@@ -587,7 +587,7 @@ public class JoinIntoCompositeRemainderTests
             [nameof(Arity33Link.ParentA), nameof(Arity33Link.ParentB), nameof(Arity33Link.ParentC)],
             [nameof(Arity33Link.ChildD), nameof(Arity33Link.ChildE), nameof(Arity33Link.ChildF)]);
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<Arity33Parent>().WithData([
             new Arity33Parent { A = 1, B = 1, C = 1 },
             new Arity33Parent { A = 1, B = 1, C = 2 },
@@ -635,7 +635,7 @@ public class JoinIntoCompositeRemainderTests
     [Fact]
     public void CompositeJunction_StringParentKey_ShouldStitchByReferenceKeyValue()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterManyToManyJunction<StringKeyParent, StringKeyChild, StringKeyLink>(
             nameof(StringKeyParent.Children),
             [nameof(StringKeyParent.Code)],
@@ -643,7 +643,7 @@ public class JoinIntoCompositeRemainderTests
             [nameof(StringKeyLink.ParentCode)],
             [nameof(StringKeyLink.ChildId)]);
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<StringKeyParent>().WithData([
             new StringKeyParent { Code = "P1" },
             new StringKeyParent { Code = "P2" },
@@ -665,9 +665,9 @@ public class JoinIntoCompositeRemainderTests
     // Scalar controls: already supported, must stay green (guard against a behaviour-drift fix).
     // ---------------------------------------------------------------------------------------------
 
-    private static InMemoryDataContext CreateScalarManyToManyContext()
+    private static InMemoryDataSession CreateScalarManyToManyContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<ManyToManyJoinParent>(b => b
                 .HasManyThrough<ManyToManyJoinChild, ManyToManyJoinLink, int, int>(
                     p => p.Children, p => p.Id, l => l.ParentId, c => c.Id, l => l.ChildId))
@@ -781,7 +781,7 @@ public class JoinIntoCompositeRemainderTests
         var navigation = typeof(CompositeIdentityParent).GetProperty(nameof(CompositeIdentityParent.Children));
 
         var properties = parentProps.Where(p => p.PropertyInfo != navigation).ToList();
-        DataContextCache.Metadata[typeof(CompositeIdentityParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(CompositeIdentityParent)] = new EntityMetadata(
             typeof(CompositeIdentityParent).Name,
             properties,
             relationships:
@@ -796,7 +796,7 @@ public class JoinIntoCompositeRemainderTests
                     principalKey: [Prop(parentProps, nameof(CompositeIdentityParent.Id))]),
             ]);
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<CompositeIdentityParent>().WithData([
             new CompositeIdentityParent { TenantId = 1, Id = 1 },
             new CompositeIdentityParent { TenantId = 1, Id = 2 },
@@ -836,7 +836,7 @@ public class JoinIntoCompositeRemainderTests
         // so two distinct parent instances carrying equal payload stay two parents. Applying the composite
         // full-key path to a keyless parent would merge them (or throw), which is the regression this
         // guards. This test reddens if the full-key path is routed through a keyless parent.
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<KeylessParentRemainder>().WithData([
             new KeylessParentRemainder { Name = "dup" },
             new KeylessParentRemainder { Name = "dup" },

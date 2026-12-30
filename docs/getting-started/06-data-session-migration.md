@@ -1,8 +1,9 @@
 # Migrate to the Session API
 
-If your application already uses NextORM, use this guide to move provider
-registration and repository access to the Session API. This migration doesn't
-change your database schema.
+If your application uses the `DataContext` API, use this guide to upgrade to
+NextORM 1.3.1. The release removes the old type names and changes public
+signatures. Update your source and rebuild dependent assemblies. The migration
+doesn't change your database schema.
 
 ## Before you begin
 
@@ -12,9 +13,10 @@ Keep the same connection settings, scope, and owner during the migration.
 
 ## Choose the corresponding API
 
-| Compatibility API | Session API |
+| Previous API | Session API |
 |---|---|
 | `IDataContext`, `DataContext` | `IDataSession`, `DataSession` |
+| `DataContextBuilder` | `DataSessionBuilder` |
 | `SqliteDataContext`, `PostgresDataContext`, `SqlServerDataContext` | `SqliteDataSession`, `PostgresDataSession`, `SqlServerDataSession` |
 | `MySqlDataContext`, `MariaDbDataContext`, `ClickHouseDataContext` | `MySqlDataSession`, `MariaDbDataSession`, `ClickHouseDataSession` |
 | `InMemoryDataContext` | `InMemoryDataSession` |
@@ -22,11 +24,8 @@ Keep the same connection settings, scope, and owner during the migration.
 | `AddNextOrmContext`, `AddKeyedNextOrmContext` | `AddNextOrmSession`, `AddKeyedNextOrmSession` |
 | `CreateDataContext` | `CreateDataSession` |
 
-`RepositoryContext` and `DataContextBuilder` keep their names. The table
-describes corresponding entry points, not interchangeable signatures:
-`IDataSession` exposes entity query entry through `From<T>()`; extensions
-requiring `IDataContext`, such as prepared-command execution with an explicit
-provider argument, still take `IDataContext`.
+`RepositoryContext` keeps its name. Use `IDataSession` in method signatures
+that accept a provider, including when you pass a session to a prepared command.
 
 ## Migrate registration and calls
 
@@ -44,14 +43,11 @@ provider argument, still take `IDataContext`.
    services.AddNextOrmSession(b => b.UseSqliteSession(databasePath));
    ```
 
-   Outside DI, pair `UseSqliteSession(databasePath)` with `CreateDataSession()`.
-   Don't combine a legacy `Use…` with `CreateDataSession`: the two creation
-   methods read different factory slots. For MongoDB and Valkey, see
-   [compatible provider registration](../connecting-providers/overview.md#compatible-provider-registration).
+   Outside DI, use `new DataSessionBuilder().UseSqliteSession(databasePath).CreateDataSession()`.
+   For other providers, see [Connecting to database providers](../connecting-providers/overview.md).
 2. Change the application context constructor to take `IDataSession` and pass
    it to `base(session)`. Use `app.Session.From<Customer>()` or start from a
-   named repository such as `app.Customers.Query()`. Keep a compatibility
-   `DataContext` access for operations that still require the old contract.
+   named repository such as `app.Customers.Query()`.
 3. Verify the migration in an active scope. Resolve `IDataSession`, check it
    is the same object as `app.Session` and `app.Customers.Session`, and run
    a representative read. The context and repositories borrow the session;
@@ -63,13 +59,6 @@ This change adds no change tracking or implicit unit of work.
 
 ## Compatibility and rollback
 
-This layer is additive. Existing source can keep the old registrations,
-constructors, and properties; existing binaries can continue to bind to
-those members. The layer doesn't change wire protocols, stored data, or
-schema and doesn't require a breaking-version increment by itself.
-No removal of the compatibility API is scheduled by this change.
-
-To roll back the application migration, restore your old registration and
-provider arguments together. Don't register both paths expecting them to
-share one instance: `IDataContext` and `IDataSession` are different service
-keys, and independently registering both paths can create two providers.
+NextORM 1.3.1 is source- and binary-incompatible with the old API. Rebuild all
+assemblies that reference it after updating the source. To roll back, restore
+the previous package versions and their matching application code together.

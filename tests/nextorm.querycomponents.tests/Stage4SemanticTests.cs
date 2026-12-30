@@ -51,7 +51,7 @@ public class Stage4SemanticTests
         public double? Value { get; set; }
     }
 
-    private static (SqliteConnection Connection, SqliteDataContext Context) CreateContext()
+    private static (SqliteConnection Connection, SqliteDataSession Context) CreateContext()
     {
         var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
@@ -82,7 +82,7 @@ INSERT INTO FloatEntity VALUES
   (2, 2.5),
   (3, NULL);";
         cmd.ExecuteNonQuery();
-        var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+        var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
         return (connection, ctx);
     }
@@ -90,7 +90,7 @@ INSERT INTO FloatEntity VALUES
     private static long[] Ids<T>(IEnumerable<T> rows, Func<T, long> id)
         => rows.Select(id).OrderBy(x => x).ToArray();
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None))
             .SqlStmt!.Replace("\r\n", "\n");
 
@@ -475,7 +475,7 @@ INSERT INTO FloatEntity VALUES
     [Fact]
     public void S4_8_InMemoryProvider_IsRejected()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         Action act = () => _ = ctx.From<SemEntity>().ExternalSelectWhereMin(x => x.Score).ToList();
 

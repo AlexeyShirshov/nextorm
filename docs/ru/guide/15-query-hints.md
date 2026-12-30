@@ -24,7 +24,7 @@
 
 ```csharp
 // один вызов с несколькими аргументами:
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(c => c.Id > 1)
     .Select(c => new { c.Id, c.RequiredString })
     .Hint("recompile", "fast 10")
@@ -33,7 +33,7 @@ var rows = dataContext.From<IComplexEntity>()
 
 ```csharp
 // эквивалентная форма из двух вызовов:
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(c => c.Id > 1)
     .Select(c => new { c.Id, c.RequiredString })
     .Hint("recompile")
@@ -55,7 +55,7 @@ SQL Server допускает только одно предложение `OPTI
 ограничение рекурсии CTE, хинты сливаются в это же предложение:
 
 ```csharp
-var sql = dataContext.WithRecursive("nums", body, 100)
+var sql = dataSession.WithRecursive("nums", body, 100)
     .From("nums")
     .Select(t => new CteNumberRow { n = t["n"].AsInt })
     .Hint("recompile");
@@ -73,7 +73,7 @@ var sql = dataContext.WithRecursive("nums", body, 100)
 предложение `WITH (...)` между именем таблицы и её псевдонимом:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>(o => o.WithTableHint("nolock"))
+var rows = dataSession.From<IComplexEntity>(o => o.WithTableHint("nolock"))
     .Select(c => new { c.Id })
     .ToList();
 ```
@@ -92,7 +92,7 @@ select id
 помещает табличный хинт в предложение `WITH (...)` только для этой присоединённой таблицы:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Join<ISimpleEntity>((a, b) => a.Id == b.Id, j => j.WithJoinTableHint("nolock"))
     .Select(p => new { p.Item1.Id })
     .ToList();
@@ -109,7 +109,7 @@ select t1.id
 охватывают остальные физические таблицы:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .WithTablesInScopeHint("holdlock")
     .Join<ISimpleEntity>((a, b) => a.Id == b.Id, j => j.WithJoinTableHint("nolock"))
     .Select(p => new { p.Item1.Id })
@@ -150,7 +150,7 @@ SQLite, ClickHouse и провайдер in-memory отклоняют их че�
 использовать индекс. Каждый диалект формирует свой вариант SQL после имени таблицы и перед её псевдонимом:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>(o => o.WithIndex("ix_complex_id"))
+var rows = dataSession.From<IComplexEntity>(o => o.WithIndex("ix_complex_id"))
     .Select(c => new { c.Id })
     .ToList();
 ```
@@ -183,7 +183,7 @@ PostgreSQL (без `pg_hint_plan`), ClickHouse и провайдер in-memory �
 SQL-провайдерах и появляется в SQL сразу после ключевого слова `SELECT`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .WithTag("reports.orders")
     .Where(c => c.Id > 1)
     .Select(c => new { c.Id })
@@ -216,6 +216,7 @@ nextorm нейтрализует переносы строк и разделит
 | PostgreSQL | Поддерживаются: рендерятся как встроенный комментарий `/*+ hint ... */` сразу после `SELECT` — в позиции, которую читает опциональное расширение `pg_hint_plan`; без расширения это обычный комментарий. |
 | MySQL / MariaDB | Поддерживаются: рендерятся как встроенный комментарий-optimizer-hint `/*+ hint ... */` сразу после `SELECT`. |
 | SQLite | Не поддерживаются: построение SQL выбрасывает `NotSupportedException`. |
+| libSQL | Не поддерживаются: построение SQL выбрасывает `NotSupportedException`. |
 | ClickHouse | Не поддерживаются: используйте `Settings(...)`; `Hint(...)` выбрасывает `NotSupportedException`. |
 
 Несколько хинтов объединяются в один комментарий через пробел — форма, которую ожидают и
@@ -224,13 +225,13 @@ nextorm нейтрализует переносы строк и разделит
 ```csharp
 // PostgreSQL:  select /*+ SeqScan(simple_entity) */ id
 // from simple_entity
-var pg = dataContext.From<ISimpleEntity>()
+var pg = dataSession.From<ISimpleEntity>()
     .Select(x => new { x.Id })
     .Hint("SeqScan(simple_entity)");
 
 // MySQL / MariaDB:  select /*+ MAX_EXECUTION_TIME(1000) */ id
 // from simple_entity
-var my = dataContext.From<ISimpleEntity>()
+var my = dataSession.From<ISimpleEntity>()
     .Select(x => new { x.Id })
     .Hint("MAX_EXECUTION_TIME(1000)");
 ```
@@ -274,7 +275,7 @@ var my = dataContext.From<ISimpleEntity>()
 и отклоняет остальные:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>(o => o.WithTableHint("nolock"))
+var rows = dataSession.From<ISimpleEntity>(o => o.WithTableHint("nolock"))
     .Join<IComplexEntity>((s, c) => s.Id == c.Id, j => j.WithJoinHint("loop"))
     .Select(p => new { p.Item1.Id })
     .ToList();
@@ -321,7 +322,7 @@ select /*+ JOIN_ORDER(t1, t2) */ id
 `SELECT`: хинты попадают на целевую и каждую присоединённую физическую таблицу.
 
 ```csharp
-dataContext.From<IComplexEntity>()
+dataSession.From<IComplexEntity>()
     .WithTablesInScopeHint("SeqScan(t1)")        // SQL Server: .WithTablesInScopeHint("nolock")
     .Join<ISimpleEntity>((c, s) => c.Id == s.Id)
     .CreateUpdateJoinBuilder()
@@ -355,7 +356,7 @@ scope-хинт через `NotSupportedException`, как и в `SELECT`; сам
 in-memory выбрасывают `NotSupportedException`.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>(o => o.Sample(0.1, 0.5))
+var rows = dataSession.From<IComplexEntity>(o => o.Sample(0.1, 0.5))
     .Final()
     .PreWhere(c => c.Int > 0)
     .Where(c => c.Boolean == true)
@@ -378,7 +379,7 @@ settings max_threads = 2
 `Single`/`SingleOrDefault` рендерят `limit 2` — поэтому предложение настроек идёт за ней:
 
 ```csharp
-var count = dataContext.From<IComplexEntity>()
+var count = dataSession.From<IComplexEntity>()
     .Settings(("max_threads", "2"))
     .Select(c => SqlFunctions.Sql.count())
     .First();
@@ -412,8 +413,8 @@ limit 1
 ---
 
 Source: `src/nextorm.core/Query/Commands/QueryCommand.TResult.cs` ([`Hint`](xref:NextORM.Core.QueryCommand`1.Hint(System.String[]))),
-`src/nextorm.core/DataContext/Sql/FromOptions.cs` (`WithTableHint`/`WithIndex`/`WithoutIndex`),
-`src/nextorm.core/Builders/JoinOptions.cs` (`WithJoinTableHint`/`WithJoinHint`), `src/nextorm.core/DataContext/Sql/FromOptions.cs` (`WithSubQueryHint`), `src/nextorm.core/Builders/Entity/EntityBuilder.cs` (`WithTablesInScopeHint`),
-`src/nextorm.core/DataContext/Dialect/ISqlDialect.cs` ([`SupportsQueryHints`](xref:NextORM.Core.ISqlDialect.SupportsQueryHints) / [`RenderQueryHints`](xref:NextORM.Core.ISqlDialect.RenderQueryHints(System.String,System.Collections.Generic.IReadOnlyList{System.String},System.String,NextORM.Core.KeywordCase))),
+`src/nextorm.core/DataSession/Sql/FromOptions.cs` (`WithTableHint`/`WithIndex`/`WithoutIndex`),
+`src/nextorm.core/Builders/JoinOptions.cs` (`WithJoinTableHint`/`WithJoinHint`), `src/nextorm.core/DataSession/Sql/FromOptions.cs` (`WithSubQueryHint`), `src/nextorm.core/Builders/Entity/EntityBuilder.cs` (`WithTablesInScopeHint`),
+`src/nextorm.core/DataSession/Dialect/ISqlDialect.cs` ([`SupportsQueryHints`](xref:NextORM.Core.ISqlDialect.SupportsQueryHints) / [`RenderQueryHints`](xref:NextORM.Core.ISqlDialect.RenderQueryHints(System.String,System.Collections.Generic.IReadOnlyList{System.String},System.String,NextORM.Core.KeywordCase))),
 `src/nextorm.sqlserver/SqlServerDialect.cs`, `src/nextorm.postgres/PostgresDialect.cs`,
 `src/nextorm.mysql/MySqlDialect.cs` (MariaDB наследует).

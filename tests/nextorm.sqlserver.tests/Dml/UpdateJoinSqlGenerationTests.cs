@@ -112,7 +112,7 @@ public class UpdateJoinSqlGenerationTests
     {
         using var ctx = SqlServerTestContext.Create();
 
-        // V10: on one DataContext a hinted render, an unhinted render and a hinted render must be
+        // V10: on one DataSession a hinted render, an unhinted render and a hinted render must be
         // deterministic and independent (no leak between calls), and a hinted build must not flip the
         // shared command policy (repo AGENTS: never set the sticky QueryCommand.Cache = false).
         string Render(bool hinted)

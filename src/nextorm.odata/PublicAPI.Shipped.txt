@@ -13,7 +13,7 @@ NextORM.Core.WebContext.UseQueryBody.get -> bool
 NextORM.Core.WebContext.UseQueryBody.init -> void
 NextORM.Core.WebContext.WebContext(System.Uri! serviceRoot) -> void
 NextORM.Core.WebContext.WebContext(System.Uri! serviceRoot, System.Version! protocolVersion) -> void
-NextORM.Core.WebDataContextBuilderExtensions
+NextORM.Core.WebDataSessionBuilderExtensions
 NextORM.Core.WebProjection<TResult>
 NextORM.Core.WebProjection<TResult>.ToList(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
 NextORM.Core.WebQuery<TEntity>
@@ -45,6 +45,6 @@ static NextORM.Core.ODataQueryExtensions.WithQueryBody<TEntity>(this NextORM.Cor
 static NextORM.Core.ODataQueryExtensions.WithQueryBody<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, bool enabled) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.Core.ODataQueryExtensions.WithQueryBody<TResult>(this NextORM.Core.QueryCommand<TResult>! command) -> NextORM.Core.QueryCommand<TResult>!
 static NextORM.Core.ODataQueryExtensions.WithQueryBody<TResult>(this NextORM.Core.QueryCommand<TResult>! command, bool enabled) -> NextORM.Core.QueryCommand<TResult>!
-static NextORM.Core.WebDataContextBuilderExtensions.UseOData(this NextORM.Core.DataContextBuilder! builder, System.Uri! serviceRoot) -> NextORM.Core.DataContextBuilder!
-static NextORM.Core.WebDataContextBuilderExtensions.UseOData(this NextORM.Core.DataContextBuilder! builder, System.Uri! serviceRoot, System.Version! protocolVersion) -> NextORM.Core.DataContextBuilder!
-static NextORM.Core.WebDataContextBuilderExtensions.UseOData(this NextORM.Core.DataContextBuilder! builder, System.Uri! serviceRoot, System.Version! protocolVersion, bool useQueryBody) -> NextORM.Core.DataContextBuilder!
+static NextORM.Core.WebDataSessionBuilderExtensions.UseOData(this NextORM.Core.DataSessionBuilder! builder, System.Uri! serviceRoot) -> NextORM.Core.DataSessionBuilder!
+static NextORM.Core.WebDataSessionBuilderExtensions.UseOData(this NextORM.Core.DataSessionBuilder! builder, System.Uri! serviceRoot, System.Version! protocolVersion) -> NextORM.Core.DataSessionBuilder!
+static NextORM.Core.WebDataSessionBuilderExtensions.UseOData(this NextORM.Core.DataSessionBuilder! builder, System.Uri! serviceRoot, System.Version! protocolVersion, bool useQueryBody) -> NextORM.Core.DataSessionBuilder!

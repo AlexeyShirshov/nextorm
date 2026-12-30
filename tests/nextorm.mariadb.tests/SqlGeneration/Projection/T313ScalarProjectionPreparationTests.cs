@@ -38,7 +38,7 @@ public class T313ScalarProjectionPreparationTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     /// <summary>
@@ -46,7 +46,7 @@ public class T313ScalarProjectionPreparationTests
     /// <c>EntityBuilder.ToCommand()</c> feeds, since <c>QueryCommand&lt;TResult&gt;</c> has no
     /// <c>ToCommand()</c> member); <c>ToList</c> and <c>First</c> are execution terminals.
     /// </summary>
-    private static void RunTerminal<T>(IDataContext ctx, QueryCommand<T> command, string terminal)
+    private static void RunTerminal<T>(IDataSession ctx, QueryCommand<T> command, string terminal)
     {
         switch (terminal)
         {

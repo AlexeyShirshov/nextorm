@@ -102,7 +102,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return DerivePreservingOrder(command, out sorting);
         }
 
-        var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var context = command.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
         return context.From(WithoutPresentationOrder(command));
     }
 
@@ -112,7 +112,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var element = BindGroupElement<TInput>(grouping, key.Parameters[0]);
         var source = TranslateGroupingSource<TInput>(grouping.Arguments[0], preserveOrder: true, out var sorting, out var inputProjection);
 
-        if (source.DataProvider is InMemoryDataContext)
+        if (source.DataSession is InMemoryDataSession)
         {
             Expression<Func<TElement, TKey, QueryableGroupRow<TKey, TElement>>> project = (row, value) =>
                 new QueryableGroupRow<TKey, TElement>(value, row, 0);
@@ -323,11 +323,11 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static QueryCommand<TInput>? TryTranslateDistinctOn<TInput>(QueryCommand<TInput> input, LambdaExpression key)
     {
-        var context = input.DataContext;
-        if (context is null or InMemoryDataContext
+        var context = input.DataSession;
+        if (context is null or InMemoryDataSession
             || !input.Paging.IsEmpty || input.UnionQuery is not null || input.DistinctOn is not null
             || input.IsDistinct || input.LimitBy is not null || input.CollectionSlotCarrier is not null
-            || context is not DataContext dialectContext || !SupportsDistinctOn(dialectContext))
+            || context is not DataSession dialectContext || !SupportsDistinctOn(dialectContext))
             return null;
 
         var builder = context.From(input).Clone();
@@ -352,7 +352,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return command;
     }
 
-    private static bool SupportsDistinctOn(DataContext context)
+    private static bool SupportsDistinctOn(DataSession context)
     {
         try
         {
@@ -379,7 +379,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
                 return TranslateDistinctByInline<TInput>(inline, key);
 
             if (!RawMapperFactory.IsScalarType(typeof(TInput))
-                && !(DataContextCache.Metadata.TryGetValue(typeof(TInput), out var metadata) && metadata.Properties.Count > 0))
+                && !(DataSessionCache.Metadata.TryGetValue(typeof(TInput), out var metadata) && metadata.Properties.Count > 0))
                 throw new NotSupportedException(
                     "NextORM Queryable.DistinctBy over a projected source requires an inlinable Select projection.");
         }
@@ -439,7 +439,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private QueryCommand<TInput> TranslateDistinctByDerived<TInput>(
         LambdaExpression key, EntityBuilder<TInput> source, Sorting[]? boundSorting)
     {
-        var context = source.DataProvider;
+        var context = source.DataSession;
         Expression<Func<TInput, WindowOrder[], Expression<Func<object?>>[], DistinctByCarrier<TInput>>> template =
             (row, order, partition) => new DistinctByCarrier<TInput>(
                 row,
@@ -524,7 +524,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         (MemberInfo[] Members, Expression[] Expressions) shape, LambdaExpression key)
     {
         var pre = TranslateCommandSource<TSource>(rows, out _);
-        var context = pre.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var context = pre.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
         var preSorting = pre.Sorting is { Length: > 0 } sorting ? sorting : null;
         var source = context.From(WithoutPresentationOrder(pre));
 
@@ -651,15 +651,15 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return method.Invoke(builder, [lambda])!;
     }
 
-    private static object InvokeContextFrom(IDataContext context, object command)
+    private static object InvokeContextFrom(IDataSession context, object command)
     {
         var elementType = command.GetType().GetGenericArguments()[0];
-        var method = typeof(DataContextExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
+        var method = typeof(DataSessionExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
             .First(candidate => candidate.Name == "From"
                 && candidate.IsGenericMethodDefinition
                 && candidate.GetGenericArguments().Length == 1
                 && candidate.GetParameters() is [{ ParameterType: var ctx }, { ParameterType: var parameter }]
-                && ctx == typeof(IDataContext)
+                && ctx == typeof(IDataSession)
                 && parameter.IsGenericType
                 && parameter.GetGenericTypeDefinition() == typeof(QueryCommand<>));
         return method.MakeGenericMethod(elementType).Invoke(null, [context, command])!;
@@ -671,7 +671,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         Expression rows, LambdaExpression projection, LambdaExpression key)
     {
         var pre = TranslateCommandSource<TSource>(rows, out _);
-        var context = pre.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var context = pre.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
         var preSorting = pre.Sorting is { Length: > 0 } sorting ? sorting : null;
         var source = context.From(WithoutPresentationOrder(pre));
 
@@ -743,7 +743,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private static Expression BuildCarrierValue<TInput>(ParameterExpression row)
     {
         if (RawMapperFactory.IsScalarType(typeof(TInput))
-            || (DataContextCache.Metadata.TryGetValue(typeof(TInput), out var metadata) && metadata.Properties.Count > 0))
+            || (DataSessionCache.Metadata.TryGetValue(typeof(TInput), out var metadata) && metadata.Properties.Count > 0))
             return row;
 
         return BuildDistinctByValueProjection<TInput>(row);
@@ -767,7 +767,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (RawMapperFactory.IsScalarType(typeof(TInput)))
             return value;
 
-        if (DataContextCache.Metadata.TryGetValue(typeof(TInput), out var metadata) && metadata.Properties.Count > 0
+        if (DataSessionCache.Metadata.TryGetValue(typeof(TInput), out var metadata) && metadata.Properties.Count > 0
             && typeof(TInput).GetConstructor(Type.EmptyTypes) is not null)
         {
             var bindings = metadata.Properties

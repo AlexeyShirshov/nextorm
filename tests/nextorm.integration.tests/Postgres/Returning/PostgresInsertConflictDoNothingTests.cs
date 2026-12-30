@@ -49,7 +49,7 @@ public sealed class PostgresInsertConflictDoNothingTests
         using var fixture = new Scenario();
         using var first = fixture.OpenContext();
         using var secondConnection = fixture.OpenConnection();
-        using var second = new PostgresDataContext(secondConnection, new DataContextBuilder());
+        using var second = new PostgresDataSession(secondConnection, new DataSessionBuilder());
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
 
@@ -66,7 +66,7 @@ public sealed class PostgresInsertConflictDoNothingTests
         first.From<Operation>().Where(row => row.Id == 3).Select(row => row.Payload).Single()
             .Should().Be("winner");
 
-        static InsertReturningBuilder<Operation, int> Insert(PostgresDataContext context, string payload, int otherId)
+        static InsertReturningBuilder<Operation, int> Insert(PostgresDataSession context, string payload, int otherId)
             => context.CreateInsertBuilder<Operation>()
                 .Values([new Operation { Id = 3, Payload = payload }, new Operation { Id = otherId, Payload = payload }])
                 .OnConflictDoNothing().Returning(row => row.Id);
@@ -104,8 +104,8 @@ public sealed class PostgresInsertConflictDoNothingTests
             INSERT INTO {_schema}.incoming VALUES (1, 'duplicate'), (2, 'new');
             """);
 
-        internal PostgresDataContext OpenContext()
-            => new(ScopedConnectionString(), new DataContextBuilder());
+        internal PostgresDataSession OpenContext()
+            => new(ScopedConnectionString(), new DataSessionBuilder());
 
         internal NpgsqlConnection OpenConnection()
         {

@@ -40,7 +40,7 @@ public class Reservation
 Инклюзивность по умолчанию — `[)` (нижняя включена, верхняя исключена), как у дискретного диапазона PostgreSQL. Задайте её явно или используйте флюентный [`EntityPropertyBuilder<T>.RangeColumns(...)`](xref:NextORM.Core.EntityPropertyBuilder`1.RangeColumns(System.String,System.String,System.Boolean,System.Boolean)):
 
 ```csharp
-ctx.From<Reservation>(b => b
+session.From<Reservation>(b => b
     .Table("reservation")
     .Property(x => x.During).RangeColumns("during_lower", "during_upper", lowerInclusive: false, upperInclusive: true));
 ```
@@ -52,11 +52,11 @@ ctx.From<Reservation>(b => b
 Свойство-пара читается и пишется как любое другое. Запись `Range<int>(1, 10)` кладёт `1` и `10` в две колонки; чтение собирает `new Range<int>(lower, upper, …, lowerIsNull, upperIsNull, …)` с инклюзивностью из маппинга:
 
 ```csharp
-ctx.CreateInsertBuilder<Reservation>()
+session.CreateInsertBuilder<Reservation>()
     .Values(new Reservation { Id = 1, During = new Range<int>(1, 10) })
     .Insert();
 
-var r = ctx.From<Reservation>().Where(x => x.Id == 1).Single();
+var r = session.From<Reservation>().Where(x => x.Id == 1).Single();
 // r.During.Lower == 1, r.During.Upper == 10,
 // r.During.LowerInclusive == true, r.During.UpperInclusive == false (из маппинга)
 ```
@@ -81,7 +81,7 @@ select id, during_lower, during_upper
 Операторы диапазона PostgreSQL транслируются в сравнения по двум сопоставленным колонкам. Для константного аргумента `Range<T>` nextorm связывает границы как параметры; неограниченная граница упрощает соответствующую часть предиката.
 
 ```csharp
-var overlapping = ctx.From<Reservation>()
+var overlapping = session.From<Reservation>()
     .Where(x => SqlFunctions.Postgres.overlaps(x.During, new Range<int>(5, 15)))
     .Select(x => x.Id)
     .ToList();

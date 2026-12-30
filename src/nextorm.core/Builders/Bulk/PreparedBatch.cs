@@ -10,9 +10,12 @@ namespace NextORM.Core;
 /// </summary>
 public sealed class PreparedBatch
 {
-    private readonly IBatchExecutor _executor;
-    private readonly PreparedBatchPlan _plan;
-    private readonly IBatchResultMaterializer[] _materializers;
+    private readonly IBatchExecutor? _executor;
+    private readonly PreparedBatchPlan? _plan;
+    private readonly IBatchResultMaterializer[]? _materializers;
+    private readonly DataSession.PreparedVariantBatch? _scoped;
+
+    internal PreparedBatch(DataSession.PreparedVariantBatch scoped) => _scoped = scoped;
 
     internal PreparedBatch(IBatchExecutor executor, BatchPlan plan, IBatchResultMaterializer[] materializers)
         : this(executor, [], plan, materializers)
@@ -28,13 +31,17 @@ public sealed class PreparedBatch
     }
 
     /// <summary>Returns the SQL captured during preparation, or renders the SQL for a deferred bulk-insert CTE batch after authorization without executing it.</summary>
-    public string ToSql() => _plan.ToSql();
+    public string ToSql() => _plan?.ToSql() ??
+        throw new InvalidOperationException("An AcrossBuckets batch has no single rendered SQL form.");
 
     /// <summary>Executes the batch and buffers every result set.</summary>
-    /// <param name="parameters">Values indexed by the batch's <c>SqlFunctions.Parameter</c> placeholders.</param>
+    /// <param name="parameters">Values in <c>SqlFunctions.Parameter</c> index order. For a scoped batch,
+    /// supply one value per variant, in variant order, for each index.</param>
     /// <returns>The buffered result sets in query order.</returns>
     public BatchResult Execute(params object?[] parameters)
-        => _executor.ExecuteBatchResults(_plan.Bind(parameters), _materializers);
+        => _scoped is { } scoped
+            ? scoped.Execute(parameters)
+            : _executor!.ExecuteBatchResults(_plan!.Bind(parameters), _materializers!);
 
     /// <summary>Asynchronously executes a batch without runtime parameters and buffers every result set.</summary>
     /// <returns>The buffered result sets in query order.</returns>
@@ -47,11 +54,14 @@ public sealed class PreparedBatch
         => ExecuteAsync([], cancellationToken);
 
     /// <summary>Asynchronously executes the batch and buffers every result set.</summary>
-    /// <param name="parameters">Values indexed by the batch's <c>SqlFunctions.Parameter</c> placeholders.</param>
+    /// <param name="parameters">Values in <c>SqlFunctions.Parameter</c> index order. For a scoped batch,
+    /// supply one value per variant, in variant order, for each index.</param>
     /// <param name="cancellationToken">Cancels execution.</param>
     /// <returns>The buffered result sets in query order.</returns>
     public Task<BatchResult> ExecuteAsync(object?[] parameters, CancellationToken cancellationToken = default)
-        => _executor.ExecuteBatchResultsAsync(_plan.Bind(parameters), _materializers, cancellationToken);
+        => _scoped is { } scoped
+            ? scoped.ExecuteAsync(parameters, cancellationToken)
+            : _executor!.ExecuteBatchResultsAsync(_plan!.Bind(parameters), _materializers!, cancellationToken);
 }
 
 /// <summary>
@@ -121,7 +131,7 @@ public sealed class PreparedBatchQuery<TResult>
     public IAsyncEnumerable<TResult> ToAsyncEnumerable(object?[] parameters, CancellationToken cancellationToken = default)
     {
         _plan.ValidateParameters(parameters);
-        if (_plan.IsDeferred || (_executor is DataContext db && db.HasEntityAccessPolicy))
+        if (_plan.IsDeferred || (_executor is DataSession db && db.HasEntityAccessPolicy))
             return StreamEachEnumeration(parameters, cancellationToken);
 
         return _executor.StreamBatch(_plan.Bind(parameters), _mapper, cancellationToken);
@@ -214,7 +224,13 @@ internal sealed class PreparedBatchPlan
     internal BatchPlan Bind(object?[] parameters)
     {
         ValidateParameters(parameters);
+        return BindValidated(parameters);
+    }
 
+    internal long ParameterCount => _parameterCount;
+
+    internal BatchPlan BindValidated(object?[] parameters)
+    {
         if (_deferredExecutor is not null)
             return BindDeferred(parameters);
 
@@ -239,7 +255,8 @@ internal sealed class PreparedBatchPlan
         }
 
         return new BatchPlan(statements, _plan.Results, _plan.Route, _plan.UseJoinedCommand, _plan.Multiline,
-            _plan.CacheExecutable, _plan.ResolvedManager, joinedParameterCount: _joinedParameterCount)
+            _plan.CacheExecutable, _plan.ResolvedManager, joinedParameterCount: _joinedParameterCount,
+            drainTrailingEffects: _plan.DrainTrailingEffects)
         {
             AccessRequirements = _plan.AccessRequirements,
         };

@@ -36,7 +36,7 @@ public sealed class UpdateReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     }
 
     /// <summary>The context the update executes on.</summary>
-    internal IDataContext DataContext => _update.DataContext;
+    internal IDataSession DataSession => _update.DataSession;
 
     /// <summary>
     /// The selector that defines the returned columns, or <c>null</c> when none was captured. Used to
@@ -50,6 +50,18 @@ public sealed class UpdateReturningBuilder<TEntity, TResult> : IOutputIntoMutati
 
     /// <summary>Builds the <c>UPDATE ... RETURNING</c> command that becomes the body of a data-modifying CTE.</summary>
     internal MutationCommand BuildMutationCommand() => BuildCommand();
+
+    /// <summary>The returned projection, in result-set order; used by out-of-ADO.NET executors to materialise the returned rows.</summary>
+    internal SelectExpression[] ReturningSelectList => _selectList;
+
+    /// <summary>Whether the projection is a single scalar column; used by out-of-ADO.NET executors to materialise the returned rows.</summary>
+    internal bool ReturningOneColumn => _oneColumn;
+
+    /// <summary>Whether the builder writes rows into an <c>OUTPUT … INTO</c> target as well; refused by out-of-ADO.NET executors outside their slice.</summary>
+    internal bool HasOutputInto => _outputIntoTable is not null;
+
+    /// <summary>Whether the update carries an explicit <c>Where(...)</c> predicate; used by out-of-ADO.NET executors that refuse an unbounded update in their slice.</summary>
+    internal bool HasExplicitPredicate => _update.HasExplicitPredicate;
 
     /// <summary>Executes the update and returns the single updated row.</summary>
     /// <returns>The materialized row.</returns>
@@ -130,10 +142,10 @@ public sealed class UpdateReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     /// <exception cref="NotSupportedException">The context is not database-backed (for example the in-memory provider), or the provider cannot return updated rows.</exception>
     public string ToSql()
     {
-        if (_update.DataContext is IMutationExecutor executor)
+        if (_update.DataSession is IMutationExecutor executor)
             return executor.Render(BuildCommand());
 
-        throw new NotSupportedException($"{_update.DataContext.GetType().Name} cannot render SQL or return updated rows: it is not a database-backed context.");
+        throw new NotSupportedException($"{_update.DataSession.GetType().Name} cannot render SQL or return updated rows: it is not a database-backed context.");
     }
 
     private UpdateCommand BuildCommand()
@@ -145,7 +157,7 @@ public sealed class UpdateReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     MutationCommand IOutputIntoMutation.BuildOutputIntoCommand(OutputIntoClause outputInto)
         => _update.BuildOutputIntoCommand(outputInto);
 
-    IDataContext IOutputIntoMutation.DataContext => _update.DataContext;
+    IDataSession IOutputIntoMutation.DataSession => _update.DataSession;
 
     private static TResult FirstOrThrow(IReadOnlyList<TResult> rows)
         => rows.Count switch
@@ -157,10 +169,10 @@ public sealed class UpdateReturningBuilder<TEntity, TResult> : IOutputIntoMutati
 
     private IMutationExecutor RequireExecutor()
     {
-        if (_update.DataContext is IMutationExecutor executor)
+        if (_update.DataSession is IMutationExecutor executor)
             return executor;
 
         throw new NotSupportedException(
-            $"{_update.DataContext.GetType().Name} does not support returning updated rows. Use a database-backed context with RETURNING/OUTPUT (SQLite, PostgreSQL or SQL Server).");
+            $"{_update.DataSession.GetType().Name} does not support returning updated rows. Use a database-backed context with RETURNING/OUTPUT (SQLite, PostgreSQL or SQL Server).");
     }
 }

@@ -3,7 +3,7 @@ namespace NextORM.Core;
 /// <summary>
 /// Fluent terminal for a multi-table <c>DELETE</c> that returns the removed rows through PostgreSQL's
 /// <c>DELETE ... USING ... RETURNING</c> form, started with
-/// <see cref="DataContextExtensions.CreateDeleteJoinBuilder{T1, T2}(JoinedEntityBuilder{T1, T2})"/> and
+/// <see cref="DataSessionExtensions.CreateDeleteJoinBuilder{T1, T2}(JoinedEntityBuilder{T1, T2})"/> and
 /// switched to a returning selector with
 /// <see cref="DeleteJoinBuilder{TProjection}.Returning{TResult}(System.Linq.Expressions.Expression{System.Func{TProjection, TResult}})"/>.
 /// The whole-projection (identity) form returns every returnable mapped property of every
@@ -14,7 +14,7 @@ namespace NextORM.Core;
 /// <see cref="ToList"/>. Identity is PostgreSQL only, on INNER joins and for arities 2–8; every other
 /// provider and every outer join rejects. The same builder is also accepted as a data-modifying CTE
 /// body by
-/// <see cref="DataContextExtensions.With{TProjection,TResult}(IDataContext, string, DeleteJoinReturningBuilder{TProjection,TResult})"/>.
+/// <see cref="DataSessionExtensions.With{TProjection,TResult}(IDataSession, string, DeleteJoinReturningBuilder{TProjection,TResult})"/>.
 /// </summary>
 /// <typeparam name="TProjection">The positional join projection (<c>Projection&lt;T1, ...&gt;</c>).</typeparam>
 /// <typeparam name="TResult">The materialized row type (the projection or a projection of it).</typeparam>
@@ -44,7 +44,7 @@ public sealed class DeleteJoinReturningBuilder<TProjection, TResult>
     }
 
     /// <summary>The context the delete executes on.</summary>
-    internal IDataContext DataContext => _query.DataProvider;
+    internal IDataSession DataSession => _query.DataSession;
 
     /// <summary>The selector that defines the returned columns, used to shape a data-modifying CTE read.</summary>
     internal System.Linq.Expressions.LambdaExpression Projection => _projection;
@@ -95,10 +95,10 @@ public sealed class DeleteJoinReturningBuilder<TProjection, TResult>
     /// <exception cref="NotSupportedException">The context is not database-backed, or the provider cannot return rows from a multi-table delete.</exception>
     public string ToSql()
     {
-        if (_query.DataProvider is IMutationExecutor executor)
+        if (_query.DataSession is IMutationExecutor executor)
             return executor.Render(BuildCommand());
 
-        throw new NotSupportedException($"{_query.DataProvider.GetType().Name} cannot render SQL or return removed rows: it is not a database-backed context.");
+        throw new NotSupportedException($"{_query.DataSession.GetType().Name} cannot render SQL or return removed rows: it is not a database-backed context.");
     }
 
     private MutationCommand BuildCommand() => BuildMutationCommand();
@@ -113,10 +113,10 @@ public sealed class DeleteJoinReturningBuilder<TProjection, TResult>
 
     private IMutationExecutor RequireExecutor()
     {
-        if (_query.DataProvider is IMutationExecutor executor)
+        if (_query.DataSession is IMutationExecutor executor)
             return executor;
 
         throw new NotSupportedException(
-            $"{_query.DataProvider.GetType().Name} does not support returning removed rows from a multi-table delete. Use a database-backed context with RETURNING (PostgreSQL).");
+            $"{_query.DataSession.GetType().Name} does not support returning removed rows from a multi-table delete. Use a database-backed context with RETURNING (PostgreSQL).");
     }
 }

@@ -13,7 +13,7 @@ namespace NextORM.Sqlite.Tests;
 /// ordinary cached path still answers the current collection (values, length and content replacement,
 /// empty list, composed predicate), and that a publishable shape keeps its native fast path.
 /// </summary>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public sealed class Issue319NativeProjectionInValuesTests : IDisposable
 {
     [Table("native_proj_row")]
@@ -24,7 +24,7 @@ public sealed class Issue319NativeProjectionInValuesTests : IDisposable
     }
 
     private readonly SqliteConnection _connection;
-    private readonly SqliteDataContext _context;
+    private readonly SqliteDataSession _context;
 
     // Two entries, so a replacement has the same length and a different content.
     private readonly int[] _replaced = { 2, 4 };
@@ -40,8 +40,8 @@ public sealed class Issue319NativeProjectionInValuesTests : IDisposable
             setup.ExecuteNonQuery();
         }
 
-        _context = new SqliteDataContext(_connection, new DataContextBuilder());
-        DataContextCache.Clear();
+        _context = new SqliteDataSession(_connection, new DataSessionBuilder());
+        DataSessionCache.Clear();
         QueryPlanner.ResetCounters();
         QueryPlanStore.Clear();
         QueryPlanStore.ResetNativeCounters();

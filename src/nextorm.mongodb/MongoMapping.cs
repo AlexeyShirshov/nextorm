@@ -8,9 +8,9 @@ namespace NextORM.MongoDB;
 
 internal sealed class MongoMapping
 {
-    internal MongoMapping(IDataContext context, Type entityType)
+    internal MongoMapping(IDataSession context, Type entityType)
     {
-        var metadata = DataContextExtensions.ResolveMetadata(context, entityType);
+        var metadata = DataSessionExtensions.ResolveMetadata(context, entityType);
         if (metadata.Filters.Count != 0 || metadata.Schema is not null || metadata.DynamicColumnsStore is not null
             || QueryFilterResolver.GetFilters(entityType, QueryFilterScope.None, context).Count != 0
             || metadata.Properties.Count(p => p.IsKey) != 1 || string.IsNullOrEmpty(metadata.TableName))

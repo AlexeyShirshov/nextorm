@@ -18,7 +18,7 @@ public class D193TupleInPlanCacheTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static (IDataContext Ctx, string Path) CreateDb()
+    private static (IDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-d193cache-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -33,15 +33,15 @@ public class D193TupleInPlanCacheTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => BoundQueryInvocation<T>.GetPlan(PrepareInvocation(ctx, cmd))!;
 
-    private static IPreparedQueryCommand<T> PrepareInvocation<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static IPreparedQueryCommand<T> PrepareInvocation<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ctx.GetPreparedQueryCommand(cmd, false, true, Ct);
 
     private static int ParamCount<T>(DbPreparedQueryCommand<T> command)
@@ -71,7 +71,7 @@ public class D193TupleInPlanCacheTests
     private QueryCommand<bool> SelectFieldTuple(EntityBuilder<IComplexEntity> e)
         => e.Select(x => _tuples.Contains(new ValueTuple<long, int?>(x.Id, x.Int)));
 
-    private QueryCommand<long> NestedHavingFieldTuple(EntityBuilder<IComplexEntity> e, IDataContext ctx)
+    private QueryCommand<long> NestedHavingFieldTuple(EntityBuilder<IComplexEntity> e, IDataSession ctx)
         => e.Select(x => ctx.From<IComplexEntity>()
             .GroupBy(c => c.Id)
             .Having(c => _tuples.Contains(new ValueTuple<long, int?>(c.Id, c.Int)))

@@ -4,7 +4,7 @@
 
 ## The built query
 
-`ctx.From<TEntity>()` is one of the context's builder factories (see [builder entry points](index.md#builder-entry-points)). It returns an [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1). Each fluent operator (`Where`, `Join`, `Select`, `OrderBy`, `GroupBy`, `With`, hints, ...) records part of the query in a [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1). At this point, the command is a description of the query, not a live connection, and nothing has executed.
+`session.From<TEntity>()` is one of the context's builder factories (see [builder entry points](index.md#builder-entry-points)). It returns an [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1). Each fluent operator (`Where`, `Join`, `Select`, `OrderBy`, `GroupBy`, `With`, hints, ...) records part of the query in a [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1). At this point, the command is a description of the query, not a live connection, and nothing has executed.
 
 The other factories start the other statement shapes and return their own builders (`InsertBuilder<T>`, `UpdateBuilder<T>`, `DeleteBuilder<T>`, `MergeBuilder<T>`, `BatchBuilder`, ...). Those statements are rendered and run by the mutation and batch paths, not by the plan cache described here; this page follows the `SELECT` path.
 

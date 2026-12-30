@@ -12,34 +12,33 @@ use the matching `Use…Session` with `CreateDataSession()` or
 
 
 ```csharp
-using var session = new DataContextBuilder()
+using var session = new DataSessionBuilder()
     .UseSqliteSession(databasePath)
     .CreateDataSession();
 ```
 
 ## Compatible provider registration
 
-MongoDB and Valkey use the retained factory. Supply the database from your
+MongoDB and Valkey take their client from your application. Pass the database from your
 shared MongoDB client or your connected standalone GLIDE client, respectively:
 
 
 ```csharp
-using IDataSession mongo = new DataContextBuilder()
+using IDataSession mongo = new DataSessionBuilder()
     .UseMongoDB(database)
-    .CreateDataContext();
+    .CreateDataSession();
 
-using IDataSession valkey = new DataContextBuilder()
+using IDataSession valkey = new DataSessionBuilder()
     .UseValkey(client, ownsClient: false)
-    .CreateDataContext();
+    .CreateDataSession();
 ```
 
-`CreateDataContext()` returns `IDataContext`, which already implements
-`IDataSession`: assigning it doesn't create a second provider or client owner.
-MongoDB doesn't dispose the client; `ownsClient: false` leaves ownership of
-the Valkey client with you. In DI, keep `AddNextOrmContext`, resolve
-`IDataContext` in scope, and pass that same object as `IDataSession`.
-`UseMongoDB` and `UseValkey` don't set `SessionFactory`: they don't work with
-`CreateDataSession()` or enable direct resolution through `AddNextOrmSession`.
+`CreateDataSession()` returns `IDataSession`: assigning it doesn't create a second
+provider or client owner. MongoDB doesn't dispose the client; `ownsClient: false`
+leaves ownership of the Valkey client with you. Both providers set `SessionFactory`,
+so they work with `CreateDataSession()` and with `AddNextOrmSession` in DI: resolve
+`IDataSession` in scope and pass that same object as `IDataSession`. The compatibility
+registrations `AddNextOrmContext` / `AddKeyedNextOrmContext` remain available and unchanged.
 See [Migrate to the Session API](../getting-started/06-data-session-migration.md).
 
 ## Overview
@@ -51,7 +50,7 @@ Each SQL provider supplies two parts:
 
 1. a **dialect** — a stateless object that renders everything that differs between databases (parameter
    placeholders, paging, quoting, function names, capability flags); and
-2. a **context** — a [`DataContext`](xref:NextORM.Core.DataContext) subclass that knows how to create a connection and parameters, and
+2. a **context** — a [`DataSession`](xref:NextORM.Core.DataSession) subclass that knows how to create a connection and parameters, and
    exposes the dialect through its `Dialect` property.
 
 The core builds SQL through [`ISqlDialect`](xref:NextORM.Core.ISqlDialect). Query behavior—such as
@@ -68,6 +67,7 @@ support matrix.
 | Direct libSQL connections or synchronized Turso replicas | [`nextorm.libsql`](libsql.md) |
 | Microsoft SQL Server or Azure SQL | [`nextorm.sqlserver`](sqlserver.md) |
 | PostgreSQL | [`nextorm.postgres`](postgres.md) |
+| Embedded PostgreSQL in your process, without Npgsql or a server | [`nextorm.pginline`](pginline.md) |
 | MySQL | [`nextorm.mysql`](mysql.md) |
 | MariaDB | [`nextorm.mariadb`](mariadb.md) |
 | ClickHouse | [`nextorm.clickhouse`](clickhouse.md) |
@@ -80,13 +80,13 @@ support matrix.
 For optional packages, see [`nextorm.entityframeworkcore`](../advanced/integration-efcore.md)
 for EF Core integration and [`nextorm.extensions`](../advanced/extensions-package.md) for extra query operators.
 
-Use the choice table to select a package. To compare features across all 12 providers, see the
-[feature support matrix](../features/feature-matrix.md). For specific SQL operations and dialect limits,
+Use the choice table to select a package. To compare features across all 13 providers, see the
+[feature support matrix](../features/feature-matrix.md) and [provider feature registry](../features/provider-registry.md). For specific SQL operations and dialect limits,
 see the [detailed support matrix](#support-matrix).
 
 ## Registering a provider
 
-Each SQL provider package adds `UseXxx` extension methods on [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder).
+Each SQL provider package adds `UseXxx` extension methods on [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder).
 SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, and ClickHouse also accept an existing
 `DbConnection`. For [libSQL](libsql.md#register-the-provider), pass a connection string to `UseLibSql`.
 For [Valkey](valkey.md#register-the-provider), pass the connected GLIDE client and its ownership
@@ -99,14 +99,14 @@ For example, configure a SQLite context with the builder:
 using NextORM.Core;
 using NextORM.Sqlite;      // or nextorm.sqlserver / nextorm.postgres
 
-var builder = new DataContextBuilder().UseSqlite("app.db");   // provider-specific overload
-using var ctx = builder.CreateDataContext();                   // returns IDataContext
+var builder = new DataSessionBuilder().UseSqliteSession("app.db");   // provider-specific overload
+using var session = builder.CreateDataSession();                   // returns IDataSession
 ```
 
 With dependency injection:
 
 ```csharp
-services.AddNextOrmContext(builder => builder.UseSqlite("app.db"));
+services.AddNextOrmSession(b => b.UseSqliteSession("app.db"));
 ```
 
 See [Dependency injection](../getting-started/04-dependency-injection.md) for keyed and generic
@@ -121,6 +121,8 @@ It supports filters and projections over mapped fields.
 See [Query and consistency limits](valkey.md#query-and-consistency-limits)
 for the supported grouping and aggregate shapes. Valkey entries marked “not applicable”
 refer to SQL concepts that don't apply to this provider.
+
+This table compares selected forms on other providers. For verified PgInline forms, see the [feature matrix](../features/feature-matrix.md) and [PgInline limitations](pginline.md#limitations).
 
 | Capability | SQLite | [libSQL](libsql.md) | SQL Server | PostgreSQL | MySQL | MariaDB | ClickHouse | [MongoDB](mongodb.md) | [Valkey](valkey.md) | In-memory |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -284,7 +286,7 @@ ISqlDialect clickHouse = ClickHouseDialect.Instance;
 A provider context returns its dialect from an overridden property:
 
 ```csharp
-public class SqliteDataContext : DataContext
+public class SqliteDataSession : DataSession
 {
     public override ISqlDialect Dialect => SqliteDialect.Instance;
     // CreateDbConnection / CreateParam are provider specific.
@@ -301,7 +303,7 @@ Follow a code for the feature description and provider support.
 
 | Code | Feature |
 | --- | --- |
-| [`DCX-003`](../features/index.md#dcx-003) | Data source configuration with `DataContextBuilder` |
+| [`DCX-003`](../features/index.md#dcx-003) | Data source configuration with `DataSessionBuilder` |
 | [`DCX-004`](../features/index.md#dcx-004) | Application-supplied `DbConnection` |
 
 ## See also
@@ -310,6 +312,7 @@ Follow a code for the feature description and provider support.
 - [libSQL](libsql.md)
 - [SQL Server](sqlserver.md)
 - [PostgreSQL](postgres.md)
+- [PgInline](pginline.md)
 - [MySQL](mysql.md)
 - [MariaDB](mariadb.md)
 - [ClickHouse](clickhouse.md)
@@ -320,7 +323,7 @@ Follow a code for the feature description and provider support.
 
 ---
 
-Source: `src/nextorm.core/DataContext/Dialect/ISqlDialect.cs`, `src/nextorm.core/DataContext/Dialect/SqlDialectBase.cs`,
+Source: `src/nextorm.core/DataSession/Dialect/ISqlDialect.cs`, `src/nextorm.core/DataSession/Dialect/SqlDialectBase.cs`,
 `tests/nextorm.sqlite.tests/Dialect/SqliteDialectTests.cs`, `tests/nextorm.sqlserver.tests/Dialect/SqlServerDialectTests.cs`,
 `tests/nextorm.postgres.tests/Dialect/PostgresDialectTests.cs`, `tests/nextorm.mysql.tests/Dialect/MySqlDialectTests.cs`,
 `tests/nextorm.mariadb.tests/Dialect/MariaDbDialectTests.cs`, `tests/nextorm.clickhouse.tests/Dialect/ClickHouseDialectTests.cs`.

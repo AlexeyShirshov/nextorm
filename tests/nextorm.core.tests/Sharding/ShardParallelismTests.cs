@@ -175,8 +175,8 @@ public sealed class ShardParallelismTests : IDisposable
 
     private string ConnectionString(string name) => $"Data Source={Path.Combine(_directory, name + ".db")}";
 
-    private static SqliteDataContext CreateContext(ShardTopology topology, IQueryInterceptor probe)
-        => new(new DataContextBuilder()
+    private static SqliteDataSession CreateContext(ShardTopology topology, IQueryInterceptor probe)
+        => new(new DataSessionBuilder()
             .UseSharding(topology)
             .AddInterceptor(probe)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:")));
@@ -185,7 +185,7 @@ public sealed class ShardParallelismTests : IDisposable
     {
         foreach (var shardId in topology.ShardIds)
         {
-            using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+            using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
             context.EnsureConnectionOpen();
             for (var bucket = 0; bucket < BucketCount; bucket++)
             {
@@ -201,7 +201,7 @@ public sealed class ShardParallelismTests : IDisposable
     {
         foreach (var shardId in topology.ShardIds)
         {
-            using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+            using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
             context.EnsureConnectionOpen();
             for (var bucket = 0; bucket < BucketCount; bucket++)
             {

@@ -10,7 +10,7 @@
 Для обычного запроса к таблице начните с `From<TEntity>()`, а затем добавьте нужные операторы:
 
 ```csharp
-var rows = dataContext.From<SimpleEntity>()
+var rows = dataSession.From<SimpleEntity>()
     .Where(it => it.Id > 8)
     .Select(it => new { it.Id })
     .ToList();
@@ -29,17 +29,17 @@ var rows = dataContext.From<SimpleEntity>()
 
 ## Источники запроса: краткий обзор
 
-У [`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)) есть перегрузка для каждого вида источника. Все они возвращают [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1), поэтому с любым источником можно использовать один и тот же набор основных операторов (`Where`, `Join`, `GroupBy`, `Having`, `OrderBy`, `Limit` и `Select`) с учётом ограничений источника и провайдера:
+У [`From`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)) есть перегрузка для каждого вида источника. Все они возвращают [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1), поэтому с любым источником можно использовать один и тот же набор основных операторов (`Where`, `Join`, `GroupBy`, `Having`, `OrderBy`, `Limit` и `Select`) с учётом ограничений источника и провайдера:
 
 | Источник | Точка входа |
 |---|---|
-| Отображённая сущность (её таблица из метаданных) | [`From<TEntity>()`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) |
-| Имя сырой таблицы или CTE (доступ через [`TableAlias`](xref:NextORM.Core.TableAlias)) | [`From(string)`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)) |
-| Подзапрос / уже построенный запрос | [`From(QueryCommand<TResult>)`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,NextORM.Core.QueryCommand{``0})), [`From(EntityBuilder<TResult>)`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,NextORM.Core.EntityBuilder{``0})) |
-| Сырой фрагмент SQL | [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object)) — [Сырой SQL](14-raw-sql.md) |
-| Типизированный CTE | [`From(Cte<TResult>)`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,NextORM.Core.Cte{``0})), [`From(CteReference<TResult>)`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,NextORM.Core.CteReference{``0})), объявленный через [`With`](xref:NextORM.Core.DataContextExtensions.With(NextORM.Core.IDataContext,System.String,NextORM.Core.QueryCommand)) / [`WithRecursive`](xref:NextORM.Core.DataContextExtensions.WithRecursive(NextORM.Core.IDataContext,System.String,NextORM.Core.QueryCommand,System.Nullable{System.Int32})) — [CTE](10-cte.md) |
-| Ленивая временная таблица | [`From(TempTableSource<TResult>)`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,NextORM.Core.TempTableSource{``0})) — [`AsTempTable`](20-create-table-as.md) |
-| Табличная функция (runtime-фабрика) | [`From(() => ...)`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) — [Табличные функции](13-table-valued-functions.md) |
+| Отображённая сущность (её таблица из метаданных) | [`From<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) |
+| Имя сырой таблицы или CTE (доступ через [`TableAlias`](xref:NextORM.Core.TableAlias)) | [`From(string)`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)) |
+| Подзапрос / уже построенный запрос | [`From(QueryCommand<TResult>)`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,NextORM.Core.QueryCommand{``0})), [`From(EntityBuilder<TResult>)`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,NextORM.Core.EntityBuilder{``0})) |
+| Сырой фрагмент SQL | [`FromSql`](xref:NextORM.Core.DataSessionExtensions.FromSql(NextORM.Core.IDataSession,System.String,System.Object)) — [Сырой SQL](14-raw-sql.md) |
+| Типизированный CTE | [`From(Cte<TResult>)`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,NextORM.Core.Cte{``0})), [`From(CteReference<TResult>)`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,NextORM.Core.CteReference{``0})), объявленный через [`With`](xref:NextORM.Core.DataSessionExtensions.With(NextORM.Core.IDataSession,System.String,NextORM.Core.QueryCommand)) / [`WithRecursive`](xref:NextORM.Core.DataSessionExtensions.WithRecursive(NextORM.Core.IDataSession,System.String,NextORM.Core.QueryCommand,System.Nullable{System.Int32})) — [CTE](10-cte.md) |
+| Ленивая временная таблица | [`From(TempTableSource<TResult>)`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,NextORM.Core.TempTableSource{``0})) — [`AsTempTable`](20-create-table-as.md) |
+| Табличная функция (runtime-фабрика) | [`From(() => ...)`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) — [Табличные функции](13-table-valued-functions.md) |
 
 Каждый источник также принимает колбэк `FromOptions` ([`FromOptions`](xref:NextORM.Core.FromOptions)) для своих модификаторов, например `TABLESAMPLE`/`SAMPLE` и хинтов таблиц или индексов. Пример приведён в разделе [Сэмплирование таблицы](#сэмплирование-таблицы-tablesample). Методы `CreateQueryBuilder*` предоставляют соответствующие точки входа; их сигнатуры см. в [справочнике API](../advanced/api-reference.md). Чтобы изменить таблицу или SQL-источник только для одного запроса, см. раздел [Переопределение источника для запроса](#переопределение-источника-для-запроса).
 
@@ -48,11 +48,11 @@ var rows = dataContext.From<SimpleEntity>()
 `From(query)` также оборачивает отфильтрованный запрос, что соответствует подзапросу в SQL `FROM`:
 
 ```csharp
-var inner = dataContext.From<SimpleEntity>()
+var inner = dataSession.From<SimpleEntity>()
     .Where(it => it.Id > 8)
     .Select(it => new { it.Id });
 
-var rows = await dataContext.From(inner)
+var rows = await dataSession.From(inner)
     .Select(it => new { it.Id })
     .ToListAsync();
 ```
@@ -93,11 +93,11 @@ select id
 список выборки, поэтому его можно сортировать, фильтровать и проецировать как любой другой столбец:
 
 ```csharp
-var inner = dataContext.From<SimpleEntity>()
+var inner = dataSession.From<SimpleEntity>()
     .Where(it => it.Id <= 2)
     .Select(it => it.Id * 2);
 
-var rows = dataContext.From(inner)
+var rows = dataSession.From(inner)
     .OrderBy(x => x)
     .Select(x => x * 3)
     .ToList();
@@ -120,14 +120,14 @@ select (c0 * 3)
 
 ## Табличная функция в качестве источника
 
-`dataContext.From(() => ...)` использует табличную функцию (TVF) — функцию базы данных, которая
+`dataSession.From(() => ...)` использует табличную функцию (TVF) — функцию базы данных, которая
 возвращает строки, — как источник `FROM`. Лямбда содержит вызов функции и её аргументы (см.
 [Табличные функции](13-table-valued-functions.md)). Встроенные
 помощники покрывают распространённые функции, возвращающие набор; `SqlFunctions.Postgres.unnest`
 разворачивает массив PostgreSQL в одну строку на элемент:
 
 ```csharp
-var elements = dataContext
+var elements = dataSession
     .From(() => SqlFunctions.Postgres.unnest(SqlFunctions.Parameter<long[]>(0)))
     .Select(r => r.Value)
     .ToList(new long[] { 1, 2, 3 });
@@ -144,7 +144,7 @@ select unnest as "Value"
 ```csharp
 using static NextORM.Core.SqlFunctions;
 
-var elements = dataContext
+var elements = dataSession
     .From(() => Postgres.unnest(Parameter<long[]>(0)))
     .Select(r => r.Value)
     .ToList(new long[] { 1, 2, 3 });
@@ -165,7 +165,7 @@ var elements = dataContext
 делает выборку повторяемой:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>(o => o.TableSample(10, TableSampleMethod.System, seed: 42))
+var rows = await dataSession.From<SimpleEntity>(o => o.TableSample(10, TableSampleMethod.System, seed: 42))
     .Select(x => x.Id)
     .ToListAsync();
 ```
@@ -202,7 +202,7 @@ public EntityBuilder<TEntity> WithTableExpression(string sql);
 ```
 
 ```csharp
-var rows = await dataContext.From<IOrder>()
+var rows = await dataSession.From<IOrder>()
     .WithSchema("sales")
     .Select(x => x.Id)
     .ToListAsync();
@@ -223,6 +223,7 @@ select id
 | SQL Server | `schema.table` | `database.schema.table` | `server.database.schema.table` |
 | MySQL / MariaDB | `db.table` (schema = database) | `db.table` | отклоняется |
 | SQLite | `db.table` (присоединённая база данных) | `db.table` | отклоняется |
+| libSQL | `schema.table` | отклоняется | отклоняется |
 | ClickHouse | `db.table` | `db.table` | отклоняется |
 | In-memory | отклоняется | отклоняется | отклоняется |
 
@@ -237,7 +238,7 @@ select id
 `WithSql`, вы отвечаете за корректность и безопасность от SQL-инъекций:
 
 ```csharp
-var rows = await dataContext.From<IOrder>()
+var rows = await dataSession.From<IOrder>()
     .WithTableExpression("select id from orders_2025 union all select id from orders_2026")
     .Select(x => x.Id)
     .ToListAsync();

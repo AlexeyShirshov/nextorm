@@ -25,7 +25,7 @@ public class BulkInsertEntityAccessOrderingTests
     public void BulkInsert_Denied_ShouldDecideBeforeTheNativePrerequisiteProbes()
     {
         var policy = new RecordingPolicy(allowed: false);
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Native))
             .Values([new InsertEntity { Name = "a", Age = 1 }])
@@ -34,14 +34,14 @@ public class BulkInsertEntityAccessOrderingTests
         act.Should().Throw<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Insert on '*{nameof(IInsertEntity)}'*");
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     [Fact]
     public async Task BulkInsertAsync_Denied_ShouldDecideBeforeTheNativePrerequisiteProbes()
     {
         var policy = new RecordingPolicy(allowed: false);
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Native))
             .Values([new InsertEntity { Name = "a", Age = 1 }])
@@ -50,14 +50,14 @@ public class BulkInsertEntityAccessOrderingTests
         await act.Should().ThrowAsync<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Insert on '*{nameof(IInsertEntity)}'*");
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     [Fact]
     public void BulkInsert_Denied_WithKeepNullsFalse_ShouldDecideBeforeTheCatalogProbe()
     {
         var policy = new RecordingPolicy(allowed: false);
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<INullableEntity>(o => o.Mode(BulkInsertMode.Native).KeepNulls(false))
             .Values([new NullableEntity { Name = "a" }])
@@ -65,14 +65,14 @@ public class BulkInsertEntityAccessOrderingTests
 
         act.Should().Throw<UnauthorizedAccessException>();
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(INullableEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(INullableEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     [Fact]
     public void BulkInsert_Allowed_ShouldDecideOnceAndThenReachTheProvider()
     {
         var policy = new RecordingPolicy(allowed: true);
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Native))
             .Values([new InsertEntity { Name = "a", Age = 1 }])
@@ -81,14 +81,14 @@ public class BulkInsertEntityAccessOrderingTests
         // The decision allowed the operation once; the unreachable server then fails the native preflight.
         act.Should().Throw<MySqlException>();
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     [Fact]
     public async Task BulkInsertAsync_Allowed_ShouldDecideOnceAndThenReachTheProvider()
     {
         var policy = new RecordingPolicy(allowed: true);
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Native))
             .Values([new InsertEntity { Name = "a", Age = 1 }])
@@ -96,14 +96,14 @@ public class BulkInsertEntityAccessOrderingTests
 
         await act.Should().ThrowAsync<MySqlException>();
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     [Fact]
     public void BulkInsert_AutoFallback_ShouldDecideOnce()
     {
         var policy = new RecordingPolicy(allowed: true);
-        using var ctx = new MySqlDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileDisabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Auto))
             .Values([new InsertEntity { Name = "a", Age = 1 }])
@@ -113,14 +113,14 @@ public class BulkInsertEntityAccessOrderingTests
         // portable INSERT, but the operation was authorized exactly once and the fallback reused it.
         act.Should().Throw<MySqlException>();
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     [Fact]
     public async Task BulkInsertAsync_AutoFallback_ShouldDecideOnce()
     {
         var policy = new RecordingPolicy(allowed: true);
-        using var ctx = new MySqlDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileDisabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Auto))
             .Values([new InsertEntity { Name = "a", Age = 1 }])
@@ -128,14 +128,14 @@ public class BulkInsertEntityAccessOrderingTests
 
         await act.Should().ThrowAsync<MySqlException>();
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     [Fact]
     public void BulkInsert_PortableEmpty_Denied_ShouldDecideAtEntry()
     {
         var policy = new RecordingPolicy(allowed: false);
-        using var ctx = new MySqlDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileDisabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Portable))
             .Values(Array.Empty<InsertEntity>())
@@ -144,14 +144,14 @@ public class BulkInsertEntityAccessOrderingTests
         act.Should().Throw<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Insert on '*{nameof(IInsertEntity)}'*");
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     [Fact]
     public async Task BulkInsertAsync_PortableEmpty_Denied_ShouldDecideAtEntry()
     {
         var policy = new RecordingPolicy(allowed: false);
-        using var ctx = new MySqlDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileDisabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Portable))
             .Values(Array.Empty<InsertEntity>())
@@ -160,14 +160,14 @@ public class BulkInsertEntityAccessOrderingTests
         await act.Should().ThrowAsync<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Insert on '*{nameof(IInsertEntity)}'*");
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     [Fact]
     public void BulkInsert_PortableKeepNulls_Denied_ShouldDecideBeforeCatalogProbe()
     {
         var policy = new RecordingPolicy(allowed: false);
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<INullableEntity>(o => o.Mode(BulkInsertMode.Portable).KeepNulls(false))
             .Values([new NullableEntity { Name = "a" }])
@@ -176,14 +176,14 @@ public class BulkInsertEntityAccessOrderingTests
         act.Should().Throw<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Insert on '*{nameof(INullableEntity)}'*");
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(INullableEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(INullableEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     [Fact]
     public async Task BulkInsertAsync_PortableKeepNulls_Denied_ShouldDecideBeforeCatalogProbe()
     {
         var policy = new RecordingPolicy(allowed: false);
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<INullableEntity>(o => o.Mode(BulkInsertMode.Portable).KeepNulls(false))
             .Values([new NullableEntity { Name = "a" }])
@@ -192,14 +192,14 @@ public class BulkInsertEntityAccessOrderingTests
         await act.Should().ThrowAsync<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Insert on '*{nameof(INullableEntity)}'*");
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(INullableEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(INullableEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     [Fact]
     public void BulkInsert_PortableKeepIdentity_Denied_ShouldDecideBeforeSessionScope()
     {
         var policy = new RecordingPolicy(allowed: false);
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Portable).KeepIdentity())
             .Values([new InsertEntity { Id = 7, Name = "a", Age = 1 }])
@@ -208,14 +208,14 @@ public class BulkInsertEntityAccessOrderingTests
         act.Should().Throw<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Insert on '*{nameof(IInsertEntity)}'*");
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     [Fact]
     public async Task BulkInsertAsync_PortableKeepIdentity_Denied_ShouldDecideBeforeSessionScope()
     {
         var policy = new RecordingPolicy(allowed: false);
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var ctx = new MySqlDataSession(LocalInfileEnabledConnectionString, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Portable).KeepIdentity())
             .Values([new InsertEntity { Id = 7, Name = "a", Age = 1 }])
@@ -224,16 +224,16 @@ public class BulkInsertEntityAccessOrderingTests
         await act.Should().ThrowAsync<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Insert on '*{nameof(IInsertEntity)}'*");
         policy.Requests.Should().ContainSingle()
-            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataContext)ctx));
+            .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataSession)ctx));
     }
 
     private sealed class RecordingPolicy(bool allowed) : IEntityAccessPolicy, IQueryInterceptor
     {
-        public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];
+        public List<(Type, EntityOperation, IDataSession)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
-            Requests.Add((entityType, operation, dataContext));
+            Requests.Add((entityType, operation, dataSession));
             return !allowed;
         }
     }

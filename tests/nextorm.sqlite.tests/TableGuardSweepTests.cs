@@ -10,7 +10,7 @@ public class TableGuardSweepTests
     [SqlTable("t")]
     public sealed class E { public int Id { get; set; } }
 
-    private static SqliteDataContext Ctx() => SqliteTestContext.CreateSqlite();
+    private static SqliteDataSession Ctx() => SqliteTestContext.CreateSqlite();
 
     private static void ExpectGuard(Action act, string? table)
     {
@@ -24,18 +24,18 @@ public class TableGuardSweepTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void DataContext_From_Concrete_Guards(string? table)
+    public void DataSession_From_Concrete_Guards(string? table)
     {
         using var ctx = Ctx();
-        DataContext dc = ctx;
+        DataSession dc = ctx;
         ExpectGuard(() => dc.From(table!), table);
     }
 
     [Fact]
-    public void DataContext_From_Concrete_ValidName_ReturnsBuilder()
+    public void DataSession_From_Concrete_ValidName_ReturnsBuilder()
     {
         using var ctx = Ctx();
-        DataContext dc = ctx;
+        DataSession dc = ctx;
         dc.From("users").Should().NotBeNull();
     }
 
@@ -46,7 +46,7 @@ public class TableGuardSweepTests
     public void EntityBuilder_NonGeneric_StringJoins_Guard(string? table)
     {
         using var ctx = Ctx();
-        DataContext dc = ctx;
+        DataSession dc = ctx;
         EntityBuilder b = dc.From("a");
         ExpectGuard(() => b.Join(table!, (t1, t2) => true), table);
         ExpectGuard(() => b.LeftJoin(table!, (t1, t2) => true), table);
@@ -61,7 +61,7 @@ public class TableGuardSweepTests
     public void EntityBuilder_NonGeneric_StringJoins_ValidName_ReturnsBuilder()
     {
         using var ctx = Ctx();
-        DataContext dc = ctx;
+        DataSession dc = ctx;
         EntityBuilder b = dc.From("a");
         b.Join("users", (t1, t2) => true).Should().NotBeNull();
         b.LeftJoin("users", (t1, t2) => true).Should().NotBeNull();

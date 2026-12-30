@@ -7,7 +7,7 @@ XLSX workbook:
 dotnet add package nextorm.file
 ```
 
-Import `NextORM.Core` and configure `DataContextBuilder` with `UseCsv(path)`
+Import `NextORM.Core` and configure `DataSessionBuilder` with `UseCsv(path)`
 for a comma-delimited UTF-8 file with headers, or `UseXlsx(path)` for an XLSX
 workbook. Each entity's table mapping identifies the worksheet to query.
 
@@ -25,7 +25,7 @@ if you need writes, joins, or correlated subqueries.
 
 Before running the examples, [install and configure the file provider](#file-provider).
 
-Configure one source per `DataContextBuilder`:
+Configure one source per `DataSessionBuilder`:
 
 - `UseCsv(path)` reads a local, comma-delimited UTF-8 file with a header row.
 - `UseXlsx(path)` connects to a local XLSX workbook. Put the column headers
@@ -60,9 +60,9 @@ fields to return. This query returns `INV-101` and `INV-103`, in that order:
 ```csharp
 using NextORM.Core;
 
-using var context = new DataContextBuilder()
+using var context = new DataSessionBuilder()
     .UseCsv("invoices.csv")
-    .CreateDataContext();
+    .CreateDataSession();
 var invoices = context.From<Invoice>();
 var numbers = invoices
     .Where(row => row.Amount >= 100m)
@@ -81,9 +81,9 @@ To run the same query over an Excel workbook, put the headers and values on
 the `Invoices` worksheet and map `Invoice` to it:
 
 ```csharp
-using var context = new DataContextBuilder()
+using var context = new DataSessionBuilder()
     .UseXlsx("invoices.xlsx")
-    .CreateDataContext();
+    .CreateDataSession();
 var invoices = context.From<Invoice>();
 
 [SqlTable("Invoices")]
@@ -186,9 +186,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="dcx-001-file"></a>[`DCX-001-FILE`](#dcx-001-file) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002-file"></a>[`DCX-002-FILE`](#dcx-002-file) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003-file"></a>[`DCX-003-FILE`](#dcx-003-file) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-001-file"></a>[`DCX-001-FILE`](#dcx-001-file) | [`IDataSession` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-file"></a>[`DCX-002-FILE`](#dcx-002-file) | [`IDataSession` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-file"></a>[`DCX-003-FILE`](#dcx-003-file) | [Data source configuration with `DataSessionBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 
 ### Data mapping
 
@@ -200,7 +200,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="spe-001-file"></a>[`SPE-001-FILE`](#spe-001-file) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001-file"></a>[`SPE-001-FILE`](#spe-001-file) | [`IDataSession` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 
 ### Integrations and tools
 

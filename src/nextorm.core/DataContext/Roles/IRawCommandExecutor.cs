@@ -8,9 +8,9 @@ namespace NextORM.Core;
 /// <remarks>
 /// The default interface implementations throw <see cref="NotSupportedException"/>, so a provider that
 /// cannot run a given command rejects it without declaring the role; the in-memory context rejects both
-/// raw commands and stored procedures through these defaults. <see cref="IDataContext"/> inherits this
+/// raw commands and stored procedures through these defaults. <see cref="IDataSession"/> inherits this
 /// role. SQLite and ClickHouse reject stored procedures before opening a connection through
-/// <see cref="ISqlDialect.SupportsStoredProcedures"/> (the <c>DataContext</c> capability gate), not
+/// <see cref="ISqlDialect.SupportsStoredProcedures"/> (the <c>DataSession</c> capability gate), not
 /// through the default implementation.
 /// <para>
 /// <b>SQL injection.</b> The command text is executed verbatim, without parameterisation by the

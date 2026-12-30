@@ -11,7 +11,7 @@ public class MergeBuilderTests
     [Fact]
     public void InMemoryContext_ToSql_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var toSql = () => ctx.CreateMergeBuilder<ConventionalEntity>()
             .Using(new ConventionalEntity { Id = 1, Name = "a" })
@@ -26,7 +26,7 @@ public class MergeBuilderTests
     [Fact]
     public void InMemory_Merge_NewRow_ShouldInsert()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var rows = new List<ConventionalEntity>();
         ctx.Data[typeof(ConventionalEntity)] = rows;
 
@@ -45,7 +45,7 @@ public class MergeBuilderTests
     [Fact]
     public void InMemory_Merge_ExistingRow_ShouldUpdate()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var rows = new List<ConventionalEntity> { new() { Id = 1, Name = "old" } };
         ctx.Data[typeof(ConventionalEntity)] = rows;
 
@@ -64,7 +64,7 @@ public class MergeBuilderTests
     [Fact]
     public void InMemory_Merge_Batch_ShouldUpsertEachRow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var rows = new List<ConventionalEntity> { new() { Id = 1, Name = "old" } };
         ctx.Data[typeof(ConventionalEntity)] = rows;
 
@@ -87,7 +87,7 @@ public class MergeBuilderTests
     [Fact]
     public async Task InMemory_MergeAsync_ShouldUpsert()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Data[typeof(ConventionalEntity)] = new List<ConventionalEntity>();
 
         var affected = await ctx.CreateMergeBuilder<ConventionalEntity>()
@@ -103,7 +103,7 @@ public class MergeBuilderTests
     [Fact]
     public void InMemory_FullMerge_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateMergeBuilder<ConventionalEntity>()
             .Using(new ConventionalEntity { Id = 1, Name = "a" })
@@ -118,7 +118,7 @@ public class MergeBuilderTests
     [Fact]
     public void InMemory_Merge_WithoutBranches_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateMergeBuilder<ConventionalEntity>()
             .Using(new ConventionalEntity { Id = 1, Name = "a" })
@@ -131,7 +131,7 @@ public class MergeBuilderTests
     [Fact]
     public void FullMerge_UpdateSelectorOnKey_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateMergeBuilder<ConventionalEntity>()
             .Using(new ConventionalEntity { Id = 1, Name = "a" })
@@ -145,7 +145,7 @@ public class MergeBuilderTests
     [Fact]
     public void OnKeys_WithoutKey_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateMergeBuilder<NoKeyEntity>()
             .Using(new NoKeyEntity { Name = "a" })
@@ -157,7 +157,7 @@ public class MergeBuilderTests
     [Fact]
     public async Task MergeAsync_OnInMemory_ShouldInsert()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var rows = new List<ConventionalEntity>();
         ctx.Data[typeof(ConventionalEntity)] = rows;
 
@@ -174,7 +174,7 @@ public class MergeBuilderTests
     [Fact]
     public void Using_EmptyBatch_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateMergeBuilder<ConventionalEntity>().Using([]);
 

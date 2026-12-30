@@ -120,7 +120,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
             .Select(x => new { x.Id, x.Int })
             .AsCte("d4_anon_shape");
 
-        var rows = _sut.DataProvider.From(cte).Select(r => new { r.Id, r.Int }).ToList();
+        var rows = _sut.DataSession.From(cte).Select(r => new { r.Id, r.Int }).ToList();
 
         rows.Select(r => r.Id).Should().Equal(1L, 2L, 3L);
         rows.Select(r => r.Int).Should().Equal(null, 1, 1);
@@ -133,7 +133,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
             .Select(x => new { Text = x.RequiredString, Value = x.Int, Key = x.Id })
             .AsCte("d4_reordered_shape");
 
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From(cte)
             .OrderBy(r => r.Key)
             .Select(r => new { r.Key, r.Value, r.Text })
@@ -152,7 +152,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
             .Select(x => x.Id)
             .AsCte("d4_scalar_shape");
 
-        var values = _sut.DataProvider.From(cte).ToList();
+        var values = _sut.DataSession.From(cte).ToList();
 
         values.Should().Equal(1, 2, 3);
     }
@@ -162,7 +162,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
     {
         var cte = _sut.ComplexEntity.ToCommand().AsCte("d4_entity_shape");
 
-        var rows = _sut.DataProvider.From(cte).Select(r => new { r.Id, r.RequiredString }).ToList();
+        var rows = _sut.DataSession.From(cte).Select(r => new { r.Id, r.RequiredString }).ToList();
 
         rows.Should().HaveCount(3);
         rows[1].RequiredString.Should().Be("asdfgoi");
@@ -177,7 +177,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
             .Select(p => new { p.Item1.Id, p.Item2.Int })
             .AsCte("d4_join_shape");
 
-        var rows = _sut.DataProvider.From(paired).OrderBy(r => r.Id).Select(r => new { r.Id, r.Int }).ToList();
+        var rows = _sut.DataSession.From(paired).OrderBy(r => r.Id).Select(r => new { r.Id, r.Int }).ToList();
 
         rows.Select(r => r.Id).Should().Equal(1, 2, 3);
         rows[0].Int.Should().BeNull();
@@ -235,7 +235,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
             .Select(x => new { x.Id, x.Int })
             .AsCte("d4_tuple_ok_shape");
 
-        var ok = _sut.DataProvider.From(okCte).Select(r => new { r.Id, r.Int }).ToList();
+        var ok = _sut.DataSession.From(okCte).Select(r => new { r.Id, r.Int }).ToList();
         ok.Select(r => r.Id).Should().Equal(1L, 2L, 3L);
 
         var tupleCte = _sut.ComplexEntity
@@ -244,7 +244,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
             .AsCte("d4_tuple_shape");
 
         FluentActions
-            .Invoking(() => _sut.DataProvider.From(tupleCte).Select(r => new { r.Pair }).ToList())
+            .Invoking(() => _sut.DataSession.From(tupleCte).Select(r => new { r.Pair }).ToList())
             .Should().Throw<NotSupportedException>()
             .WithMessage("*System.Tuple column*typed CTE*");
     }
@@ -252,7 +252,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
     [Fact]
     public void BareDomScalarProjection_ShouldBeRejectedWhileScalarMemberRuns()
     {
-        var live = _sut.DataProvider
+        var live = _sut.DataSession
             .From<PreparationDomProbe>()
             .OrderBy(x => x.Id)
             .Select(x => x.Id)
@@ -261,7 +261,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
         live.Should().Equal(1L, 2L, 3L);
 
         FluentActions
-            .Invoking(() => _sut.DataProvider.From<PreparationDomProbe>().Select(x => x.Doc).ToList())
+            .Invoking(() => _sut.DataSession.From<PreparationDomProbe>().Select(x => x.Doc).ToList())
             .Should().Throw<NotSupportedException>()
             .WithMessage("*bare top-level scalar projection*JsonObject*");
     }
@@ -273,17 +273,17 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
         // write tests insert rows with random keys without deleting them. The single-source read is
         // therefore proved on an impossible key filter: it still prepares and executes the real
         // query, but the expectation no longer depends on which test ran first.
-        var live = _sut.DataProvider
+        var live = _sut.DataSession
             .From<PreparationDynamicStoreProbe>()
             .Where(x => x.Id < 0)
             .ToList();
         live.Should().BeEmpty();
 
         FluentActions
-            .Invoking(() => _sut.DataProvider
+            .Invoking(() => _sut.DataSession
                 .From<PreparationDynamicStoreProbe>()
                 .JoinInto(
-                    _sut.DataProvider.From<EagerChild>(),
+                    _sut.DataSession.From<EagerChild>(),
                     (p, c) => p.Id == c.ParentId,
                     p => p.Children,
                     p => p.Id,
@@ -319,7 +319,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
         // A join whose item source is a derived query has no entity metadata, so a bare whole-item read
         // of that slot cannot be expanded into columns; the same join with an explicit column
         // projection is the live counterpart.
-        var derived = _sut.DataProvider.From(
+        var derived = _sut.DataSession.From(
             _sut.SimpleEntityAsClass.Where(x => x.Id <= 3).Select(x => new { x.Id }));
 
         var live = _sut.SimpleEntityAsClass
@@ -343,7 +343,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
     {
         // "Anonymous plus consumer Select": the outer projection supplies the shape, so the derived
         // source is read successfully.
-        var live = _sut.DataProvider
+        var live = _sut.DataSession
             .From(_sut.SimpleEntityAsClass.Where(x => x.Id > 8).Select(x => new { x.Id }))
             .Select(x => x.Id)
             .ToList();
@@ -356,7 +356,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
         // would have to re-translate against the derived source, so preparation refuses it with the
         // derived-shape message (#294).
         FluentActions
-            .Invoking(() => _sut.DataProvider
+            .Invoking(() => _sut.DataSession
                 .From(_sut.SimpleEntityAsClass.Where(x => x.Id > 8).Select(x => new PreparationIdRow { Id = x.Id }))
                 .ToList())
             .Should().Throw<QueryPreparationException>()
@@ -373,7 +373,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
         SeedIsLive();
 
         FluentActions
-            .Invoking(() => _sut.DataProvider
+            .Invoking(() => _sut.DataSession
                 .From(_sut.SimpleEntityAsClass.Where(x => x.Id > 8).Select(x => new { x.Id }))
                 .ToList())
             .Should().Throw<QueryPreparationException>()
@@ -391,7 +391,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
         SeedIsLive();
 
         FluentActions
-            .Invoking(() => _sut.DataProvider
+            .Invoking(() => _sut.DataSession
                 .From(_sut.SimpleEntityAsClass.Where(x => x.Id > 8).Select(x => new PreparationCtorRow(x.Id)))
                 .ToList())
             .Should().Throw<QueryPreparationException>()
@@ -406,7 +406,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
     {
         SeedIsLive();
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(_sut.SimpleEntityAsClass.Where(x => x.Id > 8).Select(x => new { x.Id }))
             .Select(x => x.Id)
             .ToList()
@@ -418,7 +418,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
     /// The bare single-column (scalar) derived read — the other accepted control — stays covered by the
     /// retained <c>PreparerBranchCoverage6Tests.PrepareColumns_DerivedScalarPassThrough_ShouldReuseTheSingleColumn</c>.
     /// It is deliberately not duplicated here: a second projection-less scalar derived source in one
-    /// process shares the result-type-keyed <c>DataContextCache.SelectListCache</c> entry, and the cache
+    /// process shares the result-type-keyed <c>DataSessionCache.SelectListCache</c> entry, and the cache
     /// hit skips the pass-through branch (including <c>OneColumn</c>) for the other source.
     /// </summary>
     [Fact]
@@ -426,7 +426,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
     {
         SeedIsLive();
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(_sut.SimpleEntityAsClass.Where(x => x.Id > 8).Select(x => new { Id = x.Id, Twice = x.Id * 2 }))
             .Select(x => x.Twice)
             .ToList()
@@ -442,13 +442,13 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
     {
         SeedIsLive();
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(_sut.SimpleEntityAsClass.Where(x => x.Id > 8).Select(x => new PreparationIdRow { Id = x.Id }))
             .Select(x => x.Id)
             .ToList()
             .Should().Equal(9, 10);
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(_sut.SimpleEntityAsClass.Where(x => x.Id > 8).Select(x => new PreparationIdRow { Id = x.Id }))
             .Select(x => new { x.Id })
             .ToList()
@@ -467,7 +467,7 @@ public sealed class SqlitePreparationShapeCoverageTests : ProviderTestSuite
     {
         SeedIsLive();
 
-        _sut.DataProvider
+        _sut.DataSession
             .From(_sut.SimpleEntityAsClass.Where(x => x.Id > 8).Select(x => new PreparationRecordRow(x.Id)))
             .Select(x => x.Id)
             .ToList()

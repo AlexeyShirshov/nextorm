@@ -13,7 +13,7 @@ public sealed class SqliteCorrelatedTvfCrossJoinTests : ProviderTestSuite
         // The root is uncorrelated, the next two sources consume the preceding source's value.
         // All three use the same row type, so type-based alias selection cannot pass this test.
         const string json = """[[{"ref":"first"},{}],[{}, {"ref":"second","extra":"third"}],[{}]]""";
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var result = ctx.From(() => SqlFunctions.Sqlite.json_each(json))
             .CrossJoin(row => SqlFunctions.Sqlite.json_each(row.Value))
             .CrossJoin(row => SqlFunctions.Sqlite.json_each(row.Item2.Value))
@@ -28,7 +28,7 @@ public sealed class SqliteCorrelatedTvfCrossJoinTests : ProviderTestSuite
     public void CrossJoin_ReadsNamedTvfSlotInNextPositionalCrossJoin()
     {
         const string json = """[[{"ref":"first"},{}],[{}, {"ref":"second","extra":"third"}],[{}]]""";
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var result = ctx.From(() => SqlFunctions.Sqlite.json_each(json))
             .CrossJoin(row => SqlFunctions.Sqlite.json_each(row.Value), Alias.States)
             .CrossJoin(row => SqlFunctions.Sqlite.json_each(row.States.Value))

@@ -56,7 +56,7 @@ public sealed class PostgresDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var e = _sut.DataProvider.From<Pg3Marker>();
+            var e = _sut.DataSession.From<Pg3Marker>();
 
             switch (variant)
             {
@@ -110,7 +110,7 @@ public sealed class PostgresDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var rows = _sut.DataProvider.From<Pg3Marker>()
+            var rows = _sut.DataSession.From<Pg3Marker>()
                 .Where(x => x.Id > 1)
                 .DistinctOn(x => x.Num)
                 .OrderBy(x => x.Num)
@@ -139,7 +139,7 @@ public sealed class PostgresDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var fragments = _sut.DataProvider
+            var fragments = _sut.DataSession
                 .From(() => SqlFunctions.Postgres.regexp_split_to_table("a,b,c", ","))
                 .Select(r => r.Value)
                 .ToList();
@@ -163,11 +163,11 @@ public sealed class PostgresDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var raw = _sut.DataProvider
+            var raw = _sut.DataSession
                 .FromSql("select id, num from pg3_marker")
                 .BindEntity<Pg3Marker>(["id", "num"]);
 
-            var rows = _sut.DataProvider
+            var rows = _sut.DataSession
                 .From<Pg3Marker>()
                 .Join(raw, (l, r) => l.Id == r.Id)
                 .Select(p => new { p.Item1.Id, p.Item2.Num })
@@ -189,7 +189,7 @@ public sealed class PostgresDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var page = _sut.DataProvider.From<Pg3Marker>()
+            var page = _sut.DataSession.From<Pg3Marker>()
                 .OrderBy(x => x.Id)
                 .Offset(1)
                 .Limit(2)
@@ -215,7 +215,7 @@ public sealed class PostgresDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var ties = _sut.DataProvider.From<Pg3Marker>()
+            var ties = _sut.DataSession.From<Pg3Marker>()
                 .OrderBy(x => x.Num)
                 .Offset(1)
                 .Limit(2)
@@ -225,7 +225,7 @@ public sealed class PostgresDialectBranchCoverage3Tests : ProviderTestSuite
 
             ties.Should().Equal(2, 3, 4);
 
-            var offsetOnly = _sut.DataProvider.From<Pg3Marker>()
+            var offsetOnly = _sut.DataSession.From<Pg3Marker>()
                 .OrderBy(x => x.Id)
                 .Offset(2)
                 .Select(x => x.Id)
@@ -261,11 +261,11 @@ public sealed class PostgresDialectBranchCoverage3Tests : ProviderTestSuite
                 _ => TempTableOnCommit.Drop
             };
 
-            _sut.DataProvider.From<Pg3Marker>()
+            _sut.DataSession.From<Pg3Marker>()
                 .Select(x => new { x.Id, x.Num })
                 .ToTempTable(name, o => o.OnCommit(onCommit).WithData(withData));
 
-            var read = () => _sut.DataProvider.From(name)
+            var read = () => _sut.DataSession.From(name)
                 .Select(t => t.GetInt64("id"))
                 .ToList();
 
@@ -298,7 +298,7 @@ public sealed class PostgresDialectBranchCoverage3Tests : ProviderTestSuite
     [Fact]
     public void DialectSurface_ShouldGateTheVersionAndNameTheNativeTypes()
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
 
         new PostgresDialect(new Version(9, 3)).AggregateFilterStyle.Should().Be(AggregateFilterStyle.None);
         new PostgresDialect(new Version(9, 4)).AggregateFilterStyle.Should().Be(AggregateFilterStyle.AnsiFilter);
@@ -321,7 +321,7 @@ public sealed class PostgresDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            _sut.DataProvider.From<Pg3Marker>().Where(x => x.Id == 1)
+            _sut.DataSession.From<Pg3Marker>().Where(x => x.Id == 1)
                 .Select(x => x.Label).Single().Should().Be("one");
         }
         finally
@@ -332,7 +332,7 @@ public sealed class PostgresDialectBranchCoverage3Tests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

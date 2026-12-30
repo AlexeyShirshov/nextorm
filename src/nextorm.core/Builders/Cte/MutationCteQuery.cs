@@ -3,7 +3,7 @@ namespace NextORM.Core;
 /// <summary>
 /// Fluent scope that collects the declarations of a <c>WITH</c> clause containing data-modifying
 /// common table expressions, for example started with
-/// <see cref="DataContextExtensions.With{TEntity, TResult}(IDataContext, string, InsertReturningBuilder{TEntity, TResult})"/>.
+/// <see cref="DataSessionExtensions.With{TEntity, TResult}(IDataSession, string, InsertReturningBuilder{TEntity, TResult})"/>.
 /// <para>
 /// Only PostgreSQL accepts a data-modifying CTE body; every other provider rejects it. The scope is
 /// typed by the <c>RETURNING</c> projection (<typeparamref name="TResult"/>), so
@@ -14,13 +14,13 @@ namespace NextORM.Core;
 /// <typeparam name="TResult">The row shape the data-modifying CTE returns through <c>RETURNING</c>.</typeparam>
 public sealed class MutationCteQuery<TResult>
 {
-    private readonly IDataContext _dataContext;
+    private readonly IDataSession _dataSession;
     private readonly IReadOnlyList<CteDefinition> _ctes;
     private readonly string _mutationName;
 
-    internal MutationCteQuery(IDataContext dataContext, IReadOnlyList<CteDefinition> ctes, string mutationName)
+    internal MutationCteQuery(IDataSession dataSession, IReadOnlyList<CteDefinition> ctes, string mutationName)
     {
-        _dataContext = dataContext;
+        _dataSession = dataSession;
         _ctes = ctes;
         _mutationName = mutationName;
     }
@@ -33,7 +33,7 @@ public sealed class MutationCteQuery<TResult>
     /// <param name="query">The query that defines the CTE.</param>
     /// <returns>A scope carrying every declaration, still typed by the mutation's projection.</returns>
     public MutationCteQuery<TResult> With(string name, QueryCommand query)
-        => new(_dataContext, Append(new CteDefinition(name, query)), _mutationName);
+        => new(_dataSession, Append(new CteDefinition(name, query)), _mutationName);
 
     /// <summary>
     /// Declares a returning insert after the existing CTEs so its source can read from them.
@@ -48,9 +48,9 @@ public sealed class MutationCteQuery<TResult>
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(insert);
-        var command = insert.BuildAdditionalCteCommand(_dataContext);
-        var cte = CreateProjectedInsertCte(name, MutationReadShape.BuildShape(_dataContext, insert), command);
-        return new(_dataContext, Append(cte), _mutationName);
+        var command = insert.BuildAdditionalCteCommand(_dataSession);
+        var cte = CreateProjectedInsertCte(name, MutationReadShape.BuildShape(_dataSession, insert), command);
+        return new(_dataSession, Append(cte), _mutationName);
     }
 
     /// <summary>Declares an additional recursive read CTE alongside the data-modifying one.</summary>
@@ -59,7 +59,7 @@ public sealed class MutationCteQuery<TResult>
     /// <param name="maxRecursion">Optional recursion-depth limit.</param>
     /// <returns>A scope carrying every declaration, still typed by the mutation's projection.</returns>
     public MutationCteQuery<TResult> WithRecursive(string name, QueryCommand query, int? maxRecursion = null)
-        => new(_dataContext, Append(new CteDefinition(name, query, true, maxRecursion)), _mutationName);
+        => new(_dataSession, Append(new CteDefinition(name, query, true, maxRecursion)), _mutationName);
 
     /// <summary>
     /// Starts a query whose source is the data-modifying CTE, so the rows the <c>INSERT ... RETURNING</c>
@@ -74,7 +74,7 @@ public sealed class MutationCteQuery<TResult>
             throw new ArgumentException($"'{cteName}' is not the data-modifying CTE of this scope; use {nameof(FromTable)} to read a plain CTE.", nameof(cteName));
 
         var cte = FindCte(cteName);
-        var builder = new EntityBuilder<TResult>(_dataContext) { Logger = _dataContext.CommandLogger, Ctes = _ctes };
+        var builder = new EntityBuilder<TResult>(_dataSession) { Logger = _dataSession.CommandLogger, Ctes = _ctes };
         builder.SourceFrom = new FromExpression(cteName, cte.Query);
         return builder;
     }
@@ -86,33 +86,33 @@ public sealed class MutationCteQuery<TResult>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cteName);
         FindCte(cteName);
-        return new EntityBuilder<TableAlias>(_dataContext, cteName) { Logger = _dataContext.CommandLogger, Ctes = _ctes };
+        return new EntityBuilder<TableAlias>(_dataSession, cteName) { Logger = _dataSession.CommandLogger, Ctes = _ctes };
     }
 
     /// <summary>
     /// Builds a scope whose data-modifying CTE is declared after <paramref name="preceding"/> read CTEs,
     /// so the insert body may reference them (PostgreSQL declares a CTE visible to later ones).
     /// </summary>
-    internal static MutationCteQuery<TResult> Create<TEntity>(IDataContext dataContext, string name, InsertReturningBuilder<TEntity, TResult> insert, IReadOnlyList<CteDefinition>? preceding = null)
+    internal static MutationCteQuery<TResult> Create<TEntity>(IDataSession dataSession, string name, InsertReturningBuilder<TEntity, TResult> insert, IReadOnlyList<CteDefinition>? preceding = null)
     {
-        EnsureSupported(dataContext);
-        var cte = new CteDefinition(name, MutationReadShape.BuildShape(dataContext, insert), new CteMutation(insert.BuildMutationCommand()));
-        return Wrap(dataContext, name, cte, preceding);
+        EnsureSupported(dataSession);
+        var cte = new CteDefinition(name, MutationReadShape.BuildShape(dataSession, insert), new CteMutation(insert.BuildMutationCommand()));
+        return Wrap(dataSession, name, cte, preceding);
     }
 
-    internal static MutationCteQuery<TResult> Create<TEntity>(IDataContext dataContext, string name, BulkInsertReturningBuilder<TEntity, TResult> insert, IReadOnlyList<CteDefinition>? preceding = null)
+    internal static MutationCteQuery<TResult> Create<TEntity>(IDataSession dataSession, string name, BulkInsertReturningBuilder<TEntity, TResult> insert, IReadOnlyList<CteDefinition>? preceding = null)
     {
-        var context = EnsureSupported(dataContext);
+        var context = EnsureSupported(dataSession);
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(insert);
         var (command, materialize, captureSnapshot) = insert.BuildCteCommandShape(context);
         var projection = insert.Projection ?? MutationReadShape.BuildKeyProjection<TEntity>(insert.ReturningColumns);
-        var shape = MutationReadShape.BuildShape<TResult>(dataContext, projection, typeof(TEntity));
-        return Wrap(dataContext, name, CreateProjectedInsertCte(name, shape, command, materialize, captureSnapshot, context), preceding);
+        var shape = MutationReadShape.BuildShape<TResult>(dataSession, projection, typeof(TEntity));
+        return Wrap(dataSession, name, CreateProjectedInsertCte(name, shape, command, materialize, captureSnapshot, context), preceding);
     }
 
     private static CteDefinition CreateProjectedInsertCte(string name, QueryCommand shape, InsertCommand command,
-        Func<DataContext, object?, InsertCommand>? materialize = null, Func<object>? captureSnapshot = null, DataContext? context = null)
+        Func<DataSession, object?, InsertCommand>? materialize = null, Func<object>? captureSnapshot = null, DataSession? context = null)
     {
         if (shape.SelectList is not { } projection || command.ReturningColumns is not { } columns || projection.Length != columns.Count)
             throw new NotSupportedException("The INSERT CTE projection must match the columns in its RETURNING clause.");
@@ -139,47 +139,47 @@ public sealed class MutationCteQuery<TResult>
     /// <summary>
     /// Builds a scope whose data-modifying CTE body is a single-table <c>UPDATE ... RETURNING</c>.
     /// </summary>
-    internal static MutationCteQuery<TResult> Create<TEntity>(IDataContext dataContext, string name, UpdateReturningBuilder<TEntity, TResult> update, IReadOnlyList<CteDefinition>? preceding = null)
+    internal static MutationCteQuery<TResult> Create<TEntity>(IDataSession dataSession, string name, UpdateReturningBuilder<TEntity, TResult> update, IReadOnlyList<CteDefinition>? preceding = null)
     {
-        EnsureSupported(dataContext);
+        EnsureSupported(dataSession);
         var projection = update.Projection ?? throw MissingProjection("update");
-        var cte = new CteDefinition(name, MutationReadShape.BuildShape<TResult>(dataContext, projection, typeof(TEntity)), new CteMutation(update.BuildMutationCommand()));
-        return Wrap(dataContext, name, cte, preceding);
+        var cte = new CteDefinition(name, MutationReadShape.BuildShape<TResult>(dataSession, projection, typeof(TEntity)), new CteMutation(update.BuildMutationCommand()));
+        return Wrap(dataSession, name, cte, preceding);
     }
 
     /// <summary>
     /// Builds a scope whose data-modifying CTE body is a single-table <c>DELETE ... RETURNING</c>.
     /// </summary>
-    internal static MutationCteQuery<TResult> Create<TEntity>(IDataContext dataContext, string name, DeleteReturningBuilder<TEntity, TResult> delete, IReadOnlyList<CteDefinition>? preceding = null)
+    internal static MutationCteQuery<TResult> Create<TEntity>(IDataSession dataSession, string name, DeleteReturningBuilder<TEntity, TResult> delete, IReadOnlyList<CteDefinition>? preceding = null)
     {
-        EnsureSupported(dataContext);
+        EnsureSupported(dataSession);
         var projection = delete.Projection ?? throw MissingProjection("delete");
-        var cte = new CteDefinition(name, MutationReadShape.BuildShape<TResult>(dataContext, projection, typeof(TEntity)), new CteMutation(delete.BuildMutationCommand()));
-        return Wrap(dataContext, name, cte, preceding);
+        var cte = new CteDefinition(name, MutationReadShape.BuildShape<TResult>(dataSession, projection, typeof(TEntity)), new CteMutation(delete.BuildMutationCommand()));
+        return Wrap(dataSession, name, cte, preceding);
     }
 
     /// <summary>
     /// Builds a scope whose data-modifying CTE body is a multi-table <c>UPDATE ... FROM ... RETURNING</c>.
     /// </summary>
-    internal static MutationCteQuery<TResult> Create<TProjection>(IDataContext dataContext, string name, UpdateJoinReturningBuilder<TProjection, TResult> update, IReadOnlyList<CteDefinition>? preceding = null)
+    internal static MutationCteQuery<TResult> Create<TProjection>(IDataSession dataSession, string name, UpdateJoinReturningBuilder<TProjection, TResult> update, IReadOnlyList<CteDefinition>? preceding = null)
     {
-        EnsureSupported(dataContext);
+        EnsureSupported(dataSession);
         var command = update.BuildMutationCommand();
         var source = JoinShapeSource(command);
-        var cte = new CteDefinition(name, MutationReadShape.BuildShape<TResult>(dataContext, update.Projection, typeof(TProjection), source), new CteMutation(command));
-        return Wrap(dataContext, name, cte, preceding);
+        var cte = new CteDefinition(name, MutationReadShape.BuildShape<TResult>(dataSession, update.Projection, typeof(TProjection), source), new CteMutation(command));
+        return Wrap(dataSession, name, cte, preceding);
     }
 
     /// <summary>
     /// Builds a scope whose data-modifying CTE body is a multi-table <c>DELETE ... USING ... RETURNING</c>.
     /// </summary>
-    internal static MutationCteQuery<TResult> Create<TProjection>(IDataContext dataContext, string name, DeleteJoinReturningBuilder<TProjection, TResult> delete, IReadOnlyList<CteDefinition>? preceding = null)
+    internal static MutationCteQuery<TResult> Create<TProjection>(IDataSession dataSession, string name, DeleteJoinReturningBuilder<TProjection, TResult> delete, IReadOnlyList<CteDefinition>? preceding = null)
     {
-        EnsureSupported(dataContext);
+        EnsureSupported(dataSession);
         var command = delete.BuildMutationCommand();
         var source = JoinShapeSource(command);
-        var cte = new CteDefinition(name, MutationReadShape.BuildShape<TResult>(dataContext, delete.Projection, typeof(TProjection), source), new CteMutation(command));
-        return Wrap(dataContext, name, cte, preceding);
+        var cte = new CteDefinition(name, MutationReadShape.BuildShape<TResult>(dataSession, delete.Projection, typeof(TProjection), source), new CteMutation(command));
+        return Wrap(dataSession, name, cte, preceding);
     }
 
     // The multi-table mutation's source already carries the target FROM and the INNER joins. The CTE
@@ -202,9 +202,9 @@ public sealed class MutationCteQuery<TResult>
         return source;
     }
 
-    private static DataContext EnsureSupported(IDataContext dataContext)
+    private static DataSession EnsureSupported(IDataSession dataSession)
     {
-        if (dataContext is not DataContext context || !context.Dialect.SupportsDataModifyingCtes)
+        if (dataSession is not DataSession context || !context.Dialect.SupportsDataModifyingCtes)
             throw new NotSupportedException(
                 "Data-modifying common table expressions (WITH <name> AS (INSERT ... RETURNING ...)) are only supported by PostgreSQL; this provider requires a CTE body to be a SELECT.");
 
@@ -214,14 +214,14 @@ public sealed class MutationCteQuery<TResult>
     private static NotSupportedException MissingProjection(string operation)
         => new($"A data-modifying CTE {operation} requires a RETURNING projection; call Returning(...) on the {operation} builder.");
 
-    private static MutationCteQuery<TResult> Wrap(IDataContext dataContext, string name, CteDefinition cte, IReadOnlyList<CteDefinition>? preceding)
+    private static MutationCteQuery<TResult> Wrap(IDataSession dataSession, string name, CteDefinition cte, IReadOnlyList<CteDefinition>? preceding)
     {
         var ctes = new List<CteDefinition>((preceding?.Count ?? 0) + 1);
         if (preceding is not null)
             ctes.AddRange(preceding);
         ctes.Add(cte);
 
-        return new MutationCteQuery<TResult>(dataContext, ctes, name);
+        return new MutationCteQuery<TResult>(dataSession, ctes, name);
     }
 
     private CteDefinition FindCte(string name)

@@ -20,10 +20,10 @@ public class T286bF06TupleFunctionSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
 
     [SqlTable("t286b_f06_entity")]
@@ -189,7 +189,7 @@ public class T286bF06TupleFunctionSqlGenerationTests
             .WithMessage("*tuple_to_name_value_pairs*refused*just one type*heterogeneous*common-supertype*");
 
         // The precise reason wins over the provider gate: the same refusal on a provider without tuples.
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         FluentActions.Invoking(() => SqlOf(postgres, postgres.From<IT286bTupleEntity>()
                 .Select(x => SqlFunctions.ClickHouse.tuple_to_name_value_pairs(x.Pair))))
             .Should().Throw<NotSupportedException>()
@@ -224,9 +224,9 @@ public class T286bF06TupleFunctionSqlGenerationTests
             .Should().Throw<NotSupportedException>()
             .WithMessage("*untuple*refused*syntactic substitution*dynamic set of columns*exactly one result column*");
 
-        using var sqlServer = new SqlServerDataContext(
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
         FluentActions.Invoking(() => SqlOf(sqlServer, sqlServer.From<IT286bTupleEntity>()
                 .Select(x => new { V = SqlFunctions.ClickHouse.untuple(x.Pair) })))
             .Should().Throw<NotSupportedException>()
@@ -327,10 +327,10 @@ public class T286bF06TupleFunctionSqlGenerationTests
     [Fact]
     public void PostgresAndSqlServer_ShouldRejectEveryMember()
     {
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         using (new AssertionScope())
         {
@@ -341,7 +341,7 @@ public class T286bF06TupleFunctionSqlGenerationTests
             }
         }
 
-        static void AssertRejected(IDataContext ctx, string name)
+        static void AssertRejected(IDataSession ctx, string name)
         {
             Func<string> query = name switch
             {

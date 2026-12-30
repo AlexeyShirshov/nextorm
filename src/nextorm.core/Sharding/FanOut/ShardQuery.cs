@@ -156,10 +156,10 @@ public sealed class ShardQuery<TEntity>
                 "A shard query with a derived source or joins cannot start an update fan-out. " +
                 "Build the update with CreateUpdateBuilder<TEntity>().AcrossBuckets(...) instead.");
 
-        var template = _source.DataProvider.CreateUpdateBuilder<TEntity>();
+        var template = _source.DataSession.CreateUpdateBuilder<TEntity>();
         if (_source.Condition is not null || !_source.FilterScope.IsEmpty)
         {
-            var filter = _source.DataProvider.From<TEntity>();
+            var filter = _source.DataSession.From<TEntity>();
             if (_source.Condition is { } condition)
                 filter = filter.Where(condition);
             template.SeedFilter(filter.WithFilterScope(_source.FilterScope));
@@ -180,7 +180,7 @@ public sealed class ShardQuery<TEntity>
     /// </returns>
     public PreparedShardQuery<TEntity> PrepareBuffered()
     {
-        var context = (DataContext)_source.DataProvider;
+        var context = (DataSession)_source.DataSession;
         var templates = new QueryCommand<TEntity>[_buckets.Count];
         var countTemplates = new QueryCommand<int>[_buckets.Count];
         var anyTemplates = new QueryCommand[_buckets.Count];
@@ -190,7 +190,7 @@ public sealed class ShardQuery<TEntity>
         {
             var scoped = ShardQueryExecution.Scoped(_source, _buckets[i]);
             templates[i] = scoped.ToParentCommand();
-            templates[i].DataContext = null;
+            templates[i].DataSession = null;
             countTemplates[i] = ShardQueryExecution.DetachCountTemplate(scoped);
             anyTemplates[i] = ShardQueryExecution.DetachAnyTemplate(scoped);
             firstTemplates[i] = ShardQueryExecution.DetachFirstTemplate(scoped);
@@ -330,7 +330,7 @@ public sealed class ShardQuery<TEntity, TResult>
     /// </returns>
     public PreparedShardQuery<TEntity, TResult> PrepareBuffered()
     {
-        var context = (DataContext)_source.DataProvider;
+        var context = (DataSession)_source.DataSession;
         var templates = new QueryCommand<TResult>[_buckets.Count];
         var countTemplates = new QueryCommand<int>[_buckets.Count];
         var anyTemplates = new QueryCommand[_buckets.Count];
@@ -338,7 +338,7 @@ public sealed class ShardQuery<TEntity, TResult>
         {
             var scoped = ShardQueryExecution.Scoped(_source, _buckets[i]);
             templates[i] = scoped.Select(_selector);
-            templates[i].DataContext = null;
+            templates[i].DataSession = null;
             countTemplates[i] = ShardQueryExecution.DetachCountTemplate(scoped);
             anyTemplates[i] = ShardQueryExecution.DetachAnyTemplate(scoped);
         }

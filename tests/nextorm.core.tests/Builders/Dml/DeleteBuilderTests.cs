@@ -12,7 +12,7 @@ public class DeleteBuilderTests
     [Fact]
     public void InMemory_ToSql_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var toSql = () => ctx.CreateDeleteBuilder<ConventionalEntity>().Where(x => x.Id == 1).ToSql();
 
@@ -22,7 +22,7 @@ public class DeleteBuilderTests
     [Fact]
     public void InMemory_Delete_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateDeleteBuilder<ConventionalEntity>().Where(x => x.Id == 1).Delete();
 
@@ -32,7 +32,7 @@ public class DeleteBuilderTests
     [Fact]
     public async Task InMemory_DeleteAsync_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateDeleteBuilder<ConventionalEntity>().Where(x => x.Id == 1).DeleteAsync();
 
@@ -42,7 +42,7 @@ public class DeleteBuilderTests
     [Fact]
     public void InMemory_Truncate_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateTruncateBuilder<ConventionalEntity>().Execute();
 
@@ -52,7 +52,7 @@ public class DeleteBuilderTests
     [Fact]
     public void Delete_WithoutFilter_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateDeleteBuilder<ConventionalEntity>().Delete();
 
@@ -62,7 +62,7 @@ public class DeleteBuilderTests
     [Fact]
     public void Delete_EntityWithoutKey_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.Delete(new NoKeyEntity { Name = "a" });
 
@@ -72,7 +72,7 @@ public class DeleteBuilderTests
     [Fact]
     public void All_AfterWhere_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateDeleteBuilder<ConventionalEntity>().Where(x => x.Id == 1).All();
 
@@ -82,7 +82,7 @@ public class DeleteBuilderTests
     [Fact]
     public void Where_AfterAll_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateDeleteBuilder<ConventionalEntity>().All().Where(x => x.Id == 1);
 

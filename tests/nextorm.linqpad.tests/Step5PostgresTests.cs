@@ -285,7 +285,7 @@ public sealed class Step5PostgresTests
 
             foreach (var show in new[] { false, true })
             {
-                using var db = (DataContext)NextormSqliteContextFactory.Create($"Data Source={dbPath}");
+                using var db = (DataSession)NextormSqliteContextFactory.Create($"Data Source={dbPath}");
                 var tab = new StringWriter();
                 var log = new List<string>();
                 db.AddInterceptor(new SqlTranslationInterceptor(tab, log.Add, show));

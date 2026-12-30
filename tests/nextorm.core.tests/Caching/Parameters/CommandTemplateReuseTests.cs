@@ -187,9 +187,9 @@ public class CommandTemplateReuseTests
     [Fact]
     public void MySQL_Composed_Checkouts_Should_Not_Disable_The_Plan_Cache()
     {
-        using var ctx = new MySqlDataContext(
+        using var ctx = new MySqlDataSession(
             "Server=localhost;Port=3306;Database=nextorm;User ID=nextorm;Password=nextorm",
-            new DataContextBuilder());
+            new DataSessionBuilder());
         using var connection = new MySqlConnection("Server=localhost");
         var captured = "safe";
 
@@ -226,7 +226,7 @@ public class CommandTemplateReuseTests
     [Fact]
     public void Postgres_Non_Lowering_Checkouts_Should_Receive_Exactly_The_Existing_Sql_Text()
     {
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         using var connection = new NpgsqlConnection("Host=localhost");
         var captured = "safe";
 

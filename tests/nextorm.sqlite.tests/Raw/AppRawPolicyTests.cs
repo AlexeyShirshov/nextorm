@@ -12,18 +12,18 @@ public sealed class AppRawPolicyTests
         => RawPolicyProcess.Run<AppRawPolicyTests>(nameof(StartupPolicy_IsSharedByDirectBuilderAndScopedContexts), restricted =>
         {
             const string connectionString = "Data Source=:memory:";
-            using var direct = new SqliteDataContext(connectionString, new DataContextBuilder());
-            DataContext.DisallowRawSql.Should().Be(restricted);
+            using var direct = new SqliteDataSession(connectionString, new DataSessionBuilder());
+            DataSession.DisallowRawSql.Should().Be(restricted);
 
-            FluentActions.Invoking(() => DataContext.ConfigureRawSqlPolicy(!restricted))
+            FluentActions.Invoking(() => DataSession.ConfigureRawSqlPolicy(!restricted))
                 .Should().Throw<InvalidOperationException>().WithMessage("The process-wide raw SQL policy is already set.");
-            FluentActions.Invoking(() => DataContext.ConfigureRawSqlPolicy(restricted))
+            FluentActions.Invoking(() => DataSession.ConfigureRawSqlPolicy(restricted))
                 .Should().Throw<InvalidOperationException>().WithMessage("The process-wide raw SQL policy is already set.");
 
             using var standaloneConnection = new SqliteConnection(connectionString);
             using var firstConnection = new SqliteConnection(connectionString);
             using var secondConnection = new SqliteConnection(connectionString);
-            using var standalone = (DataContext)new DataContextBuilder().UseSqlite(standaloneConnection).CreateDataContext();
+            using var standalone = (DataSession)new DataSessionBuilder().UseSqlite(standaloneConnection).CreateDataSession();
             var firstServices = new ServiceCollection();
             firstServices.AddNextOrmContext(builder => builder.UseSqlite(firstConnection));
             var secondServices = new ServiceCollection();
@@ -32,10 +32,10 @@ public sealed class AppRawPolicyTests
             using var secondHost = secondServices.BuildServiceProvider();
             using var firstScope = firstHost.CreateScope();
             using var secondScope = secondHost.CreateScope();
-            var scoped = (DataContext)firstScope.ServiceProvider.GetRequiredService<IDataContext>();
-            var keyed = (DataContext)secondScope.ServiceProvider.GetRequiredKeyedService<IDataContext>("other");
+            var scoped = (DataSession)firstScope.ServiceProvider.GetRequiredService<IDataSession>();
+            var keyed = (DataSession)secondScope.ServiceProvider.GetRequiredKeyedService<IDataSession>("other");
             foreach (var context in new[] { direct, standalone, scoped, keyed })
-                DataContext.DisallowRawSql.Should().Be(restricted);
+                DataSession.DisallowRawSql.Should().Be(restricted);
         }, bothPolicies: true);
 
     [Fact]
@@ -50,17 +50,17 @@ public sealed class AppRawPolicyTests
             var restrictedWon = await restricted;
 
             allowedWon.Should().NotBe(restrictedWon);
-            using var first = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
-            using var second = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
-            DataContext.DisallowRawSql.Should().Be(restrictedWon);
-            DataContext.DisallowRawSql.Should().Be(restrictedWon);
+            using var first = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
+            using var second = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
+            DataSession.DisallowRawSql.Should().Be(restrictedWon);
+            DataSession.DisallowRawSql.Should().Be(restrictedWon);
 
             async Task<bool> Configure(bool disallowRawSql)
             {
                 await start.Task;
                 try
                 {
-                    DataContext.ConfigureRawSqlPolicy(disallowRawSql);
+                    DataSession.ConfigureRawSqlPolicy(disallowRawSql);
                     return true;
                 }
                 catch (InvalidOperationException error)

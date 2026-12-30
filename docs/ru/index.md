@@ -20,7 +20,8 @@ Nextorm не создаёт объект результата для каждо�
 показано, как направлять операции чтения и записи по ключу шардирования.
 
 Для семантического поиска используйте `VectorSearch`: он находит ближайших соседей в PostgreSQL
-с pgvector, SQL Server 2025+ или в [существующем векторном индексе Valkey Search](connecting-providers/valkey.md#найдите-ближайшие-векторы).
+с pgvector, SQL Server 2025+, MariaDB 11.7+, ClickHouse 25.8 или в
+[существующем векторном индексе Valkey Search](connecting-providers/valkey.md#найдите-ближайшие-векторы).
 Подробнее — в руководстве [«ИИ и векторный поиск»](guide/36-ai-and-vector-search.md).
 
 В PostgreSQL 19 можно [вставить строку или вернуть существующую](guide/17-insert-statement.md#postgresql-19-вставка-или-возврат-существующей-строки),
@@ -115,6 +116,7 @@ Nextorm не создаёт объект результата для каждо�
 - [libSQL](connecting-providers/libsql.md) — выполнение SQL на удалённом сервере или работа с локальной репликой через совместимый сервер синхронизации.
 - [SQL Server](connecting-providers/sqlserver.md)
 - [PostgreSQL](connecting-providers/postgres.md)
+- [PgInline](connecting-providers/pginline.md) — выполнение запросов на встроенном PostgreSQL в вашем процессе, без Npgsql.
 - [MySQL](connecting-providers/mysql.md)
 - [MariaDB](connecting-providers/mariadb.md)
 - [ClickHouse](connecting-providers/clickhouse.md)

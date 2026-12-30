@@ -46,14 +46,14 @@ public abstract partial class CommonTestSuite
     private static readonly HashSet<string> T331Seeded = [];
 
     private EntityBuilder<T331LiveParent> T331Parents()
-        => _sut.DataProvider.From<T331LiveParent>(b => b
+        => _sut.DataSession.From<T331LiveParent>(b => b
             .HasMany(p => p.Items, c => c.ParentId)
             .HasOneToOne(p => p.Invoice, p => p.Id, i => i.ParentId)
             .HasOneToOne(p => p.Optional, p => p.Id, o => o.ParentId)
             .HasManyThrough<T331LiveTag, T331LiveParentTag>(p => p.Tags, p => p.Id, l => l.ParentId, t => t.Id, l => l.TagId));
 
     private EntityBuilder<T331LiveBlog> T331Blogs()
-        => _sut.DataProvider.From<T331LiveBlog>(b => b
+        => _sut.DataSession.From<T331LiveBlog>(b => b
             .HasMany(p => p.Posts, p => new { p.SlotA, p.SlotB }, p => new { p.TenantId, p.Id }));
 
     /// <summary>
@@ -72,7 +72,7 @@ public abstract partial class CommonTestSuite
                 return;
         }
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var clickHouse = provider == "clickhouse";
 
         void Table(string name, string columns)
@@ -145,7 +145,7 @@ public abstract partial class CommonTestSuite
         Exec331(ctx, $"insert into {T331CfgConfigured} (id, parent_id) values (420, 1), (421, 1)");
     }
 
-    private static void Exec331(IDataContext ctx, string sql)
+    private static void Exec331(IDataSession ctx, string sql)
     {
         using var _ = ctx.ExecuteRaw(sql);
     }
@@ -377,7 +377,7 @@ public abstract partial class CommonTestSuite
 
         var explicitSource = T331Parents()
             .Where(p => p.Id <= 3)
-            .JoinInto(_sut.DataProvider.From<T331LiveTag>(), (p, t) => t.Id == 300, p => p.Tags)
+            .JoinInto(_sut.DataSession.From<T331LiveTag>(), (p, t) => t.Id == 300, p => p.Tags)
             .ToList();
 
         navigationFirst.Select(p => p.Id).OrderBy(id => id).Should().Equal([1, 2, 3],
@@ -403,7 +403,7 @@ public abstract partial class CommonTestSuite
     {
         EnsureT331Seeded();
 
-        var parents = _sut.DataProvider.From<T331LiveCfgParent>()
+        var parents = _sut.DataSession.From<T331LiveCfgParent>()
             .JoinInto(p => p.Children)
             .ToList();
 
@@ -436,7 +436,7 @@ public abstract partial class CommonTestSuite
         var explicitKey = T331Parents()
             .Where(p => p.Id <= 3)
             .JoinInto<T331LiveItem, int>(
-                _sut.DataProvider.From<T331LiveItem>(),
+                _sut.DataSession.From<T331LiveItem>(),
                 (p, c) => p.Id == c.ParentId && c.Id != 12,
                 p => p.Items,
                 p => p.Id,

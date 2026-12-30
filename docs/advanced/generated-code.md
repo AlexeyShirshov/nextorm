@@ -109,7 +109,7 @@ The behavior above can be reproduced on a minimal example:
        int Id { get; }
    }
 
-   var rows = dataContext.From<IOrder>().ToList();
+   var rows = dataSession.From<IOrder>().ToList();
    ```
 
 2. Build the project and invoke Find Usages / Find All References on `IOrder`.

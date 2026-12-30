@@ -25,13 +25,13 @@ public class Issue319PhaseGuardTests
 
     private sealed record Shape(string Name, QueryCommand Command, Func<string> PrepareSql);
 
-    private static Shape Of<T>(IDataContext ctx, string name, QueryCommand<T> command) => new(
+    private static Shape Of<T>(IDataSession ctx, string name, QueryCommand<T> command) => new(
         name,
         command,
         () => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText);
 
-    private static Shape[] BuildFrozenShapes(IDataContext ctx) =>
+    private static Shape[] BuildFrozenShapes(IDataSession ctx) =>
     [
         Of(ctx, "Cte", BuildCte(ctx)),
         Of(ctx, "RecursiveCte", BuildRecursiveCte(ctx)),
@@ -102,7 +102,7 @@ public class Issue319PhaseGuardTests
         command.WindowsPlanHash,
     ];
 
-    private static QueryCommand<CteRow> BuildCte(IDataContext ctx)
+    private static QueryCommand<CteRow> BuildCte(IDataSession ctx)
     {
         var recent = ctx.From<IComplexEntity>().Where(c => c.Id > 1).Select(c => new { c.Id, c.String });
         return ctx.With("recent", recent)
@@ -111,16 +111,16 @@ public class Issue319PhaseGuardTests
             .Select(p => new CteRow { Id = p.Item1["id"].AsInt, SimpleId = p.Item2.Id });
     }
 
-    private static QueryCommand<int> BuildRecursiveCte(IDataContext ctx)
+    private static QueryCommand<int> BuildRecursiveCte(IDataSession ctx)
     {
         var anchor = ctx.From<ISimpleEntity>().Where(s => s.Id == 1).Select(s => new NumberRow { n = s.Id });
         var step = ctx.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new NumberRow { n = t["n"].AsInt + 1 });
         return ctx.WithRecursive("nums", anchor.UnionAll(step)).From("nums").Select(t => t["n"].AsInt);
     }
 
-    private static QueryCommand<int> BuildExcept(IDataContext ctx)
+    private static QueryCommand<int> BuildExcept(IDataSession ctx)
         => ctx.From<ISimpleEntity>().Select(s => s.Id).Except(ctx.From<IComplexEntity>().Select(c => (int)c.Id));
 
-    private static QueryCommand<int> BuildIntersect(IDataContext ctx)
+    private static QueryCommand<int> BuildIntersect(IDataSession ctx)
         => ctx.From<ISimpleEntity>().Select(s => s.Id).Intersect(ctx.From<IComplexEntity>().Select(c => (int)c.Id));
 }

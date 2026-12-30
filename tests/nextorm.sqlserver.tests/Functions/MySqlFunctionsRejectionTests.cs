@@ -6,7 +6,7 @@ namespace NextORM.SqlServer.Tests;
 /// <summary>The MySQL/MariaDB-only surface is rejected by SQL Server (no database).</summary>
 public class MySqlFunctionsRejectionTests
 {
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     [Fact]

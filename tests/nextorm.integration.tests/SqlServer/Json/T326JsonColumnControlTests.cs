@@ -71,10 +71,10 @@ public sealed class T326JsonColumnControlTests : ProviderTestSuite
     [Fact]
     public void JsonColumnAuto_OnNvarcharMax_ShouldRoundTripCorpusAndKeepCommandShape()
     {
-        var ctx = _sut.DataProvider;
-        var dataContext = (DataContext)ctx;
+        var ctx = _sut.DataSession;
+        var dataSession = (DataSession)ctx;
         var recorder = new CommandRecorder();
-        dataContext.AddInterceptor(recorder);
+        dataSession.AddInterceptor(recorder);
 
         Execute(ctx, $"drop table if exists {Table}");
         Execute(ctx, $"create table {Table} (id bigint not null primary key, data nvarchar(max) null, data_null nvarchar(max) null)");
@@ -180,11 +180,11 @@ public sealed class T326JsonColumnControlTests : ProviderTestSuite
     // options. Anything else (a quoted JSON string, an empty object, DBNull) is a different document.
     private static string Canonical(string json) => JsonSerializer.Serialize(Parse(json));
 
-    private static List<StoredRow> ReadStored(IDataContext ctx)
+    private static List<StoredRow> ReadStored(IDataSession ctx)
     {
-        var dataContext = (DataContext)ctx;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand($"select id, data, data_null from {Table} order by id");
+        var dataSession = (DataSession)ctx;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand($"select id, data, data_null from {Table} order by id");
         using var reader = command.ExecuteReader();
 
         var rows = new List<StoredRow>();
@@ -199,11 +199,11 @@ public sealed class T326JsonColumnControlTests : ProviderTestSuite
         return rows;
     }
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        var dataContext = (DataContext)ctx;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)ctx;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 

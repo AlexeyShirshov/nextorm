@@ -32,7 +32,7 @@ public class T288NullSafeComparisonTests
         ]);
     }
 
-    private EntityBuilder<T288ComparisonEntity> Rows() => _sut.DataProvider.From<T288ComparisonEntity>();
+    private EntityBuilder<T288ComparisonEntity> Rows() => _sut.DataSession.From<T288ComparisonEntity>();
 
     private int[] Ids(Func<EntityBuilder<T288ComparisonEntity>, QueryCommand<int>> filter)
         => filter(Rows()).ToList().OrderBy(x => x).ToArray();
@@ -327,10 +327,10 @@ public class T288NullSafeComparisonTests
 
     // --- Harness --------------------------------------------------------------------------------
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => CommandOf(ctx, cmd).CommandText.Replace("\r\n", "\n");
 
-    private static DbCommand CommandOf<T>(IDataContext ctx, QueryCommand<T> cmd) =>
+    private static DbCommand CommandOf<T>(IDataSession ctx, QueryCommand<T> cmd) =>
         ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand;
 
     private static object?[] ParameterValues(DbCommand command)
@@ -423,7 +423,7 @@ public class T288NullSafeComparisonTests
     /// prepared command before execution), and the dialect under test supplies the rendering.
     /// </summary>
     private sealed class RenderingContext(ISqlDialect dialect)
-        : DataContext(null, new SqliteConnection("Data Source=:memory:"), new DataContextBuilder())
+        : DataSession(null, new SqliteConnection("Data Source=:memory:"), new DataSessionBuilder())
     {
         public override ISqlDialect Dialect => dialect;
 

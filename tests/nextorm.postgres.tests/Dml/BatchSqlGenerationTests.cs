@@ -111,7 +111,7 @@ public class BatchSqlGenerationTests
     public void Dialect_ShouldReportBatchSupport()
     {
         using var ctx = PostgresTestContext.Create();
-        var dialect = ((DataContext)ctx).Dialect;
+        var dialect = ((DataSession)ctx).Dialect;
 
         dialect.SupportsBatch.Should().BeTrue();
         dialect.BatchUsesJoinedCommand.Should().BeFalse();

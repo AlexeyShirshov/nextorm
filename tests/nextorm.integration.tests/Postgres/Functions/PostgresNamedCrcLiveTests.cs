@@ -49,8 +49,8 @@ public sealed class PostgresNamedCrcLiveTests
     }
 
     private sealed class Pg18CrcContext(NpgsqlConnection connection)
-        : PostgresDataContext(connection, new DataContextBuilder(), new Version(18, 0));
+        : PostgresDataSession(connection, new DataSessionBuilder(), new Version(18, 0));
 
     private sealed class Pg17CrcContext(NpgsqlConnection connection)
-        : PostgresDataContext(connection, new DataContextBuilder(), new Version(17, 0));
+        : PostgresDataSession(connection, new DataSessionBuilder(), new Version(17, 0));
 }

@@ -3,7 +3,7 @@
 > Use a key upsert to insert a row when its declared key is absent or update it
 > when the key already exists. Use full `MERGE` when the operation needs multiple
 > conditional branches, such as deleting matched rows. Both forms use
-> [`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateMergeBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+> [`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateMergeBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 > and issue an explicit command; nextorm does not track changes or provide
 > `SaveChanges`. Provider support differs by form.
 
@@ -20,10 +20,10 @@ Two forms share the same builder:
 
 ## Upsert (key merge)
 
-[`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateMergeBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) writes a source row set into the table and lets the database decide, per declared key, whether to update the existing row or insert a new one. The source is a single mapped entity or a batch, the match key is resolved from the entity mapping with `OnKeys()`, and both branches — `WhenMatchedUpdate()` (set every non-key writable column from the source) and `WhenNotMatchedInsert()` — are required:
+[`CreateMergeBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateMergeBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) writes a source row set into the table and lets the database decide, per declared key, whether to update the existing row or insert a new one. The source is a single mapped entity or a batch, the match key is resolved from the entity mapping with `OnKeys()`, and both branches — `WhenMatchedUpdate()` (set every non-key writable column from the source) and `WhenNotMatchedInsert()` — are required:
 
 ```csharp
-ctx.CreateMergeBuilder<ISimpleEntity>()
+session.CreateMergeBuilder<ISimpleEntity>()
     .Using(new SimpleEntity { Id = 1, Name = "a" })   // or Using(new[] { e1, e2 })
     .OnKeys()
     .WhenMatchedUpdate()
@@ -66,8 +66,8 @@ The same configured builder can run as one step of a [SQL batch](25-sql-batch.md
 [`WhenMatched()`](xref:NextORM.Core.MergeBuilder`1.WhenMatched) / [`WhenNotMatched()`](xref:NextORM.Core.MergeBuilder`1.WhenNotMatched) / [`WhenNotMatchedBySource()`](xref:NextORM.Core.MergeBuilder`1.WhenNotMatchedBySource) extend the same builder into a general, multi-branch `MERGE` on the providers that render it natively (SQL Server, PostgreSQL; server 15+). Each branch is finished with an action, and the branches run in the order they are declared:
 
 ```csharp
-ctx.CreateMergeBuilder<IDest>()
-    .Using(source)                            // entity, batch, or a query: Using(ctx.From<IDest>().Where(...))
+session.CreateMergeBuilder<IDest>()
+    .Using(source)                            // entity, batch, or a query: Using(session.From<IDest>().Where(...))
     .OnKeys()                                 // or .On((t, s) => t.Id == s.Id && s.Age > 0)
     .WhenMatched().ThenUpdate()               // or .WhenMatched((t, s) => t.Name != s.Name).ThenUpdate()
     .WhenNotMatched().ThenInsert()            // or .WhenNotMatched((t, s) => s.Age > 0).ThenInsert()
@@ -88,7 +88,7 @@ merge into dest as target using (values (@p0, @p1)) as source (id, name) on targ
 
 ```csharp
 // unsupported: Total is computed, so the VALUES source declares no Total column
-ctx.CreateMergeBuilder<IDest>()
+session.CreateMergeBuilder<IDest>()
     .Using(new Dest { Name = "a" })
     .On((t, s) => t.Name == s.Name && s.Total > 0)
     .WhenMatched().ThenUpdate()
@@ -96,8 +96,8 @@ ctx.CreateMergeBuilder<IDest>()
     .ToSql();   // NotSupportedException
 
 // supported: a query source projects the whole row, including Total
-ctx.CreateMergeBuilder<IDest>()
-    .Using(ctx.From<IDest>())
+session.CreateMergeBuilder<IDest>()
+    .Using(session.From<IDest>())
     .On((t, s) => t.Name == s.Name && s.Total > 0)
     .WhenMatched().ThenUpdate()
     .WhenNotMatched().ThenInsert()
@@ -110,11 +110,11 @@ Otherwise reference only columns the `VALUES` source already carries.
 |---|---|---|---|---|---|
 | SQL Server | yes | yes | — | yes | yes |
 | PostgreSQL | yes (server 15+) | yes | yes | yes | — |
-| SQLite, MySQL, MariaDB | — (key upsert only) | — | — | — | — |
+| SQLite, libSQL, MySQL, MariaDB | — (key upsert only) | — | — | — | — |
 | In-memory | — (key upsert only) | — | — | — | — |
 | ClickHouse | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` |
 
-`Using(ctx.From<T>().Where(...))`, `Using(QueryCommand<T>)`, or `Using(IQueryable<TEntity>)` — a native queryable on the same data context, including a repository itself — supplies the rows from a server-side query (`USING (<select>) AS source`) instead of a `VALUES` batch; a query source is accepted by the full-`MERGE` form only. The static type selects the route: the same object passed as `IEnumerable<TEntity>` is a client-side batch. Non-native or different-context queryables are rejected before any rows are read, and the full-`MERGE` vs key-upsert restrictions of the query route are preserved.
+`Using(session.From<T>().Where(...))`, `Using(QueryCommand<T>)`, or `Using(IQueryable<TEntity>)` — a native queryable on the same data context, including a repository itself — supplies the rows from a server-side query (`USING (<select>) AS source`) instead of a `VALUES` batch; a query source is accepted by the full-`MERGE` form only. The static type selects the route: the same object passed as `IEnumerable<TEntity>` is a client-side batch. Non-native or different-context queryables are rejected before any rows are read, and the full-`MERGE` vs key-upsert restrictions of the query route are preserved.
 
 Under an active [global query filter](../advanced/query-filters.md), the full `MERGE` injects the target predicate into the `MERGE ... ON` condition and into every `WHEN NOT MATCHED BY SOURCE` arm (SQL Server), so a target row hidden by the filter is never matched, updated or deleted. The form must be a real multi-branch `MERGE` (actual `WhenMatched()`/`WhenNotMatched()` branches); `.On(...)` does not turn the key-upsert shortcut into that form. A key upsert on a provider that cannot express the predicate (`ON CONFLICT` / `ON DUPLICATE KEY` / in-memory) **refuses** with `NotSupportedException` before any mutation, and the predicate is never silently dropped; `IgnoreFilters()` restores the native upsert. A capability/form refusal happens before any read, while a query-sourced merge may first run its source pre-check read before a translation/render refusal. On the supported full-`MERGE` form every branch — including update-only and delete-only — validates its incoming source rows against the target filters and throws `QueryFilterException` before the mutation (see [Write-target isolation](../advanced/query-filters.md#write-target-isolation) and [INSERT and MERGE (validation)](../advanced/query-filters.md#insert-and-merge-validation)).
 
@@ -123,7 +123,7 @@ Under an active [global query filter](../advanced/query-filters.md), the full `M
 [`Returning()`](xref:NextORM.Core.MergeBuilder`1.Returning) and [`Returning(x => new { ... })`](xref:NextORM.Core.MergeBuilder`1.Returning``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})) materialise the merged rows through the provider's output clause. Read them with `Single()`/`SingleAsync()`/`ToList()`/`ToListAsync()`:
 
 ```csharp
-var rows = ctx.CreateMergeBuilder<IDest>()
+var rows = session.CreateMergeBuilder<IDest>()
     .Using(source)
     .OnKeys()
     .WhenMatched().ThenUpdate()
@@ -152,7 +152,7 @@ and PostgreSQL 17+ `RETURNING target.<col>`. MySQL/MariaDB have no row-returning
 On SQL Server, import `NextORM.SqlServer` and use `Returning(...)` to select the mapped columns to capture:
 
 ```csharp
-var result = ctx.CreateMergeBuilder<IMergeEntity>()
+var result = session.CreateMergeBuilder<IMergeEntity>()
     .Using(sourceRows).OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert()
     .Returning(row => new { row.Id, row.Name });
 
@@ -245,7 +245,7 @@ The initializer binds **by member name**: every initializer member is a mapped d
 
 ```csharp
 // key upsert
-ctx.CreateMergeBuilder<IDest>()
+session.CreateMergeBuilder<IDest>()
     .Using(new Dest { Id = 1, Name = "a", Age = 5 })
     .OnKeys()
     .WhenMatchedUpdate((target, source) => new { Name = source.Name, Age = target.Age + 1 })
@@ -253,7 +253,7 @@ ctx.CreateMergeBuilder<IDest>()
     .Merge();
 
 // full MERGE: the same overloads on the branch actions
-ctx.CreateMergeBuilder<IDest>()
+session.CreateMergeBuilder<IDest>()
     .Using(source)
     .OnKeys()
     .WhenMatched().ThenUpdate((target, source) => new { Name = source.Name, Age = target.Age + 1 })
@@ -311,7 +311,7 @@ An update assignment reads the source role explicitly, through a two-parameter `
 [`ToSql()`](xref:NextORM.Core.MergeBuilder`1.ToSql) renders the parameterised SQL a `Merge()` would execute, without opening a connection:
 
 ```csharp
-var sql = ctx.CreateMergeBuilder<ISimpleEntity>()
+var sql = session.CreateMergeBuilder<ISimpleEntity>()
     .Using(new SimpleEntity { Id = 1, Name = "a" })
     .OnKeys()
     .WhenMatchedUpdate()
@@ -332,7 +332,7 @@ default mapping. To read a query source under the same variant, also pass it to 
 
 ```csharp
 var variant = new MappingVariant("tenant_a");
-ctx.CreateMergeBuilder<Order>(variant)
+session.CreateMergeBuilder<Order>(variant)
     .Using(order)
     .OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert()
     .Merge();
@@ -342,9 +342,9 @@ For a **sharded** merge, pass the bucket variant explicitly. The builder does no
 from the source values and throws if you omit the variant. Merge one bucket at a time:
 
 ```csharp
-foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
+foreach (var entitiesPerBucket in session.GroupByBucket(orders))
 {
-    ctx.CreateMergeBuilder<Order>(entitiesPerBucket.Variant)
+    session.CreateMergeBuilder<Order>(entitiesPerBucket.Variant)
         .Using(entitiesPerBucket.Rows)
         .OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert()
         .Merge();
@@ -367,6 +367,7 @@ isolation it guarantees — is described in [Runtime mapping variant](33-runtime
 | SQL Server | `MERGE ... USING (VALUES ...)` | yes | target + source (no proposed row) | `OUTPUT inserted.<col>` (key upsert and full); the batch capture writes `$action` plus the returning columns into a table variable | every branch, including `WHEN NOT MATCHED BY SOURCE` |
 | PostgreSQL | `ON CONFLICT ... DO UPDATE` | yes (server 15+) | target + source + `excluded` | `RETURNING` (key upsert 9.5+, full 17+) | `DO NOTHING`; no `BY SOURCE` |
 | SQLite | `ON CONFLICT ... DO UPDATE` | — | target + source + `excluded` | `RETURNING` (key upsert, 3.35+) | key upsert only |
+| libSQL | `ON CONFLICT ... DO UPDATE` | — | target + source + `excluded` | `RETURNING` (key upsert) | key upsert only |
 | MySQL | `ON DUPLICATE KEY UPDATE` | — | target + source + `VALUES(<col>)` | — | key upsert only; no `RETURNING` |
 | MariaDB | `ON DUPLICATE KEY UPDATE` | — | target + source + `VALUES(<col>)` | — | key upsert only; `RETURNING` is not used for `ON DUPLICATE KEY` |
 | In-memory | applied to the registered sequence | — | — (`NotSupportedException`; the no-argument upsert still applies) | — | key upsert only, no SQL |
@@ -377,7 +378,7 @@ isolation it guarantees — is described in [Runtime mapping variant](33-runtime
 * **Values are parameters.** A source value is never inlined; constants become named parameters (`@p0`, `$p0`, ...) and travel with the `VALUES` rows, exactly like an `INSERT`. An assignment right-hand side follows the same rule: its constants and closures are bound parameters for the whole statement, not per affected row.
 * **Branches run in declaration order.** SQL Server and PostgreSQL evaluate the `WHEN` clauses top to bottom; the first matching clause for a row applies.
 * **A `WHEN NOT MATCHED BY SOURCE` condition is target-only on SQL Server.** SQL Server's `MERGE` does not expose a source alias in that clause, so the condition may only reference the target row.
-* **Server-side query source.** `Using(ctx.From<T>().Where(...))` / `Using(QueryCommand<T>)` is accepted by the full-`MERGE` form only; the key-upsert providers fall back to a `VALUES` batch.
+* **Server-side query source.** `Using(session.From<T>().Where(...))` / `Using(QueryCommand<T>)` is accepted by the full-`MERGE` form only; the key-upsert providers fall back to a `VALUES` batch.
 * **PostgreSQL 15+ is a server prerequisite.** nextorm does not discover or configure the server version and performs no version read; it renders the general `MERGE` from the dialect's capability flags alone, and an older server rejects the statement itself. There is no client-side "PostgreSQL < 15 refuses" guard.
 * **Mutations are not prepared or plan-cached.** Optimisation in nextorm targets read-only queries only (`PrepareBuffered`, the implicit plan cache, benchmarks); a merge always renders and executes one command per call.
 * **Affected-row count.** `Merge()`/`MergeAsync()` return the number of rows the provider reports.

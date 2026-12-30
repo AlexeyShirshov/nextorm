@@ -424,10 +424,10 @@ public class MergeSqlGenerationTests
     /// <param name="ctx">The rendering context.</param>
     /// <param name="merge">The merge builder under test.</param>
     /// <returns>The rendered SQL text and its parameters.</returns>
-    private static (string Sql, IReadOnlyList<Parameter> Parameters) Render(IDataContext ctx, MergeBuilder<IExprEntity> merge)
+    private static (string Sql, IReadOnlyList<Parameter> Parameters) Render(IDataSession ctx, MergeBuilder<IExprEntity> merge)
     {
         var command = merge.BuildReturningCommand([]);
-        var method = typeof(DataContext).GetMethod("BuildMutationSql", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var method = typeof(DataSession).GetMethod("BuildMutationSql", BindingFlags.NonPublic | BindingFlags.Instance)!;
         return ((string, List<Parameter>))method.Invoke(ctx, [command])!;
     }
 }

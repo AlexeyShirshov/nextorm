@@ -14,7 +14,7 @@ public sealed class LibSqlMigrationHistoryTests
     public void Initial_generation_is_unqualified_tagged_and_writes_no_files()
     {
         using var history = new TempHistory();
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
 
         // No connection string exists on these options at all: generation is offline by construction.
         var initial = LibSqlMigrationHistory.Generate(
@@ -47,7 +47,7 @@ public sealed class LibSqlMigrationHistoryTests
     public void Additive_from_prior_history_then_unchanged_replay_is_null()
     {
         using var history = new TempHistory();
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var initial = LibSqlMigrationHistory.Generate(
             options, history.MigrationDirectory, history.SnapshotDirectory, false, typeof(InventoryBefore))!.Value;
         history.WritePair("00001_initial", initial.Sql, initial.Snapshot);
@@ -78,7 +78,7 @@ public sealed class LibSqlMigrationHistoryTests
     public void Removals_are_refused_by_default_and_opt_in_is_also_refused_without_artifact()
     {
         using var history = new TempHistory();
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var initial = LibSqlMigrationHistory.Generate(
             options, history.MigrationDirectory, history.SnapshotDirectory, false,
             typeof(InventoryAfter), typeof(AuditLog))!.Value;
@@ -103,7 +103,7 @@ public sealed class LibSqlMigrationHistoryTests
     public void Required_addition_is_refused_with_libsql_identity()
     {
         using var history = new TempHistory();
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var initial = LibSqlMigrationHistory.Generate(
             options, history.MigrationDirectory, history.SnapshotDirectory, false, typeof(InventoryBefore))!.Value;
         history.WritePair("00001_initial", initial.Sql, initial.Snapshot);
@@ -120,7 +120,7 @@ public sealed class LibSqlMigrationHistoryTests
     public void Rename_with_hint_is_refused_without_artifact()
     {
         using var history = new TempHistory();
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var initial = LibSqlMigrationHistory.Generate(
             options, history.MigrationDirectory, history.SnapshotDirectory, false, typeof(NoteBefore))!.Value;
         history.WritePair("00001_initial", initial.Sql, initial.Snapshot);
@@ -138,7 +138,7 @@ public sealed class LibSqlMigrationHistoryTests
     public void Foreign_key_initial_is_unqualified_key_is_retained_and_fk_rename_is_refused()
     {
         using var history = new TempHistory();
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var foreignKey = new SqliteMigrationForeignKey("fk_parent", "child", "parent_id", "parent", "id");
         var initial = LibSqlMigrationHistory.GenerateWithForeignKey(
             options, history.MigrationDirectory, history.SnapshotDirectory, foreignKey,
@@ -201,7 +201,7 @@ public sealed class LibSqlMigrationHistoryTests
     public void Snapshot_only_baseline_and_manual_pair_are_tagged_without_sql()
     {
         using var history = new TempHistory();
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
 
         var baseline = LibSqlMigrationHistory.GenerateSnapshotOnly(
             options, history.MigrationDirectory, history.SnapshotDirectory, typeof(InventoryBefore));

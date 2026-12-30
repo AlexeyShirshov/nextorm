@@ -70,7 +70,7 @@ internal static class T320ProbeTvf
 [Trait("Category", "T320")]
 public class T320RuntimeTvfSqlTests(ITestOutputHelper output)
 {
-    private static (string Sql, List<string> Parameters) Render<T>(IDataContext ctx, QueryCommand<T> command)
+    private static (string Sql, List<string> Parameters) Render<T>(IDataSession ctx, QueryCommand<T> command)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None);
 
@@ -98,11 +98,11 @@ public class T320RuntimeTvfSqlTests(ITestOutputHelper output)
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> command, bool storeInCache)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> command, bool storeInCache)
         => Prepare(ctx, command, storeInCache, out _);
 
     private static DbPreparedQueryCommand<T> Prepare<T>(
-        IDataContext ctx, QueryCommand<T> command, bool storeInCache, out object?[]? values)
+        IDataSession ctx, QueryCommand<T> command, bool storeInCache, out object?[]? values)
     {
         var prepared = ctx.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None);
         values = (prepared as BoundQueryInvocation<T>)?.Values;
@@ -389,7 +389,7 @@ public class T320RuntimeTvfSqlTests(ITestOutputHelper output)
         output.WriteLine($"two contexts: before preparation AnyCommand.Cache A={anyA.Cache}; B={anyB.Cache}");
 
         var id = 11;
-        QueryCommand<int> Build(IDataContext context) => context.From(() => T320ProbeTvf.ProbeTvf(id)).Select(r => r.Id);
+        QueryCommand<int> Build(IDataSession context) => context.From(() => T320ProbeTvf.ProbeTvf(id)).Select(r => r.Id);
 
         var a1 = ParametersOf(Prepare(ctxA, Build(ctxA), true, out var a1Values), a1Values);
         id = 22;

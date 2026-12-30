@@ -1,3 +1,12 @@
 #nullable enable
 *REMOVED*override NextORM.Postgres.PostgresDialect.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*override NextORM.Postgres.PostgresDialect.SupportsSelectWhereMinMax.get -> bool
+NextORM.Postgres.PgInlineDataSession (forwarded, contained in nextorm.pginline)
+NextORM.Postgres.PgInlineDataSession.PgInlineDataSession(string! dataDirectory, NextORM.Core.DataSessionBuilder! optionsBuilder) -> void (forwarded, contained in nextorm.pginline)
+override NextORM.Postgres.PgInlineDataSession.CreateDbConnection(string? connectionString) -> System.Data.Common.DbConnection! (forwarded, contained in nextorm.pginline)
+override NextORM.Postgres.PgInlineDataSession.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter! (forwarded, contained in nextorm.pginline)
+override NextORM.Postgres.PgInlineDataSession.Dialect.get -> NextORM.Core.ISqlDialect! (forwarded, contained in nextorm.pginline)
+override NextORM.Postgres.PgInlineDataSession.Dispose(bool disposing) -> void (forwarded, contained in nextorm.pginline)
+override NextORM.Postgres.PgInlineDataSession.MapColumnExpression(NextORM.Core.SelectExpression! column, System.Linq.Expressions.Expression! param) -> System.Linq.Expressions.Expression! (forwarded, contained in nextorm.pginline)
+NextORM.Postgres.PgInlineDataSessionOptionsBuilderExtensions (forwarded, contained in nextorm.pginline)
+static NextORM.Postgres.PgInlineDataSessionOptionsBuilderExtensions.UsePgInline(this NextORM.Core.DataSessionBuilder! builder, string! dataDirectory) -> NextORM.Core.DataSessionBuilder! (forwarded, contained in nextorm.pginline)

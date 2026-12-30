@@ -86,7 +86,7 @@ var shipments = context.From<Shipment>(map =>
 `HasShardKey` атрибуту `[ShardKey]`. Если передать свой `IShardKeyProvider` в `UseSharding`, ключ
 определяет этот провайдер.
 
-Срок хранения маппинга с ключом `HasShardKey` не ограничен. Если вызвали `DataContextCache.Clear()`,
+Срок хранения маппинга с ключом `HasShardKey` не ограничен. Если вызвали `DataSessionCache.Clear()`,
 зарегистрируйте маппинг снова, прежде чем использовать сущность.
 
 Значения ключа хешируются детерминированной некриптографической функцией, поэтому один и тот же
@@ -105,7 +105,7 @@ var topology = new ShardTopology(bucketCount: 1024);
 topology.AddShard("pg-1", "Host=pg-1;Database=app");
 topology.AddShard("pg-2", "Host=pg-2;Database=app");
 
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSharding(topology)
     .UseDataRouting(routing => routing
         // Простейшая топология: одна строка подключения. Она обслуживает только команды,
@@ -114,7 +114,7 @@ var builder = new DataContextBuilder()
         // выполнится шардированная команда.
         .UseDefaultTopology("main", "Host=pg-1;Database=app_master"));
 
-using var context = new PostgresDataContext(builder);
+using var context = new PostgresDataSession(builder);
 ```
 
 Контекст создаётся только из билдера: его собственное соединение берётся у дефолтной топологии, а
@@ -125,7 +125,7 @@ using var context = new PostgresDataContext(builder);
 ### Что делает `UseSharding`
 
 `UseSharding(topology)` подключает шардирование к общему механизму маршрутизации. Сам вызов не
-вычисляет бакет для конкретного ключа: он настраивает `DataContextBuilder` для последующих команд:
+вычисляет бакет для конкретного ключа: он настраивает `DataSessionBuilder` для последующих команд:
 
 - **Регистрирует топологию.** Метод вызывает `AddTopology(topology)` и регистрирует топологию под её
   именем (`"sharding"` у встроенной `ShardTopology`). Правила маршрутизации ссылаются на топологию
@@ -247,12 +247,12 @@ var ring = new ConsistentHashRing(
 
 var topology = new MyTopology(ring);   // любая реализация IShardTopology
 
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseSharding(topology)
     // Только для того, что не попадает в бакет: нешардированные сущности, сырой SQL, транзакция контекста.
     .UseDataRouting(routing => routing.UseDefaultTopology("main", "Host=pg-1;Database=app_master"));
 
-using var context = new PostgresDataContext(builder);
+using var context = new PostgresDataSession(builder);
 ```
 
 Своя функция должна быть детерминированной между процессами и перезапусками: маршрутизация хранится

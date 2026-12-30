@@ -116,7 +116,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
         var csv = "a,b,c";
         var separator = ",";
 
-        var values = _sut.DataProvider
+        var values = _sut.DataSession
             .From(() => SqlFunctions.SqlServer.string_split(csv, separator))
             .Select(r => new { r.Value })
             .ToList()
@@ -132,7 +132,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     {
         var json = """{"a":1,"b":2}""";
 
-        var keys = _sut.DataProvider
+        var keys = _sut.DataSession
             .From(() => SqlFunctions.SqlServer.openjson(json))
             .Select(r => new { r.Key })
             .ToList()
@@ -161,7 +161,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     {
         var json = """{"name":"Ada","age":36}""";
 
-        var row = _sut.DataProvider
+        var row = _sut.DataSession
             .From(() => OpenJsonTvf.Typed(json))
             .Select(r => new { r.Name, r.Age })
             .First();
@@ -240,7 +240,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void XmlMethods_ShouldReturnValues()
     {
-        var e = _sut.DataProvider.From<IXmlEntity>();
+        var e = _sut.DataSession.From<IXmlEntity>();
 
         var r = e.Where(x => x.Id == 1)
             .Select(x => new
@@ -259,7 +259,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void XmlNodes_ShouldUnfoldNodesAndProjectValues()
     {
-        var rows = _sut.DataProvider.From<IXmlEntity>()
+        var rows = _sut.DataSession.From<IXmlEntity>()
             .CrossApply(x => SqlFunctions.SqlServer.xml_nodes(x.Payload, "/root/item"))
             .Select(p => new
             {
@@ -300,7 +300,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Unpivot_ShouldStackColumns()
     {
-        var rows = _sut.DataProvider.From<IPivotEntity>()
+        var rows = _sut.DataSession.From<IPivotEntity>()
             .Unpivot("val", "qtr", UnpivotColumn.Create("q1"), UnpivotColumn.Create("q2"))
             .Select(t => new { Id = t.GetInt32("id"), Qtr = t.GetString("qtr"), Val = t.GetNullableInt32("val") })
             .ToList();
@@ -317,7 +317,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
             .Where(x => x.Id <= 2)
             .Select(x => new { x.Id });
 
-        var row = _sut.DataProvider.From(derived)
+        var row = _sut.DataSession.From(derived)
             .Pivot(PivotAggregate.Count, x => x.Id, x => x.Id, PivotValue.Create("1"), PivotValue.Create("2"))
             .Select(t => new { One = t.GetNullableInt32("[1]"), Two = t.GetNullableInt32("[2]") })
             .First();
@@ -329,11 +329,11 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Unpivot_ShouldStackDerivedColumns()
     {
-        var derived = _sut.DataProvider.From<IPivotEntity>()
+        var derived = _sut.DataSession.From<IPivotEntity>()
             .Where(x => x.Id > 0)
             .Select(x => new { x.Id, x.Q1, x.Q2 });
 
-        var rows = _sut.DataProvider.From(derived)
+        var rows = _sut.DataSession.From(derived)
             .Unpivot("val", "qtr", UnpivotColumn.Create("q1"), UnpivotColumn.Create("q2"))
             .Select(t => new { Id = t.GetInt32("id"), Qtr = t.GetString("qtr"), Val = t.GetNullableInt32("val") })
             .ToList();
@@ -353,7 +353,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Pivot_TypedDerivedSource_ShouldResolveMappedRenamedAndComputedGroupingColumns()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         T232SqlServerFixture.EnsureSeeded(ctx);
 
         var derived = ctx.From<IT232Sales>()
@@ -388,7 +388,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Unpivot_TypedDerivedSource_ShouldResolveMappedRenamedAndComputedGroupingColumns()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         T232SqlServerFixture.EnsureSeeded(ctx);
 
         var derived = ctx.From<IT232Quarterly>()
@@ -427,7 +427,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Pivot_ShouldRejectEveryModifierOnAPlainSource()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         T232SqlServerFixture.EnsureSeeded(ctx);
 
         void AssertRejected(Func<EntityBuilder<IT232Sales>, EntityBuilder<IT232Sales>> apply, string modifier)
@@ -493,7 +493,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Pivot_ShouldRejectModifiersOnADerivedSourceWithTheDerivedMessage()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         T232SqlServerFixture.EnsureSeeded(ctx);
 
         var derived = ctx.From<IT232Sales>().Select(s => new { s.Category, s.Margin, s.Quarter });
@@ -518,7 +518,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void FullMerge_MatchedDelete_ShouldDeleteMatchedRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var deleteId = MergeTestKey();
 
         ctx.CreateInsertBuilder<IMergeEntity>()
@@ -538,7 +538,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void FullMerge_NotMatchedBySource_ShouldDeleteOrphan()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var orphanId = MergeTestKey();
         var matchedId = orphanId + 1;
 
@@ -559,7 +559,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void BulkInsert_InsideTransaction_ShouldRollBack()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "bulktx_" + Guid.NewGuid().ToString("N");
 
         using (var transaction = ((ITransactionManager)ctx).BeginTransaction())
@@ -585,7 +585,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void ColumnCollation_ShouldApplyDeclaredBinaryCollation()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists collation_probe");
         Execute(ctx, "create table collation_probe (id bigint, name varchar(50))");
 
@@ -607,7 +607,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     public void Batch_CreateTableAs_WithTempTableName_ShouldReadTheTableInTheSameBatch()
     {
         var name = "#batch_" + Guid.NewGuid().ToString("N");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var rows = ctx.CreateBatchBuilder()
             .CreateTable(name, _sut.SimpleEntity.Where(x => x.Id == 1).Select(x => new { x.Id }))
@@ -625,7 +625,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
         // query in one batch, with no explicit transaction, must stay on the same session so the
         // #temp table created by the first step is visible to the last one.
         var name = "#raw_" + Guid.NewGuid().ToString("N");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var rows = ctx.CreateBatchBuilder()
             .Raw($"create table {name} (id int not null)")
@@ -643,7 +643,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
         // Issue #119, exact scenario: a stored procedure's result is spooled through a session-scoped
         // #temp table by a verbatim INSERT ... EXEC step and read by the batch's result query — all in
         // one batch, with no explicit transaction. The proc is created and dropped outside the batch.
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using (ctx.ExecuteRaw(
             "if object_id('dbo.nextorm_batch_raw_proc','P') is not null drop procedure dbo.nextorm_batch_raw_proc;"))
@@ -681,7 +681,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
         // one batch: INSERT ... EXEC consumes the bound value, and the typed read sees the #temp
         // table in the same session.
         var proc = "dbo.nextorm_batch_raw649_proc_" + Guid.NewGuid().ToString("N");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using (ctx.ExecuteRaw($"if object_id('{proc}','P') is not null drop procedure {proc};"))
         {
@@ -821,7 +821,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void OutputInto_ShouldWriteModifiedRowsIntoTable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeTestKey();
         var marker = "audit_" + Guid.NewGuid().ToString("N");
 
@@ -854,7 +854,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void OutputIntoThenOutput_ShouldWriteAndReturnRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeTestKey();
         var marker = "audit_" + Guid.NewGuid().ToString("N");
 
@@ -894,9 +894,9 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T266_Insert_ComposesCapturedRows()
     {
-        _ = _sut.DataProvider; // triggers the one-time container seeding
+        _ = _sut.DataSession; // triggers the one-time container seeding
         var connection = new T266CountingConnection(SqlServerContainer.ConnectionString);
-        using IDataContext ctx = new SqlServerDataContext(connection, new DataContextBuilder());
+        using IDataSession ctx = new SqlServerDataSession(connection, new DataSessionBuilder());
 
         var first = T266Key();
         var low = first;
@@ -982,7 +982,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T266_Update_ComposesCapturedRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = T266Key();
         var low = id;
         var high = id + 1;
@@ -1030,7 +1030,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T266_Delete_ComposesCapturedRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = T266Key();
         var low = id;
         var high = id + 1;
@@ -1077,7 +1077,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T266_Merge_ComposesCapturedRowsAndAction()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var matchedId = T266Key();
         var insertedId = matchedId + 7; // distinct, non-adjacent key
         var before = "t266-merge-before-" + Guid.NewGuid().ToString("N");
@@ -1145,7 +1145,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T266_EmptyAndManyRows_AreMaterialized()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var missing = T266Key();
         var key = T266Key();
         var manyFirstId = key + 1;
@@ -1222,7 +1222,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T266_ParametersAndTwoCaptures_DoNotCollide()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var firstName = "t266-param-one-" + Guid.NewGuid().ToString("N");
         var secondName = "t266-param-two-" + Guid.NewGuid().ToString("N");
         var seedName = "t266-param-seed-" + Guid.NewGuid().ToString("N");
@@ -1238,7 +1238,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
             // neither captured into @t/@u nor mutated by the captures (#346). That capture bound is the
             // causal fix, so the reads stay open above: they filter @t/@u by their own value only, which
             // keeps them from masking an over-capture that the capture bound is supposed to prevent.
-            void CaptureWithin(IDataContext database, BatchBuilder batch, string variable, int value, string newName)
+            void CaptureWithin(IDataSession database, BatchBuilder batch, string variable, int value, string newName)
             {
                 var min = value;
                 batch.OutputIntoTableVariable(
@@ -1313,7 +1313,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     /// sentinel strictly above it — after clearing residue in the same ids, and returns their ids.
     /// </summary>
     private static (int IdA, int IdB, int IdC, int SentinelId) T346SeedOwnedRows(
-        IDataContext ctx, string seedName, string sentinelName)
+        IDataSession ctx, string seedName, string sentinelName)
     {
         var idA = T346Key();
         var idB = idA + 1;
@@ -1335,7 +1335,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     /// Asserts the out-of-range sentinel is still present under the name it was seeded with: a capture
     /// bounded by the scenario's own window cannot reach it, so nothing renames it.
     /// </summary>
-    private static void T346AssertSentinelUntouched(IDataContext ctx, int sentinelId, string sentinelName)
+    private static void T346AssertSentinelUntouched(IDataSession ctx, int sentinelId, string sentinelName)
     {
         var rows = ctx.From<IMergeEntity>()
             .Where(x => x.Id == sentinelId)
@@ -1347,7 +1347,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     }
 
     /// <summary>Removes every row the scenario owns (sentinel included) and fails if any is left.</summary>
-    private static void T346CleanupOwnedRows(IDataContext ctx, int idA, int idB, int idC, int sentinelId)
+    private static void T346CleanupOwnedRows(IDataSession ctx, int idA, int idB, int idC, int sentinelId)
     {
         Execute(ctx, $"delete from merge_entity where id in ({idA}, {idB}, {idC}, {sentinelId})");
 
@@ -1364,7 +1364,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
         sentinelLeft.Should().BeEmpty("the scenario's own sentinel row is removed");
     }
 
-    private static BatchPlan T346RenderPlan(IDataContext ctx, BatchBuilder batch)
+    private static BatchPlan T346RenderPlan(IDataSession ctx, BatchBuilder batch)
         => ((IBatchExecutor)ctx).RenderBatch((IReadOnlyList<BatchStepSpec>)typeof(BatchBuilder)
             .GetField("_steps", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .GetValue(batch)!);
@@ -1395,7 +1395,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T346_TwoCapturesTwoReads_DifferentClosureNames_DoNotCollide()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var firstName = "t346-param-one-" + Guid.NewGuid().ToString("N");
         var secondName = "t346-param-two-" + Guid.NewGuid().ToString("N");
         var seedName = "t346-param-seed-" + Guid.NewGuid().ToString("N");
@@ -1470,7 +1470,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T346_ThreeCapturesThreeReads_DoNotCollide()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var firstName = "t346-param-one-" + Guid.NewGuid().ToString("N");
         var secondName = "t346-param-two-" + Guid.NewGuid().ToString("N");
         var thirdName = "t346-param-three-" + Guid.NewGuid().ToString("N");
@@ -1480,7 +1480,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
 
         try
         {
-            void CaptureWithin(IDataContext database, BatchBuilder batch, string variable, int value, string newName)
+            void CaptureWithin(IDataSession database, BatchBuilder batch, string variable, int value, string newName)
             {
                 var min = value;
                 batch.OutputIntoTableVariable(
@@ -1546,7 +1546,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T346_ReadWithTwoParameters_AndCaptureWithOne()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var firstName = "t346-param-one-" + Guid.NewGuid().ToString("N");
         var seedName = "t346-param-seed-" + Guid.NewGuid().ToString("N");
         var sentinelName = "t346-sentinel-" + Guid.NewGuid().ToString("N");
@@ -1606,7 +1606,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T346_ReadsInReverseOrder_DoNotCollide()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var firstName = "t346-param-one-" + Guid.NewGuid().ToString("N");
         var secondName = "t346-param-two-" + Guid.NewGuid().ToString("N");
         var seedName = "t346-param-seed-" + Guid.NewGuid().ToString("N");
@@ -1615,7 +1615,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
 
         try
         {
-            void CaptureWithin(IDataContext database, BatchBuilder batch, string variable, int value, string newName)
+            void CaptureWithin(IDataSession database, BatchBuilder batch, string variable, int value, string newName)
             {
                 var min = value;
                 batch.OutputIntoTableVariable(
@@ -1674,7 +1674,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T346_OneCaptureTwoReads_DoNotCollide()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var firstName = "t346-param-one-" + Guid.NewGuid().ToString("N");
         var seedName = "t346-param-seed-" + Guid.NewGuid().ToString("N");
         var sentinelName = "t346-sentinel-" + Guid.NewGuid().ToString("N");
@@ -1682,7 +1682,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
 
         try
         {
-            void CaptureWithin(IDataContext database, BatchBuilder batch, string variable, int value, string newName)
+            void CaptureWithin(IDataSession database, BatchBuilder batch, string variable, int value, string newName)
             {
                 var min = value;
                 batch.OutputIntoTableVariable(
@@ -1739,7 +1739,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T346_TwoCapturesOneRead_DoNotCollide()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var firstName = "t346-param-one-" + Guid.NewGuid().ToString("N");
         var secondName = "t346-param-two-" + Guid.NewGuid().ToString("N");
         var seedName = "t346-param-seed-" + Guid.NewGuid().ToString("N");
@@ -1748,7 +1748,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
 
         try
         {
-            void CaptureWithin(IDataContext database, BatchBuilder batch, string variable, int value, string newName)
+            void CaptureWithin(IDataSession database, BatchBuilder batch, string variable, int value, string newName)
             {
                 var min = value;
                 batch.OutputIntoTableVariable(
@@ -1803,7 +1803,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void T266_TableAliasAndTypedSources_Agree()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         // simple_entity is seeded with 1..10, so captured ids 1 and 2 really match the join target.
         var ids = new[] { 1, 2 };
         var names = new[]
@@ -1862,7 +1862,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public async Task T266_SyncAndAsync_Agree()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = T266Key();
         var low = id;
         var high = id + 1;
@@ -1936,7 +1936,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public async Task T266_Cancellation_IsObserved()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = T266Key();
         var name = "t266-cancel-" + Guid.NewGuid().ToString("N");
 
@@ -1983,9 +1983,9 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public async Task T266_StandaloneSource_IsRejectedBeforeExecution()
     {
-        _ = _sut.DataProvider; // triggers the one-time container seeding
+        _ = _sut.DataSession; // triggers the one-time container seeding
         var connection = new T266CountingConnection(SqlServerContainer.ConnectionString);
-        using IDataContext ctx = new SqlServerDataContext(connection, new DataContextBuilder());
+        using IDataSession ctx = new SqlServerDataSession(connection, new DataSessionBuilder());
 
         var id = T266Key();
 
@@ -2042,7 +2042,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_OutputParameter_ShouldReturnServerValue()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "set @o = 42",
@@ -2059,7 +2059,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_InputOutputParameter_ShouldReturnUpdatedValue()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "set @io = @io + 1",
@@ -2075,7 +2075,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteProcedure_ReturnValue_ShouldCaptureProcedureReturn()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "#raw_rv_" + Guid.NewGuid().ToString("N");
 
         Execute(ctx, $"create procedure {proc} as begin return 7; end;");
@@ -2099,7 +2099,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteProcedure_MultipleResultSets_ShouldReadSequentially()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "#raw_mrs_" + Guid.NewGuid().ToString("N");
 
         Execute(ctx, $"create procedure {proc} as begin select 1 as a; select 2 as b; end;");
@@ -2120,7 +2120,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteProcedure_Dml_ShouldExposeTheDriverRecordsAffectedAfterRelease()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "#raw_ra_" + Guid.NewGuid().ToString("N");
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
 
@@ -2148,7 +2148,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Procedure_ReadSets_Heterogeneous_OutputsAfterExhaustion()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "#raw_sets_" + Guid.NewGuid().ToString("N");
 
         Execute(ctx, $"create procedure {proc} @o int output as begin set @o = 5; select 1 as a; select 'two' as b; return 9; end;");
@@ -2191,7 +2191,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Procedure_OutputsFirst_ReadSetsThrows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "#raw_setsout_" + Guid.NewGuid().ToString("N");
 
         Execute(ctx, $"create procedure {proc} @o int output as begin set @o = 5; select 1 as a; end;");
@@ -2217,7 +2217,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteProcedure_OutputAndInputOutputParameters_ShouldReturnValues()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "#raw_out_" + Guid.NewGuid().ToString("N");
 
         Execute(ctx, $"create procedure {proc} @io int output, @o int output as begin set @o = @io + 1; set @io = @io * 2; end;");
@@ -2245,7 +2245,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public async Task ExecuteProcedureAsync_ShouldCaptureOutputAndReturnValue()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "#raw_async_" + Guid.NewGuid().ToString("N");
 
         Execute(ctx, $"create procedure {proc} @o int output as begin set @o = 5; return 9; end;");
@@ -2272,7 +2272,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_ProcedureReturnValue_ShouldBeCapturedThroughOutputParameter()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "#raw_out_" + Guid.NewGuid().ToString("N");
 
         using (ctx.ExecuteRaw($"create procedure {proc} as begin return 7; end;"))
@@ -2302,7 +2302,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TypeName_ShouldExecuteStructuredParameter()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop type if exists dbo.RawTvpType");
         Execute(ctx, "create type dbo.RawTvpType as table (id int not null)");
 
@@ -2330,7 +2330,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_StructuredOutputDirection_ThrowsArgumentException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // A table-valued parameter is input-only: an output/return direction is rejected before the
         // command is built.
@@ -2344,7 +2344,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_OutputParameterNull_ShouldNormalizeToNull()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "set @o = null",
@@ -2357,7 +2357,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_OutputStringWithSize_ShouldReturnValue()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "set @o = 'hello'",
@@ -2370,7 +2370,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_OutputParametersWithUnreadResultSet_ShouldDiscardIt()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // The batch returns a result set and also sets an output parameter. Accessing OutputParameters
         // closes the reader, discarding the unread set, so a later Read must throw.
@@ -2417,7 +2417,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_Scalar_ShouldStreamRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpScalar_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (value int not null)");
 
@@ -2447,7 +2447,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_Entity_ShouldStreamMappedColumns()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpEntity_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (Id int not null, Name nvarchar(max) null)");
 
@@ -2481,7 +2481,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteProcedure_WithTableParameter_ShouldPassRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpProc_" + Guid.NewGuid().ToString("N");
         var proc = "tvp_proc_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (value int not null)");
@@ -2504,7 +2504,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_EmptySet_ShouldReturnZero()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpEmpty_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (value int not null)");
 
@@ -2526,7 +2526,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameterWithoutTypeName_ShouldThrowArgumentException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var act = () => ctx.ExecuteRaw(
             "select count(*) as c from @p",
@@ -2545,7 +2545,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_EnumScalar_ShouldStreamUnderlyingNumber()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpEnum_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (value smallint not null)");
 
@@ -2567,7 +2567,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_ReEnumerated_ShouldExecuteTwice()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpRepeat_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (value int not null)");
 
@@ -2593,7 +2593,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_LazyNonEmptySet_ShouldStreamPeekedRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpLazyRows_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (value int not null)");
 
@@ -2619,7 +2619,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_LazyEmptySet_ShouldReturnZero()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpLazyEmpty_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (value int not null)");
 
@@ -2645,7 +2645,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_EntityNullColumn_ShouldCountNulls()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpNull_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (Id int not null, Name nvarchar(max) null)");
 
@@ -2674,7 +2674,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_DecimalPrecision_ShouldRoundtripAgainstRealUddt()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpDecimal_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (Id int not null, Amount decimal(12,4) not null, Optional decimal(12,4) null)");
 
@@ -2708,7 +2708,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_DecimalPrecisionOverflow_ShouldNotSilentlyCorrupt()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpDecimalOverflow_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (Id int not null, Amount decimal(12,4) not null, Optional decimal(12,4) null)");
 
@@ -2741,7 +2741,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_DecimalScaleExcess_ShouldRoundToDeclaredScale()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpDecimalScaleExcess_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (Id int not null, Amount decimal(12,4) not null, Optional decimal(12,4) null)");
 
@@ -2770,7 +2770,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_InsertSelect_ShouldInsertRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpInsert_" + Guid.NewGuid().ToString("N");
         var table = "tvp_insert_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (Id int not null, Name nvarchar(max) null)");
@@ -2815,7 +2815,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public async Task ExecuteRawAsync_TableParameter_InsertSelect_ShouldInsertRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpInsertAsync_" + Guid.NewGuid().ToString("N");
         var table = "tvp_insert_async_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (Id int not null, Name nvarchar(max) null)");
@@ -2850,7 +2850,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public async Task ExecuteProcedureAsync_WithTableParameter_ShouldPassRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var typeName = "dbo.TvpProcAsync_" + Guid.NewGuid().ToString("N");
         var proc = "tvp_proc_async_" + Guid.NewGuid().ToString("N");
         Execute(ctx, $"create type {typeName} as table (value int not null)");
@@ -2891,7 +2891,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Uint_FromBigintColumn_ShouldMaterialize()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists uint_bigint_probe");
         Execute(ctx, "create table uint_bigint_probe (id bigint not null primary key, value bigint not null)");
 
@@ -2923,7 +2923,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Ulong_FromBigintColumn_ShouldMaterialize()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists ulong_bigint_probe");
         Execute(ctx, "create table ulong_bigint_probe (id bigint not null primary key, value bigint not null)");
 
@@ -2963,7 +2963,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Csv_NumericColumnWithWiderStorage_ShouldWriteConvertedBytes()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists csv_widening_probe");
         Execute(ctx, "create table csv_widening_probe (id bigint not null primary key, big_value bigint not null, dec_value decimal(12,4) not null)");
 
@@ -2998,7 +2998,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Cte_TypedRecursive_DefaultMaxRecursion_ShouldMaterializeSeries()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var nums = _sut.SimpleEntity
             .Where(s => s.Id == 1)
@@ -3015,7 +3015,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Cte_TypedRecursive_BoundedMaxRecursion_ShouldMaterializeSeries()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var nums = _sut.SimpleEntity
             .Where(s => s.Id == 1)
@@ -3032,7 +3032,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void Cte_TypedRecursive_UnlimitedMaxRecursion_ShouldMaterializeSeries()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // T-SQL `maxrecursion 0` means "no limit" (the option must be emitted, not folded away). The
         // explicit unlimited run must materialize the same bounded series as the default/finite runs.
@@ -3059,7 +3059,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "182")]
     public void SysUtcDateTime_ShouldRoundTripNativeUtcClock()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var native = NativeScalar<DateTime>(ctx, "select sysutcdatetime()");
 
         var orm = _sut.SimpleEntity.Where(x => x.Id == 1)
@@ -3079,7 +3079,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "182")]
     public void OffsetBuilders_ShouldMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var nativeOffset = NativeScalar<DateTimeOffset>(
             ctx, "select todatetimeoffset(cast('2023-01-01T10:00:00' as datetime2), '+02:00')");
@@ -3116,7 +3116,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "182")]
     public void DateTime2FromParts_ShouldRoundTripParts()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var native = NativeScalar<DateTime>(ctx, "select datetime2fromparts(2023, 5, 17, 12, 30, 45, 1234567, 7)");
 
         var orm = _sut.SimpleEntity.Where(x => x.Id == 1)
@@ -3143,7 +3143,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "182")]
     public void ChecksumAndBinaryChecksum_ShouldMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var orm = _sut.ComplexEntity.OrderBy(x => x.Id)
             .Select(x => new
@@ -3166,7 +3166,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "182")]
     public void CompressDecompress_ShouldRoundTripBytesAndMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var data = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
 
         var orm = _sut.SimpleEntity.Where(x => x.Id == 1)
@@ -3183,7 +3183,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "182")]
     public void Stuff_ShouldMatchNativeForString()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var ormString = _sut.SimpleEntity.Where(x => x.Id == 1)
             .Select(x => SqlFunctions.SqlServer.stuff("abcdef", 2, 3, "XY"))
@@ -3197,7 +3197,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "182")]
     public void Rand_ShouldBeInRangeAndMatchNativeForSeed()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var unseeded = _sut.SimpleEntity.Where(x => x.Id == 1)
             .Select(x => SqlFunctions.SqlServer.rand())
@@ -3221,7 +3221,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "182")]
     public void MetadataScalars_ShouldMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var orm = _sut.SimpleEntity.Where(x => x.Id == 1)
             .Select(x => new
@@ -3257,7 +3257,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "182")]
     public void Decompress_InvalidBytes_ShouldRaiseSameNativeErrorCode()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var corrupted = new byte[] { 0x01, 0x02, 0x03, 0x04 };
 
         var nativeNumber = CatchSqlServerError(() =>
@@ -3279,7 +3279,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "182")]
     public void Checksum_NonComparableXmlArgument_ShouldRaiseSameNativeErrorCode()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var nativeNumber = CatchSqlServerError(() =>
         {
@@ -3288,7 +3288,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
         });
 
         var ormNumber = CatchSqlServerError(() =>
-            _sut.DataProvider.From<IXmlEntity>().Where(x => x.Id == 1)
+            _sut.DataSession.From<IXmlEntity>().Where(x => x.Id == 1)
                 .Select(x => SqlFunctions.SqlServer.checksum(x.Payload))
                 .First());
 
@@ -3296,7 +3296,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
         ormNumber.Should().Be(nativeNumber);
     }
 
-    private static T NativeScalar<T>(IDataContext ctx, string sql)
+    private static T NativeScalar<T>(IDataSession ctx, string sql)
     {
         using var result = ctx.ExecuteRaw(sql);
         return result.Read<T>().Single();
@@ -3327,7 +3327,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void OutputIntoTableVariable_Insert_ShouldDeclareStorageColumnsAndReadBackIdentity()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "tvar_" + Guid.NewGuid().ToString("N");
 
         var builder = ctx.CreateInsertBuilder<IInsertEntity>()
@@ -3365,7 +3365,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void OutputIntoTableVariable_Update_ShouldReadBackUpdatedRowsAndEmptySet()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeTestKey();
         var missingId = MergeTestKey();
         var marker = "tvar_" + Guid.NewGuid().ToString("N");
@@ -3409,7 +3409,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public void OutputIntoTableVariable_Delete_ShouldReadBackRemovedRowsAndEmptySet()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeTestKey();
         var missingId = MergeTestKey();
 
@@ -3448,7 +3448,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public async Task OutputIntoTableVariable_Insert_ExecuteAndExecuteAsync_ShouldRunBatch()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var syncMarker = "tvar_sync_" + Guid.NewGuid().ToString("N");
         var asyncMarker = "tvar_async_" + Guid.NewGuid().ToString("N");
 
@@ -3475,7 +3475,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public async Task OutputIntoTableVariable_Update_ExecuteAndExecuteAsync_ShouldRunBatch()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id1 = MergeTestKey();
         var id2 = MergeTestKey();
         var marker = "tvar_" + Guid.NewGuid().ToString("N");
@@ -3507,7 +3507,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public async Task OutputIntoTableVariable_Delete_ExecuteAndExecuteAsync_ShouldRunBatch()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id1 = MergeTestKey();
         var id2 = MergeTestKey();
 
@@ -3537,7 +3537,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public async Task OutputIntoTableVariable_Insert_EmptyResultSet_ShouldReturnEmptyAndNotChangeTarget()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var absentMarker = "tvar_empty_" + Guid.NewGuid().ToString("N");
 
         int CountInsertEntity()
@@ -3581,7 +3581,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public async Task OutputIntoTableVariable_Insert_ComputedColumn_ShouldReadBackComputedValue()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists output_into_computed_127");
         Execute(ctx, "create table output_into_computed_127 (id bigint identity(1,1) primary key, basis int not null, total as (basis * 2) persisted)");
 
@@ -3628,7 +3628,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public async Task OutputIntoTableVariable_Update_ComputedColumn_ShouldReadBackComputedValue()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists output_into_computed_127");
         Execute(ctx, "create table output_into_computed_127 (id bigint identity(1,1) primary key, basis int not null, total as (basis * 2) persisted)");
 
@@ -3684,7 +3684,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Fact]
     public async Task OutputIntoTableVariable_Delete_ComputedColumn_ShouldReadBackComputedValue()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists output_into_computed_127");
         Execute(ctx, "create table output_into_computed_127 (id bigint identity(1,1) primary key, basis int not null, total as (basis * 2) persisted)");
 
@@ -3736,21 +3736,21 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     }
 
     private static IReadOnlyList<OutputIntoRow> ExecuteTableVariableBatch(
-        IDataContext ctx, string sql, params ProcedureParameter[] parameters)
+        IDataSession ctx, string sql, params ProcedureParameter[] parameters)
     {
         using var result = ctx.ExecuteRaw(sql, parameters);
         return result.Read<OutputIntoRow>();
     }
 
     private static IReadOnlyList<TRow> ExecuteTableVariableBatch<TRow>(
-        IDataContext ctx, string sql, params ProcedureParameter[] parameters)
+        IDataSession ctx, string sql, params ProcedureParameter[] parameters)
     {
         using var result = ctx.ExecuteRaw(sql, parameters);
         return result.Read<TRow>();
     }
 
     private static async Task<IReadOnlyList<TRow>> ExecuteTableVariableBatchAsync<TRow>(
-        IDataContext ctx, string sql, ProcedureParameter[] parameters, CancellationToken cancellationToken)
+        IDataSession ctx, string sql, ProcedureParameter[] parameters, CancellationToken cancellationToken)
     {
         await using var result = await ctx.ExecuteRawAsync(sql, parameters, cancellationToken);
         var rows = new List<TRow>();
@@ -3815,7 +3815,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "218")]
     public void NextValueFor_BothAliases_ShouldAdvanceTheSameSequence()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop sequence if exists dbo.t218_seq_aliases");
         Execute(ctx, "create sequence dbo.t218_seq_aliases as bigint start with 10 increment by 5 no cycle");
 
@@ -3838,7 +3838,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "218")]
     public void NextValueFor_SameSequenceRepeatedInOneRow_ShouldReturnTheSameValue()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop sequence if exists dbo.t218_seq_row");
         Execute(ctx, "create sequence dbo.t218_seq_row as bigint start with 1 increment by 1 no cycle");
 
@@ -3864,7 +3864,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "218")]
     public void NextValueFor_BigintBoundaries_ShouldMaterializeAsLong()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop sequence if exists dbo.t218_seq_max");
         Execute(ctx, "drop sequence if exists dbo.t218_seq_min");
         Execute(ctx, "create sequence dbo.t218_seq_max as bigint start with 9223372036854775807 increment by 1 no cycle");
@@ -3886,7 +3886,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "218")]
     public void NextValueFor_ExhaustedNoCycle_ShouldErrorNotWrapAround()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop sequence if exists dbo.t218_seq_exhaust");
         Execute(ctx, "create sequence dbo.t218_seq_exhaust as bigint start with 9223372036854775806 increment by 1 no cycle");
 
@@ -3913,7 +3913,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "218")]
     public void NextValueFor_InWhereClause_ShouldBeRejectedByTheServer()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop sequence if exists dbo.t218_seq_where");
         Execute(ctx, "create sequence dbo.t218_seq_where as bigint start with 1 increment by 1 no cycle");
 
@@ -3939,7 +3939,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("Issue", "218")]
     public void NextValueFor_MultipleRows_ShouldReturnDistinctConsecutiveValues()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop sequence if exists dbo.t218_seq_rows");
         Execute(ctx, "create sequence dbo.t218_seq_rows as bigint start with 100 increment by 1 no cycle");
 
@@ -3979,7 +3979,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("PDCA", "T219")]
     public void SessionIdentity_SqlServerFunctions_ShouldExecuteAndMatchNativeValues()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var projected = _sut.SimpleEntity.Where(x => x.Id == 1)
             .Select(_ => new
@@ -4028,7 +4028,7 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
     [Trait("PDCA", "654")]
     public void SessionIdentity_Spid_ShouldMatchRawSpidInSameSession()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var projected = _sut.SimpleEntity.Where(x => x.Id == 1)
             .Select(_ => SqlFunctions.SqlServer.spid())
@@ -4390,10 +4390,10 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
         rows.Should().OnlyContain(r => r.G == 0);
     }
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

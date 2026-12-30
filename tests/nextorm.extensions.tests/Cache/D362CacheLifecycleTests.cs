@@ -18,7 +18,7 @@ public class D362CacheLifecycleTests
         public decimal Amount { get; set; }
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => NextORM.Tests.PreparedPlanObservation.GetPlan(ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None));
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
@@ -27,7 +27,7 @@ public class D362CacheLifecycleTests
     [Fact]
     public void SelectGroupVsHaving_DifferentSql()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var sg = SelectGroupExtensions.SelectGroup(e, (Expression<Func<E, long>>)(x => x.Id));
         var sgh = SelectGroupExtensions.SelectGroupHaving(e, (Expression<Func<E, long>>)(x => x.Id), f => f > 5);
@@ -41,7 +41,7 @@ public class D362CacheLifecycleTests
     [Fact]
     public void DifferentCondition_DifferentSql()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var a = SelectGroupExtensions.SelectGroupHaving(e, (Expression<Func<E, long>>)(x => x.Id), f => f > 5);
         var b = SelectGroupExtensions.SelectGroupHaving(e, (Expression<Func<E, long>>)(x => x.Id), f => f > 10);
@@ -53,7 +53,7 @@ public class D362CacheLifecycleTests
     [Fact]
     public void SelectGroupDescriptor_EqualHashesDoNotMatchDifferentConditions()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         Expression<Func<E, long>> projection = row => row.Id;
         Expression<Func<long, bool>> above = id => id > 5;
         Expression<Func<long, bool>> below = id => id < 5;
@@ -85,7 +85,7 @@ public class D362CacheLifecycleTests
     [Fact]
     public void ResetPreparation_NoAccumulation()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, (Expression<Func<E, long>>)(x => x.Id));
         var sql1 = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -98,7 +98,7 @@ public class D362CacheLifecycleTests
     [Fact]
     public void Builder_NotMutated()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var originalSql = Normalize(((DbPreparedQueryCommand<long>)ctx.GetPreparedQueryCommand(e.Select(x => x.Id), false, true, CancellationToken.None)).SqlStmt ?? string.Empty);
         var _ = SelectGroupExtensions.SelectGroup(e, (Expression<Func<E, long>>)(x => x.Id));
@@ -110,7 +110,7 @@ public class D362CacheLifecycleTests
     [Fact]
     public void WarmHit_IdenticalSql()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, (Expression<Func<E, long>>)(x => x.Id));
         var sql1 = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -123,7 +123,7 @@ public class D362CacheLifecycleTests
     public void CapturedValue_Rebinds()
     {
         int threshold = 5;
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroupHaving(e, (Expression<Func<E, long>>)(x => x.Id), f => f > threshold);
         var sql1 = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);

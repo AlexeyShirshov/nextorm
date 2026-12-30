@@ -1,10 +1,10 @@
 # Data modification (UPDATE)
 
 > Use `UPDATE` when you want to choose which columns and rows to change. The
-> [`CreateUpdateBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateUpdateBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+> [`CreateUpdateBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateUpdateBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 > form sets columns with `Set` and can filter rows with `Where`; the context
 > extension
-> [`Update<TEntity>(entity)`](xref:NextORM.Core.DataContextExtensions.Update``1(NextORM.Core.IDataContext,``0))
+> [`Update<TEntity>(entity)`](xref:NextORM.Core.DataSessionExtensions.Update``1(NextORM.Core.IDataSession,``0))
 > updates the row identified by the entity's declared key. nextorm does not
 > track changes or provide `SaveChanges`: each terminal issues one command.
 
@@ -12,7 +12,7 @@
 
 ## Updating rows by predicate
 
-[`CreateUpdateBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateUpdateBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+[`CreateUpdateBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateUpdateBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 returns a [`UpdateBuilder<TEntity>`](xref:NextORM.Core.UpdateBuilder`1). Add one `Set` per written column, then
 `Where`, and finish with `Update()`/`UpdateAsync()` to get the affected-row count:
 
@@ -20,13 +20,13 @@ Add `Where` when you intend to update only matching rows. Omitting it updates ev
 entity's global query filters, if any; use that form only when a table-wide update is intended.
 
 ```csharp
-var updated = ctx.CreateUpdateBuilder<ISimpleEntity>()
+var updated = session.CreateUpdateBuilder<ISimpleEntity>()
     .Set(x => x.Name, "renamed")
     .Set(x => x.Age, 42)
     .Where(x => x.Id == 1)
     .Update();
 
-await ctx.CreateUpdateBuilder<ISimpleEntity>()
+await session.CreateUpdateBuilder<ISimpleEntity>()
     .Set(x => x.Name, "renamed")
     .Where(x => x.Age > 10)
     .UpdateAsync(cancellationToken);
@@ -62,7 +62,7 @@ mapped columns, captured values and the supported scalar functions. `Set(entity)
 non-key, non-identity, non-computed column of the entity at once:
 
 ```csharp
-ctx.CreateUpdateBuilder<ISimpleEntity>()
+session.CreateUpdateBuilder<ISimpleEntity>()
     .Set(entity)
     .Where(x => x.Id == entity.Id)
     .Update();
@@ -77,7 +77,7 @@ Unlike `DELETE`, which requires the explicit `All()` marker, `UPDATE` without `W
 table:
 
 ```csharp
-ctx.CreateUpdateBuilder<ISimpleEntity>().Set(x => x.Archived, true).Update();   // update simple_entity set archived = @p0
+session.CreateUpdateBuilder<ISimpleEntity>().Set(x => x.Archived, true).Update();   // update simple_entity set archived = @p0
 ```
 
 When the entity declares [global query filters](../advanced/query-filters.md), the predicate still applies,
@@ -96,7 +96,7 @@ statement's `WHERE` — with the predicate form, with the key form
 call is stateful and repeated calls accumulate:
 
 ```csharp
-ctx.CreateUpdateBuilder<Document>()
+session.CreateUpdateBuilder<Document>()
     .IgnoreFilters(["soft-delete"])   // keep the tenant filter, drop soft-delete
     .Set(d => d.Archived, true)
     .Where(d => d.IsDeleted)
@@ -113,8 +113,8 @@ The key form updates exactly the row identified by the entity's declared key (`[
 every non-key, non-identity, non-computed column and rendering the key equality as a parameter:
 
 ```csharp
-ctx.Update(new SimpleEntity { Id = 1, Name = "renamed" });   // update simple_entity set name = @p0 where id = @p1
-await ctx.UpdateAsync(new SimpleEntity { Id = 1, Name = "renamed" });
+session.Update(new SimpleEntity { Id = 1, Name = "renamed" });   // update simple_entity set name = @p0 where id = @p1
+await session.UpdateAsync(new SimpleEntity { Id = 1, Name = "renamed" });
 ```
 
 The entity type must declare a key; otherwise the call throws `InvalidOperationException`.
@@ -125,8 +125,8 @@ A sharded update takes its scope from an equality on the shard key in the predic
 the key form; an update without either throws before SQL rather than writing the default table:
 
 ```csharp
-ctx.CreateUpdateBuilder<Order>().Set(x => x.Total, 10m).Where(x => x.Tenant == tenant).Update();
-ctx.Update(new Order { Id = 1, Total = 10m });   // routed by the instance
+session.CreateUpdateBuilder<Order>().Set(x => x.Total, 10m).Where(x => x.Tenant == tenant).Update();
+session.Update(new Order { Id = 1, Total = 10m });   // routed by the instance
 ```
 
 To run the same typed update in every bucket (or in selected buckets) without resolving each bucket
@@ -143,13 +143,13 @@ The bucket table, its shard and the placement rules are described in
 `RETURNING`/`OUTPUT` form, read through `Single()`/`ToList()`:
 
 ```csharp
-var updated = ctx.CreateUpdateBuilder<ISimpleEntity>()
+var updated = session.CreateUpdateBuilder<ISimpleEntity>()
     .Set(x => x.Archived, true)
     .Where(x => x.Age > 10)
     .Returning(x => new { x.Id, x.Name })
     .ToList();
 
-var one = ctx.CreateUpdateBuilder<ISimpleEntity>()
+var one = session.CreateUpdateBuilder<ISimpleEntity>()
     .Set(x => x.Archived, true)
     .Where(x => x.Id == 1)
     .Returning()
@@ -193,12 +193,12 @@ public sealed class UpdateImages
 
 ## Updating from a join
 
-[`CreateUpdateJoinBuilder()`](xref:NextORM.Core.DataContextExtensions.CreateUpdateJoinBuilder``2(NextORM.Core.JoinedEntityBuilder{``0,``1}))
+[`CreateUpdateJoinBuilder()`](xref:NextORM.Core.DataSessionExtensions.CreateUpdateJoinBuilder``2(NextORM.Core.JoinedEntityBuilder{``0,``1}))
 on a joined query builds a multi-table `UPDATE` whose target is the **first** table of the join and whose
 `SET` values may read any joined table:
 
 ```csharp
-var updated = ctx.From<IOrder>()
+var updated = session.From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .CreateUpdateJoinBuilder()
     .Set(p => p.Item1.Status, "priority")
@@ -230,7 +230,7 @@ is rejected naming the slot and member. It works both as a normal terminal and a
 body through `With(name, update)`:
 
 ```csharp
-var updated = ctx.From<IOrder>()
+var updated = session.From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .CreateUpdateJoinBuilder()
     .Set(p => p.Item1.Status, "priority")
@@ -248,7 +248,7 @@ The parameterless form returns every returnable column of both slots under deter
 (`__s1_*`, `__s2_*`, …):
 
 ```csharp
-var whole = ctx.From<IOrder>()
+var whole = session.From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .CreateUpdateJoinBuilder()
     .Set(p => p.Item1.Status, "priority")
@@ -267,9 +267,9 @@ The joined side may be a CTE: its declaration is hoisted before the `UPDATE` whi
 first (physical) table.
 
 ```csharp
-var recent = ctx.With("recent", ctx.From<IOrder>().Where(o => o.Id > 1000).Select(o => new { o.Id }));
+var recent = session.With("recent", session.From<IOrder>().Where(o => o.Id > 1000).Select(o => new { o.Id }));
 
-var updated = ctx.From<IOrder>()
+var updated = session.From<IOrder>()
     .Join(recent.From("recent"), (o, r) => o.Id == r.GetInt64("id"))
     .CreateUpdateJoinBuilder()
     .Set(p => p.Item1.Status, "priority")
@@ -294,8 +294,8 @@ On PostgreSQL a row-returning `UPDATE` can be the body of a data-modifying CTE: 
 `With(name, update)` and read the updated rows typed through `From(name)`:
 
 ```csharp
-var updated = dataContext
-    .With("upd", dataContext.CreateUpdateBuilder<IOrder>()
+var updated = dataSession
+    .With("upd", dataSession.CreateUpdateBuilder<IOrder>()
         .Set(x => x.Total, 0)
         .Where(x => x.CustomerId == 7)
         .Returning(x => new { x.Id, x.Total }))

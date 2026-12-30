@@ -12,7 +12,7 @@ The internal `Nextorm.Scaffolding` project lives in the
 ## Database coverage
 
 The CLI reads database metadata and writes mapped C# classes plus a `RepositoryContext` over
-the application's `IDataContext`. It doesn't generate wrappers for stored procedures or table-valued
+the application's `IDataSession`. It doesn't generate wrappers for stored procedures or table-valued
 functions, perform migrations, or add change tracking. The available objects depend on the generator:
 
 | Database | CLI `--provider` | Input and objects |

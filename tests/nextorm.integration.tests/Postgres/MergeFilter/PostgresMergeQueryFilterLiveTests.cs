@@ -34,7 +34,7 @@ public sealed class PostgresMergeQueryFilterLiveTests
         public string? Name { get; set; }
     }
 
-    private static (NpgsqlConnection Connection, PostgresDataContext Context, NpgsqlCommand Command) CreateLiveContext()
+    private static (NpgsqlConnection Connection, PostgresDataSession Context, NpgsqlCommand Command) CreateLiveContext()
     {
         Assert.SkipUnless(PostgresContainer.IsExternallyConfigured, "Requires an external PostgreSQL endpoint.");
         var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
@@ -49,7 +49,7 @@ public sealed class PostgresMergeQueryFilterLiveTests
             """;
         command.ExecuteNonQuery();
 
-        var context = new PostgresDataContext(connection, new DataContextBuilder());
+        var context = new PostgresDataSession(connection, new DataSessionBuilder());
         context.Properties[TenantKey] = 1;
         context.From<MergeFilter589Row>(b => b
             .HasQueryFilter("tenant", (e, c) => e.TenantId == (int)c.Properties[TenantKey]));

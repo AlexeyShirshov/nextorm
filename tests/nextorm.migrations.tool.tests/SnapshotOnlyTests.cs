@@ -437,7 +437,7 @@ public sealed class SnapshotOnlyTests
             using var history = new HistoryDirectories();
             Directory.CreateDirectory(history.MigrationDirectory);
             Directory.CreateDirectory(history.SnapshotDirectory);
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             var initial = GenerateWithForeignKey(provider, options, history, typeof(FkParent), typeof(FkChildV1));
             File.WriteAllText(history.Sql("00001_initial.sql"), initial.Sql);
             File.WriteAllText(history.Snapshot("00001_initial.snapshot.json"), initial.Snapshot);
@@ -464,7 +464,7 @@ public sealed class SnapshotOnlyTests
         using var history = new HistoryDirectories();
         var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
         topology.AddShard("west", "Host=west.invalid;Database=unused");
-        var options = new DataContextBuilder().UsePostgres().UseSharding(topology);
+        var options = new DataSessionBuilder().UsePostgres().UseSharding(topology);
         var variant = new MappingVariant("52");
 
         var baseline = PostgresMigrationHistory.GenerateSnapshotOnlyForVariant(
@@ -615,7 +615,7 @@ public sealed class SnapshotOnlyTests
         Directory.CreateDirectory(scratch.MigrationDirectory);
         Directory.CreateDirectory(scratch.SnapshotDirectory);
         return SqliteMigrationHistory.Generate(
-            new DataContextBuilder(), scratch.MigrationDirectory, scratch.SnapshotDirectory, false, model)!.Value.Snapshot;
+            new DataSessionBuilder(), scratch.MigrationDirectory, scratch.SnapshotDirectory, false, model)!.Value.Snapshot;
     }
 
     private static string ExpectedSnapshot(
@@ -624,12 +624,12 @@ public sealed class SnapshotOnlyTests
         using var scratch = new HistoryDirectories();
         Directory.CreateDirectory(scratch.MigrationDirectory);
         Directory.CreateDirectory(scratch.SnapshotDirectory);
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         if (provider == MigrationProviderKind.Postgres && variant is not null)
         {
             var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
             topology.AddShard("west", "Host=west.invalid;Database=unused");
-            options = new DataContextBuilder().UsePostgres().UseSharding(topology);
+            options = new DataSessionBuilder().UsePostgres().UseSharding(topology);
         }
 
         return provider switch
@@ -696,7 +696,7 @@ public sealed class SnapshotOnlyTests
     };
 
     private static (long Version, string Sql, string Snapshot) GenerateWithForeignKey(
-        MigrationProviderKind provider, DataContextBuilder options, HistoryDirectories history,
+        MigrationProviderKind provider, DataSessionBuilder options, HistoryDirectories history,
         params Type[] models)
     {
         return provider switch
@@ -726,7 +726,7 @@ public sealed class SnapshotOnlyTests
     }
 
     private static (string FileName, string Snapshot) GenerateSnapshotOnly(
-        MigrationProviderKind provider, DataContextBuilder options, HistoryDirectories history,
+        MigrationProviderKind provider, DataSessionBuilder options, HistoryDirectories history,
         params Type[] models)
     {
         return provider switch
@@ -833,7 +833,7 @@ public sealed class SnapshotFactory : IMigrationDesignTimeFactory
     public static MigrationProviderKind Provider { get; set; } = MigrationProviderKind.Sqlite;
 
     public MigrationDesignTime CreateMigrationDesignTime() => new(
-        new DataContextBuilder(),
+        new DataSessionBuilder(),
         Models,
         new MigrationToolSettings(Provider, MigrationDirectory, SnapshotDirectory));
 }

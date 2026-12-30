@@ -5,7 +5,7 @@
 `nextorm.mariadb` adds MariaDB support to [Nextorm](https://github.com/AlexeyShirshov/nextorm) — a
 zero-SQL object-relational mapper for .NET that turns typed C# queries into SQL and materializes rows
 without change tracking. It shares the MySQL data context and dialect, keeps MariaDB's own grammar
-differences, and ships the `UseMariaDb` builder extension over `MySqlConnector`.
+differences, and ships the `UseMariaDbSession` builder extension over `MySqlConnector`.
 
 ## Installation
 
@@ -27,11 +27,11 @@ using System.ComponentModel.DataAnnotations.Schema;
 using NextORM.Core;
 using NextORM.MariaDb;
 
-var builder = new DataContextBuilder()
-    .UseMariaDb("Server=localhost;Database=app;User ID=app;Password=secret");
-using var dataContext = builder.CreateDataContext();
+var builder = new DataSessionBuilder()
+    .UseMariaDbSession("Server=localhost;Database=app;User ID=app;Password=secret");
+using var dataSession = builder.CreateDataSession();
 
-await foreach (var row in dataContext.From<IOrder>()
+await foreach (var row in dataSession.From<IOrder>()
                                      .Where(order => order.Total > 100)
                                      .Select(order => new { order.Id, order.Total })
                                      .ToAsyncEnumerable())
@@ -51,7 +51,7 @@ public interface IOrder
 }
 ```
 
-Values are bound as `@name` parameters and identifiers are backtick-quoted. `UseMariaDb` also accepts an
+Values are bound as `@name` parameters and identifiers are backtick-quoted. `UseMariaDbSession` also accepts an
 open `DbConnection`.
 
 ## Good to know

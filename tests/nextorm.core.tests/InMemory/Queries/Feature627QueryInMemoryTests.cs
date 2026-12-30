@@ -5,7 +5,7 @@ namespace NextORM.Core.Tests;
 
 /// <summary>
 /// #627 in-memory arm: direct evidence for the QEX-001, QLN-002, QLN-003,
-/// DCX-001, DWR-004 and SPE-001 pairs on <see cref="InMemoryDataContext"/>.
+/// DCX-001, DWR-004 and SPE-001 pairs on <see cref="InMemoryDataSession"/>.
 /// </summary>
 public class Feature627QueryInMemoryTests
 {
@@ -26,7 +26,7 @@ public class Feature627QueryInMemoryTests
         public string Label { get; set; } = "";
     }
 
-    private sealed class MemoryRepository(IDataContext context) : RepositoryContext(context)
+    private sealed class MemoryRepository(IDataSession context) : RepositoryContext(context)
     {
         public IRepository<Row627> Rows => Repository<Row627>();
         public IRepository<Related627> RelatedRows => Repository<Related627>();
@@ -34,13 +34,13 @@ public class Feature627QueryInMemoryTests
 
     private void SeedRows()
     {
-        _sut.DataProvider.From<Row627>().WithData(new[]
+        _sut.DataSession.From<Row627>().WithData(new[]
         {
             new Row627 { Id = 1, Score = 10, Name = "alpha" },
             new Row627 { Id = 2, Score = 20, Name = "beta" },
             new Row627 { Id = 3, Score = 30, Name = "gamma" },
         });
-        _sut.DataProvider.From<Related627>().WithData(new[]
+        _sut.DataSession.From<Related627>().WithData(new[]
         {
             new Related627 { RowId = 2, Label = "two" },
             new Related627 { RowId = 3, Label = "three" },
@@ -57,7 +57,7 @@ public class Feature627QueryInMemoryTests
             new SimpleEntity { Id = 2 },
             new SimpleEntity { Id = 3 },
         });
-        var context = _sut.DataProvider;
+        var context = _sut.DataSession;
         var token = TestContext.Current.CancellationToken;
         QueryCommand<int> command = context.From<SimpleEntity>()
             .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
@@ -73,7 +73,7 @@ public class Feature627QueryInMemoryTests
     public void Qln002Mem_RepositoryAsQueryableRoot_ProjectsMappedRows()
     {
         SeedRows();
-        var repository = new MemoryRepository(_sut.DataProvider).Rows;
+        var repository = new MemoryRepository(_sut.DataSession).Rows;
 
         var rows = ((IQueryable<Row627>)repository)
             .Where(row => row.Score >= 20)
@@ -88,7 +88,7 @@ public class Feature627QueryInMemoryTests
     public void Qln003Mem_RepositoryJoinWithKeySelectors_JoinsMappedSources()
     {
         SeedRows();
-        var facade = new MemoryRepository(_sut.DataProvider);
+        var facade = new MemoryRepository(_sut.DataSession);
 
         var rows = ((IQueryable<Row627>)facade.Rows)
             .Join((IQueryable<Related627>)facade.RelatedRows,
@@ -105,13 +105,13 @@ public class Feature627QueryInMemoryTests
     [Fact]
     public async Task Dcx001Mem_DisposalReleasesTheContext_AndIsIdempotent()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.Data[typeof(Row627)] = new List<Row627>
         {
             new() { Id = 1, Score = 10, Name = "alpha" },
         };
 
-        IDataContext viaInterface = context;
+        IDataSession viaInterface = context;
         viaInterface.Should().BeAssignableTo<IDisposable>();
         viaInterface.Should().BeAssignableTo<IAsyncDisposable>();
         context.From<Row627>().Select(row => row.Name).ToList().Should().Equal("alpha");
@@ -128,7 +128,7 @@ public class Feature627QueryInMemoryTests
     [Fact]
     public async Task Dcx001Mem_DisposeAsyncAsFirstCall_ReleasesTheContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.Data[typeof(Row627)] = new List<Row627>
         {
             new() { Id = 1, Score = 10, Name = "alpha" },
@@ -151,7 +151,7 @@ public class Feature627QueryInMemoryTests
     [Fact]
     public void Dwr004Mem_MergeByKey_UpdatesTheMatchedRowAndInsertsTheNewOne()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         var rows = new List<Row627>
         {
             new() { Id = 1, Score = 1, Name = "old" },
@@ -195,7 +195,7 @@ public class Feature627QueryInMemoryTests
             new SimpleEntity { Id = 2 },
             new SimpleEntity { Id = 3 },
         });
-        IDataContext context = _sut.DataProvider;
+        IDataSession context = _sut.DataSession;
         IQueryPlanner planner = context;
         IQueryExecutor executor = context;
         var token = TestContext.Current.CancellationToken;

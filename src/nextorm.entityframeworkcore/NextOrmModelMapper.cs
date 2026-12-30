@@ -14,7 +14,7 @@ namespace NextORM.EntityFrameworkCore;
 /// <remarks>
 /// The mapping comes from the EF model alone: entities need no nextorm attributes or fluent
 /// configuration. Properties without a CLR member (shadow properties) and owned types are skipped.
-/// <see cref="DataContextCache.Metadata"/> is process-wide and keyed by <see cref="Type"/>, so it
+/// <see cref="DataSessionCache.Metadata"/> is process-wide and keyed by <see cref="Type"/>, so it
 /// keeps one mapping per CLR type. An identical bridge registration reuses its existing entry. A
 /// compatible mapping registered outside the bridge is preserved and receives the imported EF filters;
 /// conflicting mappings or filter registrations throw.
@@ -33,7 +33,7 @@ public static class NextOrmModelMapper
 {
     /// <summary>
     /// Builds nextorm entity metadata for every relational type of <paramref name="model"/> and
-    /// writes it to <see cref="DataContextCache.Metadata"/>, keyed by the entity CLR type.
+    /// writes it to <see cref="DataSessionCache.Metadata"/>, keyed by the entity CLR type.
     /// </summary>
     /// <param name="model">The EF Core model to map.</param>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> is <see langword="null"/>.</exception>
@@ -45,7 +45,7 @@ public static class NextOrmModelMapper
     /// <exception cref="InvalidOperationException">
     /// A CLR type is already mapped to a different table/column layout, or an imported named filter
     /// collides with an existing registration. The process-wide metadata cache holds one mapping per
-    /// type; call <see cref="DataContextCache.Clear"/> to reset it.
+    /// type; call <see cref="DataSessionCache.Clear"/> to reset it.
     /// </exception>
     public static void Register(IModel model) => RegisterAndCollect(model);
 
@@ -130,7 +130,7 @@ public static class NextOrmModelMapper
         foreach (var item in staged)
         {
             EntityMetadataStartup.NoteResolution(item.Type);
-            DataContextCache.Metadata.TryGetValue(item.Type, out var existingBefore);
+            DataSessionCache.Metadata.TryGetValue(item.Type, out var existingBefore);
             if (existingBefore is EfEntityMetadata existingEf && existingEf.EfFingerprint == item.Metadata.EfFingerprint)
             {
                 prepared.Add((item, existingBefore, null));
@@ -143,7 +143,7 @@ public static class NextOrmModelMapper
                 ReferenceEquals(configured, resolved) ? resolved : WrapConfigured(configured, item.Metadata.EfFingerprint)));
         }
 
-        lock (DataContextCache.MetadataRegistrationGate)
+        lock (DataSessionCache.MetadataRegistrationGate)
         {
             // Publish one entity at a time, re-reading the current entry and recomputing the merge /
             // revalidating conflicts immediately before each write. A failure while publishing an entry
@@ -155,7 +155,7 @@ public static class NextOrmModelMapper
                 foreach (var (stagedEntity, existingBefore, configured) in prepared)
                 {
                     var (entityType, metadata) = stagedEntity;
-                    DataContextCache.Metadata.TryGetValue(entityType, out var existing);
+                    DataSessionCache.Metadata.TryGetValue(entityType, out var existing);
                     IEntityMetadata resolved;
                     if (configured is null)
                     {
@@ -174,7 +174,7 @@ public static class NextOrmModelMapper
                     }
 
                     applied.Add((entityType, existing));
-                    DataContextCache.Metadata[entityType] = resolved;
+                    DataSessionCache.Metadata[entityType] = resolved;
                 }
             }
             catch
@@ -183,9 +183,9 @@ public static class NextOrmModelMapper
                 {
                     var (type, prior) = applied[i];
                     if (prior is null)
-                        DataContextCache.Metadata.Remove(type);
+                        DataSessionCache.Metadata.Remove(type);
                     else
-                        DataContextCache.Metadata[type] = prior;
+                        DataSessionCache.Metadata[type] = prior;
                 }
 
                 throw;
@@ -248,12 +248,12 @@ public static class NextOrmModelMapper
             if (!IsSameMapping(existingEf, metadata))
                 throw new InvalidOperationException(
                     $"The CLR type '{entityType}' is already mapped to a different table/column layout. " +
-                    "nextorm keeps one mapping per CLR type per process: clear DataContextCache.Metadata " +
-                    "(DataContextCache.Clear()) before registering a second, different model for the same type.");
+                    "nextorm keeps one mapping per CLR type per process: clear DataSessionCache.Metadata " +
+                    "(DataSessionCache.Clear()) before registering a second, different model for the same type.");
 
             throw new InvalidOperationException(
                 $"The CLR type '{entityType}' was already bridged from an EF Core model with a different query-filter or mapping shape. " +
-                "nextorm keeps one mapping per CLR type per process: clear DataContextCache.Metadata (DataContextCache.Clear()) before registering a changed model.");
+                "nextorm keeps one mapping per CLR type per process: clear DataSessionCache.Metadata (DataSessionCache.Clear()) before registering a changed model.");
         }
 
         // A mapping published outside the bridge (fluent From<T>(cfg) / attributes): the explicit
@@ -263,8 +263,8 @@ public static class NextOrmModelMapper
         if (!IsSamePropertyMapping(existing, metadata))
             throw new InvalidOperationException(
                 $"The CLR type '{entityType}' is already mapped to a different table/column layout. " +
-                "nextorm keeps one mapping per CLR type per process: clear DataContextCache.Metadata " +
-                "(DataContextCache.Clear()) before registering a second, different model for the same type.");
+                "nextorm keeps one mapping per CLR type per process: clear DataSessionCache.Metadata " +
+                "(DataSessionCache.Clear()) before registering a second, different model for the same type.");
 
         return MergeWithExisting(entityType, existing, metadata);
     }

@@ -57,7 +57,7 @@ here) and pins `Microsoft.DotNet.ILCompiler` 11.0.0 to match the repository's Na
 Nextorm doesn't require these settings.
 
 The project uses `Nextorm.Extensions.OpenCode` 1.0.0 for the schema and repository context.
-The project uses `nextorm.sqlite` and `nextorm.extensions` 1.1.2 for the SQLite provider,
+The project uses `nextorm.sqlite` and `nextorm.extensions` 1.3.0 for the SQLite provider,
 SQL aggregates, and SQLite JSON functions.
 
 ## Reference numbers

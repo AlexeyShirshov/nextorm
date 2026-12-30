@@ -21,11 +21,11 @@ public sealed class T232SqlServerTests : ProviderTestSuite
     protected override ITestProvider Provider => SqlServerTestProvider.Instance;
 
     /// <summary>The shared context with the T232 fixture tables created and seeded.</summary>
-    private IDataContext Ctx
+    private IDataSession Ctx
     {
         get
         {
-            var ctx = _sut.DataProvider;
+            var ctx = _sut.DataSession;
             T232SqlServerFixture.EnsureSeeded(ctx);
             return ctx;
         }
@@ -538,7 +538,7 @@ public sealed class T232SqlServerTests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -575,7 +575,7 @@ public sealed class T232SqlServerTests : ProviderTestSuite
     public void Dml_InsertDefaultMarkerUpdateAndDelete_ShouldExecute()
     {
         CreateMutationTables();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         try
         {
             var inserted = ctx.CreateInsertBuilder<T232Mut>()
@@ -618,7 +618,7 @@ public sealed class T232SqlServerTests : ProviderTestSuite
     public void Dml_InsertSelectDefaultValuesAndCreateTableAs_ShouldExecuteOrGuard()
     {
         CreateMutationTables();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         try
         {
             var source = ctx.From<T232Mut>().Where(x => x.Id == 1);
@@ -663,7 +663,7 @@ public sealed class T232SqlServerTests : ProviderTestSuite
     public void Dml_MergeKeyUpsertAndFullBranches_ShouldExecute()
     {
         CreateMutationTables();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         try
         {
             var returned = ctx.CreateMergeBuilder<T232Mut>()
@@ -713,7 +713,7 @@ public sealed class T232SqlServerTests : ProviderTestSuite
     public void Dml_OutputIntoAndKeepIdentityBulkInsert_ShouldExecute()
     {
         CreateMutationTables();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         try
         {
             var written = ctx.CreateInsertBuilder<T232Mut>()
@@ -748,7 +748,7 @@ public sealed class T232SqlServerTests : ProviderTestSuite
     [Fact]
     public void Dml_SqliteFts5Command_ShouldBeRejectedBySqlServer()
     {
-        var act = () => _sut.DataProvider.CreateSqliteFts5CommandBuilder("t232_mut").Optimize().Execute();
+        var act = () => _sut.DataSession.CreateSqliteFts5CommandBuilder("t232_mut").Optimize().Execute();
         act.Should().Throw<NotSupportedException>()
             .WithMessage("*SqlServerDialect does not support SQLite FTS5 maintenance commands*");
     }
@@ -855,7 +855,7 @@ internal static class T237IdentifierFixture
 
     /// <summary>Creates and seeds the fixture tables once per process (idempotent).</summary>
     /// <param name="ctx">The SQL Server context to execute the DDL/DML through.</param>
-    internal static void EnsureSeeded(IDataContext ctx)
+    internal static void EnsureSeeded(IDataSession ctx)
     {
         if (_seeded)
             return;
@@ -879,7 +879,7 @@ internal static class T237IdentifierFixture
         }
     }
 
-    private static void Exec(IDataContext ctx, string sql)
+    private static void Exec(IDataSession ctx, string sql)
     {
         using var _ = ctx.ExecuteRaw(sql);
     }

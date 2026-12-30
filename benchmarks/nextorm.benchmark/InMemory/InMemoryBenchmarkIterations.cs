@@ -13,9 +13,9 @@ public class InMemoryBenchmarkIteration
     private readonly IPreparedStreamingQueryCommand<Tuple<int>> _cmd;
     private readonly IPreparedBufferedQueryCommand<Tuple<int>> _cmdToList;
     private readonly IEnumerable<SimpleEntity> _data;
-    private readonly IDataContext _provider;
-    private EFInMemoryDataContext? _efCtx;
-    private Func<EFInMemoryDataContext, IEnumerable<int>>? _efCompiled;
+    private readonly IDataSession _dataSession;
+    private EFInMemoryDataSession? _efCtx;
+    private Func<EFInMemoryDataSession, IEnumerable<int>>? _efCompiled;
 
     // Consumed by every benchmark to keep the JIT from eliminating the (otherwise unused) work.
     private long _sink;
@@ -27,21 +27,21 @@ public class InMemoryBenchmarkIteration
             data.Add(new SimpleEntity { Id = i });
         _data = data;
 
-        _provider = new InMemoryDataSession();
-        _ctx = new InMemoryDataRepository(_provider);
+        _dataSession = new InMemoryDataSession();
+        _ctx = new InMemoryDataRepository(_dataSession);
         _ctx.SimpleEntity.WithData(_data);
 
         _cmd = _ctx.SimpleEntity.Select(entity => new Tuple<int>(entity.Id)).PrepareStreaming();
         _cmdToList = _ctx.SimpleEntity.Select(entity => new Tuple<int>(entity.Id)).PrepareBuffered();
     }
 
-    private EFInMemoryDataContext EfContext => _efCtx ??= EfInMemory.Create(10_000);
+    private EFInMemoryDataSession EfContext => _efCtx ??= EfInMemory.Create(10_000);
 
     [Benchmark(Baseline = true)]
     public void NextormPreparedSync()
     {
         var acc = 0L;
-        foreach (var row in _cmd.ToEnumerable(_provider))
+        foreach (var row in _cmd.ToEnumerable(_dataSession))
         {
             acc += row.Item1;
         }
@@ -51,7 +51,7 @@ public class InMemoryBenchmarkIteration
     public void NextormPreparedSyncToList()
     {
         var acc = 0L;
-        foreach (var row in _cmdToList.ToList(_provider))
+        foreach (var row in _cmdToList.ToList(_dataSession))
         {
             acc += row.Item1;
         }
@@ -80,7 +80,7 @@ public class InMemoryBenchmarkIteration
     [Benchmark]
     public void EFCoreInMemory_Compiled()
     {
-        _efCompiled ??= EF.CompileQuery((EFInMemoryDataContext ctx) => ctx.SimpleEntities.Select(e => e.Id));
+        _efCompiled ??= EF.CompileQuery((EFInMemoryDataSession ctx) => ctx.SimpleEntities.Select(e => e.Id));
         var acc = 0L;
         foreach (var row in _efCompiled(EfContext))
         {
@@ -91,7 +91,7 @@ public class InMemoryBenchmarkIteration
     [Benchmark]
     public void EFCoreInMemory_Compiled_ToList()
     {
-        _efCompiled ??= EF.CompileQuery((EFInMemoryDataContext ctx) => ctx.SimpleEntities.Select(e => e.Id));
+        _efCompiled ??= EF.CompileQuery((EFInMemoryDataSession ctx) => ctx.SimpleEntities.Select(e => e.Id));
         var acc = 0L;
         foreach (var row in _efCompiled(EfContext).ToList())
         {

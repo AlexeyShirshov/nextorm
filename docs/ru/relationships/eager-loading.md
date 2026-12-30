@@ -8,7 +8,7 @@
 Чтобы загрузить каждый подходящий заказ вместе с позициями, укажите ключ родителя и ключ ребёнка:
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .Where(o => o.CustomerId == customerId)
     .LoadWith(o => o.Items, c => c.From<OrderItem>(), o => o.Id, i => i.OrderId)
     .OrderBy(o => o.Id)
@@ -53,7 +53,7 @@ nextorm никогда не выводит связи из соглашений 
 ```csharp
 public EntityBuilder<TEntity> LoadWith<TChild, TKey>(
     Expression<Func<TEntity, ICollection<TChild>>> collection,
-    Func<IDataContext, EntityBuilder<TChild>> childQuery,
+    Func<IDataSession, EntityBuilder<TChild>> childQuery,
     Expression<Func<TEntity, TKey>> parentKey,
     Expression<Func<TChild, TKey>> childKey,
     EagerLoadMode mode = EagerLoadMode.Default)
@@ -63,7 +63,7 @@ public EntityBuilder<TEntity> LoadWith<TChild, TKey>(
 - `collection` — член [`ICollection<TChild>`](xref:System.Collections.Generic.ICollection`1) на стороне родителя, который нужно заполнить.
 - `childQuery` — строит дочерний запрос из контекста данных, которому принадлежит родительский запрос.
 - `parentKey` / `childKey` — селекторы, по которым определяется, какие дочерние записи принадлежат какому родителю.
-- `mode` — режим жадной загрузки для всего билдера (см. [Выбор режима](#выбор-режима)); `EagerLoadMode.Default` наследует текущий выбор билдера, а при его отсутствии — context-wide default (`DataContextBuilder.UseEagerLoadMode`, по умолчанию `SplitQuery`).
+- `mode` — режим жадной загрузки для всего билдера (см. [Выбор режима](#выбор-режима)); `EagerLoadMode.Default` наследует текущий выбор билдера, а при его отсутствии — context-wide default (`DataSessionBuilder.UseEagerLoadMode`, по умолчанию `SplitQuery`).
 - `TKey` должен быть не-nullable типом (`where TKey : notnull`), например `int` или `string`. Значение ключа `null`, встреченное в рантайме, пропускается и никогда не сопоставляется.
 
 `LoadWith` возвращает **копию** билдера с объявлением, поэтому исходный билдер не меняется, а несколько загрузок можно объединять в цепочку:
@@ -81,7 +81,7 @@ public EntityBuilder<TEntity> LoadWith<TChild>(
 
 public EntityBuilder<TEntity> LoadWith<TChild>(
     Expression<Func<TEntity, ICollection<TChild>>> collection,
-    Func<IDataContext, EntityBuilder<TChild>> childQuery,
+    Func<IDataSession, EntityBuilder<TChild>> childQuery,
     EagerLoadMode mode = EagerLoadMode.Default);
 
 public EntityBuilder<TEntity> LoadWith<TChild>(
@@ -90,12 +90,12 @@ public EntityBuilder<TEntity> LoadWith<TChild>(
 
 public EntityBuilder<TEntity> LoadWith<TChild>(
     Expression<Func<TEntity, TChild?>> reference,
-    Func<IDataContext, EntityBuilder<TChild>> childQuery,
+    Func<IDataSession, EntityBuilder<TChild>> childQuery,
     EagerLoadMode mode = EagerLoadMode.Default) where TChild : class;
 ```
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .Where(o => o.CustomerId == customerId)
     .LoadWith(o => o.Items)                                   // объявленная 1:N
     .LoadWith(o => o.Customer, c => c.From<Customer>())       // объявленная N:1
@@ -167,17 +167,17 @@ var orders = ctx.From<Order>()
 
 ### Context-wide default
 
-[`DataContextBuilder.UseEagerLoadMode(EagerLoadMode)`](xref:NextORM.Core.DataContextBuilder.UseEagerLoadMode(NextORM.Core.EagerLoadMode)) задаёт context-wide default для коллекций `LoadWith`, чей запрос не объявляет явный режим. По умолчанию это `EagerLoadMode.SplitQuery`, этот режим работает так:
+[`DataSessionBuilder.UseEagerLoadMode(EagerLoadMode)`](xref:NextORM.Core.DataSessionBuilder.UseEagerLoadMode(NextORM.Core.EagerLoadMode)) задаёт context-wide default для коллекций `LoadWith`, чей запрос не объявляет явный режим. По умолчанию это `EagerLoadMode.SplitQuery`, этот режим работает так:
 
 ```csharp
-var builder = new DataContextBuilder()
-    .UseSqlite(connection)
+var builder = new DataSessionBuilder()
+    .UseSqliteSession(connection)
     .UseEagerLoadMode(EagerLoadMode.SingleQuery);
-using var dataContext = builder.CreateDataContext();
+using var dataSession = builder.CreateDataSession();
 ```
 
 - Значение default должно быть одной из четырёх конкретных стратегий — `SplitQuery`, `SingleQuery`, `Correlated` или `Auto`. `EagerLoadMode.Default` отвергается с [`ArgumentOutOfRangeException`](xref:System.ArgumentOutOfRangeException): это sentinel наследования, а не настройка контекста, и его нельзя применять рекурсивно.
-- Настройка контекста никогда не меняет статическое/глобальное значение; каждый контекст несёт собственную настройку, доступную только для чтения как `EagerLoadMode` на [`IDataContext`](xref:NextORM.Core.IDataContext) / [`DataContext`](xref:NextORM.Core.DataContext).
+- Настройка контекста никогда не меняет статическое/глобальное значение; каждый контекст несёт собственную настройку, доступную только для чтения как `EagerLoadMode` на [`IDataSession`](xref:NextORM.Core.IDataSession) / [`DataSession`](xref:NextORM.Core.DataSession).
 - Default разрешается один раз, до генерации любого SQL, а разрешённое значение входит в ключ план-кэша, поэтому два запроса с разными стратегиями никогда не делят закэшированный план.
 
 ### Приоритет
@@ -240,7 +240,7 @@ select id, order_id, name
 По умолчанию `LoadWith` использует split-форму выше: родительский запрос и отдельный дочерний запрос для каждого пакета ключей требуют двух или более обращений к базе данных. Передайте `EagerLoadMode.SingleQuery` последним аргументом `LoadWith` (режим действует на весь билдер) или задайте режим контекста через `UseEagerLoadMode(EagerLoadMode.SingleQuery)`, чтобы получить родителей и все объявленные коллекции **за одно обращение к базе данных**:
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .Where(o => o.CustomerId == customerId)
     .LoadWith(o => o.Items, c => c.From<OrderItem>(), o => o.Id, i => i.OrderId,
         EagerLoadMode.SingleQuery)
@@ -294,7 +294,7 @@ Split остаётся режимом по умолчанию: выбирайт�
 На каждом уровне объявление по-прежнему указывает коллекцию родителя, фабрику дочернего запроса и два селектора ключей. Для всех уровней сохраняются те же правила назначения, порядок и обработка ключей `null`.
 
 ```csharp
-var roots = ctx.From<Root>()
+var roots = session.From<Root>()
     .LoadWith(
         r => r.Mids,
         c => c.From<Mid>()
@@ -398,7 +398,7 @@ Read-only член не отображается на колонку БД, по�
 Член коллекции можно объявить **только один раз** на запрос. Повторный вызов `LoadWith` для того же члена бросает [`InvalidOperationException`](xref:System.InvalidOperationException): два объявления выполнили бы два дочерних запроса для одной коллекции, и позднее присваивание отбросило бы раннюю загрузку. Объявляйте каждый член не более одного раза и используйте разные члены для загрузки нескольких коллекций:
 
 ```csharp
-ctx.From<Order>()
+session.From<Order>()
     .LoadWith(o => o.Items, c => c.From<OrderItem>(), o => o.Id, i => i.OrderId)
     .LoadWith(o => o.Payments, c => c.From<Payment>(), o => o.Id, p => p.OrderId); // другой член
 ```

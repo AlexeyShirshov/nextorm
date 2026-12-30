@@ -62,7 +62,7 @@ internal static class NativeProjectionRoute
                 return;
             }
 
-            probe = new Probe<TResult>(command.DataContext!.ToList(BoundQueryInvocation<TResult>.Create(holder, values), @params));
+            probe = new Probe<TResult>(command.DataSession!.ToList(BoundQueryInvocation<TResult>.Create(holder, values), @params));
             return;
         }
 
@@ -119,7 +119,7 @@ internal static class NativeProjectionRoute
                 return;
             }
 
-            probe = new Probe<TResult>(command.DataContext!.ToListAsync(BoundQueryInvocation<TResult>.Create(holder, values), @params, cancellationToken));
+            probe = new Probe<TResult>(command.DataSession!.ToListAsync(BoundQueryInvocation<TResult>.Create(holder, values), @params, cancellationToken));
             return;
         }
 
@@ -180,7 +180,7 @@ internal static class NativeProjectionRoute
         if (!@params.IsEmpty)
             return false;
 
-        if (command.DataContext is not DataContext context || !context.QueryCacheEnabled)
+        if (command.DataSession is not DataSession context || !context.QueryCacheEnabled)
             return false;
 
         // A boxed wrapper command executes a runtime result type through QueryCommand<object?>; it has
@@ -262,7 +262,7 @@ internal static class NativeProjectionRoute
     /// Whether the command is the one shared by the <c>Any</c>/<c>Count</c>/<c>All</c> terminals. The
     /// shared command is never keyed natively: it is replaced per call, so a native plan would be stale.
     /// </summary>
-    private static bool IsSharedAnyCommand(DataContext context, QueryCommand command)
+    private static bool IsSharedAnyCommand(DataSession context, QueryCommand command)
     {
         var anyCommand = context.AnyCommand;
         return anyCommand is { IsValueCreated: true } && ReferenceEquals(anyCommand.Value, command);

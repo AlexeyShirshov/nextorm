@@ -59,11 +59,11 @@ public sealed class T345NativeJsonStorageRow : IT345NativeJsonStorageRow
 
 /// <summary>The declared-Azure context: version 12 and engine edition 5, the boxed Azure SQL shape.</summary>
 internal sealed class T345DeclaredAzureLiveContext(string connectionString)
-    : SqlServerDataContext(new Version(12, 0), SqlServerEngineEdition.SqlDatabase, connectionString);
+    : SqlServerDataSession(new Version(12, 0), SqlServerEngineEdition.SqlDatabase, connectionString);
 
 /// <summary>The unversioned control over the same server: no version, no edition.</summary>
 internal sealed class T345UnversionedLiveContext(string connectionString)
-    : SqlServerDataContext(connectionString, new DataContextBuilder());
+    : SqlServerDataSession(connectionString, new DataSessionBuilder());
 
 /// <summary>
 /// T345 (#345) — the live regression for the edition-derived native <c>json</c> capability. One class runs
@@ -265,11 +265,11 @@ public sealed class T345JsonEditionRegressionTests : IDisposable
             + $"physical_column={columnTypes["data"]} executed_commands={tap.Executions.Count}");
     }
 
-    private static (int Major, int EngineEdition) ReadServerFacts(IDataContext context)
+    private static (int Major, int EngineEdition) ReadServerFacts(IDataSession context)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(
             "select cast(serverproperty('ProductMajorVersion') as int), cast(serverproperty('EngineEdition') as int)");
         using var reader = command.ExecuteReader();
         reader.Read().Should().BeTrue("serverproperty always returns one row");
@@ -277,11 +277,11 @@ public sealed class T345JsonEditionRegressionTests : IDisposable
         return (reader.GetInt32(0), reader.GetInt32(1));
     }
 
-    private static Dictionary<string, string> ReadColumnTypes(IDataContext context, string table)
+    private static Dictionary<string, string> ReadColumnTypes(IDataSession context, string table)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(
             "select column_name, data_type from information_schema.columns "
             + $"where table_name = '{table}' order by ordinal_position");
         using var reader = command.ExecuteReader();
@@ -293,11 +293,11 @@ public sealed class T345JsonEditionRegressionTests : IDisposable
         return types;
     }
 
-    private static void Execute(IDataContext context, string sql)
+    private static void Execute(IDataSession context, string sql)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 

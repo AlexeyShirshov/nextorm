@@ -5,7 +5,7 @@ namespace NextORM.Core.Tests;
 
 /// <summary>
 /// Regression tests for the process-wide <c>JoinInto</c> identity-selector cache. The cache must be
-/// invalidated by <see cref="DataContextCache.Clear"/> together with the metadata it was compiled
+/// invalidated by <see cref="DataSessionCache.Clear"/> together with the metadata it was compiled
 /// from, so a later registration re-derives the key choice instead of returning the stale one. The
 /// fixture participates in the disabled-parallelization collection because it clears the process-wide
 /// cache, which other tests read concurrently.
@@ -15,7 +15,7 @@ public sealed class JoinIntoIdentitySelectorCacheTests
 {
     public JoinIntoIdentitySelectorCacheTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     private sealed class SingleKeyEntity
@@ -79,7 +79,7 @@ public sealed class JoinIntoIdentitySelectorCacheTests
     {
         var builder = new EntityMetadataBuilder<T>();
         configure?.Invoke(builder);
-        DataContextCache.Metadata[typeof(T)] = builder.Build();
+        DataSessionCache.Metadata[typeof(T)] = builder.Build();
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class JoinIntoIdentitySelectorCacheTests
         JoinIntoSpecHelpers.BuildIdentitySelector<SingleKeyEntity>().Should().NotBeNull();
         JoinIntoSpecHelpers.BuildIdentitySelector<CompositeKeyEntity>().Should().NotBeNull();
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
         JoinIntoSpecHelpers.BuildIdentitySelector<SingleKeyEntity>().Should().BeNull(
             "the global clear must drop every cached selector, not just one type");
@@ -142,7 +142,7 @@ public sealed class JoinIntoIdentitySelectorCacheTests
         original!(new DualKeyEntity { Id = 10, AltId = 20 }).Should().Be(10);
 
         // Equivalent metadata: the delegate is rebuilt (a distinct instance) but yields the same key.
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         Register<DualKeyEntity>(b =>
         {
             b.Property(x => x.Id).Key();
@@ -155,7 +155,7 @@ public sealed class JoinIntoIdentitySelectorCacheTests
         equivalent!(new DualKeyEntity { Id = 10, AltId = 20 }).Should().Be(10);
 
         // Changed key configuration: the rebuilt selector returns the new key, not the stale cached one.
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         Register<DualKeyEntity>(b =>
         {
             b.Property(x => x.Id);
@@ -210,7 +210,7 @@ public sealed class JoinIntoIdentitySelectorCacheTests
             "a null key value yields a null identity instead of throwing");
         selector!(new NullableKeyEntity { Code = "abc" }).Should().Be("abc");
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
         // The global clear drops the null-capable selector; a later keyed registration must still build
         // one and keep handling a null key value.
@@ -235,12 +235,12 @@ public sealed class JoinIntoIdentitySelectorCacheTests
         selector!(new StructEntity { Id = 9 }).Should().Be(9);
         JoinIntoSpecHelpers.BuildIdentitySelector<StructEntity>().Should().BeSameAs(selector);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         JoinIntoSpecHelpers.BuildIdentitySelector<StructEntity>().Should().BeNull();
 
         // In-memory JoinInto: a struct parent whose collection is pre-initialized is stitched correctly,
         // with the rebuilt identity selector deduplicating the parents.
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<StructParent>(b => b.HasMany(p => p.Children, c => c.ParentId))
             .WithData([
                 new StructParent { Id = 1 },
@@ -265,14 +265,14 @@ public sealed class JoinIntoIdentitySelectorCacheTests
     [Fact]
     public void ClearIsIdempotentForAnEmptyCache()
     {
-        DataContextCache.Clear();
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
+        DataSessionCache.Clear();
 
         Register<SingleKeyEntity>();
         JoinIntoSpecHelpers.BuildIdentitySelector<SingleKeyEntity>().Should().NotBeNull();
 
-        DataContextCache.Clear();
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
+        DataSessionCache.Clear();
 
         JoinIntoSpecHelpers.BuildIdentitySelector<SingleKeyEntity>().Should().BeNull();
     }
@@ -302,7 +302,7 @@ public sealed class JoinIntoIdentitySelectorCacheTests
                 }
 
                 if (i % 5 == 0)
-                    DataContextCache.Clear();
+                    DataSessionCache.Clear();
             }
         }));
 
@@ -311,7 +311,7 @@ public sealed class JoinIntoIdentitySelectorCacheTests
         failures.Should().BeEmpty("concurrent build and clear must not throw");
         invalid.Should().Be(0, "every non-null selector must still describe the registered mapping");
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         JoinIntoSpecHelpers.BuildIdentitySelector<SingleKeyEntity>().Should().BeNull(
             "a final quiescent clear invalidates whatever remains");
     }
@@ -319,7 +319,7 @@ public sealed class JoinIntoIdentitySelectorCacheTests
     [Fact]
     public void JoinIntoGroupsCorrectlyAfterClear()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<GroupParent>(b => b.HasMany(p => p.Children, c => c.ParentId))
             .WithData([
                 new GroupParent { Id = 1 },
@@ -339,7 +339,7 @@ public sealed class JoinIntoIdentitySelectorCacheTests
         before.Single(p => p.Id == 1).Children.Select(c => c.Id).Should().Equal(10, 11);
         before.Single(p => p.Id == 2).Children.Select(c => c.Id).Should().Equal(12);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
         // Re-register after the global clear; the rebuilt selectors must group identically.
         ctx.From<GroupParent>(b => b.HasMany(p => p.Children, c => c.ParentId));

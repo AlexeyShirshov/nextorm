@@ -137,7 +137,7 @@ public class TypeOnlyAliasSeamTests
         var callbacks = 0;
         var factoryCalls = 0;
         Action<JoinOptions> options = _ => callbacks++;
-        Func<IDataContext, BuyerBuilder> create = dc =>
+        Func<IDataSession, BuyerBuilder> create = dc =>
         {
             factoryCalls++;
             return new BuyerBuilder(dc);

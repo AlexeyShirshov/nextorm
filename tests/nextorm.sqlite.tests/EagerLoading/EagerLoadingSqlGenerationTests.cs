@@ -24,7 +24,7 @@ public class EagerLoadingSqlGenerationTests
             => Statements.Add(command.CommandText);
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb()
+    private static (SqliteDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-eager-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -39,7 +39,7 @@ public class EagerLoadingSqlGenerationTests
             cmd.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), path);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public class EagerLoadingSqlGenerationTests
     /// Creates a fresh SQLite database with the <c>eager_parent</c>/<c>eager_child</c> schema and
     /// <paramref name="count"/> parents, each with exactly one child, inserted in small batches.
     /// </summary>
-    private static (SqliteDataContext Ctx, string Path) CreateBulkDb(int count)
+    private static (SqliteDataSession Ctx, string Path) CreateBulkDb(int count)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-eager-bulk-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -139,7 +139,7 @@ public class EagerLoadingSqlGenerationTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         const int batchSize = 250;
         for (var offset = 1; offset <= count; offset += batchSize)
         {
@@ -240,7 +240,7 @@ public class EagerLoadingSqlGenerationTests
             seed.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.AddInterceptor(interceptor);
         try
         {
@@ -272,7 +272,7 @@ public class EagerLoadingSqlGenerationTests
     // --- D209.5: context-default precedence (V02/V03), explicit/Auto dispatch (V10), zero-SQL rejection
     // --- (V05/V09/V10) and the fixed-Single JoinInto under every context default (V11).
 
-    private static (SqliteDataContext Ctx, string Path) CreateDbWithEagerMode(EagerLoadMode contextMode)
+    private static (SqliteDataSession Ctx, string Path) CreateDbWithEagerMode(EagerLoadMode contextMode)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-eager-mode-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -287,7 +287,7 @@ public class EagerLoadingSqlGenerationTests
             cmd.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder().UseEagerLoadMode(contextMode)), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder().UseEagerLoadMode(contextMode)), path);
     }
 
     [Fact]
@@ -809,7 +809,7 @@ public class EagerLoadingSqlGenerationTests
         }
     }
 
-    private static EntityBuilder<EagerChild> PagedUnsupportedChild(IDataContext ctx, string shape) => shape switch
+    private static EntityBuilder<EagerChild> PagedUnsupportedChild(IDataSession ctx, string shape) => shape switch
     {
         "Distinct" => ctx.From<EagerChild>().Distinct().OrderBy(x => x.Id).Limit(1),
         "GroupBy" => ctx.From<EagerChild>().GroupBy(x => x.ParentId).OrderBy(x => x.Id).Limit(1),
@@ -820,10 +820,10 @@ public class EagerLoadingSqlGenerationTests
     [Fact]
     public void ContextBuilder_RejectsDefaultAndUndefinedEagerModes()
     {
-        Action @default = () => new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.Default);
+        Action @default = () => new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.Default);
         @default.Should().Throw<ArgumentOutOfRangeException>();
 
-        Action undefined = () => new DataContextBuilder().UseEagerLoadMode((EagerLoadMode)999);
+        Action undefined = () => new DataSessionBuilder().UseEagerLoadMode((EagerLoadMode)999);
         undefined.Should().Throw<ArgumentOutOfRangeException>();
     }
 
@@ -848,7 +848,7 @@ public class EagerLoadingSqlGenerationTests
             seed.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder().UseEagerLoadMode(contextMode));
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder().UseEagerLoadMode(contextMode));
         ctx.AddInterceptor(interceptor);
         try
         {
@@ -875,7 +875,7 @@ public class EagerLoadingSqlGenerationTests
     // --- D209 r=1 n=2 (F14): JoinInto + LoadWith(Default) keeps the baseline pair+split dispatch under
     // --- every context default; only an explicit SingleQuery merges the JoinInto and the load.
 
-    private static (SqliteDataContext Ctx, string Path) CreateMixedDb(EagerLoadMode contextMode)
+    private static (SqliteDataSession Ctx, string Path) CreateMixedDb(EagerLoadMode contextMode)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-mixed-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -892,7 +892,7 @@ public class EagerLoadingSqlGenerationTests
             seed.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder().UseEagerLoadMode(contextMode)), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder().UseEagerLoadMode(contextMode)), path);
     }
 
     [Theory]
@@ -984,7 +984,7 @@ public class EagerLoadingSqlGenerationTests
         _ => throw new ArgumentOutOfRangeException(nameof(paging), paging, "unknown paging kind"),
     };
 
-    private static EntityBuilder<MixedParent> MixedRoot(SqliteDataContext ctx)
+    private static EntityBuilder<MixedParent> MixedRoot(SqliteDataSession ctx)
         => ctx.From<MixedParent>(b => b.HasMany(p => p.Children, c => c.ParentId).HasMany(p => p.Notes, n => n.ParentId));
 
     [Theory]
@@ -1152,7 +1152,7 @@ public class EagerLoadingSqlGenerationTests
     // --- same eager_parent/eager_child tables but declare a named filter, so no other test's entity
     // --- metadata is affected (the first registration per type wins process-wide).
 
-    private static void RegisterFilteredEagerFilters(SqliteDataContext ctx)
+    private static void RegisterFilteredEagerFilters(SqliteDataSession ctx)
     {
         ctx.From<FilteredSqlEagerParent>(b => b.HasQueryFilter("soft", (p, _) => p.Name != "zero"));
         ctx.From<FilteredSqlEagerChild>(b => b.HasQueryFilter("soft", (c, _) => c.Name != "y"));
@@ -1272,7 +1272,7 @@ public class EagerLoadingSqlGenerationTests
     // --- T212-D4: a nested (level 2+) LoadWith on the single-query path renders one join chain and issues
     // --- exactly one denormalized command; an unexpressible nested child shape fails closed before any SQL.
 
-    private static (SqliteDataContext Ctx, string Path) CreateNestedDb()
+    private static (SqliteDataSession Ctx, string Path) CreateNestedDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-eager-nested-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -1289,7 +1289,7 @@ public class EagerLoadingSqlGenerationTests
             cmd.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), path);
     }
 
     [Fact]
@@ -1366,7 +1366,7 @@ public class EagerLoadingSqlGenerationTests
     // --- occurrence with its own alias. An unqualified slot in the shared select list makes the whole
     // --- join ambiguous ("ambiguous column name: id") although every column belongs to a joined table.
 
-    private static (SqliteDataContext Ctx, string Path) CreateRepeatedRootDb()
+    private static (SqliteDataSession Ctx, string Path) CreateRepeatedRootDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-eager-repeat-root-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -1381,7 +1381,7 @@ public class EagerLoadingSqlGenerationTests
             cmd.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), path);
     }
 
     [Fact]

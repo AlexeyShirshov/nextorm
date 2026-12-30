@@ -24,7 +24,7 @@ public sealed class MigrationDesignTime
     /// <param name="settings">The provider and directories for this migration set.</param>
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The model list is empty.</exception>
-    public MigrationDesignTime(DataContextBuilder options, IReadOnlyList<Type> models, MigrationToolSettings settings)
+    public MigrationDesignTime(DataSessionBuilder options, IReadOnlyList<Type> models, MigrationToolSettings settings)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(models);
@@ -37,7 +37,7 @@ public sealed class MigrationDesignTime
     }
 
     /// <summary>Gets the same mapping options the application passes to its data context.</summary>
-    public DataContextBuilder Options { get; }
+    public DataSessionBuilder Options { get; }
 
     /// <summary>Gets every model type in the target migration set.</summary>
     public IReadOnlyList<Type> Models { get; }

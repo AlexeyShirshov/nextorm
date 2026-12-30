@@ -7,7 +7,7 @@ namespace NextORM.Core;
 /// </summary>
 /// <remarks>
 /// Set the default convention on the context with
-/// <see cref="DataContextBuilder.UseNamingConvention"/>; a single command can override it with
+/// <see cref="DataSessionBuilder.UseNamingConvention"/>; a single command can override it with
 /// <c>WithNamingConvention</c>. When no convention is configured, names are emitted as-is.
 /// <para>
 /// Implementations are expected to be stateless and reused (for example

@@ -35,7 +35,7 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -54,7 +54,7 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
     private void DropFixture() => Execute("drop table if exists ss16_ties");
 
     /// <summary>Runs only the preparation path: renders, binds and stores the plan, never executes.</summary>
-    private static void Prepare<TResult>(DataContext context, QueryCommand<TResult> command)
+    private static void Prepare<TResult>(DataSession context, QueryCommand<TResult> command)
         => context.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: true, CancellationToken.None);
 
     /// <summary>
@@ -62,7 +62,7 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
     /// so the baseline red records the server's own T-SQL rejection instead of a silent pass. A fixed
     /// build throws inside preparation and never reaches the execution or the connection.
     /// </summary>
-    private static void PrepareThenExpose<TResult>(DataContext context, QueryCommand<TResult> command)
+    private static void PrepareThenExpose<TResult>(DataSession context, QueryCommand<TResult> command)
     {
         var prepared = context.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: true, CancellationToken.None);
         var sql = (prepared as DbPreparedQueryCommand<TResult>)?.DbCommand.CommandText;
@@ -108,7 +108,7 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
         CreateFixture();
         try
         {
-            var rows = _sut.DataProvider.From<Ss16Tie>()
+            var rows = _sut.DataSession.From<Ss16Tie>()
                 .OrderBy(x => x.Score)
                 .OrderBy(x => x.Id)
                 .Page(2, 1)
@@ -119,7 +119,7 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
 
             // Control cache seam: an ordinary paged query still publishes and reuses its prepared plan,
             // so the refusal above is a property of the rejected shape, not a disabled plan cache.
-            var context = (DataContext)_sut.DataProvider;
+            var context = (DataSession)_sut.DataSession;
             context.PurgeQueryCache();
             var first = PrepareOrdinaryPage(context);
             var second = PrepareOrdinaryPage(context);
@@ -132,7 +132,7 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
         }
     }
 
-    private static object PrepareOrdinaryPage(DataContext context)
+    private static object PrepareOrdinaryPage(DataSession context)
         => context.GetPreparedQueryCommand(
             context.From<Ss16Tie>().OrderBy(x => x.Score).OrderBy(x => x.Id).Page(2, 1).Select(x => x.Id),
             createEnumerator: false,
@@ -146,7 +146,7 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
         CreateFixture();
         try
         {
-            var rows = _sut.DataProvider.From<Ss16Tie>()
+            var rows = _sut.DataSession.From<Ss16Tie>()
                 .OrderBy(x => x.Score)
                 .Limit(2)
                 .WithTies()
@@ -167,7 +167,7 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
         CreateFixture();
         try
         {
-            var context = _sut.DataProvider;
+            var context = _sut.DataSession;
             var command = context.From<Ss16Tie>().OrderBy(row => row.Score).Limit(2).WithTies()
                 .Select(row => new { row.Score, row.Id });
             var expected = context.From(command).GroupBy(row => row.Score)
@@ -250,7 +250,7 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
         CreateFixture();
         try
         {
-            var context = (DataContext)_sut.DataProvider;
+            var context = (DataSession)_sut.DataSession;
             var source = context.From<Ss16Tie>();
             var inner = source.Select(row => new { row.Id }).AsQueryable();
             var query = source.AsQueryable().OrderBy(row => row.Id).Take(3)
@@ -439,9 +439,9 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
     /// stored (a stored plan would be reused instead of re-prepared). Zero commands executed and zero
     /// connection opens prove the refusal is preparation-time.
     /// </summary>
-    private void AssertRefusedAtPreparation<TResult>(string because, Func<DataContext, QueryCommand<TResult>> build)
+    private void AssertRefusedAtPreparation<TResult>(string because, Func<DataSession, QueryCommand<TResult>> build)
     {
-        using var context = (DataContext)Provider.CreateContext();
+        using var context = (DataSession)Provider.CreateContext();
         var observer = new PreparationObserver();
         context.AddInterceptor((IQueryInterceptor)observer);
         context.AddInterceptor((IConnectionInterceptor)observer);

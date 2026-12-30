@@ -16,7 +16,7 @@ namespace NextORM.Sqlite.Tests;
 /// placeholder <c>:memory:</c> context cannot execute) and serialize with the other process-wide
 /// plan-cache tests.
 /// </summary>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public class D199ScalarInPlanCacheTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -27,7 +27,7 @@ public class D199ScalarInPlanCacheTests
     private List<long> _values = [];
     private long[] _array = [];
 
-    private static (IDataContext Ctx, string Path) CreateDb()
+    private static (IDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-d199cache-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -42,15 +42,15 @@ public class D199ScalarInPlanCacheTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => PlanOf(PrepareInvocation(ctx, cmd));
 
-    private static IPreparedQueryCommand<T> PrepareInvocation<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static IPreparedQueryCommand<T> PrepareInvocation<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ctx.GetPreparedQueryCommand(cmd, false, true, Ct);
 
     private static DbPreparedQueryCommand<T> PlanOf<T>(IPreparedQueryCommand<T> command)
@@ -76,14 +76,14 @@ public class D199ScalarInPlanCacheTests
     private QueryCommand<bool> SelectFieldScalar(EntityBuilder<IComplexEntity> e)
         => e.Select(x => _values.Contains(x.Id));
 
-    private QueryCommand<long> NestedHavingFieldScalar(EntityBuilder<IComplexEntity> e, IDataContext ctx)
+    private QueryCommand<long> NestedHavingFieldScalar(EntityBuilder<IComplexEntity> e, IDataSession ctx)
         => e.Select(x => ctx.From<IComplexEntity>()
             .GroupBy(c => c.Id)
             .Having(c => _values.Contains(c.Id))
             .Select(c => c.Id)
             .First());
 
-    private QueryCommand<long> NestedHavingFieldArray(EntityBuilder<IComplexEntity> e, IDataContext ctx)
+    private QueryCommand<long> NestedHavingFieldArray(EntityBuilder<IComplexEntity> e, IDataSession ctx)
         => e.Select(x => ctx.From<IComplexEntity>()
             .GroupBy(c => c.Id)
             .Having(c => _array.Contains(c.Id))
@@ -157,7 +157,7 @@ public class D199ScalarInPlanCacheTests
     // Mirrors the Any terminal (EntityBuilderExtensions.AnyCore) for an ordinary filter so the shared
     // command's referenced subquery is replaced exactly as a real call would, then returns the prepared
     // command instance for a reference-equality cache-hit assertion.
-    private static DbPreparedQueryCommand<bool> PrepareSharedAny(IDataContext ctx)
+    private static DbPreparedQueryCommand<bool> PrepareSharedAny(IDataSession ctx)
     {
         var cmd = ctx.From<IComplexEntity>().Where(x => x.Id > 0).ToCommand();
         cmd.IgnoreColumns = true;

@@ -17,7 +17,7 @@ namespace NextORM.Core.Tests;
 /// control: it is not rejected.
 /// <para>
 /// Runs in the "Query cache controls" collection because it writes the process-wide
-/// <see cref="DataContextCache"/> and must not race other metadata tests.
+/// <see cref="DataSessionCache"/> and must not race other metadata tests.
 /// </para>
 /// </summary>
 [Collection("Query cache controls")]
@@ -25,7 +25,7 @@ public class JoinIntoCompositeJunctionRejectionTests
 {
     public JoinIntoCompositeJunctionRejectionTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     private static IReadOnlyList<IPropertyMetadata> Props<T>()
@@ -63,7 +63,7 @@ public class JoinIntoCompositeJunctionRejectionTests
         var childKey = Prop(childProps, nameof(CompositeJunctionChild.Id)).PropertyInfo;
         var navigation = typeof(CompositeJunctionParent).GetProperty(nameof(CompositeJunctionParent.Children));
 
-        DataContextCache.Metadata[typeof(CompositeJunctionParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(CompositeJunctionParent)] = new EntityMetadata(
             typeof(CompositeJunctionParent).Name,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             relationships:
@@ -208,7 +208,7 @@ public class JoinIntoCompositeJunctionRejectionTests
             ],
             junctionChildForeignKey: [Prop(linkProps, nameof(OrderedJunctionLink.ChildId))]);
 
-        DataContextCache.Metadata[typeof(OrderedJunctionParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(OrderedJunctionParent)] = new EntityMetadata(
             typeof(OrderedJunctionParent).Name,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             relationships:
@@ -282,7 +282,7 @@ public class JoinIntoCompositeJunctionRejectionTests
         var childKey = Prop(childProps, nameof(CompositeJunctionChild.Id)).PropertyInfo;
         var navigation = typeof(CompositeJunctionParent).GetProperty(nameof(CompositeJunctionParent.Children));
 
-        DataContextCache.Metadata[typeof(CompositeJunctionParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(CompositeJunctionParent)] = new EntityMetadata(
             typeof(CompositeJunctionParent).Name,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             relationships:
@@ -323,9 +323,9 @@ public class JoinIntoCompositeJunctionRejectionTests
     // and executes no SQL.
     // ---------------------------------------------------------------------------------------------
 
-    private sealed class TrackingContext : DataContext
+    private sealed class TrackingContext : DataSession
     {
-        public TrackingContext() : base(new DataContextBuilder())
+        public TrackingContext() : base(new DataSessionBuilder())
         {
         }
 

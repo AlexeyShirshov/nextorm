@@ -6,7 +6,7 @@ using NextORM.EntityFrameworkCore;
 namespace NextORM.Integration.Tests;
 
 /// <summary>
-/// Serializes the lifecycle tests that clear the process-wide <see cref="DataContextCache"/> or change
+/// Serializes the lifecycle tests that clear the process-wide <see cref="DataSessionCache"/> or change
 /// its sliding expiration with every other integration collection, so a global eviction can never race a
 /// concurrent test's metadata.
 /// </summary>
@@ -15,7 +15,7 @@ public sealed class EfQueryFilterLifecycleCollection;
 
 /// <summary>
 /// Live-provider lifecycle matrix (D4.7) for the EF Core query-filter bridge. A bridge-bound context
-/// that loses its imported filter metadata — through <see cref="DataContextCache.Clear"/> or a
+/// that loses its imported filter metadata — through <see cref="DataSessionCache.Clear"/> or a
 /// deterministic sliding-expiration eviction — must fail closed on the next query (zero SQL, no widened
 /// rows) while a kept previously-prepared command never widens; a fresh/rebound context restores the
 /// tenant filter, and two owners of different tenants stay isolated across the whole lifecycle.
@@ -47,7 +47,7 @@ public sealed class EfCoreQueryFilterLifecycleTests
         using var sqlite = provider == SqliteProvider ? new SqliteFixture() : null;
         var options = sqlite is not null ? sqlite.Options : ServerOptions(provider);
 
-        // --- Metadata loss by explicit DataContextCache.Clear() ---
+        // --- Metadata loss by explicit DataSessionCache.Clear() ---
         using (var db = new LifecycleContext(options, tenantId: 1))
         {
             RecreateFilterSchema(db, provider);
@@ -61,7 +61,7 @@ public sealed class EfCoreQueryFilterLifecycleTests
             var kept = next.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id);
             kept.ToList().Should().Equal(1, 3);
 
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
 
             // The guard fires while the command is built, before any DbCommand is opened: zero SQL runs.
             var act = () => next.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList();
@@ -74,11 +74,11 @@ public sealed class EfCoreQueryFilterLifecycleTests
         }
 
         // --- Metadata loss by deterministic sliding-expiration eviction ---
-        var previousTtl = DataContextCache.CacheSlidingExpiration;
+        var previousTtl = DataSessionCache.CacheSlidingExpiration;
         // Drop every entry published while the previous arm or the schema/data setup ran, so this arm
         // arms its sliding window before publishing and the eviction is measured from its own entry.
-        DataContextCache.Clear();
-        DataContextCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(1000);
+        DataSessionCache.Clear();
+        DataSessionCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(1000);
         try
         {
             using var db = new LifecycleContext(options, tenantId: 1);
@@ -93,7 +93,7 @@ public sealed class EfCoreQueryFilterLifecycleTests
             var kept = next.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id);
             kept.ToList().Should().Equal(1, 3);
 
-            DataContextCache.ExpireTimedEntriesForTesting();
+            DataSessionCache.ExpireTimedEntriesForTesting();
 
             var act = () => next.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList();
             act.Should().Throw<InvalidOperationException>().WithMessage("*unfiltered*");
@@ -104,8 +104,8 @@ public sealed class EfCoreQueryFilterLifecycleTests
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previousTtl;
-            DataContextCache.Clear();
+            DataSessionCache.CacheSlidingExpiration = previousTtl;
+            DataSessionCache.Clear();
         }
     }
 
@@ -125,7 +125,7 @@ public sealed class EfCoreQueryFilterLifecycleTests
         {
             poisoned.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 3);
 
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
 
             var act = () => poisoned.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList();
             act.Should().Throw<InvalidOperationException>().WithMessage("*unfiltered*");
@@ -135,7 +135,7 @@ public sealed class EfCoreQueryFilterLifecycleTests
         using var rebound = db.CreateNextOrmContext();
         rebound.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 3);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     [Theory]
@@ -157,7 +157,7 @@ public sealed class EfCoreQueryFilterLifecycleTests
             nextOne.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 3);
             nextTwo.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(2);
 
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
 
             var actOne = () => nextOne.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList();
             var actTwo = () => nextTwo.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList();
@@ -176,7 +176,7 @@ public sealed class EfCoreQueryFilterLifecycleTests
         idsTwo.Should().Equal(2);
         idsOne.Should().NotIntersectWith(idsTwo);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     // A kept command whose plan is already prepared: it either executes its filtered plan (the plan
@@ -194,7 +194,7 @@ public sealed class EfCoreQueryFilterLifecycleTests
         }
     }
 
-    private static void AssertColdWarmFiltered(IDataContext next)
+    private static void AssertColdWarmFiltered(IDataSession next)
     {
         var cold = next.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList();
         var warm = next.From<LifecycleRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList();

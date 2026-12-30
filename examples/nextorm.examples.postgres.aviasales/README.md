@@ -67,12 +67,12 @@ functions use `Sql.Window.*`, `STDDEV` uses `AnalyticFunctions.StdDevSamp`, and 
 ## SQL → nextorm: general rules
 
 Start a table query with `.Query()` on a repository from `AviasalesRepositoryContext`. The following
-examples use `ctx` for that context and `ctx.DataContext` for its underlying data context.
+examples use `ctx` for that context and `ctx.DataSession` for its underlying data context.
 
 | SQL | nextorm |
 |---|---|
 | `FROM bookings.timetable` | `ctx.Timetable.Query()` |
-| `WITH x AS (SELECT …)` | `query.AsCte("x")` declares a typed CTE; `ctx.DataContext.From(cte)` reads it |
+| `WITH x AS (SELECT …)` | `query.AsCte("x")` declares a typed CTE; `ctx.DataSession.From(cte)` reads it |
 | `SELECT a AS x` | `.Select(t => new { x = t.A })` (anonymous type = result row) |
 | `JOIN u ON a = b` / `LEFT JOIN` | `.Join(ctx.Segments, (t, u) => …, Alias.Segment)` or `.LeftJoin(ctx.BoardingPasses, (t, u) => …, Alias.BoardingPass)` |
 | `WHERE c` | `.Where(t => c)` |
@@ -104,9 +104,9 @@ The examples also use these Nextorm query patterns:
   `Select` lambda is still typed over the *source entity*, not over the key, so
   `GroupBy(b => new { D = date_trunc("day", b.BookDate) })` must be followed by
   `Select(b => new { D = date_trunc("day", b.BookDate), … })`.
-* **A derived query can be the primary `FROM` source while joined** — `ctx.DataContext.From(derived).Join(...)` is
+* **A derived query can be the primary `FROM` source while joined** — `ctx.DataSession.From(derived).Join(...)` is
   supported (a `Where` before the join is pushed onto the derived query). The reference queries declare
-  their subqueries as CTEs, so the example uses the typed `query.AsCte(name)` / `ctx.DataContext.From(cte)` API
+  their subqueries as CTEs, so the example uses the typed `query.AsCte(name)` / `ctx.DataSession.From(cte)` API
   in queries 1–5.
   Every method carries a `WORKING` / `NOT WORKING` comment saying which it is and, when it fails, why.
 * **Named joins need named source types.** Use `.WithAlias(Alias.Timetable)` on the root and pass a

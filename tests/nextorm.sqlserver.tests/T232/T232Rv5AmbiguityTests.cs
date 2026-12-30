@@ -25,18 +25,18 @@ public class T232Rv5AmbiguityTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     /// <summary>An ordinary marker-mode PIVOT source (an untyped <see cref="TableAlias"/> builder).</summary>
-    private static EntityBuilder<TableAlias> PivotOne(IDataContext ctx)
+    private static EntityBuilder<TableAlias> PivotOne(IDataSession ctx)
         => ctx.From<ISalesEntity>().Pivot(PivotAggregate.Sum, s => s.Margin, s => s.Quarter, PivotValue.Create("1"), PivotValue.Create("2"));
 
     /// <summary>
     /// A second, distinguishable <see cref="TableAlias"/>-bound source joined to <paramref name="pivot"/>:
     /// both sources are TableAlias-typed and the rendered SQL qualifies them as t1 and t2.
     /// </summary>
-    private static JoinedEntityBuilder<TableAlias, TableAlias> TwoTableAliasSources(IDataContext ctx, EntityBuilder<TableAlias> pivot)
+    private static JoinedEntityBuilder<TableAlias, TableAlias> TwoTableAliasSources(IDataSession ctx, EntityBuilder<TableAlias> pivot)
         => pivot.Join(
             ctx.From("t232_other"),
             (x, y) => SqlFunctions.Column<int>(x, "quarter") == SqlFunctions.Column<int>(y, "quarter"));

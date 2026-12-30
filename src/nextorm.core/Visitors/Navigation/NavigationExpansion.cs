@@ -12,7 +12,7 @@ namespace NextORM.Core;
 /// <remarks>
 /// <para>
 /// Detection and hop identities come from <see cref="NavigationPathResolver"/> over the process-wide
-/// configured, CLR-type-keyed metadata (<see cref="DataContextExtensions.ResolveMetadata(IDataContext?, Type)"/>);
+/// configured, CLR-type-keyed metadata (<see cref="DataSessionExtensions.ResolveMetadata(IDataSession?, Type)"/>);
 /// the pass never writes, seeds or clears a metadata cache.
 /// </para>
 /// <para>
@@ -54,7 +54,7 @@ internal static class NavigationExpansion
         // expression-compilation time instead (CorrelatedQueryExpressionVisitor ->
         // InMemoryCorrelatedSubqueryRewriter). The collection terminals and the adapter are left
         // untouched here either way, so only the reference rewrite differs.
-        if (cmd.DataContext is InMemoryDataContext)
+        if (cmd.DataSession is InMemoryDataSession)
             return;
 
         // Iteration 14 proposal 3: a root whose entity metadata is already known and declares no
@@ -63,7 +63,7 @@ internal static class NavigationExpansion
         // cache entry is consulted; an absent/unknown type falls through to the ordinary pass below,
         // which resolves (and may auto-build) metadata exactly as before, so the pass can never miss a
         // navigation below a subquery or join.
-        if (DataContextCache.Metadata.TryGetValue(srcType, out var knownMetadata)
+        if (DataSessionCache.Metadata.TryGetValue(srcType, out var knownMetadata)
             && !string.IsNullOrEmpty(knownMetadata.TableName)
             && knownMetadata.Relationships.Count == 0)
         {
@@ -143,7 +143,7 @@ internal static class NavigationExpansion
         if (cmd.NavigationPaths is not { Count: > 0 } && !cmd.NeedsOuterJoinNullSettings)
             return;
 
-        var required = (cmd.DataContext as DataContext)?.Dialect.OuterJoinNullSettings;
+        var required = (cmd.DataSession as DataSession)?.Dialect.OuterJoinNullSettings;
         if (required is not { Count: > 0 })
             return;
 
@@ -394,7 +394,7 @@ internal static class NavigationExpansion
             // #148-B r3: ClickHouse cannot correlate a subquery on a joined source alias, so a
             // collection reached through a reference is rejected with a precise diagnostic instead of
             // emitting SQL the engine fails on (NOT_IMPLEMENTED: can't find correlated column).
-            if ((_command.DataContext as DataContext)?.Dialect is { SupportsReferenceToCollectionNavigation: false })
+            if ((_command.DataSession as DataSession)?.Dialect is { SupportsReferenceToCollectionNavigation: false })
                 throw new NotSupportedException(
                     "A collection reached through a reference navigation is not supported by this provider: " +
                     "it cannot correlate a subquery on a joined source. Query the collection from its own " +
@@ -472,7 +472,7 @@ internal static class NavigationExpansion
                 // left-side alias qualification (counterproven pre-freeze, Step 6).
                 var condition = Expression.Lambda(joinCondition!, leftParameter, rightParameter);
 
-                var from = _command.DataContext?.GetFrom(hop.RelatedType, null)
+                var from = _command.DataSession?.GetFrom(hop.RelatedType, null)
                     ?? throw new NotSupportedException(
                         $"The navigation '{hop.DeclaringType.Name}.{hop.Navigation.Name}' cannot be expanded: " +
                         $"the source for '{hop.RelatedType.Name}' is not registered.");
@@ -890,7 +890,7 @@ internal static class NavigationExpansion
 
     private static IRelationshipMetadata? FindRelationship(Type entityType, PropertyInfo member)
     {
-        var relationships = DataContextExtensions.ResolveMetadata(null, entityType).Relationships;
+        var relationships = DataSessionExtensions.ResolveMetadata(null, entityType).Relationships;
         for (var i = 0; i < relationships.Count; i++)
         {
             if (relationships[i].Navigation is { } navigation && navigation.Equals(member))

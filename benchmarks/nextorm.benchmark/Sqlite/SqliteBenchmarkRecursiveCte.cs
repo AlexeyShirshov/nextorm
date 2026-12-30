@@ -29,16 +29,16 @@ public class SqliteBenchmarkRecursiveCte
 {
     private const int Iterations = 100;
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly Cte<int> _nums;
     private readonly IPreparedBufferedQueryCommand<int> _prepared;
 
     public SqliteBenchmarkRecursiveCte()
     {
         var filepath = BenchDb.FilePath;
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(filepath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         _nums = _db.From<SimpleEntity>()
@@ -103,7 +103,7 @@ public class SqliteBenchmarkRecursiveCte
         return sum;
     }
 
-    private static string SqlOf<T>(IDataContext context, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession context, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 }

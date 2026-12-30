@@ -265,7 +265,7 @@ public class ClickHouseJsonNativeStorageTests
         ((JsonDocument)back!).RootElement.GetProperty("a").GetInt32().Should().Be(1);
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(
                 command, createEnumerator: false, storeInCache: false, CancellationToken.None))
             .DbCommand.CommandText;

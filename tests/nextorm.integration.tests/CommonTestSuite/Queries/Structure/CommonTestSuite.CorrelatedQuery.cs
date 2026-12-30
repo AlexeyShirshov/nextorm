@@ -364,7 +364,7 @@ public abstract partial class CommonTestSuite
         }
     }
 
-    private IDataContext T303Context => _sut.DataProvider;
+    private IDataSession T303Context => _sut.DataSession;
 
     private void T303Execute(string sql)
     {
@@ -709,7 +709,7 @@ public abstract partial class CommonTestSuite
         }
     }
 
-    private IDataContext T316Context => _sut.DataProvider;
+    private IDataSession T316Context => _sut.DataSession;
 
     private void T316Execute(string sql)
     {

@@ -4,7 +4,7 @@ namespace NextORM.Core;
 
 internal interface IDbCommandHolder
 {
-    void ResetConnection(DbConnection conn, IDataContext dbContext);
+    void ResetConnection(DbConnection conn, IDataSession dbContext);
 
     /// <summary>
     /// Evicts this connection's execution state after a failed execution. The context-scoped

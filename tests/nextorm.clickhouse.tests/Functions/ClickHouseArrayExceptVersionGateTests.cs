@@ -22,7 +22,7 @@ public class ClickHouseArrayExceptVersionGateTests
     private const string DeclaredOldMessage =
         "The array_except function requires ClickHouse version 25.9 or later; declared server version: 25.8.";
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
@@ -169,7 +169,7 @@ public class ClickHouseArrayExceptVersionGateTests
         FluentActions.Invoking(() => new GuardedContext(Version258))
             .Should().Throw<InvalidOperationException>()
             .WithMessage(
-                "*already bound to server version 25.9*25.8*derive a distinct DataContext subclass for each version*");
+                "*already bound to server version 25.9*25.8*derive a distinct DataSession subclass for each version*");
     }
 
     /// <summary>A nullable-element array shape: <c>Array(Nullable(Int64))</c> / <c>Array(Nullable(String))</c>.</summary>
@@ -188,27 +188,27 @@ public class ClickHouseArrayExceptVersionGateTests
     }
 
     /// <summary>Distinct declaration per concrete context type: the guard is keyed by the type.</summary>
-    private sealed class Declared259Context : ClickHouseDataContext
+    private sealed class Declared259Context : ClickHouseDataSession
     {
         public Declared259Context()
-            : base(Version259, PlaceholderConnectionString, new DataContextBuilder())
+            : base(Version259, PlaceholderConnectionString, new DataSessionBuilder())
         {
         }
     }
 
-    private sealed class Declared258Context : ClickHouseDataContext
+    private sealed class Declared258Context : ClickHouseDataSession
     {
         public Declared258Context()
-            : base(Version258, PlaceholderConnectionString, new DataContextBuilder())
+            : base(Version258, PlaceholderConnectionString, new DataSessionBuilder())
         {
         }
     }
 
     /// <summary>The single type the declaration-conflict test drives with two different versions.</summary>
-    private sealed class GuardedContext : ClickHouseDataContext
+    private sealed class GuardedContext : ClickHouseDataSession
     {
         public GuardedContext(Version version)
-            : base(version, PlaceholderConnectionString, new DataContextBuilder())
+            : base(version, PlaceholderConnectionString, new DataSessionBuilder())
         {
         }
     }

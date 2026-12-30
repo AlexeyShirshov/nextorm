@@ -18,8 +18,8 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class T324ApplyRegressionTests
 {
-    private static SqlServerDataContext CreateContext()
-        => new(T324ApplyFixture.SqlServerConnectionString, new DataContextBuilder());
+    private static SqlServerDataSession CreateContext()
+        => new(T324ApplyFixture.SqlServerConnectionString, new DataSessionBuilder());
 
     // ---------------------------------------------------------------------------------------------
     // Single-entity correlated APPLY — the legacy path with no left-prefix binding metadata.

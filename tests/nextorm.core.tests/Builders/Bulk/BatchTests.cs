@@ -13,7 +13,7 @@ public class BatchTests
     [Fact]
     public void InMemory_Batch_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBatchBuilder();
 

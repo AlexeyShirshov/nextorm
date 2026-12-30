@@ -19,7 +19,7 @@ public class SessionIdentityGateTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     /// <summary>
@@ -146,12 +146,12 @@ public class SessionIdentityGateTests
         public override ISqlServerFunctions? SqlServerFunctions => sqlServer;
     }
 
-    private sealed class GateContext : DataContext
+    private sealed class GateContext : DataSession
     {
         private readonly ISqlDialect _dialect;
 
         public GateContext(ISessionInfoFunctions session, ISqlServerFunctions sqlServer)
-            : base(new DataContextBuilder())
+            : base(new DataSessionBuilder())
         {
             _dialect = new GateDialect(session, sqlServer);
         }

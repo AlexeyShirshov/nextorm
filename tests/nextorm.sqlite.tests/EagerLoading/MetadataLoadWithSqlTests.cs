@@ -58,7 +58,7 @@ public class MetadataLoadWithSqlTests
         "insert into meta_sql_simple_child (id, parent_id, sort_key, name) values (11,1,2,'c2'),(12,1,1,'c1'),(13,2,1,'c3');",
     ];
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb()
+    private static (SqliteDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-metadata-sql-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -72,12 +72,12 @@ public class MetadataLoadWithSqlTests
             }
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         Register(ctx);
         return (ctx, path);
     }
 
-    private static void Register(IDataContext ctx)
+    private static void Register(IDataSession ctx)
     {
         ctx.From<MetaSqlBlog>(b => b
             .HasMany(blog => blog.Posts, post => new { post.TenantId, post.BlogId }, blog => new { blog.TenantId, blog.Id })
@@ -116,7 +116,7 @@ public class MetadataLoadWithSqlTests
         return count;
     }
 
-    private static void WithDb(Action<SqliteDataContext, SqlRecordingInterceptor> body)
+    private static void WithDb(Action<SqliteDataSession, SqlRecordingInterceptor> body)
     {
         var (ctx, path) = CreateDb();
         var interceptor = new SqlRecordingInterceptor();
@@ -133,7 +133,7 @@ public class MetadataLoadWithSqlTests
         }
     }
 
-    private static async Task WithDbAsync(Func<SqliteDataContext, SqlRecordingInterceptor, Task> body)
+    private static async Task WithDbAsync(Func<SqliteDataSession, SqlRecordingInterceptor, Task> body)
     {
         var (ctx, path) = CreateDb();
         var interceptor = new SqlRecordingInterceptor();
@@ -721,16 +721,16 @@ public class MetadataLoadWithSqlTests
             dependentType: typeof(MetaSqlInvalidChild),
             principalType: typeof(MetaSqlInvalidParent));
 
-        DataContextCache.Metadata[typeof(MetaSqlInvalidParent)] =
+        DataSessionCache.Metadata[typeof(MetaSqlInvalidParent)] =
             new EntityMetadata("meta_sql_invalid_parent", properties, relationships: [relationship]);
-        DataContextCache.Metadata[typeof(MetaSqlInvalidChild)] =
+        DataSessionCache.Metadata[typeof(MetaSqlInvalidChild)] =
             new EntityMetadataBuilder<MetaSqlInvalidChild>().Build();
     }
 
 
-    private static void InsertRaw(IDataContext ctx, string sql)
+    private static void InsertRaw(IDataSession ctx, string sql)
     {
-        using var connection = new SqliteConnection(((DataContext)ctx).ConnectionString);
+        using var connection = new SqliteConnection(((DataSession)ctx).ConnectionString);
         connection.Open();
         using var command = connection.CreateCommand();
         command.CommandText = sql;

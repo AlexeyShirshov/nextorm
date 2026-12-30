@@ -10,7 +10,7 @@ individual query operators.
 For a typical query over a mapped table, start with `From<TEntity>()` and add the operators you need:
 
 ```csharp
-var rows = dataContext.From<SimpleEntity>()
+var rows = dataSession.From<SimpleEntity>()
     .Where(it => it.Id > 8)
     .Select(it => new { it.Id })
     .ToList();
@@ -29,17 +29,17 @@ see [Repositories and application context](37-repositories.md).
 
 ## Query sources at a glance
 
-[`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)) has an overload for each source type. Every overload returns an [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1), so you can compose the same query operators (`Where`, `Join`, `GroupBy`, `Having`, `OrderBy`, `Limit`, and `Select`) with any source, subject to the source and provider limitations documented for each operator:
+[`From`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)) has an overload for each source type. Every overload returns an [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1), so you can compose the same query operators (`Where`, `Join`, `GroupBy`, `Having`, `OrderBy`, `Limit`, and `Select`) with any source, subject to the source and provider limitations documented for each operator:
 
 | Source | Entry point |
 |---|---|
-| Mapped entity (its table from metadata) | [`From<TEntity>()`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) |
-| Raw table or CTE name (via [`TableAlias`](xref:NextORM.Core.TableAlias) accessors) | [`From(string)`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)) |
-| Subquery / already-composed query | [`From(QueryCommand<TResult>)`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,NextORM.Core.QueryCommand{``0})), [`From(EntityBuilder<TResult>)`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,NextORM.Core.EntityBuilder{``0})) |
-| Raw SQL fragment | [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object)) — [Raw SQL](14-raw-sql.md#compositing-raw-sql-as-a-from-source) |
-| Typed CTE | [`From(Cte<TResult>)`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,NextORM.Core.Cte{``0})), [`From(CteReference<TResult>)`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,NextORM.Core.CteReference{``0})), declared with [`With`](xref:NextORM.Core.DataContextExtensions.With(NextORM.Core.IDataContext,System.String,NextORM.Core.QueryCommand)) / [`WithRecursive`](xref:NextORM.Core.DataContextExtensions.WithRecursive(NextORM.Core.IDataContext,System.String,NextORM.Core.QueryCommand,System.Nullable{System.Int32})) — [CTEs](10-cte.md) |
-| Lazy temporary table | [`From(TempTableSource<TResult>)`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,NextORM.Core.TempTableSource{``0})) — [`AsTempTable`](20-create-table-as.md) |
-| Table-valued function (runtime factory) | [`From(() => ...)`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) — [Table-valued functions](13-table-valued-functions.md) |
+| Mapped entity (its table from metadata) | [`From<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})) |
+| Raw table or CTE name (via [`TableAlias`](xref:NextORM.Core.TableAlias) accessors) | [`From(string)`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)) |
+| Subquery / already-composed query | [`From(QueryCommand<TResult>)`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,NextORM.Core.QueryCommand{``0})), [`From(EntityBuilder<TResult>)`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,NextORM.Core.EntityBuilder{``0})) |
+| Raw SQL fragment | [`FromSql`](xref:NextORM.Core.DataSessionExtensions.FromSql(NextORM.Core.IDataSession,System.String,System.Object)) — [Raw SQL](14-raw-sql.md#compositing-raw-sql-as-a-from-source) |
+| Typed CTE | [`From(Cte<TResult>)`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,NextORM.Core.Cte{``0})), [`From(CteReference<TResult>)`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,NextORM.Core.CteReference{``0})), declared with [`With`](xref:NextORM.Core.DataSessionExtensions.With(NextORM.Core.IDataSession,System.String,NextORM.Core.QueryCommand)) / [`WithRecursive`](xref:NextORM.Core.DataSessionExtensions.WithRecursive(NextORM.Core.IDataSession,System.String,NextORM.Core.QueryCommand,System.Nullable{System.Int32})) — [CTEs](10-cte.md) |
+| Lazy temporary table | [`From(TempTableSource<TResult>)`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,NextORM.Core.TempTableSource{``0})) — [`AsTempTable`](20-create-table-as.md) |
+| Table-valued function (runtime factory) | [`From(() => ...)`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) — [Table-valued functions](13-table-valued-functions.md) |
 
 Each source also accepts a `FromOptions` callback ([`FromOptions`](xref:NextORM.Core.FromOptions)) for source-specific modifiers such as `TABLESAMPLE`/`SAMPLE` and table or index hints. See [Table sampling](#table-sampling-tablesample) for an example. The `CreateQueryBuilder*` methods provide matching entry points for these overloads; see the [API reference](../advanced/api-reference.md) for their signatures. To change the table or SQL source for one query, see [Per-query source overrides](#per-query-source-overrides).
 
@@ -48,11 +48,11 @@ Each source also accepts a `FromOptions` callback ([`FromOptions`](xref:NextORM.
 `From(query)` also wraps a filtered query, which is the SQL `FROM` equivalent of a subquery:
 
 ```csharp
-var inner = dataContext.From<SimpleEntity>()
+var inner = dataSession.From<SimpleEntity>()
     .Where(it => it.Id > 8)
     .Select(it => new { it.Id });
 
-var rows = await dataContext.From(inner)
+var rows = await dataSession.From(inner)
     .Select(it => new { it.Id })
     .ToListAsync();
 ```
@@ -92,11 +92,11 @@ addresses that value through the output column the derived select list exposes, 
 filtered and projected like any other column:
 
 ```csharp
-var inner = dataContext.From<SimpleEntity>()
+var inner = dataSession.From<SimpleEntity>()
     .Where(it => it.Id <= 2)
     .Select(it => it.Id * 2);
 
-var rows = dataContext.From(inner)
+var rows = dataSession.From(inner)
     .OrderBy(x => x)
     .Select(x => x * 3)
     .ToList();
@@ -119,14 +119,14 @@ Output: `6`, `12`.
 
 ## Table function as source
 
-`dataContext.From(() => ...)` uses a table-valued function (TVF)—a database function that returns rows—as
+`dataSession.From(() => ...)` uses a table-valued function (TVF)—a database function that returns rows—as
 the `FROM` source. The lambda carries the function call and its arguments (see
 [Table-valued functions](13-table-valued-functions.md)). The built-in helpers cover the common
 set-returning functions; `SqlFunctions.Postgres.unnest` flattens a PostgreSQL array into one row per
 element:
 
 ```csharp
-var elements = dataContext
+var elements = dataSession
     .From(() => SqlFunctions.Postgres.unnest(SqlFunctions.Parameter<long[]>(0)))
     .Select(r => r.Value)
     .ToList(new long[] { 1, 2, 3 });
@@ -143,7 +143,7 @@ If the fully qualified `SqlFunctions.*` names feel too verbose, import the surfa
 ```csharp
 using static NextORM.Core.SqlFunctions;
 
-var elements = dataContext
+var elements = dataSession
     .From(() => Postgres.unnest(Parameter<long[]>(0)))
     .Select(r => r.Value)
     .ToList(new long[] { 1, 2, 3 });
@@ -164,7 +164,7 @@ in `(0, 100]`; the sampling method defaults to
 sample repeatable:
 
 ```csharp
-var rows = await dataContext.From<SimpleEntity>(o => o.TableSample(10, TableSampleMethod.System, seed: 42))
+var rows = await dataSession.From<SimpleEntity>(o => o.TableSample(10, TableSampleMethod.System, seed: 42))
     .Select(x => x.Id)
     .ToListAsync();
 ```
@@ -201,7 +201,7 @@ public EntityBuilder<TEntity> WithTableExpression(string sql);
 ```
 
 ```csharp
-var rows = await dataContext.From<IOrder>()
+var rows = await dataSession.From<IOrder>()
     .WithSchema("sales")
     .Select(x => x.Id)
     .ToListAsync();
@@ -222,6 +222,7 @@ throws `NotSupportedException` for a prefix the provider cannot express:
 | SQL Server | `schema.table` | `database.schema.table` | `server.database.schema.table` |
 | MySQL / MariaDB | `db.table` (schema = database) | `db.table` | rejected |
 | SQLite | `db.table` (attached database) | `db.table` | rejected |
+| libSQL | `schema.table` | rejected | rejected |
 | ClickHouse | `db.table` | `db.table` | rejected |
 | In-memory | rejected | rejected | rejected |
 
@@ -236,7 +237,7 @@ fragment is emitted verbatim, so pass only trusted SQL. As with `WithSql`, you a
 validity and injection safety:
 
 ```csharp
-var rows = await dataContext.From<IOrder>()
+var rows = await dataSession.From<IOrder>()
     .WithTableExpression("select id from orders_2025 union all select id from orders_2026")
     .Select(x => x.Id)
     .ToListAsync();

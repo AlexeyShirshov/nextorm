@@ -10,9 +10,9 @@ internal static class PlanDialectIdentity
     internal static void Register(ISqlDialect dialect, object configuration) => Identities.Add(dialect, configuration);
 
     // An extension dialect has no structural compatibility contract. Its token must not keep it alive.
-    internal static object? For(IDataContext? context)
+    internal static object? For(IDataSession? context)
     {
-        if (context is not DataContext sql)
+        if (context is not DataSession sql)
             return null;
 
         return Identities.GetValue(sql.Dialect, static _ => new object());

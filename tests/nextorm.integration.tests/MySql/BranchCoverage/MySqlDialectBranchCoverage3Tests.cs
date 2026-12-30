@@ -52,13 +52,13 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
             switch (fn)
             {
                 case "session_user":
-                    _sut.DataProvider.From<My3Marker>()
+                    _sut.DataSession.From<My3Marker>()
                         .Where(x => x.Id == 1)
                         .Select(x => SqlFunctions.Sql.user())
                         .First().Should().NotBeNullOrEmpty();
                     break;
                 case "paged_select":
-                    _sut.DataProvider.From<My3Marker>()
+                    _sut.DataSession.From<My3Marker>()
                         .OrderBy(x => x.Id)
                         .Offset(1)
                         .Limit(2)
@@ -66,9 +66,9 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
                         .ToList().Should().Equal(2, 3);
                     break;
                 case "join_alias":
-                    var rows = _sut.DataProvider
+                    var rows = _sut.DataSession
                         .From<My3Marker>()
-                        .Join(_sut.DataProvider.From<My3Marker>(), (a, b) => a.Id == b.Id)
+                        .Join(_sut.DataSession.From<My3Marker>(), (a, b) => a.Id == b.Id)
                         .Select(x => new { x.Item1.Id, x.Item2.Label })
                         .ToList()
                         .OrderBy(r => r.Id)
@@ -105,7 +105,7 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var e = _sut.DataProvider.From<My3Marker>().Where(x => x.Id == 1);
+            var e = _sut.DataSession.From<My3Marker>().Where(x => x.Id == 1);
 
             switch (fn)
             {
@@ -150,8 +150,8 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var rows = _sut.DataProvider.From<My3Marker>()
-                .CrossApply(x => _sut.DataProvider.From<My3Marker>()
+            var rows = _sut.DataSession.From<My3Marker>()
+                .CrossApply(x => _sut.DataSession.From<My3Marker>()
                     .Where(y => y.Id == x.Id)
                     .Select(y => new { y.Label }))
                 .Select(p => new { p.Item1.Id, p.Item2.Label })
@@ -206,7 +206,7 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var e = _sut.DataProvider.From<My3Marker>().Where(x => x.Id == 1);
+            var e = _sut.DataSession.From<My3Marker>().Where(x => x.Id == 1);
 
             switch (fn)
             {
@@ -334,7 +334,7 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            _sut.DataProvider.From<My3Marker>().Where(x => x.Id == 1).Select(x => x.Id)
+            _sut.DataSession.From<My3Marker>().Where(x => x.Id == 1).Select(x => x.Id)
                 .First().Should().Be(1);
 
             var native = MySqlDialect.Instance.MySqlFunctions;
@@ -371,7 +371,7 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
             switch (grouping)
             {
                 case "cube":
-                    FluentActions.Invoking(() => _sut.DataProvider.From<My3Marker>()
+                    FluentActions.Invoking(() => _sut.DataSession.From<My3Marker>()
                             .GroupByCube(x => new { x.Grp })
                             .Select(x => new { x.Grp, Count = SqlFunctions.Sql.count() })
                             .ToList())
@@ -379,7 +379,7 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
                         .WithMessage("*CUBE grouping modifier is not supported by this SQL dialect*");
                     break;
                 case "grouping_sets":
-                    FluentActions.Invoking(() => _sut.DataProvider.From<My3Marker>()
+                    FluentActions.Invoking(() => _sut.DataSession.From<My3Marker>()
                             .GroupByGroupingSets(x => new { x.Grp }, new[] { 0 })
                             .Select(x => new { x.Grp, Count = SqlFunctions.Sql.count() })
                             .ToList())
@@ -406,7 +406,7 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var rollup = _sut.DataProvider.From<My3Marker>()
+            var rollup = _sut.DataSession.From<My3Marker>()
                 .GroupByRollup(x => new { x.Grp })
                 .Select(x => new { x.Grp, Count = SqlFunctions.Sql.count() })
                 .ToList();
@@ -431,7 +431,7 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            var row = _sut.DataProvider.From<My3Marker>().Where(x => x.Id == 1)
+            var row = _sut.DataSession.From<My3Marker>().Where(x => x.Id == 1)
                 .Select(x => new
                 {
                     Decade = SqlFunctions.Sql.date_add("decade", 1, Value),
@@ -466,7 +466,7 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
         {
             var later = Value.AddMonths(14);
 
-            var row = _sut.DataProvider.From<My3Marker>().Where(x => x.Id == 1)
+            var row = _sut.DataSession.From<My3Marker>().Where(x => x.Id == 1)
                 .Select(x => new
                 {
                     Year = SqlFunctions.Sql.date_diff("year", Value, later),
@@ -493,7 +493,7 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
     [Fact]
     public void DialectGuardsAndTypeMap_ShouldRejectUnknownUnitsAndNameTypes()
     {
-        var dialect = ((DataContext)_sut.DataProvider).Dialect;
+        var dialect = ((DataSession)_sut.DataSession).Dialect;
 
         FluentActions.Invoking(() => dialect.MakeDateAdd("fortnight", "1", "d"))
             .Should().Throw<NotSupportedException>()
@@ -518,7 +518,7 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
         CreateMarker();
         try
         {
-            _sut.DataProvider.From<My3Marker>().Where(x => x.Id == 1)
+            _sut.DataSession.From<My3Marker>().Where(x => x.Id == 1)
                 .Select(x => x.Id).First().Should().Be(1);
         }
         finally
@@ -529,7 +529,7 @@ public sealed class MySqlDialectBranchCoverage3Tests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

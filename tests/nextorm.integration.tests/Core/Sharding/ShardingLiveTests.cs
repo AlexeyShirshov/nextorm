@@ -66,12 +66,12 @@ public sealed class SqliteShardingLiveTests : IDisposable
     private sealed class ShardAccessPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public bool Allowed { get; set; }
-        public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];
+        public List<(Type, EntityOperation, IDataSession)> Requests { get; } = [];
         public int CommandsExecuted { get; private set; }
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
-            Requests.Add((entityType, operation, dataContext));
+            Requests.Add((entityType, operation, dataSession));
             return !Allowed;
         }
 
@@ -305,9 +305,9 @@ public sealed class SqliteShardingLiveTests : IDisposable
         }
     }
 
-    private static SqliteDataContext CreateContext(ShardTopology topology, ILoggerFactory? loggerFactory = null, IEntityAccessPolicy? policy = null)
+    private static SqliteDataSession CreateContext(ShardTopology topology, ILoggerFactory? loggerFactory = null, IEntityAccessPolicy? policy = null)
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
         if (loggerFactory is not null)
@@ -315,7 +315,7 @@ public sealed class SqliteShardingLiveTests : IDisposable
         if (policy is not null)
             builder.AddEntityAccessPolicy(policy);
 
-        var context = new SqliteDataContext(builder);
+        var context = new SqliteDataSession(builder);
         context.EnsureConnectionOpen();
         return context;
     }
@@ -358,7 +358,7 @@ public sealed class SqliteShardingLiveTests : IDisposable
         var router = new ShardRouter(topology);
         foreach (var shardId in targets)
         {
-            using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+            using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
             context.EnsureConnectionOpen();
             for (var bucket = 0; bucket < BucketCount; bucket++)
             {
@@ -375,7 +375,7 @@ public sealed class SqliteShardingLiveTests : IDisposable
 
     private static object? CountRows(ShardTopology topology, string shardId, string sql)
     {
-        using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+        using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         return command.ExecuteScalar();

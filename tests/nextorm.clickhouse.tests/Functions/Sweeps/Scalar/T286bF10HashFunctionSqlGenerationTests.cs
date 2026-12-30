@@ -22,10 +22,10 @@ public class T286bF10HashFunctionSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
 
     [SqlTable("t286b_f10_entity")]
@@ -375,14 +375,14 @@ public class T286bF10HashFunctionSqlGenerationTests
     public void RefusedMembers_ShouldFailClosedWithThePreciseReasonOnEveryProvider()
     {
         using var clickhouse = ClickHouseTestContext.Create();
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         using (new AssertionScope())
         {
-            foreach (var ctx in new IDataContext[] { clickhouse, postgres, sqlServer })
+            foreach (var ctx in new IDataSession[] { clickhouse, postgres, sqlServer })
             {
                 FluentActions.Invoking(() => SqlOf(ctx, ctx.From<IT286bHashEntity>()
                         .Select(x => new { V = SqlFunctions.ClickHouse.ngram_sim_hash_arg(x.Text, 3) })))
@@ -400,10 +400,10 @@ public class T286bF10HashFunctionSqlGenerationTests
     [Fact]
     public void PostgresAndSqlServer_ShouldRejectEveryDeliveredMember()
     {
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         using (new AssertionScope())
         {
@@ -414,7 +414,7 @@ public class T286bF10HashFunctionSqlGenerationTests
             }
         }
 
-        static void AssertRejected(IDataContext ctx, string name, string message = "*not supported by this provider*")
+        static void AssertRejected(IDataSession ctx, string name, string message = "*not supported by this provider*")
         {
             Func<string> query = name switch
             {

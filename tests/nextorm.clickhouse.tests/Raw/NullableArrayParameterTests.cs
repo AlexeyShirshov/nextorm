@@ -10,7 +10,7 @@ namespace NextORM.ClickHouse.Tests;
 /// <summary>
 /// The driver infers a non-nullable element type from a CLR array value, so a null element is replaced
 /// by the element default: <c>new int?[] { 1, null, 3 }</c> binds as <c>Array(Int32)</c> and the server
-/// receives <c>{1, 0, 3}</c>. <see cref="ClickHouseDataContext.CreateParam"/> therefore sets an explicit
+/// receives <c>{1, 0, 3}</c>. <see cref="ClickHouseDataSession.CreateParam"/> therefore sets an explicit
 /// <c>Array(Nullable(T))</c> type for a rank-1 array whose declared element type is nullable
 /// (<see cref="Nullable{T}"/> or <see cref="string"/>), and leaves every other shape on the driver's
 /// inference. The name comes from the declared element type, so empty and all-null arrays keep it too.

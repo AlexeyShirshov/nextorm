@@ -8,7 +8,7 @@ namespace NextORM.Integration.Tests;
 /// <summary>
 /// T305 (#305) D6: the MariaDB column of the 23-row matrix, run against a real MariaDB server. MariaDB
 /// is not an <see cref="ITestProvider"/>, so the shared suite never reaches it; the cells are pinned here
-/// through <see cref="MariaDbContainer.ConnectionString"/> and <see cref="MariaDbDataContext"/>.
+/// through <see cref="MariaDbContainer.ConnectionString"/> and <see cref="MariaDbDataSession"/>.
 /// <para>
 /// Fail closed: an unavailable container fails the facts instead of skipping them, and the server banner
 /// is asserted to contain <c>MariaDB</c> so the MySQL runtime is never presented as MariaDB evidence.
@@ -16,7 +16,7 @@ namespace NextORM.Integration.Tests;
 /// </summary>
 public sealed class T305MariaDbLiveTests : IDisposable
 {
-    private readonly MariaDbDataContext _ctx;
+    private readonly MariaDbDataSession _ctx;
 
     public T305MariaDbLiveTests()
     {
@@ -24,7 +24,7 @@ public sealed class T305MariaDbLiveTests : IDisposable
             "the MariaDB server must be reachable for the T305 matrix: "
             + (MariaDbContainer.Failure ?? "unavailable without a reported reason"));
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
 
         // MariaDB is not an ITestProvider, so the suite's EnsureSeeded never runs against this server:
         // the two shared fixtures this class writes through are created here, idempotently.
@@ -50,7 +50,7 @@ public sealed class T305MariaDbLiveTests : IDisposable
     public void NativeMode_ShouldWriteThroughLocalInfileOrRefuseByTheMissingName()
     {
         var marker = T305Sql.Marker("maria_native");
-        var clientOnly = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        var clientOnly = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         try
         {
             var source = T305Sql.Counting(T305Sql.InsertRows(marker, 2));
@@ -69,7 +69,7 @@ public sealed class T305MariaDbLiveTests : IDisposable
         }
 
         var connectionString = MariaDbContainer.ConnectionString + ";AllowLoadLocalInfile=true";
-        using var clientEnabled = new MariaDbDataContext(connectionString, new DataContextBuilder());
+        using var clientEnabled = new MariaDbDataSession(connectionString, new DataSessionBuilder());
         var serverAllows = Scalar<int>(_ctx, "select cast(@@GLOBAL.local_infile as signed) as v") == 1;
 
         if (serverAllows)
@@ -380,7 +380,7 @@ public sealed class T305MariaDbLiveTests : IDisposable
         command.ExecuteNonQuery();
     }
 
-    private static T Scalar<T>(MariaDbDataContext context, string sql)
+    private static T Scalar<T>(MariaDbDataSession context, string sql)
     {
         using var result = context.ExecuteRaw(sql);
         return result.Read<T>().Single();

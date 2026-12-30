@@ -20,14 +20,14 @@
 
 Если у вас уже есть запрос и нужно только число затронутых строк, используйте
 `Where(...).Delete()` или `Where(...).DeleteAsync()`. Начните запрос с
-`ctx.From<TEntity>()` или с репозитория, например `app.Orders`:
+`session.From<TEntity>()` или с репозитория, например `app.Orders`:
 
 ```csharp
-var deleted = ctx.From<ISimpleEntity>()
+var deleted = session.From<ISimpleEntity>()
     .Where(x => x.Id == 1)
     .Delete();
 
-await ctx.From<ISimpleEntity>()
+await session.From<ISimpleEntity>()
     .Where(x => x.Age > 10)
     .DeleteAsync(cancellationToken);
 ```
@@ -44,7 +44,7 @@ delete from simple_entity where (age > 10)
 Используйте явный построитель, чтобы посмотреть SQL удаления без выполнения
 через `.ToSql()`, получить удалённые строки через `.Returning(...)` на
 поддерживаемых провайдерах или удалить все строки одной командой через `.All()`.
-Создайте построитель вызовом `ctx.CreateDeleteBuilder<TEntity>()` или
+Создайте построитель вызовом `session.CreateDeleteBuilder<TEntity>()` или
 `app.Orders.MakeDelete()`.
 
 * Захваченные в предикате значения становятся параметрами (`x => x.Id == id` рендерит `id = @id`); встроенные литералы подставляются как есть, точно как в `WHERE` запроса.
@@ -100,7 +100,7 @@ InMemory не поддерживает изменения. Для удалени
 осознанным действием. Совместное использование `Where` и `All` приводит к `InvalidOperationException`:
 
 ```csharp
-ctx.CreateDeleteBuilder<ISimpleEntity>().All().Delete();   // delete from simple_entity
+session.CreateDeleteBuilder<ISimpleEntity>().All().Delete();   // delete from simple_entity
 ```
 
 ## Очистите таблицу порциями
@@ -136,8 +136,8 @@ while (true)
 объявленный ключ сущности (`[Key]`/`.Key()`) и передаёт равенство по ключу параметром:
 
 ```csharp
-ctx.Delete(new SimpleEntity { Id = 1 });          // delete from simple_entity where id = @p0
-await ctx.DeleteAsync(new SimpleEntity { Id = 1 });
+session.Delete(new SimpleEntity { Id = 1 });          // delete from simple_entity where id = @p0
+await session.DeleteAsync(new SimpleEntity { Id = 1 });
 ```
 
 ```sql
@@ -152,9 +152,9 @@ delete from simple_entity where id = @p0
 вместо того чтобы назвать таблицу по умолчанию:
 
 ```csharp
-ctx.CreateDeleteBuilder<Order>().Where(x => x.Tenant == tenant).Delete();   // по предикату
-ctx.Delete(new Order { Id = 1 });                                          // по экземпляру
-ctx.CreateDeleteBuilder<Order>().All().ToSql();                            // падает: бакет не назван
+session.CreateDeleteBuilder<Order>().Where(x => x.Tenant == tenant).Delete();   // по предикату
+session.Delete(new Order { Id = 1 });                                          // по экземпляру
+session.CreateDeleteBuilder<Order>().All().ToSql();                            // падает: бакет не назван
 ```
 
 Таблица бакета, её шард и правила размещения описаны в разделе
@@ -166,7 +166,7 @@ ctx.CreateDeleteBuilder<Order>().All().ToSql();                            // п
 объединяется с условием `WHERE`:
 
 * предикатная форма — `delete from ... where <predicate> and <filter>`;
-* форма по ключу — `delete from ... where <pk> = @p and <filter>`, поэтому `ctx.Delete(entity)` не удалит ничего, если фильтр исключает этот ключ.
+* форма по ключу — `delete from ... where <pk> = @p and <filter>`, поэтому `session.Delete(entity)` не удалит ничего, если фильтр исключает этот ключ.
 
 `All()` явно удаляет все строки, и фильтры к нему **не** применяются. Соединённое удаление фильтрует
 цель (первую таблицу) и все источники соединений.
@@ -176,7 +176,7 @@ ctx.CreateDeleteBuilder<Order>().All().ToSql();                            // п
 меняет состояние билдера, поэтому повторные вызовы накапливаются:
 
 ```csharp
-ctx.CreateDeleteBuilder<Document>()
+session.CreateDeleteBuilder<Document>()
     .IgnoreFilters(["soft-delete"])   // оставляем ограничение по тенанту, убираем soft-delete
     .Where(d => d.IsDeleted)
     .Delete();
@@ -191,6 +191,7 @@ ctx.CreateDeleteBuilder<Document>()
 | PostgreSQL | да | `RETURNING` | да | `USING` |
 | SQL Server | да | `OUTPUT deleted.<col>` | да | `DELETE <alias> FROM ... JOIN` |
 | SQLite | да | `RETURNING` | `NotSupportedException` | `NotSupportedException` |
+| libSQL | да | `RETURNING` | `NotSupportedException` | `NotSupportedException` |
 | MySQL / MariaDB | да | `NotSupportedException` | да | `DELETE <alias> FROM ... JOIN` |
 | ClickHouse | `ALTER TABLE ... DELETE` | `NotSupportedException` | да | `NotSupportedException` |
 | In-memory | `NotSupportedException` (только запросы) | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` |
@@ -202,12 +203,12 @@ ctx.CreateDeleteBuilder<Document>()
 `ToList()`:
 
 ```csharp
-var removed = ctx.CreateDeleteBuilder<ISimpleEntity>()
+var removed = session.CreateDeleteBuilder<ISimpleEntity>()
     .Where(x => x.Age > 10)
     .Returning(x => new { x.Id, x.Name })
     .ToList();
 
-var one = ctx.CreateDeleteBuilder<ISimpleEntity>()
+var one = session.CreateDeleteBuilder<ISimpleEntity>()
     .Where(x => x.Id == 1)
     .Returning()
     .Single();
@@ -221,7 +222,7 @@ delete from simple_entity where id = 1 returning id, name, age
 
 | Провайдер | Форма |
 |---|---|
-| SQLite, PostgreSQL | `DELETE ... RETURNING <cols>` |
+| SQLite, libSQL, PostgreSQL | `DELETE ... RETURNING <cols>` |
 | SQL Server | `DELETE ... OUTPUT deleted.<col> ...` |
 | MySQL, MariaDB, ClickHouse, in-memory | `NotSupportedException` |
 
@@ -264,7 +265,7 @@ public sealed class DeleteImages
 
 ```csharp
 app.Orders.Truncate();
-ctx.CreateTruncateBuilder<ISimpleEntity>().Execute();
+session.CreateTruncateBuilder<ISimpleEntity>().Execute();
 ```
 
 Эти методы возвращают результат выполнения команды от драйвера (`int` или
@@ -279,7 +280,7 @@ ClickHouse. SQLite и провайдер InMemory выбрасывают `NotSup
 `Where`. Поддерживаются только INNER-соединения.
 
 ```csharp
-var removed = await ctx.From<ISimpleEntity>()
+var removed = await session.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)
     .Where(p => p.Item2.String == "archived")
     .DeleteAsync(cancellationToken);
@@ -295,7 +296,7 @@ delete from simple_entity as "t1" using complex_entity as "t2" where cast(t1.id 
 | PostgreSQL | `DELETE FROM <t> AS a USING <u> AS b WHERE ...` |
 | SQL Server | `DELETE a FROM <t> AS a JOIN <u> AS b ON ... WHERE ...` |
 | MySQL, MariaDB | ``DELETE `a` FROM <t> AS `a` JOIN <u> AS `b` ON ... WHERE ...`` |
-| SQLite, ClickHouse, in-memory | `NotSupportedException` |
+| SQLite, libSQL, ClickHouse, in-memory | `NotSupportedException` |
 
 * Цель — первая таблица (`Item1`); принимается только `Join` (INNER). `LeftJoin`/`RightJoin`/`FullJoin`/`CrossJoin` и `APPLY`-соединения бросают `NotSupportedException`, потому что меняют набор удаляемых строк.
 * Терминалы — методы расширения соединённого билдера для арностей 2–8; `Delete()`/`DeleteAsync()` возвращают число затронутых строк. `ToSql()` формирует SQL без открытия соединения и бросает исключение в контексте in-memory.
@@ -318,7 +319,7 @@ delete from simple_entity as "t1" using complex_entity as "t2" where cast(t1.id 
 * Присоединяемая сторона может быть CTE, его объявление поднимается перед `DELETE` (PostgreSQL `with c as (…) delete from <t> as "t1" using c as "t2" where …`); целью остаётся первая физическая таблица, а CTE может стоять на любой позиции join. См. [Common table expressions](10-cte.md).
 
 ```csharp
-var all = await ctx.From<IOrder>()
+var all = await session.From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .Where(p => p.Item2.Tier == "gold")
     .CreateDeleteJoinBuilder()
@@ -332,13 +333,13 @@ var all = await ctx.From<IOrder>()
 его в `With(имя, delete)` и читайте удалённые строки типизированно через `From(имя)`:
 
 ```csharp
-var doomed = dataContext
+var doomed = dataSession
     .From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .CreateDeleteJoinBuilder()
     .Returning(p => new { OrderId = p.Item1.Id, CustomerName = p.Item2.Name });
 
-var removed = dataContext
+var removed = dataSession
     .With("del", doomed)
     .From("del")
     .Select(r => new { r.OrderId, r.CustomerName })
@@ -357,8 +358,8 @@ with del as (delete from orders as "t1" using customers as "t2" where t1.custome
 ### Удаление по CTE
 
 ```csharp
-var e = ctx.From<IComplexEntity>();
-var scope = ctx.With("c", e.Where(x => x.Id > 0).Select(x => new { x.Id }));
+var e = session.From<IComplexEntity>();
+var scope = session.With("c", e.Where(x => x.Id > 0).Select(x => new { x.Id }));
 
 var removed = e
     .Join(scope.From("c"), (t, c) => t.Id == c["id"].AsInt)

@@ -9,7 +9,7 @@
 Choose a subquery form based on what the outer query needs from the inner query:
 
 * Use a **derived table** when the outer query needs the inner query's rows as a source. Pass the command
-  to [`From`](xref:NextORM.Core.DataContext.From(System.String)).
+  to [`From`](xref:NextORM.Core.DataSession.From(System.String)).
 * Use a **scalar subquery** when the outer query needs one value in a projection, `WHERE`, `ORDER BY` or
   `HAVING`. Call a single-row method such as
   [`First`](xref:NextORM.Core.EntityBuilderExtensions.First``1(NextORM.Core.EntityBuilder{``0})) or
@@ -33,12 +33,12 @@ source of the statement must resolve to one topology, and a sharded source carri
 
 ## Subquery as a FROM source
 
-[`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)) accepts a prepared `QueryCommand<T>` (or an `EntityBuilder<T>`) and produces a builder over its
+[`From`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)) accepts a prepared `QueryCommand<T>` (or an `EntityBuilder<T>`) and produces a builder over its
 columns:
 
 ```csharp
-var nested = dataContext.From<IComplexEntity>().Select(x => new { x.Id });
-var rows = dataContext.From(nested).Select(t => new { t.Id }).ToList();
+var nested = dataSession.From<IComplexEntity>().Select(x => new { x.Id });
+var rows = dataSession.From(nested).Select(t => new { t.Id }).ToList();
 ```
 
 ```sql
@@ -59,8 +59,8 @@ A derived table can itself be projected, filtered and joined like any source. A 
 renamed in the inner projection is referenced by its projected name from the outside:
 
 ```csharp
-var nested = dataContext.From<IComplexEntity>().Select(x => new { x.Id, Calc = x.String + x.String });
-var rows = dataContext.From(nested).Select(t => new { t.Id, t.Calc }).ToList();
+var nested = dataSession.From<IComplexEntity>().Select(x => new { x.Id, Calc = x.String + x.String });
+var rows = dataSession.From(nested).Select(t => new { t.Id, t.Calc }).ToList();
 ```
 
 `From(nested)` creates the derived source; reading it is a separate step. In the common case, add an
@@ -98,8 +98,8 @@ spelling is an internal detail of the rendered statement, not a public naming gu
 value through the builder rather than hard-coding the name:
 
 ```csharp
-var inner = dataContext.From<IComplexEntity>().Where(x => x.Id <= 2).Select(x => x.Id * 2);
-var rows = dataContext.From(inner).OrderBy(x => x).Select(x => x * 3).ToList(); // 6, 12
+var inner = dataSession.From<IComplexEntity>().Where(x => x.Id <= 2).Select(x => x.Id * 2);
+var rows = dataSession.From(inner).OrderBy(x => x).Select(x => x * 3).ToList(); // 6, 12
 ```
 
 ## Naming a derived table with `As`
@@ -110,7 +110,7 @@ and projected further. Because the derived table resets the join arity counter, 
 composing after a join, including past the eight-table cap:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)
     .As(p => new { OrderId = p.Item1.Id, CustomerName = p.Item2.String })
     .Where(d => d.OrderId > 100)
@@ -145,8 +145,8 @@ can be [`First`](xref:NextORM.Core.EntityBuilderExtensions.First``1(NextORM.Core
 nextorm gives the scalar column the outer property name:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
-    .Select(it => new { it.Id, sid = dataContext.From<ISimpleEntity>().Where(it => it.Id == 1).Select(it => it.Id).First() })
+var rows = await dataSession.From<IComplexEntity>()
+    .Select(it => new { it.Id, sid = dataSession.From<ISimpleEntity>().Where(it => it.Id == 1).Select(it => it.Id).First() })
     .ToListAsync();
 ```
 
@@ -169,8 +169,8 @@ Output:
 The inner query can also be sorted:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
-    .Select(it => new { it.Id, sid = dataContext.From<ISimpleEntity>().OrderByDescending(it => it.Id).Select(it => it.Id).First() })
+var rows = await dataSession.From<IComplexEntity>()
+    .Select(it => new { it.Id, sid = dataSession.From<ISimpleEntity>().OrderByDescending(it => it.Id).Select(it => it.Id).First() })
     .ToListAsync();
 ```
 
@@ -187,8 +187,8 @@ Output:
 The same single-row terminal used in a predicate becomes a scalar subquery on the right-hand side:
 
 ```csharp
-var row = await dataContext.From<IComplexEntity>()
-    .Where(it => it.Id == dataContext.From<ISimpleEntity>().OrderBy(it => it.Id).Select(it => it.Id).First())
+var row = await dataSession.From<IComplexEntity>()
+    .Where(it => it.Id == dataSession.From<ISimpleEntity>().OrderBy(it => it.Id).Select(it => it.Id).First())
     .Select(it => new { it.Id })
     .FirstOrDefaultAsync();
 ```
@@ -220,8 +220,8 @@ An `ORDER BY` key may be an expression containing a scalar subquery. The first [
 subquery, the second breaks ties:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
-    .OrderBy(_ => dataContext.From<ISimpleEntity>().Where(it => it.Id == 1).Select(it => it.Id).First())
+var rows = dataSession.From<IComplexEntity>()
+    .OrderBy(_ => dataSession.From<ISimpleEntity>().Where(it => it.Id == 1).Select(it => it.Id).First())
     .OrderBy(it => it.Id)
     .Select(it => new { it.Id })
     .ToList();
@@ -256,8 +256,8 @@ table alias. This works on every SQL provider and in every value position (proje
 `ORDER BY`, `HAVING`):
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
-    .Select(it => new { it.Id, sid = dataContext.From<ISimpleEntity>().Where(s => s.Id == it.Id).Select(s => s.Id).First() })
+var rows = await dataSession.From<IComplexEntity>()
+    .Select(it => new { it.Id, sid = dataSession.From<ISimpleEntity>().Where(s => s.Id == it.Id).Select(s => s.Id).First() })
     .ToListAsync();
 ```
 
@@ -275,9 +275,9 @@ from the projection item's position and the column from its mapping, so a subque
 any of the joined sources:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
+var rows = await dataSession.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)
-    .Select(p => new { p.Item1.Id, cid = dataContext.From<IComplexEntity>().Where(c => c.Id == p.Item1.Id).Select(c => c.Id).First() })
+    .Select(p => new { p.Item1.Id, cid = dataSession.From<IComplexEntity>().Where(c => c.Id == p.Item1.Id).Select(c => c.Id).First() })
     .ToListAsync();
 ```
 
@@ -293,10 +293,10 @@ A subquery may also appear in `HAVING`, where it can reference the grouping key.
 the same correlated-query visitor as `WHERE`:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
+var rows = await dataSession.From<IComplexEntity>()
     .Where(e => e.Int != null)
     .GroupBy(e => new { e.Int })
-    .Having(g => SqlFunctions.Sql.exists(dataContext.From<IComplexEntity>().Where(c => c.Int == g.Int)))
+    .Having(g => SqlFunctions.Sql.exists(dataSession.From<IComplexEntity>().Where(c => c.Int == g.Int)))
     .Select(g => new { g.Int, count = SqlFunctions.Sql.count() })
     .ToListAsync();
 ```
@@ -315,8 +315,8 @@ outer row, including `0` when no inner rows match. Projection support does not b
 aggregate-method support in `WHERE` predicates:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
-    .Select(it => new { it.Id, cnt = dataContext.From<IComplexEntity>().Where(c => c.Id == it.Id).Count() })
+var rows = await dataSession.From<IComplexEntity>()
+    .Select(it => new { it.Id, cnt = dataSession.From<IComplexEntity>().Where(c => c.Id == it.Id).Count() })
     .ToListAsync();
 ```
 
@@ -332,13 +332,13 @@ The ordered result makes the wider count explicit: `LongCount()` returns the sam
 converted to `long`. It returns `0L` for an outer row whose inner predicate matches no rows.
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
+var rows = await dataSession.From<IComplexEntity>()
     .OrderBy(it => it.Id)
     .Select(it => new
     {
         it.Id,
-        cnt = dataContext.From<IComplexEntity>().Where(c => c.Id == it.Id).Count(),
-        longCnt = dataContext.From<IComplexEntity>().Where(c => c.Id == it.Id).LongCount()
+        cnt = dataSession.From<IComplexEntity>().Where(c => c.Id == it.Id).Count(),
+        longCnt = dataSession.From<IComplexEntity>().Where(c => c.Id == it.Id).LongCount()
     })
     .ToListAsync();
 // cnt:     [1, 2, 3]
@@ -352,8 +352,8 @@ You can also put a supported aggregate method on the left side of a filter compa
 correlated scalar subquery evaluated for each outer row:
 
 ```csharp
-var rows = await dataContext.From<IComplexEntity>()
-    .Where(it => dataContext.From<IComplexEntity>().Where(c => c.Id == it.Id).Sum(c => c.Int) > 6)
+var rows = await dataSession.From<IComplexEntity>()
+    .Where(it => dataSession.From<IComplexEntity>().Where(c => c.Id == it.Id).Sum(c => c.Int) > 6)
     .Select(it => it.Id)
     .ToListAsync();
 ```
@@ -401,8 +401,8 @@ subquery that references the outer parameter is correlated; nextorm emits the ou
 inner predicate:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
-    .Where(s => SqlFunctions.Sql.exists(dataContext.From<IComplexEntity>().Where(c => c.Id == s.Id)))
+var rows = dataSession.From<ISimpleEntity>()
+    .Where(s => SqlFunctions.Sql.exists(dataSession.From<IComplexEntity>().Where(c => c.Id == s.Id)))
     .Select(it => it.Id)
     .ToList();
 ```
@@ -424,16 +424,16 @@ Output:
 An `EntityBuilder<T>` can also be passed directly to `exists` when only its existence matters:
 
 ```csharp
-var all = await dataContext.From<IComplexEntity>().Select(it => new { it.Id, exists = SqlFunctions.Sql.exists(dataContext.From<ISimpleEntity>()) }).ToListAsync();
-var none = await dataContext.From<IComplexEntity>().Select(it => new { it.Id, exists = SqlFunctions.Sql.exists(dataContext.From<ISimpleEntity>().Where(it => it.Id == 100)) }).ToListAsync();
+var all = await dataSession.From<IComplexEntity>().Select(it => new { it.Id, exists = SqlFunctions.Sql.exists(dataSession.From<ISimpleEntity>()) }).ToListAsync();
+var none = await dataSession.From<IComplexEntity>().Select(it => new { it.Id, exists = SqlFunctions.Sql.exists(dataSession.From<ISimpleEntity>().Where(it => it.Id == 100)) }).ToListAsync();
 ```
 
 A correlated `exists` (like `@in`, `any` and `all`) is a boolean predicate, so it combines with the
 logical operators `&&`, `||` and `!` and renders as the matching `exists`/`and`/`or`/`not` SQL:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .Where(s => SqlFunctions.Sql.exists(dataContext.From<IComplexEntity>().Where(c => c.Id == s.Id))
+var rows = await dataSession.From<ISimpleEntity>()
+    .Where(s => SqlFunctions.Sql.exists(dataSession.From<IComplexEntity>().Where(c => c.Id == s.Id))
                 || s.Id == 100)
     .Select(s => s.Id)
     .ToListAsync();
@@ -455,8 +455,8 @@ in-memory provider evaluates these combinations once per outer row for depth-one
 `SqlFunctions.Sql.@in(column, query)` emits `IN (SELECT ...)`:
 
 ```csharp
-var row = await dataContext.From<IComplexEntity>()
-    .Where(it => SqlFunctions.Sql.@in((int)it.Id, dataContext.From<ISimpleEntity>().Where(it => it.Id == 2).Select(it => it.Id)))
+var row = await dataSession.From<IComplexEntity>()
+    .Where(it => SqlFunctions.Sql.@in((int)it.Id, dataSession.From<ISimpleEntity>().Where(it => it.Id == 2).Select(it => it.Id)))
     .Select(it => it.Id)
     .FirstOrDefaultAsync();
 ```
@@ -482,8 +482,8 @@ The same method also accepts an `IEnumerable<T>` or a `params T[]` of literal va
 column:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .Where(it => it.Id == SqlFunctions.Sql.any(dataContext.From<IComplexEntity>().Select(it => it.Id)))
+var rows = await dataSession.From<ISimpleEntity>()
+    .Where(it => it.Id == SqlFunctions.Sql.any(dataSession.From<IComplexEntity>().Select(it => it.Id)))
     .Select(it => it.Id)
     .ToListAsync();
 ```
@@ -504,6 +504,7 @@ SQLite does not implement `ANY` or `ALL`; the same query is accepted by the tran
 | Provider | Derived table alias | Scalar subquery | `any` / `all` |
 |---|---|---|---|
 | SQLite | optional | supported (correlated too) | **not supported** - `SqliteException` at execution |
+| libSQL | optional | supported (correlated too) | **not supported** - throws at execution |
 | SQL Server | required (`as [t1]`) | supported (correlated too) | supported |
 | PostgreSQL | required (`as "t1"`) | supported (correlated too) | supported |
 | MySQL | required (`` as `t1` ``) | supported (correlated too) | supported |

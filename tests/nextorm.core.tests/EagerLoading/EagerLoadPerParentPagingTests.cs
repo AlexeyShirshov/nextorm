@@ -25,9 +25,9 @@ public sealed class EagerLoadPerParentPagingTests
         public int SortKey { get; set; }
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<LpParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         context.From<LpChild>().WithData(new[]
         {
@@ -111,9 +111,9 @@ public sealed class EagerLoadPerParentPagingTests
 [Trait("Feature", "D211")]
 public sealed class EagerLoadPerParentPagingJoinIntoTests
 {
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<JiParent>(b => b.HasMany(p => p.Children, c => c.ParentId).HasMany(p => p.Notes, n => n.ParentId));
         ctx.From<JiChild>().WithData([
             new JiChild { Id = 10, ParentId = 1, SortKey = 2 },
@@ -186,9 +186,9 @@ public sealed class EagerLoadPerParentPagingJoinIntoTests
 [Trait("Feature", "D211")]
 public sealed class EagerLoadPerParentPagingImplicitNavigationTests
 {
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<NavParent>();
         ctx.From<NavChild>(b => b.HasOne(c => c.Parent, c => c.ParentId));
         ctx.From<NavParent>().WithData([

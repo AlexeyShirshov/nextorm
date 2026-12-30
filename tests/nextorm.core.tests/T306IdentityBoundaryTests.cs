@@ -18,10 +18,10 @@ public class T306IdentityBoundaryTests
 {
     private const BindingFlags InstanceFields = BindingFlags.Instance | BindingFlags.NonPublic;
 
-    private static IDataContext CreateContext()
-        => new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+    private static IDataSession CreateContext()
+        => new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
@@ -74,7 +74,7 @@ public class T306IdentityBoundaryTests
         // parameter as identity would silently project the whole entity into a non-entity result type.
         Action act = () => SqlOf(ctx, ctx.From<EntityParent>().OrderBy(x => x.Id).Select(x => (object)x));
 
-        act.Should().Throw<DataContextException>(
+        act.Should().Throw<DataSessionException>(
             "a whole-object conversion to a non-entity type must fail closed, never become identity");
     }
 
@@ -85,7 +85,7 @@ public class T306IdentityBoundaryTests
 
         Action act = () => SqlOf(ctx, ctx.From<EntityParent>().OrderBy(x => x.Id).Select(x => (IT306View)x));
 
-        act.Should().Throw<DataContextException>(
+        act.Should().Throw<DataSessionException>(
             "an interface that is not the registered entity mapping is not an identity projection");
     }
 }

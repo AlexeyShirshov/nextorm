@@ -87,9 +87,9 @@ public static class NextOrmQueryableExtensions
                 "Only DbSet<T> roots are supported by ToNextOrm; the root entity type is " +
                 $"'{root.EntityType.ClrType}' instead of '{typeof(T)}'.");
 
-        var dataContext = dbContext.GetNextOrmContext();
-        var builder = dataContext.From<T>();
-        var converter = new EfNestedQueryConverter(dataContext, dbContext);
+        var dataSession = dbContext.GetNextOrmContext();
+        var builder = dataSession.From<T>();
+        var converter = new EfNestedQueryConverter(dataSession, dbContext);
 
         for (var i = operators.Count - 1; i >= 0; i--)
             builder = Apply(builder, operators[i], converter);

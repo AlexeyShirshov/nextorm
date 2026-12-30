@@ -105,7 +105,7 @@ public sealed class RawRecipeComponentIsolationTests
             "a component without IQueryComponentShape is invisible before preparation, so no plan is reused");
     }
 
-    private static string Sql<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string Sql<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None)).SqlStmt!;
 
     private abstract class CountingComponentBase : IQueryComponent

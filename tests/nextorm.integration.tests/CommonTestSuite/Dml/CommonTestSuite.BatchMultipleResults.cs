@@ -9,7 +9,7 @@ public abstract partial class CommonTestSuite
     public void Batch_MultipleResults_ShouldMaterialiseEverySetInOrder()
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot run batches.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var first = "batch-multi-a-" + Guid.NewGuid().ToString("N");
         var second = "batch-multi-b-" + Guid.NewGuid().ToString("N");
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
@@ -33,7 +33,7 @@ public abstract partial class CommonTestSuite
     public async Task Batch_MultipleResultsAsync_ShouldMaterialiseEverySetInOrder()
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot run batches.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var first = "batch-multi-async-a-" + Guid.NewGuid().ToString("N");
         var second = "batch-multi-async-b-" + Guid.NewGuid().ToString("N");
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
@@ -57,7 +57,7 @@ public abstract partial class CommonTestSuite
     public void Batch_SideEffectThenMultipleResults_ShouldMaterialiseEverySetInOrder()
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot run batches.");
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var first = "batch-multi-side-a-" + Guid.NewGuid().ToString("N");
         var second = "batch-multi-side-b-" + Guid.NewGuid().ToString("N");
         var updated = "batch-multi-side-updated-" + Guid.NewGuid().ToString("N");
@@ -85,7 +85,7 @@ public abstract partial class CommonTestSuite
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot run batches.");
         Assert.SkipUnless(Provider.SupportsAffectedRowMetadata, "This provider's driver does not report an affected-row total.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
         var updated = "batch-ra-" + Guid.NewGuid().ToString("N");
 
@@ -113,7 +113,7 @@ public abstract partial class CommonTestSuite
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot run batches.");
         Assert.SkipUnless(Provider.SupportsAffectedRowMetadata, "This provider's driver does not report an affected-row total.");
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = Random.Shared.Next(1_000_000, int.MaxValue);
         var updated = "batch-ra-async-" + Guid.NewGuid().ToString("N");
 

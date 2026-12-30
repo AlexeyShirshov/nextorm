@@ -11,7 +11,7 @@ namespace NextORM.Integration.Tests;
 /// <item>CTE hoisting (<c>src/nextorm.core/Builders/Cte/CteHoister.cs</c>): a typed CTE referenced twice by a
 /// UNION ALL is declared once, and sibling CTEs joined together keep their declaration order.</item>
 /// <item>Plan cache / <c>Prepare()</c> (<c>QueryCommand.QueryPreparer.cs</c> raw-shape capture,
-/// <c>DataContext.Cache/**</c>): a prepared command reused with two parameter values, a
+/// <c>DataSession.Cache/**</c>): a prepared command reused with two parameter values, a
 /// <c>storeInCache:false</c> preparation that must not poison the context's plan cache, a trivial select
 /// followed by a modified form of the same entity, and a global filter observed through both
 /// <c>Prepare()</c> and <c>IgnoreFilters()</c>.</item>
@@ -31,14 +31,14 @@ public sealed class SqliteStep3CtePlanCacheTests : ProviderTestSuite
 
     public SqliteStep3CtePlanCacheTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     // ---------------------------------------------------------------------------------------------
     // CTE hoisting
@@ -92,7 +92,7 @@ public sealed class SqliteStep3CtePlanCacheTests : ProviderTestSuite
             .Where(x => x.Id >= 5102)
             .Select(x => x.Id);
 
-        var uncached = (DbPreparedQueryCommand<int>)((DataContext)Context)
+        var uncached = (DbPreparedQueryCommand<int>)((DataSession)Context)
             .GetPreparedQueryCommand(query, false, storeInCache: false, CancellationToken.None);
 
         uncached.SqlStmt.Should().NotBeNullOrEmpty("the plan was rendered without being stored");

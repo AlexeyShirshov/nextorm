@@ -9,7 +9,7 @@ public sealed class PostgresStep5ProbeTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => PostgresTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>P1 — bool_and aggregate reaches SupportsBooleanAggregates arm.</summary>
     [Fact]

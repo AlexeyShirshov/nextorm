@@ -17,7 +17,7 @@ namespace NextORM.Sqlite.Tests;
 /// </summary>
 public class Issue499SqliteOrdinalStringTests
 {
-    private static (IDataContext Ctx, string Path) CreateDb()
+    private static (IDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-issue499-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -50,12 +50,12 @@ public class Issue499SqliteOrdinalStringTests
             }
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
 
-    private static List<int> Ids(IDataContext ctx, Expression<Func<Issue499Name, bool>> predicate)
+    private static List<int> Ids(IDataSession ctx, Expression<Func<Issue499Name, bool>> predicate)
         => ctx.From<Issue499Name>()
             .Where(predicate)
             .OrderBy(x => x.Id)

@@ -11,11 +11,11 @@ namespace NextORM.Core.Tests;
 /// mapping must <b>not</b> seed the process-wide configured-metadata cache: otherwise a later fluent
 /// registration through <c>From&lt;T&gt;(cfg)</c> is silently ignored, because the configured lookup
 /// sees the auto-built entry and reuses it. The TVP auto path keeps its own cache inside
-/// <see cref="DataContextCache"/>, always defers to a configured mapping, and is cleared by
-/// <see cref="DataContextCache.Clear"/>.
+/// <see cref="DataSessionCache"/>, always defers to a configured mapping, and is cleared by
+/// <see cref="DataSessionCache.Clear"/>.
 /// <para>
 /// Runs in the existing "Query cache controls" collection (serialized, parallelization disabled)
-/// because it mutates and clears the process-wide <see cref="DataContextCache"/>.
+/// because it mutates and clears the process-wide <see cref="DataSessionCache"/>.
 /// </para>
 /// </summary>
 [Collection("Query cache controls")]
@@ -50,9 +50,9 @@ public class TvpMetadataCacheTests
         }
     }
 
-    internal sealed class TestContext : DataContext
+    internal sealed class TestContext : DataSession
     {
-        public TestContext() : base(new DataContextBuilder())
+        public TestContext() : base(new DataSessionBuilder())
         {
         }
 
@@ -72,7 +72,7 @@ public class TvpMetadataCacheTests
     [Fact]
     public void Auto_Resolution_First_Then_Fluent_Registration_Should_Be_Honored_On_Next_Bind()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         using var ctx = new TestContext();
         var carrier = Carrier(new[] { new TvpCacheRow { Name = "a" } });
 
@@ -80,7 +80,7 @@ public class TvpMetadataCacheTests
         carrier.GetColumns(ctx).Select(c => c.Name).Should().Equal("Name");
 
         // The auto resolution must not seed the process-wide configured cache...
-        DataContextCache.Metadata.ContainsKey(typeof(TvpCacheRow)).Should().BeFalse(
+        DataSessionCache.Metadata.ContainsKey(typeof(TvpCacheRow)).Should().BeFalse(
             "auto-resolving a TVP row type must not register it as a configured mapping");
 
         // ...so a later fluent registration is honored by the next bind.
@@ -92,7 +92,7 @@ public class TvpMetadataCacheTests
     [Fact]
     public void Fluent_Registration_First_Should_Be_Honored_By_Auto_Resolution()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         using var ctx = new TestContext();
 
         ctx.From<TvpCacheRow>(cfg => cfg.Property(x => x.Name!).HasColumnName("FullName"));
@@ -105,13 +105,13 @@ public class TvpMetadataCacheTests
     [Fact]
     public void Clear_Should_Leave_No_Auto_Metadata_That_Shadows_A_Later_Fluent_Registration()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         using var ctx = new TestContext();
 
         // Populate the auto cache first.
         _ = Carrier(new[] { new TvpCacheRow { Name = "a" } }).GetColumns(ctx);
 
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
 
         ctx.From<TvpCacheRow>(cfg => cfg.Property(x => x.Name!).HasColumnName("FullName"));
 
@@ -122,7 +122,7 @@ public class TvpMetadataCacheTests
     [Fact]
     public void Auto_Resolution_Should_Honor_ColumnAttribute()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         using var ctx = new TestContext();
 
         var columns = Carrier(new[] { new AttributedTvpCacheRow { Name = "a" } }).GetColumns(ctx);
@@ -133,7 +133,7 @@ public class TvpMetadataCacheTests
 
 /// <summary>
 /// #185 D185 / R05: the table-valued-parameter auto-resolution path keeps its own cache and never
-/// registers into the configured <see cref="DataContextCache.Metadata"/>, so a TVP-only entry does not
+/// registers into the configured <see cref="DataSessionCache.Metadata"/>, so a TVP-only entry does not
 /// count as a registration. Binding a raw source is self-sufficient and registers the mapping; a
 /// configured mapping survives TVP resolution and a later bind.
 /// <para>
@@ -147,41 +147,41 @@ public class RawSourceBindingTvpRegistrationTests
     [Fact]
     public void TvpOnly_Resolution_Does_Not_Register_But_BindEntity_Does()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         using var ctx = new TvpMetadataCacheTests.TestContext();
 
         // TVP-only auto-resolution populates the private TVP cache, never the configured one.
         _ = TvpMetadataCacheTests.Carrier(new[] { new TvpMetadataCacheTests.TvpCacheRow { Name = "a" } }).GetColumns(ctx);
-        DataContextCache.TvpMetadata.ContainsKey(typeof(TvpMetadataCacheTests.TvpCacheRow)).Should().BeTrue(
+        DataSessionCache.TvpMetadata.ContainsKey(typeof(TvpMetadataCacheTests.TvpCacheRow)).Should().BeTrue(
             "the auto path keeps its own cache");
-        DataContextCache.Metadata.ContainsKey(typeof(TvpMetadataCacheTests.TvpCacheRow)).Should().BeFalse(
+        DataSessionCache.Metadata.ContainsKey(typeof(TvpMetadataCacheTests.TvpCacheRow)).Should().BeFalse(
             "a TVP-only entry does not count as a configured registration");
 
         // A bind is self-sufficient: it registers the mapping through the From<T>() path.
-        _ = ((IDataContext)ctx).From("tvp_cache_table").BindEntity<TvpMetadataCacheTests.TvpCacheRow>(["Name"]);
+        _ = ((IDataSession)ctx).From("tvp_cache_table").BindEntity<TvpMetadataCacheTests.TvpCacheRow>(["Name"]);
 
-        DataContextCache.Metadata.ContainsKey(typeof(TvpMetadataCacheTests.TvpCacheRow)).Should().BeTrue(
+        DataSessionCache.Metadata.ContainsKey(typeof(TvpMetadataCacheTests.TvpCacheRow)).Should().BeTrue(
             "binding registers the entity mapping");
     }
 
     [Fact]
     public void Configured_Then_Tvp_Then_Bind_Keeps_The_Configured_Mapping()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         using var ctx = new TvpMetadataCacheTests.TestContext();
         var rowType = typeof(TvpMetadataCacheTests.TvpCacheRow);
 
         ctx.From<TvpMetadataCacheTests.TvpCacheRow>(cfg => cfg.Property(x => x.Name!).HasColumnName("FullName"));
-        var configured = DataContextCache.Metadata[rowType];
+        var configured = DataSessionCache.Metadata[rowType];
 
         // The TVP auto path defers to the configured mapping...
         TvpMetadataCacheTests.Carrier(new[] { new TvpMetadataCacheTests.TvpCacheRow { Name = "a" } }).GetColumns(ctx)
             .Select(c => c.Name).Should().Equal("FullName");
 
         // ...and binding preserves it rather than overwriting it with an auto mapping.
-        _ = ((IDataContext)ctx).From("tvp_cache_table").BindEntity<TvpMetadataCacheTests.TvpCacheRow>(["FullName"]);
+        _ = ((IDataSession)ctx).From("tvp_cache_table").BindEntity<TvpMetadataCacheTests.TvpCacheRow>(["FullName"]);
 
-        DataContextCache.Metadata[rowType].Should().BeSameAs(configured,
+        DataSessionCache.Metadata[rowType].Should().BeSameAs(configured,
             "the configured mapping is never replaced by binding");
     }
 }

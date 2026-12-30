@@ -83,7 +83,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
 
             var query = source.AsQueryable().Where(row => row.Id == 42).Select(row => row.Id);
             var command = source.Where(row => row.Id == 42).Select(row => row.Id);
-            var context = command.DataContext!;
+            var context = command.DataSession!;
             var expected = context.From(command).Count();
             expected.Should().Be(1);
             var sql = observer.Commands.Should().ContainSingle().Which;
@@ -110,7 +110,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             var projection = root.Where(row => row.Id == 42).Select(row => row.Id);
             var command = source.Where(row => row.Id == 42).Select(row => row.Id);
             var expectedRoot = source.LongCount();
-            var expectedProjection = command.DataContext!.From(command).LongCount();
+            var expectedProjection = command.DataSession!.From(command).LongCount();
             expectedRoot.Should().Be(2L);
             expectedProjection.Should().Be(1L);
             var nativeSql = observer.Commands.ToArray();
@@ -173,7 +173,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
 
             var command = source.Select(row => row.Id % 2).Distinct();
             var expected = command.ToArray();
-            var context = command.DataContext!;
+            var context = command.DataSession!;
             var expectedCount = context.From(command).Count();
             var expectedLongCount = context.From(command).LongCount();
             expected.Should().BeEquivalentTo(new[] { 0, 1 });
@@ -456,7 +456,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             setup.CommandText = "insert into simple_entity (id) values (0), (1), (2);";
             setup.ExecuteNonQuery();
 
-            var rows = source.DataProvider.From<DefaultMappedRow>().AsQueryable().OrderByDescending(row => row.Key);
+            var rows = source.DataSession.From<DefaultMappedRow>().AsQueryable().OrderByDescending(row => row.Key);
             var fallback = new DefaultMappedRow { Key = 9 };
             rows.DefaultIfEmpty(fallback).ToQueryCommand().ToArray()
                 .Select(row => row.Key).Should().Equal(2, 1, 0);
@@ -1338,7 +1338,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             setup.ExecuteNonQuery();
 
             var input = source.Select(row => new { row.Id, Parity = row.Id % 2 });
-            var expected = source.DataProvider!.From(input).Where(row => row.Id > 1)
+            var expected = source.DataSession!.From(input).Where(row => row.Id > 1)
                 .Select(row => new { row.Id, row.Parity })
                 .OrderBy(row => row.Parity).OrderByDescending(row => row.Id).Limit(3).ToArray();
             expected.Select(row => row.Id).Should().Equal(4, 2, 5);
@@ -1419,7 +1419,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
 
             var input = source.Select(row => new { row.Id });
             var window = input.OrderByDescending(row => row.Id).Page(3, 1);
-            var expected = source.DataProvider!.From(window).Where(row => row.Id != 3)
+            var expected = source.DataSession!.From(window).Where(row => row.Id != 3)
                 .Select(row => new { row.Id }).OrderByDescending(row => row.Id).ToArray();
             expected.Select(row => row.Id).Should().Equal(4, 2);
             var sql = observer.Commands.Should().ContainSingle().Which;
@@ -1440,7 +1440,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
             setup.ExecuteNonQuery();
 
-            var context = source.DataProvider!;
+            var context = source.DataSession!;
             var first = source.Select(row => new { Value = row.Id * 2 });
             var filtered = context.From(first).Where(row => row.Value > 2).Select(row => new { row.Value });
             var second = context.From(filtered).Select(row => new { Value = row.Value + 10 });
@@ -1471,7 +1471,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
 
             var projected = source.Select(row => new { SortKey = row.Id, Value = row.Id * 10 });
             var input = paged ? projected.OrderByDescending(row => row.SortKey).Page(3, 1) : projected;
-            var native = source.DataProvider!.From(input).OrderByDescending(row => row.SortKey)
+            var native = source.DataSession!.From(input).OrderByDescending(row => row.SortKey)
                 .Select(row => row.Value);
             var expected = native.ToArray();
             expected.Should().Equal(paged ? [40, 30, 20] : [50, 40, 30, 20, 10]);
@@ -1500,7 +1500,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             setup.ExecuteNonQuery();
 
             var input = source.Select(row => row.Id * 10);
-            var native = source.DataProvider!.From(input.OrderByDescending(value => value).Page(3, 1))
+            var native = source.DataSession!.From(input.OrderByDescending(value => value).Page(3, 1))
                 .OrderByDescending(value => value).Select(value => -value);
             var expected = native.ToArray();
             expected.Should().Equal(-40, -30, -20);
@@ -1523,7 +1523,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             setup.ExecuteNonQuery();
 
             var window = source.OrderBy(row => row.Id).Limit(2).Select(row => new { Bucket = (row.Id - 1) / 2 });
-            var expected = source.DataProvider!.From(window).Select(row => new { row.Bucket }).Distinct().ToArray();
+            var expected = source.DataSession!.From(window).Select(row => new { row.Bucket }).Distinct().ToArray();
             expected.Should().Equal(new { Bucket = 0 });
             var sql = observer.Commands.Should().ContainSingle().Which;
             observer.Commands.Clear();
@@ -1633,7 +1633,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             var grouped = source.AsQueryable().GroupBy(row => row.Id % 2);
             var native = source.GroupBy(row => row.Id % 2).Having(row => SqlFunctions.Sql.count() > 1)
                 .Select(row => new { Rows = SqlFunctions.Sql.count_big() });
-            source.DataProvider!.From(native).Count().Should().Be(1);
+            source.DataSession!.From(native).Count().Should().Be(1);
             var sql = observer.Commands.Should().ContainSingle().Which;
             observer.Commands.Clear();
 
@@ -1657,7 +1657,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             setup.ExecuteNonQuery();
 
             var input = source.Select(row => new { Parity = row.Id % 2, Value = row.Id * 10 });
-            var expected = source.DataProvider!.From(input).GroupBy(row => row.Parity)
+            var expected = source.DataSession!.From(input).GroupBy(row => row.Parity)
                 .Select(row => new
                 {
                     Key = row.Parity,
@@ -1700,7 +1700,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
                 + "insert into nullable_group_row (value) values (null), (null), (5);";
             setup.ExecuteNonQuery();
 
-            var groups = source.DataProvider!.From<NullableGroupRow>()
+            var groups = source.DataSession!.From<NullableGroupRow>()
                 .AsQueryable().GroupBy(row => row.Value).ToArray();
             groups.Should().HaveCount(2);
             groups.Single(group => group.Key is null).Should()
@@ -2024,7 +2024,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             first.SelectMany(_ => named.Where(match => match.Value > 10).DefaultIfEmpty(fallback))
                 .ToArray().Should().Equal(fallback);
 
-            var mapped = source.DataProvider.From<DefaultMappedRow>().AsQueryable();
+            var mapped = source.DataSession.From<DefaultMappedRow>().AsQueryable();
             var mappedFallback = new DefaultMappedRow { Key = 9 };
             first.SelectMany(_ => mapped.OrderByDescending(match => match.Key).DefaultIfEmpty(mappedFallback))
                 .ToQueryCommand().ToArray().Select(row => row.Key).Should().Equal(3, 2, 1);
@@ -2318,7 +2318,7 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             setup.ExecuteNonQuery();
 
             var observer = new CommandObserver();
-            using var context = new SqliteDataContext(connectionString, new DataContextBuilder().AddInterceptor(observer));
+            using var context = new SqliteDataSession(connectionString, new DataSessionBuilder().AddInterceptor(observer));
             test(context.From<ISimpleEntity>(), observer, setup);
         }
         finally

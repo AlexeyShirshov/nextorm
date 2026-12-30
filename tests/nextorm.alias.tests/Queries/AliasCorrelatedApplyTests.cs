@@ -32,7 +32,7 @@ namespace NextORM.AliasTests;
 /// </summary>
 public class AliasCorrelatedApplyTests
 {
-    private static void WithContext(Action<SqliteDataContext, EntityBuilder<Person>> body)
+    private static void WithContext(Action<SqliteDataSession, EntityBuilder<Person>> body)
     {
         var (path, ctx, _) = AliasSqliteDatabase.CreateContext();
         try

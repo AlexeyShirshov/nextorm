@@ -40,7 +40,7 @@ public class T320RuntimeTvfIdentityTests
     private static readonly MethodInfo BuiltInProbe =
         typeof(T320BuiltInTvf).GetMethod(nameof(T320BuiltInTvf.BuiltInProbe), BindingFlags.Public | BindingFlags.Static)!;
 
-    private static FromExpressionPlanEqualityComparer Comparer(IDataContext ctx)
+    private static FromExpressionPlanEqualityComparer Comparer(IDataSession ctx)
         => ctx.From<T320TvfRow>().Select(row => row.Id).GetFromExpressionPlanEqualityComparer();
 
     private static MethodCallExpression Call(int argument = 42, MethodInfo? method = null)
@@ -70,7 +70,7 @@ public class T320RuntimeTvfIdentityTests
 
     private static void ShouldDiffer(FromExpression first, FromExpression second, string because)
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var comparer = Comparer(ctx);
 
         comparer.Equals(first, second).Should().BeFalse(because);
@@ -82,7 +82,7 @@ public class T320RuntimeTvfIdentityTests
     [Fact]
     public void TwoRuntimeFactories_WithTheSameSqlIdentity_ShouldShareThePlanKey()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var legacy = ctx.From(() => T320IdentityTvf.LegacyProbe(42)).SourceFrom!;
         var runtime = ctx.From(() => T320IdentityTvf.ProbeTvf(42)).SourceFrom!;

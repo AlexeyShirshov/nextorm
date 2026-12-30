@@ -26,9 +26,9 @@ public class JoinIntoPairCommandInMemoryTests
         public int ParentId { get; set; }
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<PairParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         context.From<PairParent>().WithData(new[]
         {

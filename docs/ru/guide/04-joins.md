@@ -13,8 +13,8 @@
 выберите нужные поля с обеих сторон:
 
 ```csharp
-var rows = await dataContext.From<IOrder>()
-    .Join(dataContext.From<ICustomer>(),
+var rows = await dataSession.From<IOrder>()
+    .Join(dataSession.From<ICustomer>(),
         (order, customer) => order.CustomerId == customer.Id)
     .OrderBy(pair => pair.Item1.Id)
     .Select(pair => new
@@ -52,7 +52,7 @@ OrderId | CustomerName
 
 * другой типизированной сущностью, `EntityBuilder<TJoinEntity>`;
 * `QueryCommand<TJoinEntity>` — подзапрос, который отображается как производная таблица;
-* необработанной таблицей, [`EntityBuilder`](xref:NextORM.Core.EntityBuilder), созданной через [`From`](xref:NextORM.Core.DataContext.From(System.String)), столбцы которой
+* необработанной таблицей, [`EntityBuilder`](xref:NextORM.Core.EntityBuilder), созданной через [`From`](xref:NextORM.Core.DataSession.From(System.String)), столбцы которой
   читаются через индексатор [`TableAlias`](xref:NextORM.Core.TableAlias) (`t["id"]`).
 * сопоставленную сущность, названную типом, без передачи построителя источника — см. [Соединения без явного источника (по типу)](#соединения-без-явного-источника-по-типу);
 
@@ -68,8 +68,8 @@ OrderId | CustomerName
 ## Внутреннее соединение
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var rows = await dataSession.From<ISimpleEntity>()
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
 ```
@@ -97,8 +97,8 @@ select t1.id, t2.requiredstring
 `WHERE` после соединения применяется к накопленной проекции и может ссылаться на любую сторону:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var rows = await dataSession.From<ISimpleEntity>()
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Where(p => p.Item2.Boolean ?? false)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
@@ -108,9 +108,9 @@ var rows = await dataContext.From<ISimpleEntity>()
 два варианта эквивалентны, но для внешних соединений они различаются:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
+var rows = await dataSession.From<ISimpleEntity>()
     .Where(it => it.Id > 2)
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Where(p => p.Item2.RequiredString == "34mfs")
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
@@ -131,9 +131,9 @@ select t1.id, t2.requiredstring
 левом источнике, и все строки присоединённой таблицы сохраняются,
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
+var rows = await dataSession.From<ISimpleEntity>()
     .Where(it => it.Id > 2)
-    .RightJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+    .RightJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
 ```
@@ -150,8 +150,8 @@ select t1.id, t2.requiredstring
 `right join` только что сохранил:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .RightJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var rows = await dataSession.From<ISimpleEntity>()
+    .RightJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Where(p => p.Item1.Id > 2)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
@@ -172,8 +172,8 @@ select t1.id, t2.requiredstring
 спроецировав в именованный тип сразу после соединения и используя его дальше в запросе:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var rows = await dataSession.From<ISimpleEntity>()
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => new { Order = p.Item1.Id, Customer = p.Item2.RequiredString })
     .ToListAsync();
 ```
@@ -190,8 +190,8 @@ select t1.id as 'Order', t2.requiredstring as 'Customer'
 колонки той же стороны без материализации сущности, перечислите их явно.
 
 ```csharp
-var children = await dataContext.From<ISimpleEntity>()
-    .LeftJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var children = await dataSession.From<ISimpleEntity>()
+    .LeftJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => p.Item2)
     .ToListAsync();
 ```
@@ -219,9 +219,9 @@ Wildcard `SELECT *` не генерируется никогда — mapped-ко
 ```csharp
 using NextORM.Generated.MyAssembly; // Alias живёт в NextORM.Generated.<имя вашей сборки>
 
-var people = dataContext.From<Person>(b => b.Table("person"));
+var people = dataSession.From<Person>(b => b.Table("person"));
 
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
     .Join<Person>(people, (o, buyer) => o.BuyerId == buyer.Id, Alias.Buyer)
     .Join<Person>(people, (o, approver) => o.Item1.ApproverId == approver.Id, Alias.Approver)
     .Select(p => new { Buyer = p.Buyer.Id, Approver = p.Approver.Id })
@@ -261,9 +261,9 @@ select t2.id as 'Buyer', t3.id as 'Approver'
 `Alias.<Name>`. Три оператора без условия принимают только источник и маркер:
 
 ```csharp
-var people = dataContext.From<Person>(b => b.Table("person"));
+var people = dataSession.From<Person>(b => b.Table("person"));
 
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
     .CrossJoin(people, Alias.Person)
     .Select(p => p.Person.Id)
     .ToListAsync();
@@ -280,7 +280,7 @@ select t2.id
 может чередоваться:
 
 ```csharp
-var chained = dataContext.From<Order>(b => b.Table("orders"))
+var chained = dataSession.From<Order>(b => b.Table("orders"))
     .Join<Person>(people, (o, p) => o.BuyerId == p.Id, Alias.Buyer)      // слот 2, именованный
     .Join(people, (p, x) => p.Item2.Id == x.Id)                          // слот 3, позиционный
     .Join<Person>(people, (p, a) => p.Item3.Id == a.Id, Alias.Approver); // слот 4, именованный
@@ -302,14 +302,14 @@ var chained = dataContext.From<Order>(b => b.Table("orders"))
 
 Сгенерированные перегрузки с псевдонимами принимают и типизированный дескриптор CTE — [`Cte<T>`](xref:NextORM.Core.Cte`1)
 вместо источника [`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1). Присоединяемый тип выводится из дескриптора, поэтому явный
-аргумент типа `<T>` и преобразование (`dataContext.From(cte)`) можно опустить:
+аргумент типа `<T>` и преобразование (`dataSession.From(cte)`) можно опустить:
 
 ```csharp
-var peopleCte = dataContext.From<Person>(b => b.Table("person"))
+var peopleCte = dataSession.From<Person>(b => b.Table("person"))
     .ToCommand()
     .AsCte("people_cte");
 
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
     .Join(peopleCte, (o, p) => o.BuyerId == p.Id, Alias.Buyer)
     .Select(p => new { OrderId = p.Item1.Id, BuyerId = p.Buyer.Id, BuyerName = p.Buyer.Name })
     .ToListAsync();
@@ -358,7 +358,7 @@ extension-метода соединения-псевдонима; `.WithAlias` �
 маркера может идти необязательный колбэк опций соединения:
 
 ```csharp
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
     .Join<Person>((o, p) => o.BuyerId == p.Id, Alias.Buyer)            // слот 2, опции опущены
     .Join<Person>((p, a) => p.Item2.Id == a.Id, Alias.Approver)        // слот 3, опции опущены
     .Select(p => new { Buyer = p.Buyer.Id, Approver = p.Approver.Id })
@@ -407,7 +407,7 @@ select t2.id as 'Buyer', t3.id as 'Approver'
 корневую проекцию.
 
 ```csharp
-var rooted = dataContext.From<Order>(b => b.Table("orders")).WithAlias(Alias.Order); // слот 1
+var rooted = dataSession.From<Order>(b => b.Table("orders")).WithAlias(Alias.Order); // слот 1
 
 var rows = await rooted
     .Join<Person>(people, (o, p) => o.Order.BuyerId == p.Id, Alias.Buyer)
@@ -434,8 +434,8 @@ in-memory бросает `NotSupportedException`.
 совпадения нет; [`RightJoin`](xref:NextORM.Core.EntityBuilder`1.RightJoin``1(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``0,System.Boolean}},System.Action{NextORM.Core.JoinOptions})) и [`FullJoin`](xref:NextORM.Core.EntityBuilder`1.FullJoin``1(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``0,System.Boolean}},System.Action{NextORM.Core.JoinOptions})) ведут себя симметрично.
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
-    .LeftJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var rows = dataSession.From<ISimpleEntity>()
+    .LeftJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => new { LeftId = p.Item1.Id, RightString = p.Item2.RequiredString })
     .ToList();
 ```
@@ -449,13 +449,13 @@ select t1.id as 'LeftId', t2.requiredstring as 'RightString'
 [`RightJoin`](xref:NextORM.Core.EntityBuilder`1.RightJoin``1(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``0,System.Boolean}},System.Action{NextORM.Core.JoinOptions})) и [`FullJoin`](xref:NextORM.Core.EntityBuilder`1.FullJoin``1(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``0,System.Boolean}},System.Action{NextORM.Core.JoinOptions})) генерируются в той же форме:
 
 ```csharp
-var right = dataContext.From<IComplexEntity>()
-    .RightJoin(dataContext.From<ISimpleEntity>(), (c, s) => c.Id == s.Id)
+var right = dataSession.From<IComplexEntity>()
+    .RightJoin(dataSession.From<ISimpleEntity>(), (c, s) => c.Id == s.Id)
     .Select(p => new { LeftString = p.Item1.RequiredString, RightId = p.Item2.Id })
     .ToList();
 
-var full = dataContext.From<ISimpleEntity>()
-    .FullJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var full = dataSession.From<ISimpleEntity>()
+    .FullJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => new { LeftId = p.Item1.Id, RightString = p.Item2.RequiredString })
     .ToList();
 ```
@@ -467,7 +467,7 @@ MySQL и MariaDB поддерживают `RightJoin`, но отклоняют `
 ## Соединения без явного источника (по типу)
 
 Четыре условных оператора имеют форму без явного источника, которая разрешает присоединяемую
-сущность через тот же контекст данных. Вместо передачи `dataContext.From<TJoinEntity>()` укажите
+сущность через тот же контекст данных. Вместо передачи `dataSession.From<TJoinEntity>()` укажите
 присоединяемый тип как generic-аргумент и передайте только условие. Эти условные формы по типу
 сохраняют защиту `ArgumentNullException.ThrowIfNull`, поэтому `null`-predicate отвергается с
 `ArgumentNullException` сразу при вызове построителя. У явных по источнику перегрузок
@@ -477,7 +477,7 @@ predicate передаётся в ядро соединения; строков�
 не генерирует `ON`. Соединение по типу записывается без аргумента-источника:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToList();
@@ -486,7 +486,7 @@ var rows = dataContext.From<ISimpleEntity>()
 `Join<TJoinEntity>`, `LeftJoin<TJoinEntity>`, `RightJoin<TJoinEntity>` и `FullJoin<TJoinEntity>`
 принимают те же `predicate` и необязательные `options`, что и их явные по источнику аналоги, и
 передают их без изменений (callback `options` вызывается один раз за вызов). Для **не-null** predicate вызов
-по типу эквивалентен явной форме `dataContext.From<TJoinEntity>()`: источник разрешается в том же контексте
+по типу эквивалентен явной форме `dataSession.From<TJoinEntity>()`: источник разрешается в том же контексте
 (сначала сконфигурированное сопоставление, затем соглашение/метаданные) и даёт те же SQL, AST и
 строки. `null`-predicate — единственное сознательное отличие (см. ниже).
 
@@ -494,7 +494,7 @@ var rows = dataContext.From<ISimpleEntity>()
 целиком по типу:
 
 ```csharp
-var sql = dataContext.From<ISimpleEntity>()
+var sql = dataSession.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)
     .Join<ISimpleEntity>((p, s) => p.Item2.Id == s.Id)
     .Join<IComplexEntity>((p, c) => p.Item3.Id == c.Id)
@@ -513,13 +513,13 @@ var sql = dataContext.From<ISimpleEntity>()
   или типизируйте лямбду.
 * **Условие `null`.** Условные формы по типу сохраняют защиту `ThrowIfNull`, поэтому `null`-predicate
   бросает `ArgumentNullException` (см. выше). Приём `null`-predicate относится к форме с явным
-  источником (`Join(dataContext.From("table"), null)`) и к строковым формам без источника
+  источником (`Join(dataSession.From("table"), null)`) и к строковым формам без источника
   (`Join/LeftJoin/RightJoin/FullJoin(string table, predicate, options)`), где `null`-predicate не
   генерирует `ON`.
 * **`null` / пустое / пробельное имя таблицы.** Имя таблицы `null`, пустое или состоящее только из
   пробелов, переданное через значение типа `string`, отклоняется на месте вызова с
   `ArgumentNullException` (`null`) или `ArgumentException` (пустое / пробельное), `ParamName == "table"`,
-  идентично явной форме `ctx.From(table)`. Чтобы явно выразить нужную перегрузку, передавайте каст
+  идентично явной форме `session.From(table)`. Чтобы явно выразить нужную перегрузку, передавайте каст
   или типизированную переменную.
 * **Недопустимая пара «всё null».** Нетипизированная пара `joined.Join<T>(null, null)` компилируется:
   разрешение перегрузки связывает её с существующей двухаргументной перегрузкой
@@ -552,7 +552,7 @@ var sql = dataContext.From<ISimpleEntity>()
 [`CrossJoin`](xref:NextORM.Core.EntityBuilder`1.CrossJoin``1(NextORM.Core.EntityBuilder{``0},System.Action{NextORM.Core.JoinOptions})) не принимает условие и порождает декартово произведение:
 
 ```csharp
-var count = dataContext.From<ISimpleEntity>().CrossJoin(dataContext.From<IComplexEntity>()).Count();
+var count = dataSession.From<ISimpleEntity>().CrossJoin(dataSession.From<IComplexEntity>()).Count();
 ```
 
 ```sql
@@ -573,17 +573,17 @@ select count(*)
 построителей:
 
 ```csharp
-var byType = dataContext.From<ISimpleEntity>()
+var byType = dataSession.From<ISimpleEntity>()
     .CrossJoin<IComplexEntity>()
     .Count();
 
-var byTable = dataContext.From<ISimpleEntity>()
+var byTable = dataSession.From<ISimpleEntity>()
     .CrossJoin("complex_entity")
     .Count();
 ```
 
 Обе формы принимают необязательный `Action<JoinOptions>` и дают тот же SQL, что и явные формы
-`dataContext.From<IComplexEntity>()` / `dataContext.From("complex_entity")`. `CrossApply` и `OuterApply`
+`dataSession.From<IComplexEntity>()` / `dataSession.From("complex_entity")`. `CrossApply` и `OuterApply`
 следуют тому же шаблону (см. [APPLY и LATERAL](#apply-и-lateral)).
 
 ## APPLY и LATERAL
@@ -606,8 +606,8 @@ var byTable = dataContext.From<ISimpleEntity>()
 in-memory не поддерживает `APPLY` вовсе.
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .CrossApply(dataContext.From<IComplexEntity>())
+var rows = await dataSession.From<ISimpleEntity>()
+    .CrossApply(dataSession.From<IComplexEntity>())
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
 ```
@@ -629,12 +629,12 @@ select t1.id, t2.somestring
 уровнях построителей (правая сторона становится `TJoinEntity` или `TableAlias`):
 
 ```csharp
-var byType = dataContext.From<ISimpleEntity>()
+var byType = dataSession.From<ISimpleEntity>()
     .CrossApply<IComplexEntity>()
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToList();
 
-var byTable = dataContext.From<ISimpleEntity>()
+var byTable = dataSession.From<ISimpleEntity>()
     .OuterApply("complex_entity")
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToList();
@@ -648,11 +648,11 @@ var byTable = dataContext.From<ISimpleEntity>()
 `OUTER APPLY` по производной таблице:
 
 ```csharp
-var subQuery = dataContext.From<IComplexEntity>()
+var subQuery = dataSession.From<IComplexEntity>()
     .Where(c => c.Id > 1)
     .Select(c => new { c.Id, c.RequiredString });
 
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .OuterApply(subQuery)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToList();
@@ -677,8 +677,8 @@ var rows = dataContext.From<ISimpleEntity>()
 `QueryCommand<T>` (производный запрос с проекцией) и возвращающую `EntityBuilder<T>` (сущность целиком).
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
-    .CrossApply(s => dataContext.From<IComplexEntity>()
+var rows = await dataSession.From<ISimpleEntity>()
+    .CrossApply(s => dataSession.From<IComplexEntity>()
         .Where(c => c.Id == s.Id)
         .Select(c => new { c.Id, c.RequiredString }))
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
@@ -720,9 +720,9 @@ alias-получателях, с обеими формами лямбды — `E
 поэтому при двух присоединённых источниках результат читается как `p.Item1`, `p.Item2`, `p.Item3`:
 
 ```csharp
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
-    .Join(dataContext.From<Person>(b => b.Table("person")), (o, buyer) => o.BuyerId == buyer.Id)
-    .CrossApply((Projection<Order, Person> p) => dataContext.From<OrderLine>(b => b.Table("order_lines"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
+    .Join(dataSession.From<Person>(b => b.Table("person")), (o, buyer) => o.BuyerId == buyer.Id)
+    .CrossApply((Projection<Order, Person> p) => dataSession.From<OrderLine>(b => b.Table("order_lines"))
         .Where(l => l.OrderId == p.Item1.Id && l.CreatedBy == p.Item2.Id)
         .Select(l => new { l.Id, l.Total }))
     .Select(p => new { OrderId = p.Item1.Id, Buyer = p.Item2.Name, Total = p.Item3.Total })
@@ -751,9 +751,9 @@ select t1.id as "OrderId", t2.name as "Buyer", t4.total as "Total"
 применяемые колонки приходят как SQL `NULL`, а проекция сущности целиком материализуется как `null`:
 
 ```csharp
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
-    .Join(dataContext.From<Person>(b => b.Table("person")), (o, buyer) => o.BuyerId == buyer.Id)
-    .OuterApply((Projection<Order, Person> p) => dataContext.From<OrderLine>(b => b.Table("order_lines"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
+    .Join(dataSession.From<Person>(b => b.Table("person")), (o, buyer) => o.BuyerId == buyer.Id)
+    .OuterApply((Projection<Order, Person> p) => dataSession.From<OrderLine>(b => b.Table("order_lines"))
         .Where(l => l.OrderId == p.Item1.Id))
     .Select(p => new { OrderId = p.Item1.Id, Line = p.Item3 })
     .ToListAsync(); // заказ без строк сохраняется, Line == null
@@ -779,9 +779,9 @@ self-join или когда применяемое тело использует
 идентичности:
 
 ```csharp
-var people = dataContext.From<Person>(b => b.Table("person"));
+var people = dataSession.From<Person>(b => b.Table("person"));
 
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
     .WithAlias(Alias.Order)
     .Join<Person>(people, (o, buyer) => o.Order.BuyerId == buyer.Id, Alias.Buyer)
     .OuterApply(p => people.Where(x => x.Id == p.Order.ApproverId), Alias.Approver)
@@ -795,8 +795,8 @@ var rows = await dataContext.From<Order>(b => b.Table("orders"))
 следующим плоским слотом:
 
 ```csharp
-var rows = await dataContext.From<Order>(b => b.Table("orders"))
-    .Join(dataContext.From<Person>(b => b.Table("person")), (o, buyer) => o.BuyerId == buyer.Id)
+var rows = await dataSession.From<Order>(b => b.Table("orders"))
+    .Join(dataSession.From<Person>(b => b.Table("person")), (o, buyer) => o.BuyerId == buyer.Id)
     .CrossApply((Projection<Order, Person> p) => Tvf.ById(p.Item1.Id))
     .Select(p => new { OrderId = p.Item1.Id, Buyer = p.Item2.Name, Line = p.Item3.Id })
     .ToListAsync();
@@ -813,7 +813,7 @@ var rows = await dataContext.From<Order>(b => b.Table("orders"))
 joined.CrossApply((Projection<Order, Person> p) => Tvf.ById(p.Item1.Id).Where(r => r.Id > 0));
 
 // поддерживается: производный запрос с корреляцией и дополнительными операторами
-joined.CrossApply((Projection<Order, Person> p) => dataContext.From<OrderLine>(b => b.Table("order_lines"))
+joined.CrossApply((Projection<Order, Person> p) => dataSession.From<OrderLine>(b => b.Table("order_lines"))
     .Where(l => l.OrderId == p.Item1.Id && l.Total > 0)
     .Select(l => new { l.Id, l.Total }));
 ```
@@ -830,7 +830,7 @@ joined.CrossApply((Projection<Order, Person> p) => dataContext.From<OrderLine>(b
 поэтому аргументы функции сохраняют свои выражения, а член внешней строки остаётся ссылкой на колонку.
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .CrossApply(s => Tvf.ById(s.Id))
     .Select(p => new { p.Item1.Id, p.Item2.Value })
     .ToList();
@@ -852,7 +852,7 @@ select t1.id, t3.value
 Некоррелированная функция передаётся с пустым списком параметров и применяется один раз:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .CrossApply(() => Tvf.AllRows())
     .Select(p => new { p.Item1.Id, p.Item2.Value })
     .ToList();
@@ -889,11 +889,11 @@ select t1.id, t2.value
 снаружи указывается по этому имени (`t1.'String'`), а не по физическому имени колонки:
 
 ```csharp
-var subQuery = dataContext.From<IComplexEntity>()
+var subQuery = dataSession.From<IComplexEntity>()
     .Where(it => it.Id == 3)
     .Select(it => new { it.Id, it.RequiredString, it.Boolean });
 
-var rows = await dataContext.From<ISimpleEntity>()
+var rows = await dataSession.From<ISimpleEntity>()
     .Join(subQuery, (s, c) => s.Id == c.Id)
     .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
     .ToListAsync();
@@ -908,7 +908,7 @@ select t1.id, t2.requiredstring
 
 Типизированный CTE — **не** подзапрос: передайте [`Cte<T>`](xref:NextORM.Core.Cte`1) прямо в те же семь операторов, и он
 присоединяется по имени — без обёртки в производную `(select ...)` — ровно как если бы вы преобразовали
-его через `dataContext.From(cte)`. См.
+его через `dataSession.From(cte)`. См.
 [Прямое соединение типизированного CTE](10-cte.md#прямое-соединение-типизированного-cte).
 
 ## Производный запрос как первичный источник
@@ -916,12 +916,12 @@ select t1.id, t2.requiredstring
 `QueryCommand<T>` может быть и **первичным** источником `FROM`, а присоединяемая таблица пишется второй:
 
 ```csharp
-var derived = dataContext.From<IComplexEntity>()
+var derived = dataSession.From<IComplexEntity>()
     .Where(c => c.Id > 0)
     .Select(c => new { c.Id, c.RequiredString });
 
-var rows = await dataContext.From(derived)
-    .Join(dataContext.From<ISimpleEntity>(), (d, s) => d.Id == s.Id)
+var rows = await dataSession.From(derived)
+    .Join(dataSession.From<ISimpleEntity>(), (d, s) => d.Id == s.Id)
     .Select(p => new { p.Item1.Id, SId = p.Item2.Id })
     .ToListAsync();
 ```
@@ -946,13 +946,13 @@ select t1.id, t2.id as 'SId'
 алиас изнутри производного запроса:
 
 ```csharp
-var derived = dataContext.From<ISimpleEntity>()
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var derived = dataSession.From<ISimpleEntity>()
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(p => new { OrderId = p.Item1.Id, CustomerName = p.Item2.RequiredString });
 
-var rows = await dataContext.From(derived)
+var rows = await dataSession.From(derived)
     .Where(d => d.CustomerName != null)
-    .Join(dataContext.From<IComplexEntity>(), (d, c2) => d.OrderId == c2.Id)
+    .Join(dataSession.From<IComplexEntity>(), (d, c2) => d.OrderId == c2.Id)
     .Select(p => new { p.Item1.OrderId, p.Item1.CustomerName, Third = p.Item2.RequiredString })
     .ToListAsync();
 ```
@@ -971,15 +971,15 @@ select t3.OrderId, t3.CustomerName, t4.requiredstring as 'Third'
 и правую стороны можно свободно смешивать с типизированными сущностями:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From("simple_entity")
-    .Join(dataContext.From("complex_entity"), (s, c) => s["id"] == c["id"])
+    .Join(dataSession.From("complex_entity"), (s, c) => s["id"] == c["id"])
     .Select(p => new { Id = p.Item1["id"].AsInt, Str = p.Item2["someString"].AsString })
     .ToList();
 
-var mixed = dataContext
+var mixed = dataSession
     .From("simple_entity")
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s["id"].AsInt == c.Id)
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s["id"].AsInt == c.Id)
     .Select(p => new { Id = p.Item1["id"].AsInt, Str = p.Item2.String })
     .ToList();
 ```
@@ -1000,12 +1000,12 @@ var mixed = dataContext
 уровнях построителей (арность 1 и в цепочке):
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Join("complex_entity", (s, c) => s.Id == c["id"].AsInt)
     .Select(p => new { p.Item1.Id, Str = p.Item2["someString"].AsString })
     .ToList();
 
-var chained = dataContext.From("simple_entity")
+var chained = dataSession.From("simple_entity")
     .Join("complex_entity", (s, c) => s["id"] == c["id"])
     .CrossJoin("other_table")
     .Select(p => new { Id = p.Item1["id"].AsInt, Str = p.Item2["someString"].AsString });
@@ -1025,7 +1025,7 @@ var chained = dataContext.From("simple_entity")
 сущность:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)          // JoinedEntityBuilder<SimpleEntity, ComplexEntity>
     .Join<ISimpleEntity>((p, s) => p.Item2.Id == s.Id)     // JoinedEntityBuilder<...>
     .Join<IComplexEntity>((p, c) => p.Item3.Id == c.Id)    // JoinedEntityBuilder<...>
@@ -1045,7 +1045,7 @@ select t1.id as 'A', t2.requiredstring as 'B', t3.id as 'C', t4.requiredstring a
 таблицах проекция предоставляет `Item1`..[`Item8`](xref:NextORM.Core.Projection`8.Item8):
 
 ```csharp
-var sql = dataContext.From<ISimpleEntity>()
+var sql = dataSession.From<ISimpleEntity>()
     .Join<ISimpleEntity>((a, b) => a.Id == b.Id)
     .Join<ISimpleEntity>((p, c) => p.Item2.Id == c.Id)
     .Join<ISimpleEntity>((p, c) => p.Item3.Id == c.Id)
@@ -1085,10 +1085,10 @@ var sql = dataContext.From<ISimpleEntity>()
 `p.Item2`, …:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
-    .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var rows = dataSession.From<ISimpleEntity>()
+    .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .As(p => new { OrderId = p.Item1.Id, CustomerName = p.Item2.String })
-    .Join(dataContext.From<IComplexEntity>(), (d, c2) => d.OrderId == c2.Id)
+    .Join(dataSession.From<IComplexEntity>(), (d, c2) => d.OrderId == c2.Id)
     .Select(p => new { p.Item1.OrderId, p.Item1.CustomerName, Third = p.Item2.Id })
     .ToList();
 ```
@@ -1120,8 +1120,8 @@ select t3.OrderId, t3.CustomerName, t4.id as 'Third'
 for (var i = 1; i <= 3; i++)
 {
     var id = i;
-    var rows = dataContext.From<ISimpleEntity>()
-        .Join(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+    var rows = dataSession.From<ISimpleEntity>()
+        .Join(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
         .Where(p => p.Item2.Id == id)
         .Select(p => new { p.Item1.Id, p.Item2.RequiredString })
         .ToList();
@@ -1136,8 +1136,8 @@ ClickHouse добавляет два модификатора соединени
 [`JoinOptions.Global`](xref:NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.Global(NextORM.Core.JoinOptions)):
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
-    .LeftJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id,
+var rows = dataSession.From<ISimpleEntity>()
+    .LeftJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id,
         j => j.WithStrictness(JoinStrictness.Any))
     .Select(p => new { p.Item1.Id, p.Item2.String })
     .ToList();
@@ -1158,8 +1158,8 @@ select t1.id, t2.somestring
 (`global left any join`):
 
 ```csharp
-var global = dataContext.From<ISimpleEntity>()
-    .LeftJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id,
+var global = dataSession.From<ISimpleEntity>()
+    .LeftJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id,
         j => j.Global().WithStrictness(JoinStrictness.Any));
 ```
 
@@ -1183,8 +1183,8 @@ var global = dataContext.From<ISimpleEntity>()
 которые даёт соединение, поэтому для них есть отдельные построители, а не опция `j => j.WithStrictness(...)`:
 
 ```csharp
-var ids = dataContext.From<ISimpleEntity>()
-    .SemiJoin(dataContext.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
+var ids = dataSession.From<ISimpleEntity>()
+    .SemiJoin(dataSession.From<IComplexEntity>(), (s, c) => s.Id == c.Id)
     .Select(s => s.Id)
     .ToList();
 ```
@@ -1229,6 +1229,7 @@ select t1.id
 | Провайдер | Позиционные SQL-псевдонимы таблиц | Псевдоним производной таблицы | Внешние соединения | APPLY / LATERAL |
 |---|---|---|---|---|
 | SQLite | `as 't1'` | выдаётся всегда (в самом SQLite необязателен) | поддержаны left/right/full | не поддерживается (`NotSupportedException`) |
+| libSQL | `as 't1'` | выдаётся всегда (в самом libSQL необязателен) | поддержаны left/right/full | не поддерживается (`NotSupportedException`) |
 | SQL Server | `as [t1]` | обязателен | поддержаны left/right/full | `CROSS APPLY` / `OUTER APPLY` |
 | PostgreSQL | `as "t1"` | обязателен | поддержаны left/right/full | `CROSS JOIN LATERAL` / `LEFT JOIN LATERAL ... ON true` (простые таблицы: `CROSS JOIN` / `LEFT JOIN ... ON true`) |
 | MySQL 8.0.14+ | `as \`t1\`` | обязателен | поддержаны left/right (без full) | `CROSS JOIN LATERAL` / `LEFT JOIN LATERAL ... ON true` (простые таблицы: `CROSS JOIN` / `LEFT JOIN ... ON true`) |

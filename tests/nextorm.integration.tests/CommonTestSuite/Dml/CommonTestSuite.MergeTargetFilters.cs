@@ -18,16 +18,16 @@ public abstract partial class CommonTestSuite
 {
     private static int MergeTargetFilterKey() => Random.Shared.Next(1_000_000, int.MaxValue);
 
-    private static void ConfigureMergeTargetFilter(IDataContext ctx, int minAge)
+    private static void ConfigureMergeTargetFilter(IDataSession ctx, int minAge)
     {
         ctx.Properties[MergeTargetFilterFixtures.MinAgeKey] = minAge;
     }
 
     private void SeedMergeTargetFilterRows(params MergeTargetFilterEntity[] rows)
-        => _sut.DataProvider.CreateInsertBuilder<MergeTargetFilterEntity>().IgnoreFilters().Values(rows).Insert();
+        => _sut.DataSession.CreateInsertBuilder<MergeTargetFilterEntity>().IgnoreFilters().Values(rows).Insert();
 
     private string? MergeTargetFilterName(int id)
-        => _sut.DataProvider.From<MergeTargetFilterEntity>()
+        => _sut.DataSession.From<MergeTargetFilterEntity>()
             .IgnoreFilters()
             .Where(x => x.Id == id)
             .Select(x => x.Name)
@@ -36,8 +36,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_FullMerge_UpdatesVisibleAndLeavesHiddenUntouched()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
 
         if (!dialect.SupportsMergeStatement)
         {
@@ -72,8 +72,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_HiddenKeyCollision_ShouldRaiseNativeUniqueError()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         if (!dialect.SupportsMergeStatement)
             return;
 
@@ -104,8 +104,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_NoInsertMerge_CannotDeleteHiddenTarget()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         if (!dialect.SupportsMergeStatement)
             return;
 
@@ -127,8 +127,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_WhenNotMatchedBySourceDelete_LeavesHiddenRowsIntact()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         if (!dialect.SupportsMergeBySourceDelete)
             return;
 
@@ -155,8 +155,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_KeyUpsert_FilteredBehaviorPerDialect()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         ConfigureMergeTargetFilter(ctx, minAge: 100);
 
         if (dialect.SupportsMergeBySourceDelete)
@@ -193,8 +193,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_SupportedUpdateOnly_RejectsNonPassingSourceWithoutMutation()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var id = MergeTargetFilterKey();
 
         if (!dialect.SupportsMergeStatement)
@@ -224,8 +224,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_SupportedDeleteOnly_RejectsNonPassingSourceWithoutMutation()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var id = MergeTargetFilterKey();
 
         if (!dialect.SupportsMergeStatement)
@@ -260,8 +260,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_QuerySource_HiddenTargetUntouched()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var visibleId = MergeTargetFilterKey();
         var hiddenId = visibleId + 1;
 
@@ -296,8 +296,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_QuerySource_UpdateOnlyNonPassing_ShouldThrowWithoutMutation()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var id = MergeTargetFilterKey();
 
         if (!dialect.SupportsMergeStatement)
@@ -327,8 +327,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_QuerySource_DeleteOnlyNonPassing_ShouldThrowWithoutMutation()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var id = MergeTargetFilterKey();
 
         if (!dialect.SupportsMergeStatement)
@@ -358,8 +358,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_TableValuedOrTempSource_CapabilityGatedWithoutPartialMutation()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var id = MergeTargetFilterKey();
 
         ConfigureMergeTargetFilter(ctx, minAge: 100);
@@ -394,8 +394,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_NullOperand_ShouldRejectWithoutMutation()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var id = MergeTargetFilterKey();
 
         if (!dialect.SupportsMergeStatement)
@@ -427,8 +427,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_MultiRowInvalidLast_ShouldFailWholeBatchBeforeMutation()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var visibleId = MergeTargetFilterKey();
         var newId = visibleId + 1;
 
@@ -469,8 +469,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void MergeTargetFilter_SameContext_NoStateLeakageAcrossScopeChanges()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var id = MergeTargetFilterKey();
         if (!dialect.SupportsMergeStatement)
             return;
@@ -533,7 +533,7 @@ public sealed class MergeTargetFilterEntity
     [Column("age")]
     public int Age { get; set; }
 
-    public static Expression<Func<MergeTargetFilterEntity, IDataContext, bool>> Visible()
+    public static Expression<Func<MergeTargetFilterEntity, IDataSession, bool>> Visible()
         => (e, c) => e.Age >= (int)c.Properties[MergeTargetFilterFixtures.MinAgeKey];
 }
 
@@ -555,6 +555,6 @@ public sealed class MergeTargetFilterNullableEntity
     [Column("age")]
     public int? Age { get; set; }
 
-    public static Expression<Func<MergeTargetFilterNullableEntity, IDataContext, bool>> Visible()
+    public static Expression<Func<MergeTargetFilterNullableEntity, IDataSession, bool>> Visible()
         => (e, c) => e.Age != null && e.Age >= (int)c.Properties[MergeTargetFilterFixtures.MinAgeKey];
 }

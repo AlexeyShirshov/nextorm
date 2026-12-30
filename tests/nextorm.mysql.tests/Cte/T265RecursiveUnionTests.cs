@@ -23,7 +23,7 @@ public class T265RecursiveUnionTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     // Captured before any production edit (#265, D265-A). Newlines are LF here; the produced SQL is
@@ -31,7 +31,7 @@ public class T265RecursiveUnionTests
     private const string ExpectedDistinctSql =
         "with recursive nums as (select id as `n`\n from simple_entity\n where id = 1\n union \nselect (n + 1) as `n`\n from nums\n where (n < 5)) select n\n from nums";
 
-    private static QueryCommand<T265CteRow> BuildLegacyDistinct(IDataContext ctx)
+    private static QueryCommand<T265CteRow> BuildLegacyDistinct(IDataSession ctx)
     {
         var e = ctx.From<ISimpleEntity>();
         var anchor = e.Where(s => s.Id == 1).Select(s => new T265CteRow { n = s.Id });
@@ -39,7 +39,7 @@ public class T265RecursiveUnionTests
         return ctx.WithRecursive("nums", anchor.Union(step)).From("nums").Select(t => new T265CteRow { n = t["n"].AsInt });
     }
 
-    private static QueryCommand<T265CteRow> BuildLegacyAll(IDataContext ctx)
+    private static QueryCommand<T265CteRow> BuildLegacyAll(IDataSession ctx)
     {
         var e = ctx.From<ISimpleEntity>();
         var anchor = e.Where(s => s.Id == 1).Select(s => new T265CteRow { n = s.Id });
@@ -47,7 +47,7 @@ public class T265RecursiveUnionTests
         return ctx.WithRecursive("nums", anchor.UnionAll(step)).From("nums").Select(t => new T265CteRow { n = t["n"].AsInt });
     }
 
-    private static QueryCommand<T265CteRow> BuildLegacyWithoutUnion(IDataContext ctx)
+    private static QueryCommand<T265CteRow> BuildLegacyWithoutUnion(IDataSession ctx)
     {
         var body = ctx.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new T265CteRow { n = t["n"].AsInt + 1 });
         return ctx.WithRecursive("nums", body).From("nums").Select(t => new T265CteRow { n = t["n"].AsInt });
@@ -66,7 +66,7 @@ public class T265RecursiveUnionTests
     [Fact]
     public void CompatibilityDistinct_MariaDb_SqlIsByteIdentical()
     {
-        using var ctx = new MariaDbDataContext(PlaceholderConnectionString, new DataContextBuilder());
+        using var ctx = new MariaDbDataSession(PlaceholderConnectionString, new DataSessionBuilder());
 
         var sql = SqlOf(ctx, BuildLegacyDistinct(ctx));
 
@@ -82,7 +82,7 @@ public class T265RecursiveUnionTests
         var none = SqlOf(mySql, BuildLegacyWithoutUnion(mySql));
         none.Should().StartWith("with recursive nums as (").And.NotContain(" union ");
 
-        using var mariaDb = new MariaDbDataContext(PlaceholderConnectionString, new DataContextBuilder());
+        using var mariaDb = new MariaDbDataSession(PlaceholderConnectionString, new DataSessionBuilder());
         SqlOf(mariaDb, BuildLegacyAll(mariaDb)).Should().Contain(" union all ");
     }
 
@@ -92,7 +92,7 @@ public class T265RecursiveUnionTests
         using var mySql = MySqlTestContext.CreateMySql();
         mySql.Dialect.RequiresRecursiveCteUnionAll.Should().BeFalse();
 
-        using var mariaDb = new MariaDbDataContext(PlaceholderConnectionString, new DataContextBuilder());
+        using var mariaDb = new MariaDbDataSession(PlaceholderConnectionString, new DataSessionBuilder());
         mariaDb.Dialect.RequiresRecursiveCteUnionAll.Should().BeFalse();
     }
 }

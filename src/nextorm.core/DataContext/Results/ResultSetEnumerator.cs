@@ -19,13 +19,13 @@ public sealed class ResultSetEnumerator<TResult> : IAsyncEnumerator<TResult>, IA
 {
     //private readonly QueryCommand<TResult> _cmd;
     // Execution host: the connection lifecycle comes from the role, parameter creation from a
-    // delegate. Neither is the concrete DataContext, so the enumerator no longer depends on the
+    // delegate. Neither is the concrete DataSession, so the enumerator no longer depends on the
     // context type (F6). The delegate is handed over once per enumeration, not built per call.
     private IConnectionManager? _connectionManager;
     private Func<DbCommand, string, object?, DbParameter>? _createParam;
     private Func<IConnectionManager, DbTransaction?>? _currentTransaction;
     private InterceptorHooks? _interceptors;
-    private IDataContext? _context;
+    private IDataSession? _context;
     private readonly DbPreparedQueryCommand<TResult> _compiledQuery;
     // Execution-local hold on the per-connection state: acquired when the reader opens and released
     // when the reader is disposed (stream completion or early abandon), never later.
@@ -41,7 +41,7 @@ public sealed class ResultSetEnumerator<TResult> : IAsyncEnumerator<TResult>, IA
     private bool _logSensitiveData;
     private DbDataReader? _reader;
     // Not owned by this enumerator: _conn comes from IConnectionManager.GetConnection() and is
-    // disposed by the context (DataContext.DisposeStaff). Disposing it here would close a connection
+    // disposed by the context (DataSession.DisposeStaff). Disposing it here would close a connection
     // that is still in use, so it is only cleared (Reset/DisposeAsync).
     private DbConnection? _conn;
     // Owned only under the None policy: the execution created a fresh command that nothing else can
@@ -82,7 +82,7 @@ public sealed class ResultSetEnumerator<TResult> : IAsyncEnumerator<TResult>, IA
     object? IEnumerator.Current => _current;
 
     /// <summary>
-    /// Applies the logging configuration the context used to push through a <c>DataContext</c>
+    /// Applies the logging configuration the context used to push through a <c>DataSession</c>
     /// property setter. Called once, right after construction.
     /// </summary>
     internal void InitEnvironment(ILogger? logger, bool logSensitiveData)
@@ -254,7 +254,7 @@ public sealed class ResultSetEnumerator<TResult> : IAsyncEnumerator<TResult>, IA
 
         return false;
     }
-    internal void InitEnumerator(IConnectionManager connectionManager, Func<DbCommand, string, object?, DbParameter> createParam, object[]? @params, CancellationToken cancellationToken, Func<IConnectionManager, DbTransaction?> currentTransaction, InterceptorHooks interceptors, IDataContext context, object?[]? boundValues = null)
+    internal void InitEnumerator(IConnectionManager connectionManager, Func<DbCommand, string, object?, DbParameter> createParam, object[]? @params, CancellationToken cancellationToken, Func<IConnectionManager, DbTransaction?> currentTransaction, InterceptorHooks interceptors, IDataSession context, object?[]? boundValues = null)
     {
         _cancellationToken = cancellationToken;
         _params = @params;
@@ -344,7 +344,7 @@ public sealed class ResultSetEnumerator<TResult> : IAsyncEnumerator<TResult>, IA
         if (_connectionManager is null) throw new InvalidOperationException("Connection manager is empty");
 
         // The role owns "make sure the connection is open". This block used to be a copy of
-        // DataContext.EnsureConnectionOpen.
+        // DataSession.EnsureConnectionOpen.
         _connectionManager.EnsureConnectionOpen();
 
         var lease = _compiledQuery.Acquire(_conn, _createParam!, @params, _currentTransaction?.Invoke(_connectionManager!), _onCommandCreated, _boundValues);

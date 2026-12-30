@@ -4,14 +4,14 @@ namespace NextORM.Benchmark;
 
 public class InMemoryDataRepository
 {
-    private readonly IDataContext _dataProvider;
+    private readonly IDataSession _dataSession;
 
-    public InMemoryDataRepository(IDataContext dataProvider)
+    public InMemoryDataRepository(IDataSession dataSession)
     {
-        SimpleEntity = dataProvider.From<SimpleEntity>();
-        _dataProvider = dataProvider;
+        SimpleEntity = dataSession.From<SimpleEntity>();
+        _dataSession = dataSession;
     }
     public EntityBuilder<SimpleEntity> SimpleEntity { get; set; }
 
-    public IDataContext DataProvider => _dataProvider;
+    public IDataSession DataSession => _dataSession;
 }

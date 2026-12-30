@@ -6,9 +6,9 @@ namespace NextORM.Core;
 /// Metadata about a command as it moves through the execution lifecycle. Created by the context's
 /// execution axis and passed to the interceptors registered for it.
 /// </summary>
-/// <param name="DataContext">The context that owns the command being executed.</param>
+/// <param name="DataSession">The context that owns the command being executed.</param>
 /// <param name="Sql">The command text, or <see langword="null"/> when it is not known.</param>
-public readonly record struct CommandEventData(IDataContext DataContext, string? Sql);
+public readonly record struct CommandEventData(IDataSession DataSession, string? Sql);
 
 /// <summary>
 /// Observes the lifecycle of the commands a context executes. The events are raised by the context's
@@ -16,8 +16,8 @@ public readonly record struct CommandEventData(IDataContext DataContext, string?
 /// log or profile itself.
 /// </summary>
 /// <remarks>
-/// Register implementations with <c>DataContextBuilder.AddInterceptor</c> (applies to every context the
-/// builder creates) or <c>DataContext.AddInterceptor</c> (per context instance). Interceptors are
+/// Register implementations with <c>DataSessionBuilder.AddInterceptor</c> (applies to every context the
+/// builder creates) or <c>DataSession.AddInterceptor</c> (per context instance). Interceptors are
 /// invoked in registration order and must be thread-safe, since a context may execute concurrently.
 /// A command created for a cached query plan is reused across executions, so implementations must not
 /// change <see cref="DbCommand.CommandText"/>.

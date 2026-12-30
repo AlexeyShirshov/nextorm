@@ -14,12 +14,12 @@ public class ImplicitNavigationR25InMemoryTests
 {
     public ImplicitNavigationR25InMemoryTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
-    private static InMemoryDataContext Create()
+    private static InMemoryDataSession Create()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<R25MParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         ctx.From<R25MChild>(b => b.HasOne(c => c.Parent, c => c.ParentId));
         ctx.From<R25MParent>().WithData([new R25MParent { Id = 1, Age = 42, Name = "p1", Score = null }]);
@@ -92,7 +92,7 @@ public class ImplicitNavigationR25InMemoryTests
     [Fact]
     public void Collection_terminals_should_use_the_registered_dataset_not_the_clr_graph()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<R25MParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         ctx.From<R25MChild>(b => b.HasOne(c => c.Parent, c => c.ParentId));
 
@@ -124,7 +124,7 @@ public class ImplicitNavigationR25InMemoryTests
     [Fact]
     public void Missing_registered_source_for_a_collection_should_be_diagnosed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         // The declared relationship points at R25MChild, but the dataset/mapping is never registered.
         ctx.From<R25MParent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         ctx.From<R25MParent>().WithData([new R25MParent { Id = 1 }]);
@@ -138,7 +138,7 @@ public class ImplicitNavigationR25InMemoryTests
     [Fact]
     public void Missing_registered_source_for_a_reference_should_be_diagnosed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         // The declared reference points at R25MParent, but the dataset/mapping is never registered.
         ctx.From<R25MChild>(b => b.HasOne(c => c.Parent, c => c.ParentId));
         ctx.From<R25MChild>().WithData([new R25MChild { Id = 1, ParentId = 99 }]);
@@ -165,7 +165,7 @@ public class ImplicitNavigationR25InMemoryTests
         var childTenantKey = childProperties.First(p => p.PropertyInfo.Name == nameof(R25CompositeChild.TenantId));
         var childParentKey = childProperties.First(p => p.PropertyInfo.Name == nameof(R25CompositeChild.ParentId));
 
-        DataContextCache.Metadata[typeof(R25CompositeParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(R25CompositeParent)] = new EntityMetadata(
             "r25m_composite_parent",
             parentProperties,
             relationships:
@@ -175,7 +175,7 @@ public class ImplicitNavigationR25InMemoryTests
                     [childTenantKey, childParentKey]),
             ]);
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         Action act = () => ctx.From<R25CompositeParent>().Select(p => p.Children.Any()).ToList();
 
         act.Should().Throw<NotSupportedException>().WithMessage("*composite key*");

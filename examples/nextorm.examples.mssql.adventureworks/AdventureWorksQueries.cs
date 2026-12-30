@@ -67,7 +67,7 @@ public static class AdventureWorksQueries
         // LEFT JOINs are Alias.SalesPerson and Alias.Manager. SQL aliases stay t1/t2/t3; the names only add
         // typed projection members. The root must be a named type (CustomerMetricRow), not an anonymous
         // projection — see the DTO.
-        var rows = await ctx.DataContext.From(metrics).WithAlias(Alias.Metrics)
+        var rows = await ctx.DataSession.From(metrics).WithAlias(Alias.Metrics)
             .LeftJoin(ctx.SalesPerson, (m, sp) => m.Metrics.SalesPersonID == sp.BusinessEntityID, Alias.SalesPerson)
             .LeftJoin(ctx.Person, (p, per) => p.SalesPerson.BusinessEntityID == per.BusinessEntityID, Alias.Manager)
             .Where(p => p.Metrics.LifetimeValue > 50000 && p.Metrics.DaysSinceLastOrder > 180)
@@ -102,7 +102,7 @@ public static class AdventureWorksQueries
             })
             .AsCte("MonthlySales");
 
-        var rows = await ctx.DataContext.From(monthly)
+        var rows = await ctx.DataSession.From(monthly)
             .OrderBy(m => m.RegionName)
             .OrderByDescending(m => m.SalesMonth)
             .Select(m => new
@@ -163,7 +163,7 @@ public static class AdventureWorksQueries
             })
             .AsCte("ProductionImpact");
 
-        var rows = await ctx.DataContext.From(productionImpact).WithAlias(Alias.ProductionImpact)
+        var rows = await ctx.DataSession.From(productionImpact).WithAlias(Alias.ProductionImpact)
             .Join(supplierDelays, (pi, sd) => pi.ProductionImpact.ProductID == sd.ProductID, Alias.Supplier)
             .OrderByDescending(p => new { p.ProductionImpact.ProdDelayDays, p.Supplier.DelayDays })
             .Select(p => new
@@ -200,7 +200,7 @@ public static class AdventureWorksQueries
             .AsCte("ProductQuarterlySales");
 
         // CTE ProductAggregates.
-        var aggregates = ctx.DataContext.From(quarterly)
+        var aggregates = ctx.DataSession.From(quarterly)
             .SelectGroup(q => new
             {
                 q.ProductID,
@@ -212,7 +212,7 @@ public static class AdventureWorksQueries
             .AsCte("ProductAggregates");
 
         // CTE AbcRanking.
-        var abc = ctx.DataContext.From(aggregates)
+        var abc = ctx.DataSession.From(aggregates)
             .Select(a => new
             {
                 a.ProductName,
@@ -225,7 +225,7 @@ public static class AdventureWorksQueries
             })
             .AsCte("AbcRanking");
 
-        var rows = await ctx.DataContext.From(abc)
+        var rows = await ctx.DataSession.From(abc)
             .OrderByDescending(a => a.TotalRevenue)
             .Select(a => new
             {
@@ -263,7 +263,7 @@ public static class AdventureWorksQueries
                 Margin = p.OrderDetail.LineTotal - p.Product.StandardCost * p.OrderDetail.OrderQty
             });
 
-        var rows = await ctx.DataContext.From(orderMargins)
+        var rows = await ctx.DataSession.From(orderMargins)
             .Pivot(
                 PivotAggregate.Sum,
                 m => m.Margin,
@@ -307,7 +307,7 @@ public static class AdventureWorksQueries
                 Revenue = SqlFunctions.Sql.sum(p.OrderDetail.LineTotal)
             });
 
-        var ranked = ctx.DataContext.From(productRevenue)
+        var ranked = ctx.DataSession.From(productRevenue)
             .Select(p => new
             {
                 p.Category,
@@ -318,7 +318,7 @@ public static class AdventureWorksQueries
                     orderBy: new[] { SqlFunctions.Sql.desc(() => p.Revenue) })
             });
 
-        var rows = await ctx.DataContext.From(ranked)
+        var rows = await ctx.DataSession.From(ranked)
             .Where(p => p.Place <= 3)
             .OrderBy(p => new { p.Category, p.Place })
             .Select(p => new
@@ -346,7 +346,7 @@ public static class AdventureWorksQueries
                 Revenue = SqlFunctions.Sql.sum(p.Order.TotalDue)
             });
 
-        var withPrevious = ctx.DataContext.From(yearly)
+        var withPrevious = ctx.DataSession.From(yearly)
             .Select(y => new
             {
                 y.Region,
@@ -356,7 +356,7 @@ public static class AdventureWorksQueries
                     .Over(partitionBy: () => y.Region, orderBy: () => y.Year)
             });
 
-        var rows = await ctx.DataContext.From(withPrevious)
+        var rows = await ctx.DataSession.From(withPrevious)
             .OrderBy(y => new { y.Region, y.Year })
             .Select(y => new
             {
@@ -388,7 +388,7 @@ public static class AdventureWorksQueries
                 Recency = SqlFunctions.Sql.max(p.Order.OrderDate)
             });
 
-        var scored = ctx.DataContext.From(rfm)
+        var scored = ctx.DataSession.From(rfm)
             .Select(r => new
             {
                 r.CustomerId,
@@ -400,7 +400,7 @@ public static class AdventureWorksQueries
                 RScore = SqlFunctions.Sql.ntile(4).Over(SqlFunctions.Sql.desc(() => r.Recency))
             });
 
-        var rows = await ctx.DataContext.From(scored)
+        var rows = await ctx.DataSession.From(scored)
             .OrderByDescending(r => r.Monetary)
             .Limit(20)
             .Select(r => new
@@ -452,7 +452,7 @@ public static class AdventureWorksQueries
                 MonthlyRevenue = SqlFunctions.Sql.sum(p.Order.TotalDue)
             });
 
-        var withPrevious = ctx.DataContext.From(monthly)
+        var withPrevious = ctx.DataSession.From(monthly)
             .Select(m => new
             {
                 m.Region,
@@ -462,7 +462,7 @@ public static class AdventureWorksQueries
                     .Over(partitionBy: () => m.Region, orderBy: () => m.SalesMonth)
             });
 
-        var rows = await ctx.DataContext.From(withPrevious)
+        var rows = await ctx.DataSession.From(withPrevious)
             .OrderBy(m => new { m.Region, m.SalesMonth })
             .Select(m => new
             {
@@ -485,7 +485,7 @@ public static class AdventureWorksQueries
         var customerRevenue = ctx.SalesOrderHeader.Query()
             .SelectGroup(soh => new { CustomerId = soh.CustomerID, Revenue = SqlFunctions.Sql.sum(soh.TotalDue) });
 
-        var ranked = ctx.DataContext.From(customerRevenue)
+        var ranked = ctx.DataSession.From(customerRevenue)
             .Select(c => new
             {
                 c.CustomerId,
@@ -494,7 +494,7 @@ public static class AdventureWorksQueries
                 TotalRevenue = SqlFunctions.Sql.sum_over(c.Revenue).Over()
             });
 
-        var rows = await ctx.DataContext.From(ranked)
+        var rows = await ctx.DataSession.From(ranked)
             .OrderByDescending(c => c.Revenue)
             .Limit(40)
             .Select(c => new

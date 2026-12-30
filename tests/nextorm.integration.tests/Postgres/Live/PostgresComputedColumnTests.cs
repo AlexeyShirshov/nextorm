@@ -11,7 +11,7 @@ public sealed class PostgresComputedColumnTests
     public async Task GetColumn_ShouldReadTheColumnCapturedByEachQuery(bool useQueryCache)
     {
         Assert.SkipUnless(PostgresContainer.IsAvailable, PostgresContainer.Failure ?? "PostgreSQL is not available.");
-        using var context = PostgresTestProvider.Instance.CreateContext(new DataContextBuilder().UseQueryCache(useQueryCache));
+        using var context = PostgresTestProvider.Instance.CreateContext(new DataSessionBuilder().UseQueryCache(useQueryCache));
         var cancellationToken = TestContext.Current.CancellationToken;
         var settings = context.From("pg_catalog.pg_settings")
             .Where(row => row.GetString("name") == "server_version_num");

@@ -179,7 +179,7 @@ public class AliasJoinWhereTests
         }
     }
 
-    private static (string Path, SqliteDataContext Context, SqlRecordingInterceptor Sql) CreateContext()
+    private static (string Path, SqliteDataSession Context, SqlRecordingInterceptor Sql) CreateContext()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-alias-where-{Guid.NewGuid():N}.db");
         using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -195,7 +195,7 @@ public class AliasJoinWhereTests
         }
 
         var sql = new SqlRecordingInterceptor();
-        var context = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder().AddInterceptor(sql));
+        var context = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder().AddInterceptor(sql));
         return (path, context, sql);
     }
 }

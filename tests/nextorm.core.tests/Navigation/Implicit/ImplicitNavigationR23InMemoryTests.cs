@@ -14,12 +14,12 @@ public class ImplicitNavigationR23InMemoryTests
 {
     public ImplicitNavigationR23InMemoryTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
-    private static InMemoryDataContext Create()
+    private static InMemoryDataSession Create()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<R23Node>(b => b.HasOne(n => n.Parent, n => n.ParentId));
         ctx.From<R23Node>().WithData([
             new R23Node { Id = 1, ParentId = 0, Name = "root" },
@@ -34,9 +34,9 @@ public class ImplicitNavigationR23InMemoryTests
     // Seed an inconsistent CLR graph: the navigation property is populated even where the foreign key
     // is dangling (row 7) and points at the wrong entity where the foreign key is valid (row 6). The
     // FK/metadata binding must win; the CLR graph must never be read.
-    private static InMemoryDataContext CreateInconsistentGraph()
+    private static InMemoryDataSession CreateInconsistentGraph()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<R23Node>(b => b.HasOne(n => n.Parent, n => n.ParentId));
         ctx.From<R23Node>().WithData([
             new R23Node { Id = 1, ParentId = 0, Name = "root" },
@@ -140,9 +140,9 @@ public class ImplicitNavigationR23InMemoryTests
         }
     }
 
-    private static InMemoryDataContext CreateCollection()
+    private static InMemoryDataSession CreateCollection()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<R23Parent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         ctx.From<R23Child>(b => b.HasOne(c => c.Parent, c => c.ParentId));
         ctx.From<R23Parent>().WithData([new R23Parent { Id = 1 }, new R23Parent { Id = 2 }]);

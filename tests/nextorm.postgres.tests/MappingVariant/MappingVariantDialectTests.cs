@@ -20,7 +20,7 @@ public sealed class MappingVariantDialectTests
     [InlineData("clickhouse")]
     public void ScopedQuery_RendersScopeSpecificNamesAndParameterPrefix(string provider)
     {
-        var builder = new DataContextBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider());
+        var builder = new DataSessionBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider());
         using var scopedContext = CreateContext(provider, builder);
         var minimum = 3;
         var query = scopedContext.From<ScopedRow>(new global::NextORM.Core.MappingVariant("tenant"))
@@ -43,7 +43,7 @@ public sealed class MappingVariantDialectTests
     [InlineData("clickhouse")]
     public void ScopedUpdate_RendersScopeSpecificNamesAndParameterPrefix(string provider)
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new TenantVariantResolver());
         using var scopedContext = CreateContext(provider, builder);
@@ -65,7 +65,7 @@ public sealed class MappingVariantDialectTests
     public void ScopedInsertAndDelete_RenderScopeSpecificTargetColumnsAndPrefixes(string provider)
     {
         var resolver = new MutableVariantResolver();
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(resolver);
         using var context = CreateContext(provider, builder);
@@ -97,7 +97,7 @@ public sealed class MappingVariantDialectTests
     [InlineData("sqlserver")]
     public void ScopedInsertAndDeleteReturning_RenderScopeSpecificReturnedColumns(string provider)
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new TenantVariantResolver());
         using var context = CreateContext(provider, builder);
@@ -139,7 +139,7 @@ public sealed class MappingVariantDialectTests
     [InlineData("sqlserver")]
     public void ScopedUpdateReturning_RendersMappedTargetAndReturnedColumns(string provider)
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new TenantVariantResolver());
         using var context = CreateContext(provider, builder);
@@ -171,7 +171,7 @@ public sealed class MappingVariantDialectTests
     [InlineData("sqlserver")]
     public void ScopedDefaultValuesInsert_RendersMappedTargetAndReturningColumns(string provider)
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new TenantVariantResolver());
         using var context = CreateContext(provider, builder);
@@ -191,7 +191,7 @@ public sealed class MappingVariantDialectTests
     [InlineData("clickhouse")]
     public void ScopedInsertSelect_RendersMappedTargetAndSource(string provider)
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new TenantVariantResolver());
         using var context = CreateContext(provider, builder);
@@ -212,7 +212,7 @@ public sealed class MappingVariantDialectTests
     [InlineData("mysql")]
     public void ScopedMerge_EntityAndBatchSourcesRenderResolvedTargetAndColumns(string provider)
     {
-        var builder = new DataContextBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider());
+        var builder = new DataSessionBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider());
         using var context = CreateContext(provider, builder);
         var scope = new global::NextORM.Core.MappingVariant("tenant");
         var entity = context.CreateMergeBuilder<ScopedRow>(scope)
@@ -235,7 +235,7 @@ public sealed class MappingVariantDialectTests
     [InlineData("mysql")]
     public void ScopedMerge_CollectionSourceRendersScopedNamesAndParameterPrefix(string provider)
     {
-        var builder = new DataContextBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider());
+        var builder = new DataSessionBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider());
         using var context = CreateContext(provider, builder);
         var scope = new global::NextORM.Core.MappingVariant("batch");
         IEnumerable<ScopedRow> source = new[]
@@ -256,7 +256,7 @@ public sealed class MappingVariantDialectTests
     [Fact]
     public void ScopedMerge_QuerySourceRendersResolvedTargetAndSource()
     {
-        var builder = new DataContextBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider());
+        var builder = new DataSessionBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider());
         using var context = CreateContext("sqlserver", builder);
         var scope = new global::NextORM.Core.MappingVariant("tenant");
         var source = context.From<ScopedRow>(scope).Select(row => row);
@@ -274,7 +274,7 @@ public sealed class MappingVariantDialectTests
     [Fact]
     public void ScopedTruncate_RendersResolvedTableAndSchema()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new TenantVariantResolver());
         using var context = CreateContext("postgres", builder);
@@ -287,7 +287,7 @@ public sealed class MappingVariantDialectTests
     [Fact]
     public void ScopedBatchDml_RendersEachMutationWithItsResolvedScope()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new TenantVariantResolver());
         using var context = CreateContext("sqlserver", builder);
@@ -305,7 +305,7 @@ public sealed class MappingVariantDialectTests
     [Fact]
     public void ScopedMergeBatch_RendersMergeStepWithResolvedScope()
     {
-        var builder = new DataContextBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider());
+        var builder = new DataSessionBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider());
         using var context = CreateContext("postgres", builder);
         var scope = new global::NextORM.Core.MappingVariant("tenant");
 
@@ -328,7 +328,7 @@ public sealed class MappingVariantDialectTests
     [Fact]
     public void ScopedBatchUpdateOutputCapture_RendersScopeSpecificColumns()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new TenantVariantResolver());
         using var context = CreateContext("sqlserver", builder);
@@ -348,7 +348,7 @@ public sealed class MappingVariantDialectTests
     [Fact]
     public void ScopedUpdateCte_RendersMappedMutationTargetAndReturnedColumn()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new TenantVariantResolver());
         using var context = CreateContext("postgres", builder);
@@ -370,10 +370,10 @@ public sealed class MappingVariantDialectTests
     [Fact]
     public async Task ScopedEntityKeyUpdateAndDelete_ExecuteAgainstResolvedMapping()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new TenantVariantResolver());
-        using var context = (SqliteDataContext)CreateContext("sqlite", builder);
+        using var context = (SqliteDataSession)CreateContext("sqlite", builder);
         await context.ExecuteRawAsync("ATTACH DATABASE ':memory:' AS tenant_schema", TestContext.Current.CancellationToken);
         await context.ExecuteRawAsync("CREATE TABLE tenant_schema.tenant_rows (tenant_id INTEGER PRIMARY KEY, tenant_label TEXT NOT NULL)", TestContext.Current.CancellationToken);
 
@@ -389,16 +389,16 @@ public sealed class MappingVariantDialectTests
         deleted.Should().Be(1);
     }
 
-    private static IDataContext CreateContext(string provider, DataContextBuilder? builder = null)
+    private static IDataSession CreateContext(string provider, DataSessionBuilder? builder = null)
     {
-        builder ??= new DataContextBuilder();
+        builder ??= new DataSessionBuilder();
         return provider switch
         {
-            "sqlite" => new SqliteDataContext("Data Source=:memory:", builder),
-            "postgres" => new PostgresDataContext("Host=localhost;Database=test;Username=test;Password=test", builder),
-            "sqlserver" => new SqlServerDataContext("Server=localhost;Database=test;User Id=test;Password=test;TrustServerCertificate=True", builder),
-            "mysql" => new MySqlDataContext("Server=localhost;Database=test;User=test;Password=test", builder),
-            "clickhouse" => new ClickHouseDataContext("Host=localhost;Database=test;Username=test;Password=test", builder),
+            "sqlite" => new SqliteDataSession("Data Source=:memory:", builder),
+            "postgres" => new PostgresDataSession("Host=localhost;Database=test;Username=test;Password=test", builder),
+            "sqlserver" => new SqlServerDataSession("Server=localhost;Database=test;User Id=test;Password=test;TrustServerCertificate=True", builder),
+            "mysql" => new MySqlDataSession("Server=localhost;Database=test;User=test;Password=test", builder),
+            "clickhouse" => new ClickHouseDataSession("Host=localhost;Database=test;Username=test;Password=test", builder),
             _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, null)
         };
     }

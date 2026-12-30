@@ -28,7 +28,7 @@ public sealed class Issue500SortComparisonTests
         public string? Grp { get; set; }
     }
 
-    private sealed class RowRepositories(IDataContext dataContext) : RepositoryContext(dataContext)
+    private sealed class RowRepositories(IDataSession dataSession) : RepositoryContext(dataSession)
     {
         public IRepository<Row> Rows => Repository<Row>();
     }
@@ -43,7 +43,7 @@ public sealed class Issue500SortComparisonTests
     [Fact]
     public void InMemory_Ordinal_ShouldOrderByCodePoint()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<Row>().WithData(SampleRows());
 
         ctx.From<Row>().OrderBy(x => x.Name, SortComparison.Ordinal).Select(x => x.Name).ToList()
@@ -55,7 +55,7 @@ public sealed class Issue500SortComparisonTests
     [Fact]
     public void InMemory_OrdinalIgnoreCase_ShouldFoldCase()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<Row>().WithData(SampleRows());
 
         ctx.From<Row>().OrderBy(x => x.Name, SortComparison.OrdinalIgnoreCase).Select(x => x.Name).ToList()
@@ -65,7 +65,7 @@ public sealed class Issue500SortComparisonTests
     [Fact]
     public void InMemory_OrdinalOnNonStringKey_ShouldRefuseWithTheReason()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<Row>().WithData(SampleRows());
 
         var act = () => ctx.From<Row>().OrderBy(x => x.Id, SortComparison.Ordinal).ToList();
@@ -121,7 +121,7 @@ public sealed class Issue500SortComparisonTests
     [Fact]
     public void RepositoryOrdering_ShouldApplyTheComparison()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<Row>().WithData(SampleRows());
         var rows = new RowRepositories(ctx).Rows;
 
@@ -139,7 +139,7 @@ public sealed class Issue500SortComparisonTests
     [InlineData(SortComparison.OrdinalIgnoreCase, "a,B,C")]
     public void InMemory_EntityThenBy_BothModes_ShouldOrderTheSubsequentKey(SortComparison comparison, string expected)
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<Row>().WithData(SampleRows());
 
         var names = ctx.From<Row>().OrderBy(x => x.Grp).ThenBy(x => x.Name, comparison)
@@ -153,7 +153,7 @@ public sealed class Issue500SortComparisonTests
     [InlineData(SortComparison.OrdinalIgnoreCase, "a,B,C")]
     public void InMemory_RepositoryThenBy_BothModes_ShouldOrderTheSubsequentKey(SortComparison comparison, string expected)
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<Row>().WithData(SampleRows());
         var rows = new RowRepositories(ctx).Rows;
 
@@ -178,7 +178,7 @@ public sealed class Issue500SortComparisonTests
             cmd.ExecuteNonQuery();
         }
 
-        using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+        using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
         ctx.CreateDeleteBuilder<DeleteRow>()
             .OrderBy(x => x.Name, comparison)
             .Limit(1)
@@ -203,7 +203,7 @@ public sealed class Issue500SortComparisonTests
             cmd.ExecuteNonQuery();
         }
 
-        using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+        using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
         ctx.CreateDeleteBuilder<DeleteRow>()
             .OrderBy(x => x.Name, SortComparison.Ordinal)
             .Limit(1)
@@ -240,7 +240,7 @@ public sealed class Issue500SortComparisonTests
 
     /// <summary>Render-only context: the connection is never opened; SQL is read from the prepared command.</summary>
     private sealed class RenderingContext(ISqlDialect dialect)
-        : DataContext(null, new SqliteConnection("Data Source=:memory:"), new DataContextBuilder())
+        : DataSession(null, new SqliteConnection("Data Source=:memory:"), new DataSessionBuilder())
     {
         public override ISqlDialect Dialect => dialect;
 

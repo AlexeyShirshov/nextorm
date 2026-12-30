@@ -54,7 +54,7 @@ public sealed class ClickHouseArrayExceptLiveTests : ProviderTestSuite
 
     private static readonly Version ArrayExceptVersion = new(25, 9);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
@@ -110,7 +110,7 @@ public sealed class ClickHouseArrayExceptLiveTests : ProviderTestSuite
         Seed();
 
         using var ctx = new DeclaredArrayExceptContext(
-            version, ClickHouseContainer.ConnectionString, new DataContextBuilder());
+            version, ClickHouseContainer.ConnectionString, new DataSessionBuilder());
 
         var e = ctx.From<IT351ArrayExceptEntity>();
 
@@ -165,7 +165,7 @@ public sealed class ClickHouseArrayExceptLiveTests : ProviderTestSuite
         Seed();
 
         using var ctx = new DeclaredArrayExceptContext(
-            version, ClickHouseContainer.ConnectionString, new DataContextBuilder());
+            version, ClickHouseContainer.ConnectionString, new DataSessionBuilder());
 
         var keptNull = ctx.From<IT351ArrayExceptEntity>()
             .Where(x => x.Id == 353)
@@ -194,12 +194,12 @@ public sealed class ClickHouseArrayExceptLiveTests : ProviderTestSuite
     /// One declaration per concrete context type: the version is caller-supplied and constant for the
     /// type, so the class declares it through this subclass (never through the shared context type).
     /// </summary>
-    private sealed class DeclaredArrayExceptContext : ClickHouseDataContext
+    private sealed class DeclaredArrayExceptContext : ClickHouseDataSession
     {
         public DeclaredArrayExceptContext(
             Version serverVersion,
             string connectionString,
-            DataContextBuilder optionsBuilder)
+            DataSessionBuilder optionsBuilder)
             : base(serverVersion, connectionString, optionsBuilder)
         {
         }

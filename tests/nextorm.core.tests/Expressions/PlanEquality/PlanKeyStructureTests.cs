@@ -213,7 +213,7 @@ public class PlanKeyStructureTests
     [Fact]
     public void QueryPlan_ShouldCompareByCommandAndSql()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var repo = new InMemoryRepository(ctx);
         var cmd = repo.SimpleEntity.Select(x => x.Id);
         cmd.PrepareCommand(CancellationToken.None);
@@ -240,7 +240,7 @@ public class PlanKeyStructureTests
     [Fact]
     public void QueryPlan_GetCacheVersion_ShouldKeepIdentity()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var cmd = ctx.From<SimpleEntity>().Select(x => x.Id);
         cmd.PrepareCommand(CancellationToken.None);
 
@@ -264,7 +264,7 @@ public class PlanKeyStructureTests
     [Fact]
     public void QueryPlan_ForcedHash_ShouldKeepFrozenHashThroughGetCacheVersion()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var cmd = ctx.From<SimpleEntity>().Select(x => x.Id);
         cmd.PrepareCommand(CancellationToken.None);
 
@@ -290,7 +290,7 @@ public class PlanKeyStructureTests
     [Fact]
     public void QueryPlanStore_ForcedHashCollision_ShouldFallBackToStructuralEquality()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var repo = new InMemoryRepository(ctx);
 
         var cmdA = repo.SimpleEntity.Select(x => x.Id);
@@ -350,7 +350,7 @@ public class PlanKeyStructureTests
 
     private sealed class StubCommandHolder : IDbCommandHolder
     {
-        public void ResetConnection(DbConnection conn, IDataContext dbContext)
+        public void ResetConnection(DbConnection conn, IDataSession dbContext)
         {
         }
 
@@ -432,7 +432,7 @@ public class PlanKeyStructureTests
     [Fact]
     public void LinqSourceFrom_ShouldCompareByReference()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var items = new[] { 1, 2 };
 
         var first = ctx.From<SimpleEntity>().SelectMany(_ => items).Select(x => x);

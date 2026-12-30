@@ -8,5 +8,5 @@ namespace NextORM.EntityFrameworkCore.Tests;
 /// </summary>
 public abstract class EfCoreMetadataCleanup : IDisposable
 {
-    public void Dispose() => DataContextCache.Clear();
+    public void Dispose() => DataSessionCache.Clear();
 }

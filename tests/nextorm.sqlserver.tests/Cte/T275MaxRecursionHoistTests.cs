@@ -34,10 +34,10 @@ public class T275MaxRecursionHoistTests
     private static readonly Regex OptionCountPattern = new("option \\(maxrecursion", RegexOptions.IgnoreCase);
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static Cte<int> Recursive(IDataContext ctx, int maxRecursion = 7)
+    private static Cte<int> Recursive(IDataSession ctx, int maxRecursion = 7)
         => ctx.From<ISimpleEntity>().Where(s => s.Id == 1).Select(s => s.Id)
             .AsRecursiveCte("nums", self => ctx.From(self).Where(n => n < 5).Select(n => n + 1), maxRecursion);
 

@@ -4,7 +4,7 @@ using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Toolchains.InProcess.Emit;
 using NextORM.Core;
 using NextORM.Sqlite;
-using IDataContext = NextORM.Core.IDataContext;
+using IDataSession = NextORM.Core.IDataSession;
 
 namespace NextORM.Benchmark;
 
@@ -13,7 +13,7 @@ namespace NextORM.Benchmark;
 [Config(typeof(SqliteStreamProjectionConfig))]
 public class SqliteBenchmarkStreamProjection
 {
-    private IDataContext _db = null!;
+    private IDataSession _db = null!;
     private TestDataRepository _ctx = null!;
 
     [Params(1_000, 10_000)]
@@ -22,9 +22,9 @@ public class SqliteBenchmarkStreamProjection
     [GlobalSetup]
     public async Task Setup()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 

@@ -28,7 +28,7 @@ public sealed class CollectionProjectionSlotTests
 {
     public CollectionProjectionSlotTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     [SqlTable("t353_slot_parent")]
@@ -158,7 +158,7 @@ public sealed class CollectionProjectionSlotTests
     /// Parent 1 owns children 10 (rank 2, active), 11 (rank 1, active) and 12 (rank 3, inactive); parent 2 owns
     /// none. Tag tables exist so the many-to-many page is exercised with real junction metadata in place.
     /// </summary>
-    private static (SqliteDataContext Ctx, string Path, SqlRecordingInterceptor Recorder) CreateDb(
+    private static (SqliteDataSession Ctx, string Path, SqlRecordingInterceptor Recorder) CreateDb(
         EagerLoadMode mode = EagerLoadMode.SplitQuery)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-t353-slot-{Guid.NewGuid():N}.db");
@@ -181,18 +181,18 @@ public sealed class CollectionProjectionSlotTests
             cmd.ExecuteNonQuery();
         }
 
-        var context = new SqliteDataContext(
+        var context = new SqliteDataSession(
             $"Data Source={path};Pooling=False",
-            new DataContextBuilder().UseEagerLoadMode(mode));
+            new DataSessionBuilder().UseEagerLoadMode(mode));
         var recorder = new SqlRecordingInterceptor();
         context.AddInterceptor(recorder);
         return (context, path, recorder);
     }
 
-    private static void RegisterMetadata(SqliteDataContext context)
+    private static void RegisterMetadata(SqliteDataSession context)
         => _ = context.From<Parent>(cfg => cfg.HasMany(p => p.Children, c => c.ParentId));
 
-    private static void RegisterManyToManyMetadata(SqliteDataContext context)
+    private static void RegisterManyToManyMetadata(SqliteDataSession context)
         => _ = context.From<Parent>(cfg => cfg
             .HasMany(p => p.Children, c => c.ParentId)
             .HasManyThrough<Tag, ParentTag, int, int>(
@@ -441,7 +441,7 @@ public sealed class CollectionProjectionSlotTests
     }
 
     [Fact]
-    public void TwoDifferentSlotShapes_ShouldBothBeCorrectOverOneDataContext()
+    public void TwoDifferentSlotShapes_ShouldBothBeCorrectOverOneDataSession()
     {
         var (context, path, recorder) = CreateDb();
         try
@@ -903,7 +903,7 @@ public sealed class CollectionProjectionSlotTests
     [Fact]
     public void InMemoryProvider_ShouldBeRefused()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         _ = context.From<Parent>(cfg => cfg.HasMany(p => p.Children, c => c.ParentId));
 
         Action unsupported = () => context.From<Parent>()

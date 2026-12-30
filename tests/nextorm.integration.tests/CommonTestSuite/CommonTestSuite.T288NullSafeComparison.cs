@@ -17,25 +17,25 @@ public abstract partial class CommonTestSuite
 {
     [Fact]
     public void T288_TruthTable_ShouldMatchByRowsInPredicateAndProjection()
-        => T288NullSafeComparisonFixture.TruthTable(_sut.DataProvider);
+        => T288NullSafeComparisonFixture.TruthTable(_sut.DataSession);
 
     [Fact]
     public void T288_ColumnParameterAndReversedOperands_ShouldAgreeByRows()
-        => T288NullSafeComparisonFixture.ColumnParameterAndReversed(_sut.DataProvider);
+        => T288NullSafeComparisonFixture.ColumnParameterAndReversed(_sut.DataSession);
 
     [Fact]
     public void T288_CapturedNullThenValue_ShouldRebindWithoutValueDependentSql()
-        => T288NullSafeComparisonFixture.CapturedNullThenValueRebinding(_sut.DataProvider);
+        => T288NullSafeComparisonFixture.CapturedNullThenValueRebinding(_sut.DataSession);
 
     [Fact]
     public void T288_LiteralAndTypedNull_ShouldFoldAndReturnRows()
-        => T288NullSafeComparisonFixture.LiteralNullAndDefault(_sut.DataProvider);
+        => T288NullSafeComparisonFixture.LiteralNullAndDefault(_sut.DataSession);
 
     [Fact]
     public void T288_OuterJoinNullExtension_ShouldStayNullSafe()
-        => T288NullSafeComparisonFixture.OuterJoinNullExtension(_sut.DataProvider);
+        => T288NullSafeComparisonFixture.OuterJoinNullExtension(_sut.DataSession);
 
     [Fact]
     public void T288_SharedCommandAndPlanCache_ShouldNotLeakState()
-        => T288NullSafeComparisonFixture.SharedCommandAndCacheReuse(_sut.DataProvider);
+        => T288NullSafeComparisonFixture.SharedCommandAndCacheReuse(_sut.DataSession);
 }

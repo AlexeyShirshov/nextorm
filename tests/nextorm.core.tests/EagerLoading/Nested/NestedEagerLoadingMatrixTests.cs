@@ -46,7 +46,7 @@ public sealed class NestedEagerLoadingMatrixTests
         public int TId { get; set; }
     }
 
-    private static EntityBuilder<RepRoot> RepeatedTypeBuilder(InMemoryDataContext context)
+    private static EntityBuilder<RepRoot> RepeatedTypeBuilder(InMemoryDataSession context)
         => context.From<RepRoot>()
             .LoadWith(
                 r => r.Ts,
@@ -64,7 +64,7 @@ public sealed class NestedEagerLoadingMatrixTests
     [Fact]
     public void SingleQuery_RepeatedClrType_SiblingAfterDeeperSameType_AttachesToDirectParent()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<RepRoot>().WithData(new[] { new RepRoot { Id = 1 } });
         context.From<RepT>().WithData(new[]
         {
@@ -85,7 +85,7 @@ public sealed class NestedEagerLoadingMatrixTests
     [Fact]
     public void SingleQuery_RepeatedClrType_WithDeeperSameTypeAbsent_StillAttachesSibling()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<RepRoot>().WithData(new[] { new RepRoot { Id = 1 } });
         context.From<RepT>().WithData(new[] { new RepT { Id = 10, RootId = 1 } });
         context.From<RepU>().WithData(new[] { new RepU { Id = 100, TId = 10 } });
@@ -125,7 +125,7 @@ public sealed class NestedEagerLoadingMatrixTests
     [Fact]
     public void SingleQuery_NestedChildWithOwnUnsupportedShape_IsRejectedFailClosed()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<ShapeRoot>().WithData(new[] { new ShapeRoot { Id = 1 } });
 
         // The Mid child builder declares a nested Leaves graph AND carries its own OrderBy, so the
@@ -164,7 +164,7 @@ public sealed class NestedEagerLoadingMatrixTests
     [Fact]
     public void Split_NullableValueNestedKey_IsIgnoredAndDoesNotCrash()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<NullValKeyRoot>().WithData(new[] { new NullValKeyRoot { Id = 1 } });
         context.From<NullValKeyMid>().WithData(new[]
         {
@@ -200,7 +200,7 @@ public sealed class NestedEagerLoadingMatrixTests
     [Fact]
     public void Split_CompositeNestedKey_PartitionsOnEveryKeyComponent()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<CompositeKeyRoot>().WithData(new[]
         {
             new CompositeKeyRoot { Id = 1, Region = 1 },
@@ -255,7 +255,7 @@ public sealed class NestedEagerLoadingMatrixTests
     [Fact]
     public void SingleQuery_DeepestLeafPaged_InMemory_IsRejectedFailClosed()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<LeafPageRoot>().WithData(new[] { new LeafPageRoot { Id = 1 } });
         context.From<LeafPageMid>().WithData(new[] { new LeafPageMid { Id = 10, RootId = 1 } });
 
@@ -306,9 +306,9 @@ public sealed class NestedEagerLoadingMatrixTests
         public int NoteId { get; set; }
     }
 
-    private static InMemoryDataContext CreateJoinIntoContext()
+    private static InMemoryDataSession CreateJoinIntoContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<JiRoot>(b => b.HasMany(p => p.Children, c => c.ParentId).HasMany(p => p.Notes, n => n.ParentId));
         context.From<JiRootChild>().WithData(new[]
         {
@@ -380,7 +380,7 @@ public sealed class NestedEagerLoadingMatrixTests
     [Fact]
     public void ImplicitNavigation_EntityMaterializingProjection_WithNestedLoadWith_IsRejectedFailClosed()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<NavRefNode>(b => b.HasOne(n => n.Parent, n => n.ParentId));
         context.From<NavRefNode>().WithData(new[]
         {

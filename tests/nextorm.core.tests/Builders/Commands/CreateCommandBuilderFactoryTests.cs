@@ -12,12 +12,12 @@ namespace NextORM.Core.Tests;
 
 /// <summary>
 /// #147: pins the explicit <c>Create…Builder</c> factory surface. The old implicit DML factory names
-/// (<c>InsertInto</c>, …) must be gone from <see cref="DataContextExtensions"/>, the executing
+/// (<c>InsertInto</c>, …) must be gone from <see cref="DataSessionExtensions"/>, the executing
 /// <c>Update</c>/<c>UpdateAsync</c> pair must be intact, and every additive <c>CreateQueryBuilder*</c>
 /// forwarder must delegate to the unchanged <c>From*</c> original with the same shape and SQL.
 /// <para>
 /// Runs in the "Query cache controls" collection (serialized, parallelization disabled) because the
-/// callback-once cases clear the process-wide <see cref="DataContextCache"/>.
+/// callback-once cases clear the process-wide <see cref="DataSessionCache"/>.
 /// </para>
 /// </summary>
 [Collection("Query cache controls")]
@@ -69,9 +69,9 @@ public class CreateCommandBuilderFactoryTests
         }
     }
 
-    private sealed class TestContext : DataContext
+    private sealed class TestContext : DataSession
     {
-        public TestContext() : base(new DataContextBuilder())
+        public TestContext() : base(new DataSessionBuilder())
         {
         }
 
@@ -236,7 +236,7 @@ public class CreateCommandBuilderFactoryTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
         return Normalize(prepared.DbCommand.CommandText);
@@ -254,7 +254,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void OldDmlFactoryNames_ShouldBeAbsent()
     {
-        var methods = typeof(DataContextExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static);
+        var methods = typeof(DataSessionExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static);
 
         foreach (var old in new[] { "InsertInto", "BulkInsertInto", "DeleteFrom", "MergeInto", "Truncate", "UpdateJoin", "Batch" })
             methods.Should().NotContain(m => m.Name == old, $"the DML factory '{old}' was renamed to a Create…Builder form");
@@ -263,7 +263,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void NewDmlFactoryNames_ShouldBePresent()
     {
-        var names = typeof(DataContextExtensions)
+        var names = typeof(DataSessionExtensions)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Select(m => m.Name)
             .ToHashSet();
@@ -289,19 +289,19 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void ExecutingUpdatePair_ShouldRemain_AndTheBuilderOverload_ShouldBeGone()
     {
-        var updates = typeof(DataContextExtensions)
+        var updates = typeof(DataSessionExtensions)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Where(m => m.Name == "Update")
             .ToArray();
 
-        updates.Should().ContainSingle("only the executing Update(IDataContext, TEntity) overload remains");
+        updates.Should().ContainSingle("only the executing Update(IDataSession, TEntity) overload remains");
         var parameters = updates[0].GetParameters();
         parameters.Should().HaveCount(2);
-        parameters[0].ParameterType.Should().Be(typeof(IDataContext));
+        parameters[0].ParameterType.Should().Be(typeof(IDataSession));
         parameters[1].ParameterType.Should().NotBe(typeof(Action<>));
         updates[0].ReturnType.Should().Be(typeof(int));
 
-        var asyncUpdates = typeof(DataContextExtensions)
+        var asyncUpdates = typeof(DataSessionExtensions)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Where(m => m.Name == "UpdateAsync")
             .ToArray();
@@ -312,7 +312,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void NewQueryForwarders_ShouldExistWithTheirExpectedParameterCounts()
     {
-        var methods = typeof(DataContextExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static);
+        var methods = typeof(DataSessionExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static);
 
         int Count(string name, int parameterCount)
             => methods.Count(m => m.Name == name && m.GetParameters().Length == parameterCount);
@@ -328,9 +328,9 @@ public class CreateCommandBuilderFactoryTests
     }
 
     [Fact]
-    public void DataContextCompositeInterface_ShouldExposeOnlyItsExpectedRoles()
+    public void DataSessionCompositeInterface_ShouldExposeOnlyItsExpectedRoles()
     {
-        typeof(IDataContext).GetInterfaces().Should().BeEquivalentTo(new[]
+        typeof(IDataSession).GetInterfaces().Should().BeEquivalentTo(new[]
         {
             typeof(IQueryExecutor),
             typeof(IQueryMaterializer),
@@ -341,11 +341,10 @@ public class CreateCommandBuilderFactoryTests
             typeof(IRawCommandExecutor),
             typeof(IAsyncDisposable),
             typeof(IDisposable),
-            typeof(IDataSession),
         });
 
         // The factories are extension methods: none of them is a member of the composite interface.
-        typeof(IDataContext).GetMethods().Should().NotContain(m => m.Name.StartsWith("CreateQueryBuilder", StringComparison.Ordinal));
+        typeof(IDataSession).GetMethods().Should().NotContain(m => m.Name.StartsWith("CreateQueryBuilder", StringComparison.Ordinal));
     }
 
     // ---------------------------------------------------------------- forwarder parity -------------
@@ -353,7 +352,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilder_ConfigOverload_ShouldMatchFrom()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         var viaForwarder = ctx.CreateQueryBuilder<CqbEntity>(_ => { });
         var viaOriginal = ctx.From<CqbEntity>(_ => { });
         AssertSameBuilderType(viaForwarder, viaOriginal);
@@ -365,7 +364,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilder_OptionsConfigOverload_ShouldMatchFrom()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         Action<FromOptions> options = _ => { };
 
         var viaForwarder = ctx.CreateQueryBuilder<CqbEntity>(options, _ => { });
@@ -379,7 +378,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilder_TableNameOverload_ShouldMatchFrom()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         var viaForwarder = ctx.CreateQueryBuilder("cqb_raw");
         var viaOriginal = ctx.From("cqb_raw");
         AssertSameBuilderType(viaForwarder, viaOriginal);
@@ -391,7 +390,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilder_TableNameOptionsOverload_ShouldMatchFrom()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         var viaForwarder = ctx.CreateQueryBuilder("cqb_raw", _ => { });
         var viaOriginal = ctx.From("cqb_raw", _ => { });
         AssertSameBuilderType(viaForwarder, viaOriginal);
@@ -403,7 +402,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilder_QueryCommandOverload_ShouldMatchFrom()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         var inner = ctx.CreateQueryBuilder<CqbEntity>().Select(x => new { x.Id });
 
         var viaForwarder = ctx.CreateQueryBuilder(inner);
@@ -417,7 +416,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilder_QueryCommandOptionsOverload_ShouldMatchFrom()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         Action<FromOptions> options = _ => { };
         var inner = ctx.CreateQueryBuilder<CqbEntity>().Select(x => new { x.Id });
 
@@ -432,7 +431,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilder_EntityBuilderOverload_ShouldMatchFrom()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         var innerForwarder = ctx.CreateQueryBuilder<CqbEntity>();
         var innerOriginal = ctx.CreateQueryBuilder<CqbEntity>();
 
@@ -447,7 +446,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilder_EntityBuilderOptionsOverload_ShouldMatchFrom()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         Action<FromOptions> options = _ => { };
         var innerForwarder = ctx.CreateQueryBuilder<CqbEntity>();
         var innerOriginal = ctx.CreateQueryBuilder<CqbEntity>();
@@ -465,7 +464,7 @@ public class CreateCommandBuilderFactoryTests
     {
         // The in-memory context is not an IBatchExecutor, so the lazy temporary-table source is rejected
         // by From(tempTable) before any SQL is emitted; the forwarder must reject identically.
-        using IDataContext ctx = new InMemoryDataContext();
+        using IDataSession ctx = new InMemoryDataSession();
         var tempTable = ctx.CreateQueryBuilder<CqbEntity>().Select(x => new { x.Id }).AsTempTable();
 
         var viaForwarder = () => ctx.CreateQueryBuilder(tempTable);
@@ -480,8 +479,8 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilder_ConfigCallback_ShouldRunExactlyOnce_AndRegisterTheSameMetadataAsFrom()
     {
-        DataContextCache.Clear();
-        using IDataContext ctx = new TestContext();
+        DataSessionCache.Clear();
+        using IDataSession ctx = new TestContext();
         var calls = 0;
 
         ctx.CreateQueryBuilder<CallbackEntity>(cfg =>
@@ -491,15 +490,15 @@ public class CreateCommandBuilderFactoryTests
         });
 
         calls.Should().Be(1);
-        var viaForwarder = DataContextCache.Metadata[typeof(CallbackEntity)].Properties
+        var viaForwarder = DataSessionCache.Metadata[typeof(CallbackEntity)].Properties
             .Single(p => p.PropertyInfo.Name == nameof(CallbackEntity.Name)).ColumnName;
         viaForwarder.Should().Be("full_name");
 
         // The original registers the identical column mapping.
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         ctx.From<CallbackEntity>(cfg => cfg.Property(x => x.Name!).HasColumnName("full_name"));
 
-        DataContextCache.Metadata[typeof(CallbackEntity)].Properties
+        DataSessionCache.Metadata[typeof(CallbackEntity)].Properties
             .Single(p => p.PropertyInfo.Name == nameof(CallbackEntity.Name)).ColumnName
             .Should().Be(viaForwarder);
     }
@@ -507,8 +506,8 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilder_OptionsConfigCallback_ShouldRunExactlyOnce()
     {
-        DataContextCache.Clear();
-        using IDataContext ctx = new TestContext();
+        DataSessionCache.Clear();
+        using IDataSession ctx = new TestContext();
         var calls = 0;
         Action<FromOptions> options = _ => { };
 
@@ -519,7 +518,7 @@ public class CreateCommandBuilderFactoryTests
         });
 
         calls.Should().Be(1);
-        DataContextCache.Metadata[typeof(CallbackOptionsEntity)].Properties
+        DataSessionCache.Metadata[typeof(CallbackOptionsEntity)].Properties
             .Single(p => p.PropertyInfo.Name == nameof(CallbackOptionsEntity.Name)).ColumnName
             .Should().Be("opt_name");
     }
@@ -529,7 +528,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilderFromSql_OmittedParameters_ShouldMatchFromSql()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         var viaForwarder = ctx.CreateQueryBuilderFromSql("select 1 as Id");
         var viaOriginal = ctx.FromSql("select 1 as Id");
 
@@ -540,7 +539,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilderFromSql_ExplicitNullParameters_ShouldMatchFromSql()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         var viaForwarder = ctx.CreateQueryBuilderFromSql("select 1 as Id", null);
         var viaOriginal = ctx.FromSql("select 1 as Id", null);
 
@@ -551,7 +550,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilderFromSql_EmptyParametersObject_ShouldMatchFromSql()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         var viaForwarder = ctx.CreateQueryBuilderFromSql("select 1 as Id", new { });
         var viaOriginal = ctx.FromSql("select 1 as Id", new { });
 
@@ -562,7 +561,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilderFromSql_SingleNamedParameter_ShouldMatchFromSql()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         var viaForwarder = ctx.CreateQueryBuilderFromSql("select @p as Id", new { p = 1 });
         var viaOriginal = ctx.FromSql("select @p as Id", new { p = 1 });
 
@@ -573,7 +572,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void CreateQueryBuilderFromSql_CollidingParameterName_ShouldStillThrow()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         var min = 1;
 
         var act = () => SqlOf(ctx, ctx
@@ -589,7 +588,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void From_Tvf_ShouldEmitTheRuntimeFactoryCall()
     {
-        using IDataContext ctx = new TestContext();
+        using IDataSession ctx = new TestContext();
         var builder = ctx.From(() => Tvf.AllRows());
         AssertSameBuilderType(builder, ctx.From(() => Tvf.AllRows()));
 
@@ -600,7 +599,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void From_Tvf_InMemory_ShouldStillThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.From(() => Tvf.AllRows())
             .Select(r => new { r.Id })
@@ -614,7 +613,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void ExecutingUpdate_ShouldStillCompile_AndValidateLikeBefore()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.Update(new NoKeyEntity { Name = "a" });
 
@@ -624,7 +623,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public async Task ExecutingUpdateAsync_ShouldStillCompile_AndValidateLikeBefore()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.UpdateAsync(new NoKeyEntity { Name = "a" });
 
@@ -634,7 +633,7 @@ public class CreateCommandBuilderFactoryTests
     [Fact]
     public void ExecutingUpdate_OnMappedEntity_ShouldReachExecution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         // A keyed entity passes the key validation and reaches the (read-only) in-memory execution,
         // proving the renamed surface did not accidentally turn Update into the builder factory.

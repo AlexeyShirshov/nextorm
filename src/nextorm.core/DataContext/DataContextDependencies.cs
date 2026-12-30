@@ -17,7 +17,7 @@ internal readonly record struct LoggingOptions(
 
 /// <summary>
 /// The provider hooks the planning axis invokes lazily. They are passed as delegates (not the
-/// context) so the planner never depends on the concrete <see cref="DataContext"/>.
+/// context) so the planner never depends on the concrete <see cref="DataSession"/>.
 /// </summary>
 internal readonly record struct ProviderHooks(
     Func<SelectExpression, Expression, Expression> MapColumn,
@@ -40,7 +40,7 @@ internal readonly record struct ConnectionHooks(
 /// </summary>
 /// <remarks>
 /// The event-interceptor lists are copy-on-write and read through <see cref="Volatile"/> so a
-/// <c>DataContext.AddInterceptor</c> racing an execution never tears: a reader observes either the
+/// <c>DataSession.AddInterceptor</c> racing an execution never tears: a reader observes either the
 /// old or the new array. Appending is rare, so the copy is not on the hot path. Entity access
 /// policies are set by the builder and never change after the context is created.
 /// </remarks>
@@ -90,28 +90,28 @@ internal sealed class InterceptorHooks
     // implementation. The callers keep the empty-array check so the no-interceptor path stays free
     // of event-data construction, timestamps and delegate calls.
 
-    internal static void RaiseCommandInitialized(IQueryInterceptor[] interceptors, IDataContext context, DbCommand command)
+    internal static void RaiseCommandInitialized(IQueryInterceptor[] interceptors, IDataSession context, DbCommand command)
     {
         var eventData = new CommandEventData(context, command.CommandText);
         for (var i = 0; i < interceptors.Length; i++)
             interceptors[i].CommandInitialized(eventData, command);
     }
 
-    internal static void RaiseCommandExecuting(IQueryInterceptor[] interceptors, IDataContext context, DbCommand command)
+    internal static void RaiseCommandExecuting(IQueryInterceptor[] interceptors, IDataSession context, DbCommand command)
     {
         var eventData = new CommandEventData(context, command.CommandText);
         for (var i = 0; i < interceptors.Length; i++)
             interceptors[i].CommandExecuting(eventData, command);
     }
 
-    internal static void RaiseCommandExecuted(IQueryInterceptor[] interceptors, IDataContext context, DbCommand command, TimeSpan elapsed)
+    internal static void RaiseCommandExecuted(IQueryInterceptor[] interceptors, IDataSession context, DbCommand command, TimeSpan elapsed)
     {
         var eventData = new CommandEventData(context, command.CommandText);
         for (var i = 0; i < interceptors.Length; i++)
             interceptors[i].CommandExecuted(eventData, command, elapsed);
     }
 
-    internal static void RaiseCommandFailed(IQueryInterceptor[] interceptors, IDataContext context, DbCommand command, Exception exception)
+    internal static void RaiseCommandFailed(IQueryInterceptor[] interceptors, IDataSession context, DbCommand command, Exception exception)
     {
         var eventData = new CommandEventData(context, command.CommandText);
         for (var i = 0; i < interceptors.Length; i++)

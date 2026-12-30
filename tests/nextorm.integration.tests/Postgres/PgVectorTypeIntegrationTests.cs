@@ -91,7 +91,7 @@ public sealed class PgVectorTypeIntegrationTests : ProviderTestSuite
     [Fact]
     public void ExtendedTypes_ShouldRoundTripThroughTheOrm()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         WithTypesTable(_ =>
         {
             var half = new PgHalfVector(new[] { 1.5f, -2f, 0.25f });
@@ -148,7 +148,7 @@ public sealed class PgVectorTypeIntegrationTests : ProviderTestSuite
     [Fact]
     public void ExtendedTypes_ShouldSupportDistancesFunctionsAndOperators()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         WithTypesTable(_ =>
         {
             var half = new PgHalfVector(new[] { 1.5f, -2f, 0.25f });
@@ -240,7 +240,7 @@ public sealed class PgVectorTypeIntegrationTests : ProviderTestSuite
     [Fact]
     public void VectorArrays_ShouldProjectAndFilter()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         WithTypesTable(_ =>
         {
             var first = new[] { PgVector.Parse("[1,2,3]"), PgVector.Parse("[4,5,6]") };
@@ -272,7 +272,7 @@ public sealed class PgVectorTypeIntegrationTests : ProviderTestSuite
     [Fact]
     public void HalfPrecision_ShouldRejectDimensionMismatch()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         WithTypesTable(_ =>
         {
             ctx.CreateInsertBuilder<ITypesProbe>()

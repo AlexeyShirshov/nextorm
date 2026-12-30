@@ -22,7 +22,7 @@ public sealed class PostgresInsertRowImagesLiveTests
             INSERT INTO pg18_insert_images VALUES (3, 99);
             """;
         command.ExecuteNonQuery();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
 
         using (var result = context.ExecuteRaw(
             "INSERT INTO pg_temp.pg18_insert_images (id, amount) VALUES (@id, @amount) RETURNING old.amount AS before_amount, new.amount AS after_amount",

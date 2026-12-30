@@ -17,7 +17,7 @@ namespace NextORM.Integration.Tests;
 public sealed class T296NullableNullComparisonTests : IDisposable
 {
     private readonly string _databasePath;
-    private readonly SqliteDataContext _ctx;
+    private readonly SqliteDataSession _ctx;
     private readonly ITestOutputHelper _output;
 
     public T296NullableNullComparisonTests(ITestOutputHelper output)
@@ -27,8 +27,8 @@ public sealed class T296NullableNullComparisonTests : IDisposable
             Path.GetTempPath(),
             $"nextorm.t296.nullable.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
 
-        _ctx = new SqliteDataContext($"Data Source='{_databasePath}';Pooling=False", new DataContextBuilder());
-        ((DataContext)_ctx).EnsureConnectionOpen();
+        _ctx = new SqliteDataSession($"Data Source='{_databasePath}';Pooling=False", new DataSessionBuilder());
+        ((DataSession)_ctx).EnsureConnectionOpen();
         Execute(
             """
             create table t296_live_nullable (id integer not null primary key, nullableint int null);
@@ -150,13 +150,13 @@ public sealed class T296NullableNullComparisonTests : IDisposable
 
     /// <summary>Renders the SQL a fresh command is prepared with, without executing it.</summary>
     private string SqlOf<TResult>(QueryCommand<TResult> command)
-        => ((DbPreparedQueryCommand<TResult>)((DataContext)_ctx)
+        => ((DbPreparedQueryCommand<TResult>)((DataSession)_ctx)
                 .GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
     private void Execute(string sql)
     {
-        using var cmd = ((DataContext)_ctx).CreateCommand(sql);
+        using var cmd = ((DataSession)_ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

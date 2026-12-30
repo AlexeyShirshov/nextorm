@@ -8,7 +8,7 @@ The driver offers two context modes in one assembly:
 - **Dynamic** — the driver reads the schema of the provider chosen in the connection
   dialog (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB or ClickHouse) and builds a typed
   context with one `EntityBuilder<T>` property per table, plus `Db` (the underlying
-  `IDataContext`).
+  `IDataSession`).
 - **Static** — you point LINQPad at your own context assembly/type; the driver passes the
   configured connection string to its `string` constructor, attaches generated-SQL
   visibility, and disposes it after the query. Use the matching
@@ -25,7 +25,7 @@ Customers.Where(c => c.Name.Contains("a"))
 // Static mode example context shape (not sealed: LINQPad derives UserQuery from it):
 // public class MyDb(string connectionString) : IDisposable
 // {
-//     public IDataContext Db { get; } =
+//     public IDataSession Db { get; } =
 //         NextormSqliteContextFactory.Create(connectionString);
 //     public EntityBuilder<ICustomer> Customers => Db.From<ICustomer>();
 //     public void Dispose() => Db.Dispose();

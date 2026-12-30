@@ -39,16 +39,16 @@ public class SqliteBenchmarkG8Shape
     private static readonly object ResultsGate = new();
     private static string? _lastProbe;
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _ctx;
     private long _sink;
     private int _setupVerified;
 
     public SqliteBenchmarkG8Shape()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
     }
 

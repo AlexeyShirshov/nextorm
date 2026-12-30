@@ -198,7 +198,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
         Dump(cell, kind, total, sql);
     }
 
-    private static QueryCommand<MatrixRow> Build(IDataContext ctx, MatrixCell cell, JoinKind kind, int total)
+    private static QueryCommand<MatrixRow> Build(IDataSession ctx, MatrixCell cell, JoinKind kind, int total)
     {
         var aliasReceiver = cell is MatrixCell.M11 or MatrixCell.M12 or MatrixCell.M15 or MatrixCell.M16;
         var outer = cell is MatrixCell.M13 or MatrixCell.M14 or MatrixCell.M15 or MatrixCell.M16;
@@ -209,7 +209,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
             : PosRows(ctx, total, kind, outer, queryForm);
     }
 
-    private static QueryCommand<MatrixRow> PosRows(IDataContext ctx, int total, JoinKind kind, bool outer, bool queryForm) => total switch
+    private static QueryCommand<MatrixRow> PosRows(IDataSession ctx, int total, JoinKind kind, bool outer, bool queryForm) => total switch
     {
         3 => PosRows3(ctx, kind, outer, queryForm),
         4 => PosRows4(ctx, kind, outer, queryForm),
@@ -219,7 +219,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
         _ => PosRows8(ctx, kind, outer, queryForm),
     };
 
-    private static QueryCommand<MatrixRow> AliasRows(IDataContext ctx, int total, JoinKind kind, bool outer, bool queryForm) => total switch
+    private static QueryCommand<MatrixRow> AliasRows(IDataSession ctx, int total, JoinKind kind, bool outer, bool queryForm) => total switch
     {
         3 => AliasRows3(ctx, kind, outer, queryForm),
         4 => AliasRows4(ctx, kind, outer, queryForm),
@@ -233,7 +233,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
     // Positional receiver: JoinedEntityBuilder&lt;T1..Tn&gt; extended by the flat correlated transitions.
     // ---------------------------------------------------------------------------------------------
 
-    private static JoinedEntityBuilder<MatrixA, MatrixB> PosChain2(IDataContext ctx, JoinKind kind)
+    private static JoinedEntityBuilder<MatrixA, MatrixB> PosChain2(IDataSession ctx, JoinKind kind)
     {
         var a = ctx.From<MatrixA>();
         var b = ctx.From<MatrixB>();
@@ -247,11 +247,11 @@ public class CorrelatedApplyAfterJoinMatrixTests
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }
-    private static QueryCommand<MatrixRow> PosRows3(IDataContext ctx, JoinKind kind, bool outer, bool queryForm)
+    private static QueryCommand<MatrixRow> PosRows3(IDataSession ctx, JoinKind kind, bool outer, bool queryForm)
         => PosApply2(ctx, PosChain2(ctx, kind), outer, queryForm);
 
     private static QueryCommand<MatrixRow> PosApply2(
-        IDataContext ctx,
+        IDataSession ctx,
         JoinedEntityBuilder<MatrixA, MatrixB> left,
         bool outer,
         bool queryForm)
@@ -271,7 +271,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
         return entityCommand.Select(q => new MatrixRow { Left = q.Item1.Id, Middle = q.Item2.Id, Applied = q.Item3.Id });
     }
 
-    private static JoinedEntityBuilder<MatrixA, MatrixB, MatrixC> PosChain3(IDataContext ctx, JoinKind kind)
+    private static JoinedEntityBuilder<MatrixA, MatrixB, MatrixC> PosChain3(IDataSession ctx, JoinKind kind)
     {
         var previous = PosChain2(ctx, kind);
         var c = ctx.From<MatrixC>();
@@ -285,11 +285,11 @@ public class CorrelatedApplyAfterJoinMatrixTests
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }
-    private static QueryCommand<MatrixRow> PosRows4(IDataContext ctx, JoinKind kind, bool outer, bool queryForm)
+    private static QueryCommand<MatrixRow> PosRows4(IDataSession ctx, JoinKind kind, bool outer, bool queryForm)
         => PosApply3(ctx, PosChain3(ctx, kind), outer, queryForm);
 
     private static QueryCommand<MatrixRow> PosApply3(
-        IDataContext ctx,
+        IDataSession ctx,
         JoinedEntityBuilder<MatrixA, MatrixB, MatrixC> left,
         bool outer,
         bool queryForm)
@@ -309,7 +309,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
         return entityCommand.Select(q => new MatrixRow { Left = q.Item1.Id, Middle = q.Item3.Id, Applied = q.Item4.Id });
     }
 
-    private static JoinedEntityBuilder<MatrixA, MatrixB, MatrixC, MatrixD> PosChain4(IDataContext ctx, JoinKind kind)
+    private static JoinedEntityBuilder<MatrixA, MatrixB, MatrixC, MatrixD> PosChain4(IDataSession ctx, JoinKind kind)
     {
         var previous = PosChain3(ctx, kind);
         var d = ctx.From<MatrixD>();
@@ -323,11 +323,11 @@ public class CorrelatedApplyAfterJoinMatrixTests
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }
-    private static QueryCommand<MatrixRow> PosRows5(IDataContext ctx, JoinKind kind, bool outer, bool queryForm)
+    private static QueryCommand<MatrixRow> PosRows5(IDataSession ctx, JoinKind kind, bool outer, bool queryForm)
         => PosApply4(ctx, PosChain4(ctx, kind), outer, queryForm);
 
     private static QueryCommand<MatrixRow> PosApply4(
-        IDataContext ctx,
+        IDataSession ctx,
         JoinedEntityBuilder<MatrixA, MatrixB, MatrixC, MatrixD> left,
         bool outer,
         bool queryForm)
@@ -347,7 +347,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
         return entityCommand.Select(q => new MatrixRow { Left = q.Item1.Id, Middle = q.Item4.Id, Applied = q.Item5.Id });
     }
 
-    private static JoinedEntityBuilder<MatrixA, MatrixB, MatrixC, MatrixD, MatrixE> PosChain5(IDataContext ctx, JoinKind kind)
+    private static JoinedEntityBuilder<MatrixA, MatrixB, MatrixC, MatrixD, MatrixE> PosChain5(IDataSession ctx, JoinKind kind)
     {
         var previous = PosChain4(ctx, kind);
         var e = ctx.From<MatrixE>();
@@ -361,11 +361,11 @@ public class CorrelatedApplyAfterJoinMatrixTests
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }
-    private static QueryCommand<MatrixRow> PosRows6(IDataContext ctx, JoinKind kind, bool outer, bool queryForm)
+    private static QueryCommand<MatrixRow> PosRows6(IDataSession ctx, JoinKind kind, bool outer, bool queryForm)
         => PosApply5(ctx, PosChain5(ctx, kind), outer, queryForm);
 
     private static QueryCommand<MatrixRow> PosApply5(
-        IDataContext ctx,
+        IDataSession ctx,
         JoinedEntityBuilder<MatrixA, MatrixB, MatrixC, MatrixD, MatrixE> left,
         bool outer,
         bool queryForm)
@@ -385,7 +385,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
         return entityCommand.Select(q => new MatrixRow { Left = q.Item1.Id, Middle = q.Item5.Id, Applied = q.Item6.Id });
     }
 
-    private static JoinedEntityBuilder<MatrixA, MatrixB, MatrixC, MatrixD, MatrixE, MatrixF> PosChain6(IDataContext ctx, JoinKind kind)
+    private static JoinedEntityBuilder<MatrixA, MatrixB, MatrixC, MatrixD, MatrixE, MatrixF> PosChain6(IDataSession ctx, JoinKind kind)
     {
         var previous = PosChain5(ctx, kind);
         var f = ctx.From<MatrixF>();
@@ -399,11 +399,11 @@ public class CorrelatedApplyAfterJoinMatrixTests
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }
-    private static QueryCommand<MatrixRow> PosRows7(IDataContext ctx, JoinKind kind, bool outer, bool queryForm)
+    private static QueryCommand<MatrixRow> PosRows7(IDataSession ctx, JoinKind kind, bool outer, bool queryForm)
         => PosApply6(ctx, PosChain6(ctx, kind), outer, queryForm);
 
     private static QueryCommand<MatrixRow> PosApply6(
-        IDataContext ctx,
+        IDataSession ctx,
         JoinedEntityBuilder<MatrixA, MatrixB, MatrixC, MatrixD, MatrixE, MatrixF> left,
         bool outer,
         bool queryForm)
@@ -423,7 +423,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
         return entityCommand.Select(q => new MatrixRow { Left = q.Item1.Id, Middle = q.Item6.Id, Applied = q.Item7.Id });
     }
 
-    private static JoinedEntityBuilder<MatrixA, MatrixB, MatrixC, MatrixD, MatrixE, MatrixF, MatrixG> PosChain7(IDataContext ctx, JoinKind kind)
+    private static JoinedEntityBuilder<MatrixA, MatrixB, MatrixC, MatrixD, MatrixE, MatrixF, MatrixG> PosChain7(IDataSession ctx, JoinKind kind)
     {
         var previous = PosChain6(ctx, kind);
         var g = ctx.From<MatrixG>();
@@ -437,11 +437,11 @@ public class CorrelatedApplyAfterJoinMatrixTests
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }
-    private static QueryCommand<MatrixRow> PosRows8(IDataContext ctx, JoinKind kind, bool outer, bool queryForm)
+    private static QueryCommand<MatrixRow> PosRows8(IDataSession ctx, JoinKind kind, bool outer, bool queryForm)
         => PosApply7(ctx, PosChain7(ctx, kind), outer, queryForm);
 
     private static QueryCommand<MatrixRow> PosApply7(
-        IDataContext ctx,
+        IDataSession ctx,
         JoinedEntityBuilder<MatrixA, MatrixB, MatrixC, MatrixD, MatrixE, MatrixF, MatrixG> left,
         bool outer,
         bool queryForm)
@@ -467,7 +467,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
     // one (marker last, no options); ItemN still addresses every named slot.
     // ---------------------------------------------------------------------------------------------
 
-    private static QueryCommand<MatrixRow> AliasRows3(IDataContext ctx, JoinKind kind, bool outer, bool queryForm) => kind switch
+    private static QueryCommand<MatrixRow> AliasRows3(IDataSession ctx, JoinKind kind, bool outer, bool queryForm) => kind switch
     {
         JoinKind.Inner => AliasApply3(ctx, ctx.From<MatrixA>().WithAlias(Alias.MRoot).Join(ctx.From<MatrixB>(), (l, r) => l.MRoot.Id == r.Id, Alias.MS1), outer, queryForm),
         JoinKind.Left => AliasApply3(ctx, ctx.From<MatrixA>().WithAlias(Alias.MRoot).LeftJoin(ctx.From<MatrixB>(), (l, r) => l.MRoot.Id == r.Id, Alias.MS1), outer, queryForm),
@@ -478,7 +478,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
     };
 
     private static QueryCommand<MatrixRow> AliasApply3(
-        IDataContext ctx,
+        IDataSession ctx,
         AliasJoin_A1_MRoot_A2_MS1<MatrixA, MatrixB> left,
         bool outer,
         bool queryForm)
@@ -498,7 +498,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
         return entityCommand.Select(q => new MatrixRow { Left = q.Item1.Id, Middle = q.Item2.Id, Applied = q.MApplied.Id });
     }
 
-    private static QueryCommand<MatrixRow> AliasRows4(IDataContext ctx, JoinKind kind, bool outer, bool queryForm) => kind switch
+    private static QueryCommand<MatrixRow> AliasRows4(IDataSession ctx, JoinKind kind, bool outer, bool queryForm) => kind switch
     {
         JoinKind.Inner => AliasApply4(ctx, ctx.From<MatrixA>().WithAlias(Alias.MRoot).Join(ctx.From<MatrixB>(), (l, r) => l.MRoot.Id == r.Id, Alias.MS1).Join(ctx.From<MatrixC>(), (l, r) => l.MS1.Id == r.Id, Alias.MS2), outer, queryForm),
         JoinKind.Left => AliasApply4(ctx, ctx.From<MatrixA>().WithAlias(Alias.MRoot).LeftJoin(ctx.From<MatrixB>(), (l, r) => l.MRoot.Id == r.Id, Alias.MS1).LeftJoin(ctx.From<MatrixC>(), (l, r) => l.MS1.Id == r.Id, Alias.MS2), outer, queryForm),
@@ -509,7 +509,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
     };
 
     private static QueryCommand<MatrixRow> AliasApply4(
-        IDataContext ctx,
+        IDataSession ctx,
         AliasJoin_A1_MRoot_A2_MS1_A3_MS2<MatrixA, MatrixB, MatrixC> left,
         bool outer,
         bool queryForm)
@@ -529,7 +529,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
         return entityCommand.Select(q => new MatrixRow { Left = q.Item1.Id, Middle = q.Item3.Id, Applied = q.MApplied.Id });
     }
 
-    private static QueryCommand<MatrixRow> AliasRows5(IDataContext ctx, JoinKind kind, bool outer, bool queryForm) => kind switch
+    private static QueryCommand<MatrixRow> AliasRows5(IDataSession ctx, JoinKind kind, bool outer, bool queryForm) => kind switch
     {
         JoinKind.Inner => AliasApply5(ctx, ctx.From<MatrixA>().WithAlias(Alias.MRoot).Join(ctx.From<MatrixB>(), (l, r) => l.MRoot.Id == r.Id, Alias.MS1).Join(ctx.From<MatrixC>(), (l, r) => l.MS1.Id == r.Id, Alias.MS2).Join(ctx.From<MatrixD>(), (l, r) => l.MS2.Id == r.Id, Alias.MS3), outer, queryForm),
         JoinKind.Left => AliasApply5(ctx, ctx.From<MatrixA>().WithAlias(Alias.MRoot).LeftJoin(ctx.From<MatrixB>(), (l, r) => l.MRoot.Id == r.Id, Alias.MS1).LeftJoin(ctx.From<MatrixC>(), (l, r) => l.MS1.Id == r.Id, Alias.MS2).LeftJoin(ctx.From<MatrixD>(), (l, r) => l.MS2.Id == r.Id, Alias.MS3), outer, queryForm),
@@ -540,7 +540,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
     };
 
     private static QueryCommand<MatrixRow> AliasApply5(
-        IDataContext ctx,
+        IDataSession ctx,
         AliasJoin_A1_MRoot_A2_MS1_A3_MS2_A4_MS3<MatrixA, MatrixB, MatrixC, MatrixD> left,
         bool outer,
         bool queryForm)
@@ -560,7 +560,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
         return entityCommand.Select(q => new MatrixRow { Left = q.Item1.Id, Middle = q.Item4.Id, Applied = q.MApplied.Id });
     }
 
-    private static QueryCommand<MatrixRow> AliasRows6(IDataContext ctx, JoinKind kind, bool outer, bool queryForm) => kind switch
+    private static QueryCommand<MatrixRow> AliasRows6(IDataSession ctx, JoinKind kind, bool outer, bool queryForm) => kind switch
     {
         JoinKind.Inner => AliasApply6(ctx, ctx.From<MatrixA>().WithAlias(Alias.MRoot).Join(ctx.From<MatrixB>(), (l, r) => l.MRoot.Id == r.Id, Alias.MS1).Join(ctx.From<MatrixC>(), (l, r) => l.MS1.Id == r.Id, Alias.MS2).Join(ctx.From<MatrixD>(), (l, r) => l.MS2.Id == r.Id, Alias.MS3).Join(ctx.From<MatrixE>(), (l, r) => l.MS3.Id == r.Id, Alias.MS4), outer, queryForm),
         JoinKind.Left => AliasApply6(ctx, ctx.From<MatrixA>().WithAlias(Alias.MRoot).LeftJoin(ctx.From<MatrixB>(), (l, r) => l.MRoot.Id == r.Id, Alias.MS1).LeftJoin(ctx.From<MatrixC>(), (l, r) => l.MS1.Id == r.Id, Alias.MS2).LeftJoin(ctx.From<MatrixD>(), (l, r) => l.MS2.Id == r.Id, Alias.MS3).LeftJoin(ctx.From<MatrixE>(), (l, r) => l.MS3.Id == r.Id, Alias.MS4), outer, queryForm),
@@ -571,7 +571,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
     };
 
     private static QueryCommand<MatrixRow> AliasApply6(
-        IDataContext ctx,
+        IDataSession ctx,
         AliasJoin_A1_MRoot_A2_MS1_A3_MS2_A4_MS3_A5_MS4<MatrixA, MatrixB, MatrixC, MatrixD, MatrixE> left,
         bool outer,
         bool queryForm)
@@ -591,7 +591,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
         return entityCommand.Select(q => new MatrixRow { Left = q.Item1.Id, Middle = q.Item5.Id, Applied = q.MApplied.Id });
     }
 
-    private static QueryCommand<MatrixRow> AliasRows7(IDataContext ctx, JoinKind kind, bool outer, bool queryForm) => kind switch
+    private static QueryCommand<MatrixRow> AliasRows7(IDataSession ctx, JoinKind kind, bool outer, bool queryForm) => kind switch
     {
         JoinKind.Inner => AliasApply7(ctx, ctx.From<MatrixA>().WithAlias(Alias.MRoot).Join(ctx.From<MatrixB>(), (l, r) => l.MRoot.Id == r.Id, Alias.MS1).Join(ctx.From<MatrixC>(), (l, r) => l.MS1.Id == r.Id, Alias.MS2).Join(ctx.From<MatrixD>(), (l, r) => l.MS2.Id == r.Id, Alias.MS3).Join(ctx.From<MatrixE>(), (l, r) => l.MS3.Id == r.Id, Alias.MS4).Join(ctx.From<MatrixF>(), (l, r) => l.MS4.Id == r.Id, Alias.MS5), outer, queryForm),
         JoinKind.Left => AliasApply7(ctx, ctx.From<MatrixA>().WithAlias(Alias.MRoot).LeftJoin(ctx.From<MatrixB>(), (l, r) => l.MRoot.Id == r.Id, Alias.MS1).LeftJoin(ctx.From<MatrixC>(), (l, r) => l.MS1.Id == r.Id, Alias.MS2).LeftJoin(ctx.From<MatrixD>(), (l, r) => l.MS2.Id == r.Id, Alias.MS3).LeftJoin(ctx.From<MatrixE>(), (l, r) => l.MS3.Id == r.Id, Alias.MS4).LeftJoin(ctx.From<MatrixF>(), (l, r) => l.MS4.Id == r.Id, Alias.MS5), outer, queryForm),
@@ -602,7 +602,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
     };
 
     private static QueryCommand<MatrixRow> AliasApply7(
-        IDataContext ctx,
+        IDataSession ctx,
         AliasJoin_A1_MRoot_A2_MS1_A3_MS2_A4_MS3_A5_MS4_A6_MS5<MatrixA, MatrixB, MatrixC, MatrixD, MatrixE, MatrixF> left,
         bool outer,
         bool queryForm)
@@ -622,7 +622,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
         return entityCommand.Select(q => new MatrixRow { Left = q.Item1.Id, Middle = q.Item6.Id, Applied = q.MApplied.Id });
     }
 
-    private static QueryCommand<MatrixRow> AliasRows8(IDataContext ctx, JoinKind kind, bool outer, bool queryForm) => kind switch
+    private static QueryCommand<MatrixRow> AliasRows8(IDataSession ctx, JoinKind kind, bool outer, bool queryForm) => kind switch
     {
         JoinKind.Inner => AliasApply8(ctx, ctx.From<MatrixA>().WithAlias(Alias.MRoot).Join(ctx.From<MatrixB>(), (l, r) => l.MRoot.Id == r.Id, Alias.MS1).Join(ctx.From<MatrixC>(), (l, r) => l.MS1.Id == r.Id, Alias.MS2).Join(ctx.From<MatrixD>(), (l, r) => l.MS2.Id == r.Id, Alias.MS3).Join(ctx.From<MatrixE>(), (l, r) => l.MS3.Id == r.Id, Alias.MS4).Join(ctx.From<MatrixF>(), (l, r) => l.MS4.Id == r.Id, Alias.MS5).Join(ctx.From<MatrixG>(), (l, r) => l.MS5.Id == r.Id, Alias.MS6), outer, queryForm),
         JoinKind.Left => AliasApply8(ctx, ctx.From<MatrixA>().WithAlias(Alias.MRoot).LeftJoin(ctx.From<MatrixB>(), (l, r) => l.MRoot.Id == r.Id, Alias.MS1).LeftJoin(ctx.From<MatrixC>(), (l, r) => l.MS1.Id == r.Id, Alias.MS2).LeftJoin(ctx.From<MatrixD>(), (l, r) => l.MS2.Id == r.Id, Alias.MS3).LeftJoin(ctx.From<MatrixE>(), (l, r) => l.MS3.Id == r.Id, Alias.MS4).LeftJoin(ctx.From<MatrixF>(), (l, r) => l.MS4.Id == r.Id, Alias.MS5).LeftJoin(ctx.From<MatrixG>(), (l, r) => l.MS5.Id == r.Id, Alias.MS6), outer, queryForm),
@@ -633,7 +633,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
     };
 
     private static QueryCommand<MatrixRow> AliasApply8(
-        IDataContext ctx,
+        IDataSession ctx,
         AliasJoin_A1_MRoot_A2_MS1_A3_MS2_A4_MS3_A5_MS4_A6_MS5_A7_MS6<MatrixA, MatrixB, MatrixC, MatrixD, MatrixE, MatrixF, MatrixG> left,
         bool outer,
         bool queryForm)
@@ -719,7 +719,7 @@ public class CorrelatedApplyAfterJoinMatrixTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     // ---------------------------------------------------------------------------------------------

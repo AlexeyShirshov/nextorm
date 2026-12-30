@@ -41,7 +41,7 @@ public sealed class TimeOnlySqlServerLiveTests : ProviderTestSuite
 
     protected override ITestProvider Provider => SqlServerTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     [SqlTable(Table)]
     public interface ITimeOnlyProbe
@@ -252,7 +252,7 @@ public sealed class TimeOnlySqlServerLiveTests : ProviderTestSuite
         CreateFixture();
         try
         {
-            var context = (DataContext)Context;
+            var context = (DataSession)Context;
             context.PurgeQueryCache();
             var holdersBefore = QueryPlanStore.Values.Count();
 
@@ -297,7 +297,7 @@ public sealed class TimeOnlySqlServerLiveTests : ProviderTestSuite
             // The public ExecuteScalar seam (QueryExecutor.ExecuteScalar -> ConvertScalar) is the scalar
             // route this task threads the provider policy into. A single-column projection also carries a
             // row mapper (MapDelegate is not null, observed), so the mapped row is the agreement control.
-            var context = (DataContext)Context;
+            var context = (DataSession)Context;
             var command = context.From<ITimeOnlyProbe>().Where(x => x.Id == 2).Select(x => x.T7);
             var prepared = context.GetPreparedQueryCommand(
                 command, createEnumerator: false, storeInCache: false, CancellationToken.None);
@@ -339,12 +339,12 @@ public sealed class TimeOnlySqlServerLiveTests : ProviderTestSuite
         }
     }
 
-    private static string SqlOf<TResult>(IDataContext ctx, QueryCommand<TResult> command)
-        => ((DbPreparedQueryCommand<TResult>)((DataContext)ctx)
+    private static string SqlOf<TResult>(IDataSession ctx, QueryCommand<TResult> command)
+        => ((DbPreparedQueryCommand<TResult>)((DataSession)ctx)
                 .GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
-    private static object Prepare(DataContext context)
+    private static object Prepare(DataSession context)
         => context.GetPreparedQueryCommand(
             context.From<ITimeOnlyProbe>().OrderBy(x => x.Id).Select(x => new { x.Id, x.T7 }),
             createEnumerator: false,
@@ -378,7 +378,7 @@ public sealed class TimeOnlySqlServerLiveTests : ProviderTestSuite
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

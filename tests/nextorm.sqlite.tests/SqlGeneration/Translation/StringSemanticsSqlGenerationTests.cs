@@ -9,7 +9,7 @@ namespace NextORM.Sqlite.Tests;
 /// <summary>SQL generation for the C# string semantics surface on SQLite.</summary>
 public class StringSemanticsSqlGenerationTests
 {
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     [Fact]

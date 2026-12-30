@@ -123,9 +123,9 @@ internal static class T288NullSafeComparisonFixture
     internal const string OptionalTable = "t288_nsc_opt";
 
     /// <summary>Creates and seeds the five-row truth-table fixture, dropping any previous copy.</summary>
-    internal static void Reset(IDataContext ctx)
+    internal static void Reset(IDataSession ctx)
     {
-        var dialect = ((DataContext)ctx).Dialect;
+        var dialect = ((DataSession)ctx).Dialect;
 
         Exec(ctx, $"drop table if exists {Table}");
         Exec(ctx, $"create table {Table} (" +
@@ -148,9 +148,9 @@ internal static class T288NullSafeComparisonFixture
     }
 
     /// <summary>Creates and seeds the optional table used by the outer-join scenario.</summary>
-    internal static void ResetOptional(IDataContext ctx)
+    internal static void ResetOptional(IDataSession ctx)
     {
-        var dialect = ((DataContext)ctx).Dialect;
+        var dialect = ((DataSession)ctx).Dialect;
 
         Exec(ctx, $"drop table if exists {OptionalTable}");
         Exec(ctx, $"create table {OptionalTable} (id {IntType(dialect)}, ref_id {IntType(dialect)}){EngineSuffix(dialect)}");
@@ -159,7 +159,7 @@ internal static class T288NullSafeComparisonFixture
     }
 
     /// <summary>Drops both fixture tables.</summary>
-    internal static void Cleanup(IDataContext ctx)
+    internal static void Cleanup(IDataSession ctx)
     {
         Exec(ctx, $"drop table if exists {OptionalTable}");
         Exec(ctx, $"drop table if exists {Table}");
@@ -169,7 +169,7 @@ internal static class T288NullSafeComparisonFixture
     /// The frozen truth table by rows, for the nullable numeric and the nullable string operands, in a
     /// predicate and in a scalar projection, with the ordinary comparison controls in the same execution.
     /// </summary>
-    internal static void TruthTable(IDataContext ctx)
+    internal static void TruthTable(IDataSession ctx)
     {
         Reset(ctx);
         try
@@ -231,7 +231,7 @@ internal static class T288NullSafeComparisonFixture
     /// Column–parameter, reversed operands and parameter–parameter: the captured operand stays a boundary
     /// parameter (its value is never inlined) and both operand orders agree.
     /// </summary>
-    internal static void ColumnParameterAndReversed(IDataContext ctx)
+    internal static void ColumnParameterAndReversed(IDataSession ctx)
     {
         Reset(ctx);
         try
@@ -278,7 +278,7 @@ internal static class T288NullSafeComparisonFixture
     /// the statement is reused with rebinding, so no value-dependent SQL may be cached. This is the SQL
     /// Server emulation's risk case (an untyped NULL operand would either fail or freeze the value).
     /// </summary>
-    internal static void CapturedNullThenValueRebinding(IDataContext ctx)
+    internal static void CapturedNullThenValueRebinding(IDataSession ctx)
     {
         Reset(ctx);
         try
@@ -324,7 +324,7 @@ internal static class T288NullSafeComparisonFixture
     }
 
     /// <summary>Literal NULL, typed NULL and <c>default</c> fold to the presence test and return rows.</summary>
-    internal static void LiteralNullAndDefault(IDataContext ctx)
+    internal static void LiteralNullAndDefault(IDataSession ctx)
     {
         Reset(ctx);
         try
@@ -347,7 +347,7 @@ internal static class T288NullSafeComparisonFixture
     /// dropping them through an UNKNOWN result — that is the guard against the ordinary-comparison fast
     /// path on a null-extended operand.
     /// </summary>
-    internal static void OuterJoinNullExtension(IDataContext ctx)
+    internal static void OuterJoinNullExtension(IDataSession ctx)
     {
         Reset(ctx);
         ResetOptional(ctx);
@@ -409,7 +409,7 @@ internal static class T288NullSafeComparisonFixture
     /// sticky mutation, and the shared terminal commands (<c>Any</c>/<c>Count</c>) keep working after a
     /// null-safe query, so no command state leaked.
     /// </summary>
-    internal static void SharedCommandAndCacheReuse(IDataContext ctx)
+    internal static void SharedCommandAndCacheReuse(IDataSession ctx)
     {
         Reset(ctx);
         try
@@ -442,7 +442,7 @@ internal static class T288NullSafeComparisonFixture
         }
     }
 
-    private static int[] Ids(IDataContext ctx, System.Linq.Expressions.Expression<Func<IT288NullSafeComparisonRow, bool>> filter)
+    private static int[] Ids(IDataSession ctx, System.Linq.Expressions.Expression<Func<IT288NullSafeComparisonRow, bool>> filter)
         => ctx.From<IT288NullSafeComparisonRow>()
             .Where(filter)
             .OrderBy(x => x.Id)
@@ -471,11 +471,11 @@ internal static class T288NullSafeComparisonFixture
     private static string EngineSuffix(ISqlDialect dialect) =>
         dialect.GetType().Name == "ClickHouseDialect" ? " engine = Memory" : string.Empty;
 
-    private static void Exec(IDataContext ctx, string sql)
+    private static void Exec(IDataSession ctx, string sql)
     {
-        var dataContext = (DataContext)ctx;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)ctx;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 }

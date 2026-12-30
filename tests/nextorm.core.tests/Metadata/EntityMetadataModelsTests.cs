@@ -18,13 +18,13 @@ public sealed class EntityMetadataModelsTests : IDisposable
     public EntityMetadataModelsTests()
     {
         EntityMetadataStartup.ResetForTesting();
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     public void Dispose()
     {
         EntityMetadataStartup.ResetForTesting();
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     [Fact]
@@ -77,18 +77,18 @@ public sealed class EntityMetadataModelsTests : IDisposable
 
         // Simulate an ordinary lazy resolution of an unmarked POCO into the process-wide cache.
         new DefaultEntityMetadataProvider().GetMetadata(poco, Variant.Default);
-        DataContextCache.Metadata.ContainsKey(poco).Should().BeTrue();
+        DataSessionCache.Metadata.ContainsKey(poco).Should().BeTrue();
 
         var scope = new[] { explicitModel, annotated };
         var before = EntityMetadataModels.Discover([module.Assembly], explicitModel);
         before.Should().BeEquivalentTo(scope);
         before.Should().NotContain(poco);
 
-        var previous = DataContextCache.CacheSlidingExpiration;
+        var previous = DataSessionCache.CacheSlidingExpiration;
         try
         {
-            DataContextCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(10);
-            DataContextCache.Clear();
+            DataSessionCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(10);
+            DataSessionCache.Clear();
 
             var warm = EntityMetadataModels.Initialize([module.Assembly], explicitModel);
             warm.Keys.Should().BeEquivalentTo(scope);
@@ -96,8 +96,8 @@ public sealed class EntityMetadataModelsTests : IDisposable
             warm[explicitModel].TableName.Should().Be("ExplicitPoco");
             warm[annotated].TableName.Should().Be("cached_annotated");
 
-            DataContextCache.ExpireTimedEntriesForTesting();
-            DataContextCache.Metadata.ContainsKey(annotated).Should().BeFalse();
+            DataSessionCache.ExpireTimedEntriesForTesting();
+            DataSessionCache.Metadata.ContainsKey(annotated).Should().BeFalse();
 
             var afterExpiry = EntityMetadataModels.Initialize([module.Assembly], explicitModel);
             afterExpiry.Keys.Should().BeEquivalentTo(scope);
@@ -109,7 +109,7 @@ public sealed class EntityMetadataModelsTests : IDisposable
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
+            DataSessionCache.CacheSlidingExpiration = previous;
         }
     }
 
@@ -117,7 +117,7 @@ public sealed class EntityMetadataModelsTests : IDisposable
     public void Initialize_should_resolve_explicit_and_annotated_types_without_a_query_or_database()
     {
         var plain = typeof(PlainPoco);
-        DataContextCache.Metadata.ContainsKey(plain).Should().BeFalse();
+        DataSessionCache.Metadata.ContainsKey(plain).Should().BeFalse();
 
         var initialized = EntityMetadataModels.Initialize([typeof(DiscoveredModel), plain]);
 
@@ -127,7 +127,7 @@ public sealed class EntityMetadataModelsTests : IDisposable
         initialized[plain].Properties.Select(property => property.PropertyInfo.Name)
             .Should().Contain([nameof(PlainPoco.Id), nameof(PlainPoco.Name)]);
 
-        DataContextCache.Metadata.TryGetValue(plain, out var cached).Should().BeTrue();
+        DataSessionCache.Metadata.TryGetValue(plain, out var cached).Should().BeTrue();
         cached.Should().BeSameAs(initialized[plain]);
         new DefaultEntityMetadataProvider().GetMetadata(typeof(DiscoveredModel), Variant.Default)
             .Should().BeSameAs(initialized[typeof(DiscoveredModel)]);
@@ -158,17 +158,17 @@ public sealed class EntityMetadataModelsTests : IDisposable
         }.Build());
         registered.Should().BeTrue();
 
-        var previous = DataContextCache.CacheSlidingExpiration;
+        var previous = DataSessionCache.CacheSlidingExpiration;
         try
         {
-            DataContextCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(10);
+            DataSessionCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(10);
 
             var first = EntityMetadataModels.Initialize([typeof(StartupExpiryEntity), typeof(GeneratedExpiryEntity)]);
             first[typeof(StartupExpiryEntity)].Filters.Should().ContainSingle();
             first[typeof(GeneratedExpiryEntity)].TableName.Should().Be("generated_expiry");
             startupInvocations.Should().Be(1);
 
-            DataContextCache.ExpireTimedEntriesForTesting();
+            DataSessionCache.ExpireTimedEntriesForTesting();
 
             var afterExpiry = EntityMetadataModels.Initialize([typeof(StartupExpiryEntity), typeof(GeneratedExpiryEntity)]);
             afterExpiry[typeof(StartupExpiryEntity)].Should().NotBeSameAs(first[typeof(StartupExpiryEntity)]);
@@ -180,20 +180,20 @@ public sealed class EntityMetadataModelsTests : IDisposable
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
+            DataSessionCache.CacheSlidingExpiration = previous;
         }
     }
 
     [Fact]
     public void Initialize_should_preserve_a_published_fluent_mapping()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<FluentInitEntity>(mapping =>
         {
             mapping.Table("fluent_init_table");
             mapping.Property(entity => entity.Id).HasColumnName("fluent_id");
         });
-        DataContextCache.Metadata.ContainsKey(typeof(FluentInitEntity)).Should().BeTrue();
+        DataSessionCache.Metadata.ContainsKey(typeof(FluentInitEntity)).Should().BeTrue();
 
         var initialized = EntityMetadataModels.Initialize([typeof(FluentInitEntity)]);
 
@@ -201,7 +201,7 @@ public sealed class EntityMetadataModelsTests : IDisposable
         metadata.TableName.Should().Be("fluent_init_table");
         metadata.Properties.Should().ContainSingle(property => property.PropertyInfo.Name == nameof(FluentInitEntity.Id))
             .Which.ColumnName.Should().Be("fluent_id");
-        metadata.Should().BeSameAs(DataContextCache.Metadata[typeof(FluentInitEntity)]);
+        metadata.Should().BeSameAs(DataSessionCache.Metadata[typeof(FluentInitEntity)]);
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public sealed class EntityMetadataModelsTests : IDisposable
     {
         var provider = new RecordingMetadataProvider();
         var resolver = new FixedVariantResolver(new Variant("tenant-a"));
-        var options = new DataContextBuilder()
+        var options = new DataSessionBuilder()
             .UseEntityMetadataProvider(provider)
             .UseVariantResolver(resolver);
 

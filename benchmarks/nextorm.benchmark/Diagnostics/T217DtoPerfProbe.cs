@@ -60,7 +60,7 @@ internal static class T217DtoPerfProbe
         await container.StartAsync();
         var connectionString = container.GetConnectionString();
 
-        using var ctx = new ClickHouseDataSession(connectionString, new DataContextBuilder());
+        using var ctx = new ClickHouseDataSession(connectionString, new DataSessionBuilder());
         Exec(ctx, "drop table if exists t217_perf");
         Exec(ctx, "create table t217_perf (id Int32, ts DateTime64(6, 'UTC')) engine = Memory");
         Exec(
@@ -154,15 +154,15 @@ internal static class T217DtoPerfProbe
         return (kind, batch, rows, stopwatch.Elapsed.TotalMilliseconds, alloc);
     }
 
-    private static int ReadDateTime(IDataContext ctx) =>
+    private static int ReadDateTime(IDataSession ctx) =>
         ctx.From<IT217PerfDateTime>().Select(x => x.Ts).ToList().Count;
 
-    private static int ReadDto(IDataContext ctx) =>
+    private static int ReadDto(IDataSession ctx) =>
         ctx.From<IT217PerfDto>().Select(x => x.Ts).ToList().Count;
 
     private static double Median(List<double> sorted) => sorted.Count == 0 ? 0 : sorted[sorted.Count / 2];
 
-    private static void Exec(IDataContext ctx, string sql)
+    private static void Exec(IDataSession ctx, string sql)
     {
         using (ctx.ExecuteRaw(sql))
         {

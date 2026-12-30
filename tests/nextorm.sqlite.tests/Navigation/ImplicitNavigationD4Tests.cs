@@ -17,10 +17,10 @@ public class ImplicitNavigationD4Tests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb(string schema)
+    private static (SqliteDataSession Ctx, string Path) CreateDb(string schema)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-d4-nav-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -31,12 +31,12 @@ public class ImplicitNavigationD4Tests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateOneToMany()
+    private static (SqliteDataSession Ctx, string Path) CreateOneToMany()
     {
         var (ctx, path) = CreateDb(OneToManySchema);
         ctx.From<D4Child>();
@@ -44,7 +44,7 @@ public class ImplicitNavigationD4Tests
         return (ctx, path);
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateManyToMany()
+    private static (SqliteDataSession Ctx, string Path) CreateManyToMany()
     {
         var (ctx, path) = CreateDb(ManyToManySchema);
         ctx.From<D4MChild>();
@@ -56,7 +56,7 @@ public class ImplicitNavigationD4Tests
 
     // #148-B R2.1: parent 1 has 3 valid junction rows (two of them to the same child) plus 1 dangling;
     // parent 2 has only a dangling row; parent 3 has none; parent 4 has two valid duplicates.
-    private static (SqliteDataContext Ctx, string Path) CreateManyToManyWithDangling()
+    private static (SqliteDataSession Ctx, string Path) CreateManyToManyWithDangling()
     {
         var (ctx, path) = CreateDb(ManyToManyWithDanglingSchema);
         ctx.From<D4MChild>();

@@ -24,7 +24,7 @@ public class CorrelatedApplyAfterJoinLateralGuardTests
     {
         using var ctx = ClickHouseTestContext.Create();
 
-        ((DataContext)ctx).Dialect.SupportsApply.Should().BeFalse(
+        ((DataSession)ctx).Dialect.SupportsApply.Should().BeFalse(
             "the N02 refusal is the dialect capability gate, not a projection-shape heuristic");
     }
 
@@ -114,16 +114,16 @@ public class CorrelatedApplyAfterJoinLateralGuardTests
             "join projection", "a correlated APPLY over a projection must be refused for the missing lateral capability");
     }
 
-    private static (ClickHouseDataContext Context, RecordingInterceptor Recorder) CreateRecordingContext()
+    private static (ClickHouseDataSession Context, RecordingInterceptor Recorder) CreateRecordingContext()
     {
         var recorder = new RecordingInterceptor();
-        var context = new ClickHouseDataContext(
+        var context = new ClickHouseDataSession(
             "Host=localhost;Port=8123;Username=default;Password=nextorm;Database=nextorm",
-            new DataContextBuilder().AddInterceptor(recorder));
+            new DataSessionBuilder().AddInterceptor(recorder));
         return (context, recorder);
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 

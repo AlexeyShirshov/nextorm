@@ -107,7 +107,7 @@ public class VersionGateTests
     [Fact]
     public void NoPostgresStyleTypeGuard_Applies()
     {
-        // The same concrete MariaDbDataContext type may be bound to two different versions; the
+        // The same concrete MariaDbDataSession type may be bound to two different versions; the
         // PostgreSQL one-version-per-context-type guard must not apply here.
         using (var old = MariaDbTestContext.CreateMariaDb(new Version(12, 1)))
             old.Dialect.Should().NotBeNull();
@@ -120,7 +120,7 @@ public class VersionGateTests
     public void ServerVersionSnapshot_ShouldAgreeWithTheDialect()
     {
         // The versioned constructor must forward the configured version to the base snapshot, not only
-        // to the dialect: otherwise DataContext.ServerVersion would stay null while the dialect is
+        // to the dialect: otherwise DataSession.ServerVersion would stay null while the dialect is
         // version-gated (the protected snapshot would disagree with the dialect).
         using (var versioned = new ServerVersionExposingContext(new Version(13, 0)))
         {
@@ -313,16 +313,16 @@ public class VersionGateTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd) =>
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd) =>
         Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static void AssertGatedFunctionsRender(IDataContext ctx)
+    private static void AssertGatedFunctionsRender(IDataSession ctx)
     {
         AssertScalarConversionsRender(ctx);
         AssertUuidGeneratorsRender(ctx);
     }
 
-    private static void AssertScalarConversionsRender(IDataContext ctx)
+    private static void AssertScalarConversionsRender(IDataSession ctx)
     {
         var e = ctx.From<IComplexEntity>();
 
@@ -334,7 +334,7 @@ public class VersionGateTests
             .Should().Contain("to_number(_utf8mb4 X'3130302e3030', _utf8mb4 X'3939392e3939')");
     }
 
-    private static void AssertUuidGeneratorsRender(IDataContext ctx)
+    private static void AssertUuidGeneratorsRender(IDataSession ctx)
     {
         var e = ctx.From<IComplexEntity>();
 
@@ -342,13 +342,13 @@ public class VersionGateTests
             .Should().Contain("uuid_v4()").And.Contain("uuid_v7()");
     }
 
-    private static void AssertAllGatedFunctionsThrow(IDataContext ctx, string because)
+    private static void AssertAllGatedFunctionsThrow(IDataSession ctx, string because)
     {
         AssertScalarConversionsThrow(ctx, because);
         AssertUuidGeneratorsThrow(ctx, because);
     }
 
-    private static void AssertScalarConversionsThrow(IDataContext ctx, string because = "")
+    private static void AssertScalarConversionsThrow(IDataSession ctx, string because = "")
     {
         var e = ctx.From<IComplexEntity>();
 
@@ -361,7 +361,7 @@ public class VersionGateTests
         number.Should().Throw<NotSupportedException>(because).WithMessage("*to_number*");
     }
 
-    private static void AssertUuidGeneratorsThrow(IDataContext ctx, string because = "")
+    private static void AssertUuidGeneratorsThrow(IDataSession ctx, string because = "")
     {
         var e = ctx.From<IComplexEntity>();
 
@@ -392,10 +392,10 @@ public class VersionGateTests
             act.Should().Throw<NotSupportedException>($"{name} must throw when Supports is false");
     }
 
-    private sealed class ServerVersionExposingContext : MariaDbDataContext
+    private sealed class ServerVersionExposingContext : MariaDbDataSession
     {
         public ServerVersionExposingContext(Version? serverVersion)
-            : base("Server=localhost;Port=3306;Database=nextorm;User ID=nextorm;Password=nextorm", new DataContextBuilder(), serverVersion)
+            : base("Server=localhost;Port=3306;Database=nextorm;User ID=nextorm;Password=nextorm", new DataSessionBuilder(), serverVersion)
         {
         }
 

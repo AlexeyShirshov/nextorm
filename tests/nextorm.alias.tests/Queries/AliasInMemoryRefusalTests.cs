@@ -15,7 +15,7 @@ public class AliasInMemoryRefusalTests
     [Fact]
     public void All_seven_alias_operators_are_refused_by_the_in_memory_provider()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var orders = ctx.From<Order>();
         var people = ctx.From<Person>();
 
@@ -35,7 +35,7 @@ public class AliasInMemoryRefusalTests
     [Fact]
     public void A_root_WithAlias_is_refused_by_the_in_memory_provider()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var orders = ctx.From<Order>();
 
         Action act = () => orders.WithAlias(Alias.Root);
@@ -50,7 +50,7 @@ public class AliasInMemoryRefusalTests
     [Fact]
     public void An_alias_join_after_a_positional_prefix_is_refused_by_the_in_memory_provider()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var orders = ctx.From<Order>();
         var people = ctx.From<Person>();
 
@@ -74,7 +74,7 @@ public class AliasInMemoryRefusalTests
     [Fact]
     public void Source_less_alias_joins_are_refused_by_the_in_memory_provider_without_a_positional_fallback()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var orders = ctx.From<Order>();
         var callbacks = 0;
         Action<JoinOptions> options = _ => callbacks++;
@@ -92,7 +92,7 @@ public class AliasInMemoryRefusalTests
     [Fact]
     public void A_null_source_less_condition_is_reported_before_the_in_memory_refusal()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var orders = ctx.From<Order>();
         var callbacks = 0;
         Action<JoinOptions> options = _ => callbacks++;

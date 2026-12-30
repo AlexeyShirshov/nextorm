@@ -53,11 +53,11 @@ internal static class T245ExecDecompositionProbe
             ? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(dbPath))).ToLowerInvariant()
             : "missing";
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(dbPath);
-        var context = (IDataContext)builder.CreateDataSession();
+        var context = (IDataSession)builder.CreateDataSession();
         var ctx = new TestDataRepository(context);
-        var dc = (DataContext)context;
+        var dc = (DataSession)context;
         var connections = (IConnectionManager)context;
         connections.EnsureConnectionOpen();
         var connection = connections.GetConnection();
@@ -83,11 +83,11 @@ internal static class T245ExecDecompositionProbe
         var createParam = new Func<DbCommand, string, object?, DbParameter>((_, name, value) => dc.CreateParam(name, value));
 
         // The executor is the production implementation of the public IQueryExecutor role; the probe reads
-        // it once (outside every measured window) so the DataContext async wrapper can be separated from it.
-        var executorField = typeof(DataContext).GetField("_executor", BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException("DataContext._executor not found");
+        // it once (outside every measured window) so the DataSession async wrapper can be separated from it.
+        var executorField = typeof(DataSession).GetField("_executor", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("DataSession._executor not found");
         var executor = (IQueryExecutor)(executorField.GetValue(context)
-            ?? throw new InvalidOperationException("DataContext._executor is null"));
+            ?? throw new InvalidOperationException("DataSession._executor is null"));
 
         var rows = new List<Row>();
         var recipe = new Dictionary<string, RecipeProbe>(StringComparer.Ordinal);
@@ -350,7 +350,7 @@ internal static class T245ExecDecompositionProbe
                 + $"sync-closure-residual={rec.SyncClosureResidual:F2}");
             Console.WriteLine(
                 $"{operation}: async-full={rec.FullAsync:F2} async-manual={rec.FullAsyncManual:F2} "
-                + $"params-array={rec.ParamsArray:F2} wrapper={rec.DataContextWrapper:F2} "
+                + $"params-array={rec.ParamsArray:F2} wrapper={rec.DataSessionWrapper:F2} "
                 + $"async-reader-open-delta={rec.ReaderOpenAsyncDelta:F2} async-over-sync={rec.AsyncOverSync:F2} "
                 + $"async-closure-residual={rec.AsyncClosureResidual:F2}");
         }
@@ -444,7 +444,7 @@ internal static class T245ExecDecompositionProbe
                 FullAsync = e7,
                 FullAsyncManual = e11,
                 ParamsArray = e7 - e8,
-                DataContextWrapper = e8 - e10,
+                DataSessionWrapper = e8 - e10,
                 ReaderOpenAsyncDelta = e9 - e1,
                 AsyncOverSync = e7 - e6,
                 AsyncClosureResidual = e11 - e3 - (e9 - e1) - e4,
@@ -481,7 +481,7 @@ internal static class T245ExecDecompositionProbe
         public double FullAsync { get; set; }
         public double FullAsyncManual { get; set; }
         public double ParamsArray { get; set; }
-        public double DataContextWrapper { get; set; }
+        public double DataSessionWrapper { get; set; }
         public double ReaderOpenAsyncDelta { get; set; }
         public double AsyncOverSync { get; set; }
         public double AsyncClosureResidual { get; set; }

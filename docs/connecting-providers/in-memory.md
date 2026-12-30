@@ -1,6 +1,6 @@
 # In-memory provider
 
-> [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) runs queries against in-process CLR collections; use it for unit tests and query-shape/plan-cache tests where starting a database is unnecessary.
+> [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) runs queries against in-process CLR collections; use it for unit tests and query-shape/plan-cache tests where starting a database is unnecessary.
 
 **Prerequisites:** [Provider overview](overview.md) · [Dependency injection](../getting-started/04-dependency-injection.md)
 
@@ -11,46 +11,46 @@ With dependency injection:
 ```csharp
 using NextORM.Core;
 
-services.AddNextOrmContext<InMemoryDataContext>();
+services.AddNextOrmSession<InMemoryDataSession>();
 ```
 
-Or register the provider on a `DataContextBuilder` (`DCX-003-MEM`):
+Or register the provider on a `DataSessionBuilder` (`DCX-003-MEM`):
 
 ```csharp
 using NextORM.Core;
 
-var builder = new DataContextBuilder().UseInMemoryContext();
-using var ctx = (InMemoryDataContext)builder.CreateDataContext();
+var builder = new DataSessionBuilder().UseInMemoryContext();
+using var session = (InMemoryDataSession)builder.CreateDataSession();
 ```
 
-Direct construction with `new InMemoryDataContext()` remains available and unchanged.
+Direct construction with `new InMemoryDataSession()` remains available and unchanged.
 
-Builder options for the in-memory context:
+Builder options for the in-memory session:
 
 | Option | Behavior |
 | --- | --- |
-| Logger factory (`UseLoggerFactory`), sensitive-data logging (`LogSensitiveData`), query cache (`UseQueryCache`) | **Applied** — snapshotted onto the created context. |
-| Interceptors and entity access policies (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Refused** — creation throws `InvalidOperationException`; the in-memory context evaluates expression trees in process and exposes no command or connection lifecycle to intercept. |
+| Logger factory (`UseLoggerFactory`), sensitive-data logging (`LogSensitiveData`), query cache (`UseQueryCache`) | **Applied** — snapshotted onto the created session. |
+| Interceptors and entity access policies (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Refused** — creation throws `InvalidOperationException`; the in-memory session evaluates expression trees in process and exposes no command or connection lifecycle to intercept. |
 | Command timeout (`UseCommandTimeout`) | **Refused** — there is no command to time out. |
 | Naming convention, identifier quoting, SQL keyword case, multiline batch SQL (`UseNamingConvention`, `UseQuotedIdentifiers`, `UseKeywordCase`, `UseMultilineBatchSql`) | **Refused** — no SQL is rendered; data is keyed by CLR entity type. |
-| Non-default eager-load mode, custom metadata/variant providers, routing topologies, sharding | **Refused** — not supported by this context. |
+| Non-default eager-load mode, custom metadata/variant providers, routing topologies, sharding | **Refused** — not supported by this session. |
 
-No configured option is silently ignored: a refused option fails context creation and names the
+No configured option is silently ignored: a refused option fails session creation and names the
 option. Options left at their defaults never block registration.
 
-To run a query, attach data to an in-memory context:
+To run a query, attach data to an in-memory session:
 
 ```csharp
 using NextORM.Core;
 
-using var ctx = new InMemoryDataContext();
-ctx.From<SimpleEntity>().WithData(new[]
+using var session = new InMemoryDataSession();
+session.From<SimpleEntity>().WithData(new[]
 {
     new SimpleEntity { Id = 1 },
     new SimpleEntity { Id = 2 },
 });
 
-var ids = ctx.From<SimpleEntity>()
+var ids = session.From<SimpleEntity>()
     .Where(it => it.Id == 1)
     .Select(it => new { it.Id })
     .SingleOrDefault();
@@ -61,17 +61,17 @@ var ids = ctx.From<SimpleEntity>()
 ## Overview
 
 The in-memory provider is built into `nextorm` (no extra package) and lives in
-`src/nextorm.core/DataContext/InMemory/InMemoryDataContext.cs`. The public type is [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext), which
-implements [`IDataContext`](xref:NextORM.Core.IDataContext) directly — it has no dialect, no connection and no SQL, and evaluates the
+`src/nextorm.core/DataSession/InMemory/InMemoryDataSession.cs`. The public type is [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession), which
+implements [`IDataSession`](xref:NextORM.Core.IDataSession) directly — it has no dialect, no connection and no SQL, and evaluates the
 query expression tree over the data you attach to it.
 
-Unlike the SQL providers, [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) requires no connection string. Query metadata and select
-lists are shared process-wide with the SQL providers through [`DataContextCache`](xref:NextORM.Core.DataContextCache), while compiled
-delegates are per-instance (they capture the context they were compiled for).
+Unlike the SQL providers, [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) requires no connection string. Query metadata and select
+lists are shared process-wide with the SQL providers through [`DataSessionCache`](xref:NextORM.Core.DataSessionCache), while compiled
+delegates are per-instance (they capture the session they were compiled for).
 
 Use it when you want:
 
-- unit tests for application code that depends on [`IDataContext`](xref:NextORM.Core.IDataContext);
+- unit tests for application code that depends on [`IDataSession`](xref:NextORM.Core.IDataSession);
 - fast tests of query shape, projection and join behaviour without a container or file;
 - tests of the implicit plan cache ([`QueryPlanEqualityComparer`](xref:NextORM.Core.QueryPlanEqualityComparer), [`GetCacheVersion`](xref:NextORM.Core.QueryPlan.GetCacheVersion)).
 
@@ -79,11 +79,11 @@ It is not a SQL engine: it does not validate that a query would run on a real pr
 features are deliberately unsupported (see below).
 
 [`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) and [`WithAsyncData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IAsyncEnumerable{``0})) (`src/nextorm.core/Builders/InMemoryCommandBuilder.cs`) attach a
-collection to the context's `Data` dictionary keyed by entity type; [`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) takes an `IEnumerable<T>`
+collection to the session's `Data` dictionary keyed by entity type; [`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) takes an `IEnumerable<T>`
 and [`WithAsyncData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IAsyncEnumerable{``0})) an `IAsyncEnumerable<T>`. Both are no-ops for other providers.
 
 ```csharp
-ctx.From<SimpleEntity>().WithAsyncData(GetRows());
+session.From<SimpleEntity>().WithAsyncData(GetRows());
 
 static async IAsyncEnumerable<SimpleEntity> GetRows()
 {
@@ -101,7 +101,7 @@ Covered by `InMemoryTests` and `InMemoryJoinTests`:
 |---|---|
 | Projection: anonymous, primitive/scalar, `Tuple` | `InMemoryTests.SelectPrimitive_ShouldReturnData`, `TestTuples` |
 | [`Where`](xref:NextORM.Core.EntityBuilder`1.Where(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})), including `==` on nullable and captured values | `InMemoryTests.TestWhere`, `Contains_ShouldFilterData` |
-| Subquery used as a `FROM` source (`ctx.From(subQuery)`) | `InMemoryTests.TestWhere_Subquery` |
+| Subquery used as a `FROM` source (`session.From(subQuery)`) | `InMemoryTests.TestWhere_Subquery` |
 | Buffered and async sources ([`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) / [`WithAsyncData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IAsyncEnumerable{``0}))) | `InMemoryTests.TestAsync` |
 | Streaming with [`Pipeline`](xref:NextORM.Core.QueryCommand`1.Pipeline(System.Object[])), observing cancellation | `InMemoryTests.TestFetch`, `TestFetch_PipelineStopsOnCancellation` |
 | [`Limit`](xref:NextORM.Core.Paging.Limit) / [`Offset`](xref:NextORM.Core.Paging.Offset) / [`First`](xref:NextORM.Core.EntityBuilderExtensions.First``1(NextORM.Core.EntityBuilder{``0})) / [`Single`](xref:NextORM.Core.EntityBuilderExtensions.Single``1(NextORM.Core.EntityBuilder{``0})) and their `OrDefault` forms | `InMemoryTests.Top_ShouldLimitData`, `First_ShouldReturnFirst`, `Single_ShouldReturnSingle` |
@@ -114,7 +114,7 @@ Covered by `InMemoryTests` and `InMemoryJoinTests`:
 | [`GroupBy`](xref:NextORM.Core.EntityBuilder`1.GroupBy``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})) / [`Having`](xref:NextORM.Core.EntityBuilder`1.Having(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})) with per-group aggregates (buffered sources) | `InMemoryTests.GroupBy_ShouldAggregatePerGroup`, `GroupBy_Having_ShouldFilterGroups`, `GroupBy_Avg_ShouldAggregatePerGroup`, `GroupBy_OrderByColumn_ShouldSortGroups` |
 | Set operations `UNION` / `UNION ALL` / `INTERSECT` / `INTERSECT ALL` / `EXCEPT` / `EXCEPT ALL` | `InMemoryTests.Union_ShouldRemoveDuplicates`, `UnionAll_ShouldKeepDuplicates`, `Intersect_ShouldReturnOnlyCommonRows`, `Except_ShouldReturnOnlyLeftRows`, `SetOperations_WhenChained_ShouldApplyLeftToRight` |
 | [`Last`](xref:NextORM.Core.EntityBuilderExtensions.Last``1(NextORM.Core.EntityBuilder{``0})) / [`LastOrDefault`](xref:NextORM.Core.EntityBuilderExtensions.LastOrDefault``1(NextORM.Core.EntityBuilder{``0})) over an ordered query (reversed `ORDER BY`) | `InMemoryTests.Last_ShouldReturnLastOrderedRow`, `LastOrDefault_ShouldReturnLastOrderedRow` |
-| Buffered subquery source (`ctx.From(cmd)`) with sync materialization and aggregates | `InMemoryTests.SubquerySource_SyncToList_ShouldReturnRows`, `SubquerySource_Count_ShouldReturnRowCount`, `SetOperation_AsSubquery_Count_ShouldReturnRowCount` |
+| Buffered subquery source (`session.From(cmd)`) with sync materialization and aggregates | `InMemoryTests.SubquerySource_SyncToList_ShouldReturnRows`, `SubquerySource_Count_ShouldReturnRowCount`, `SetOperation_AsSubquery_Count_ShouldReturnRowCount` |
 | [`SelectMany`](xref:NextORM.Core.EntityBuilder`1.SelectMany``1(System.Linq.Expressions.Expression{System.Func{`0,System.Collections.Generic.IEnumerable{``0}}})) (flatten, correlated) and [`GroupJoin`](xref:NextORM.Core.EntityBuilder`1.GroupJoin``3(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``1}},System.Linq.Expressions.Expression{System.Func{``0,``1}},System.Linq.Expressions.Expression{System.Func{`0,System.Collections.Generic.IEnumerable{``0},``2}})) (grouped inner rows) | `InMemorySelectManyTests.SelectMany_Correlated_ShouldFlattenPerRow`, `GroupJoin_ShouldGroupInnerRows` |
 
 The in-memory provider shares the same `EntityBuilder<T>` fluent API as the SQL providers, so the same query
@@ -130,7 +130,7 @@ is `null`, never a substituted zero, so the same query returns the same shape on
 
 ## LOB streaming
 
-The scalar LOB terminals work on the in-memory provider. [`ToStream`](xref:NextORM.Core.QueryCommandExtensions.ToStream(NextORM.Core.QueryCommand{System.Byte[]},System.ReadOnlySpan{System.Object}))/`ToStreamAsync` return a `MemoryStream` over the single projected `byte[]`, and [`ToTextReader`](xref:NextORM.Core.QueryCommandExtensions.ToTextReader(NextORM.Core.QueryCommand{System.String},System.ReadOnlySpan{System.Object}))/`ToTextReaderAsync` a `StringReader` over the single projected `string`. The projection must be exactly one `byte[]`/`string` column. Only the first row is read; an empty result and a first value that is `NULL` both return `Stream.Null`/`TextReader.Null` (the in-memory scalar API does not distinguish them). The returned object is an ordinary BCL `MemoryStream`/`StringReader` owned by the caller — nothing on the context needs disposing. Because the value is already materialised, there is no O(buffer) benefit in memory. The multi-column [`ToDataReader`](xref:NextORM.Core.QueryCommandExtensions.ToDataReader``1(NextORM.Core.QueryCommand{``0},System.ReadOnlySpan{System.Object})) remains unsupported (`NotSupportedException`: no `DbDataReader`). See [Streaming large objects](../guide/28-large-objects.md).
+The scalar LOB terminals work on the in-memory provider. [`ToStream`](xref:NextORM.Core.QueryCommandExtensions.ToStream(NextORM.Core.QueryCommand{System.Byte[]},System.ReadOnlySpan{System.Object}))/`ToStreamAsync` return a `MemoryStream` over the single projected `byte[]`, and [`ToTextReader`](xref:NextORM.Core.QueryCommandExtensions.ToTextReader(NextORM.Core.QueryCommand{System.String},System.ReadOnlySpan{System.Object}))/`ToTextReaderAsync` a `StringReader` over the single projected `string`. The projection must be exactly one `byte[]`/`string` column. Only the first row is read; an empty result and a first value that is `NULL` both return `Stream.Null`/`TextReader.Null` (the in-memory scalar API does not distinguish them). The returned object is an ordinary BCL `MemoryStream`/`StringReader` owned by the caller — nothing on the session needs disposing. Because the value is already materialised, there is no O(buffer) benefit in memory. The multi-column [`ToDataReader`](xref:NextORM.Core.QueryCommandExtensions.ToDataReader``1(NextORM.Core.QueryCommand{``0},System.ReadOnlySpan{System.Object})) remains unsupported (`NotSupportedException`: no `DbDataReader`). See [Streaming large objects](../guide/28-large-objects.md).
 
 ## Unsupported
 
@@ -140,7 +140,7 @@ The provider fails loudly instead of returning wrong results:
   provider. A database TVF cannot be evaluated in process.
 
   ```csharp
-  var act = () => ctx
+  var act = () => session
       .From(() => Tvf.SimpleTvf())
       .Select(it => new { it.Id })
       .ToList();
@@ -152,7 +152,7 @@ The provider fails loudly instead of returning wrong results:
   `Equals`/`GetHashCode` override. Project an anonymous type or a value type, or override equality.
 
   ```csharp
-  ctx.From<SimpleEntity>().Distinct().ToList();
+  session.From<SimpleEntity>().Distinct().ToList();
   // NotSupportedException: "DISTINCT is not supported by the in-memory provider for projection type ..."
   ```
 
@@ -254,9 +254,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="dcx-001-mem"></a>[`DCX-001-MEM`](#dcx-001-mem) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002-mem"></a>[`DCX-002-MEM`](#dcx-002-mem) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003-mem"></a>[`DCX-003-MEM`](#dcx-003-mem) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registration and usage](#registration-and-usage) |
+| <a id="dcx-001-mem"></a>[`DCX-001-MEM`](#dcx-001-mem) | [`IDataSession` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mem"></a>[`DCX-002-MEM`](#dcx-002-mem) | [`IDataSession` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-mem"></a>[`DCX-003-MEM`](#dcx-003-mem) | [Data source configuration with `DataSessionBuilder`](../features/index.md#dcx-003) | [Registration and usage](#registration-and-usage) |
 
 ### Data mapping
 
@@ -274,7 +274,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="spe-001-mem"></a>[`SPE-001-MEM`](#spe-001-mem) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001-mem"></a>[`SPE-001-MEM`](#spe-001-mem) | [`IDataSession` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 
 ### Integrations and tools
 
@@ -296,5 +296,5 @@ For version and mode restrictions, see the [support requirements](../features/fe
 Source: `tests/nextorm.core.tests/InMemory/Queries/InMemoryTests.cs:28,46,55,212,226,244,349,374`,
 `tests/nextorm.core.tests/InMemory/Queries/InMemoryJoinTests.cs:14,47,64,107,145,162`,
 `tests/nextorm.core.tests/InMemory/Queries/InMemorySelectManyTests.cs`,
-`src/nextorm.core/DataContext/InMemory/InMemoryDataContext.cs`,
+`src/nextorm.core/DataSession/InMemory/InMemoryDataSession.cs`,
 `src/nextorm.core/Builders/InMemoryCommandBuilder.cs`.

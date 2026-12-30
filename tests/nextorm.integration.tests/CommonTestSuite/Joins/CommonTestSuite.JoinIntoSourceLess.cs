@@ -5,7 +5,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// D5 (#330): live equivalence of the source-less <c>JoinInto</c> forms against the explicit bare
-/// <c>_sut.DataProvider.From&lt;TChild&gt;()</c> twin, on the same seeded data. Every scenario runs both
+/// <c>_sut.DataSession.From&lt;TChild&gt;()</c> twin, on the same seeded data. Every scenario runs both
 /// calls and compares the full projection, so a duplicated denormalized row, a lost child or a wrong join
 /// kind cannot pass. Each scenario asserts the fixture shape first (exactly one childless parent, exactly
 /// one parent with two or more children), so the comparison cannot become vacuous on a degenerate seed.
@@ -61,7 +61,7 @@ public abstract partial class CommonTestSuite
 
         var explicitBare = JoinIntoParents()
             .Where(p => p.Id == many || p.Id == one || p.Id == none)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children)
             .OrderBy(p => p.Id)
             .ToList();
 
@@ -85,14 +85,14 @@ public abstract partial class CommonTestSuite
 
         var explicitBare = JoinIntoParents()
             .Where(p => p.Id == many || p.Id == one || p.Id == none)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children, JoinType.Inner)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children, JoinType.Inner)
             .OrderBy(p => p.Id)
             .ToList();
 
         AssertJoinIntoFixtureHasUnmatchedAndDuplicateShapes(
             JoinIntoParents()
                 .Where(p => p.Id == many || p.Id == one || p.Id == none)
-                .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children)
+                .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children)
                 .OrderBy(p => p.Id)
                 .ToList());
 
@@ -118,7 +118,7 @@ public abstract partial class CommonTestSuite
 
         var explicitBare = JoinIntoParents()
             .Where(p => p.Id == one || p.Id == none)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild)
             .OrderBy(p => p.Id)
             .ToList();
 
@@ -142,7 +142,7 @@ public abstract partial class CommonTestSuite
 
         var explicitBare = JoinIntoParents()
             .Where(p => p.Id == one || p.Id == none)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild, JoinType.Inner)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.PrimaryChild, JoinType.Inner)
             .ToList();
 
         sourceLess.Select(p => p.Id).Should().Equal([one], "an INNER one-to-one join excludes a parent with no matching child");
@@ -164,7 +164,7 @@ public abstract partial class CommonTestSuite
 
         var explicitBare = JoinIntoParents()
             .Where(p => p.Id == many || p.Id == one || p.Id == none)
-            .JoinInto<JoinIntoChild, int>(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children, p => p.Id, c => c.ParentId)
+            .JoinInto<JoinIntoChild, int>(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children, p => p.Id, c => c.ParentId)
             .OrderBy(p => p.Id)
             .ToList();
 
@@ -187,8 +187,8 @@ public abstract partial class CommonTestSuite
 
         var explicitBare = JoinIntoParents()
             .Where(p => p.Id == many)
-            .JoinInto(_sut.DataProvider.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children)
-            .JoinInto(_sut.DataProvider.From<JoinIntoNote>(), (p, n) => p.Id == n.ParentId, p => p.Notes)
+            .JoinInto(_sut.DataSession.From<JoinIntoChild>(), (p, c) => p.Id == c.ParentId, p => p.Children)
+            .JoinInto(_sut.DataSession.From<JoinIntoNote>(), (p, n) => p.Id == n.ParentId, p => p.Notes)
             .ToList();
 
         sourceLess.Should().ContainSingle("the cartesian rows of two collection joins must collapse to one parent");

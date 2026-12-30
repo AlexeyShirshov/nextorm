@@ -11,7 +11,7 @@ using NextORM.SqlServer;
 namespace NextORM.Core.Tests;
 
 /// <summary>
-/// Savepoints through the <see cref="ITransactionManager"/> role: the real role → <see cref="DataContext"/>
+/// Savepoints through the <see cref="ITransactionManager"/> role: the real role → <see cref="DataSession"/>
 /// → <c>DbConnectionManager</c> → <see cref="DbTransaction"/> wiring, exercised against a recording fake
 /// connection and transaction so every operation, form, guard and name boundary is observable without a
 /// database. The capability delegate is supplied exactly as a provider does it, through
@@ -179,9 +179,9 @@ public class SavepointTests
     }
 
     [Fact]
-    public void DataContext_ExposesNoPublicSavepointMethods()
+    public void DataSession_ExposesNoPublicSavepointMethods()
     {
-        typeof(DataContext).GetMethods(BindingFlags.Public | BindingFlags.Instance)
+        typeof(DataSession).GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .Where(method => method.Name.Contains("Savepoint", StringComparison.Ordinal))
             .Should().BeEmpty("the operations are reached through the ITransactionManager role only");
     }
@@ -457,7 +457,7 @@ public class SavepointTests
     // real built-in one (or a minimal third-party-style dialect for the capability negatives).
     // ------------------------------------------------------------------------------------------------
 
-    private sealed class SavepointContext : DataContext
+    private sealed class SavepointContext : DataSession
     {
         private readonly RecordingConnection _connection;
 
@@ -467,7 +467,7 @@ public class SavepointTests
         }
 
         private SavepointContext(ISqlDialect dialect, RecordingConnection connection)
-            : base(null, connection, new DataContextBuilder())
+            : base(null, connection, new DataSessionBuilder())
         {
             Dialect = dialect;
             _connection = connection;

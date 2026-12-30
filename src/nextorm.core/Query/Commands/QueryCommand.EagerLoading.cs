@@ -10,7 +10,7 @@ public partial class QueryCommand
     /// <summary>
     /// Per-command eager-load override: a concrete strategy set by an explicit <c>LoadWith(..., mode)</c>,
     /// or <see langword="null"/> to inherit the context default
-    /// (<c>DataContextBuilder.UseEagerLoadMode</c>). It follows the same override/default pattern as
+    /// (<c>DataSessionBuilder.UseEagerLoadMode</c>). It follows the same override/default pattern as
     /// <see cref="QuoteIdentifiers"/> and <see cref="KeywordCase"/>. A command with no eager loads leaves
     /// it <see langword="null"/> and carries no resolved strategy.
     /// </summary>

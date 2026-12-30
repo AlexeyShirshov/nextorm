@@ -6,7 +6,7 @@
 
 ## Overview
 
-The `nextorm.entityframeworkcore` package bridges an EF Core `DbContext` to a nextorm context. `db.CreateNextOrmContext()` returns an [`IDataContext`](xref:NextORM.Core.IDataContext) that:
+The `nextorm.entityframeworkcore` package bridges an EF Core `DbContext` to a nextorm context. `db.CreateNextOrmContext()` returns an [`IDataSession`](xref:NextORM.Core.IDataSession) that:
 
 - runs every query on the very [`DbConnection`](https://learn.microsoft.com/dotnet/api/system.data.common.dbconnection) the `DbContext` already owns;
 - enlists in the transaction EF opened (`db.Database.CurrentTransaction`), if any;
@@ -55,9 +55,9 @@ To register the mapping without creating a context, call [`NextOrmModelMapper.Re
 `UseNextOrm` stores the optional nextorm configuration on the EF Core options, so every later bridge call picks it up without taking the delegate again:
 
 ```csharp
-DbContextOptionsBuilder UseNextOrm(this DbContextOptionsBuilder optionsBuilder, Action<DataContextBuilder>? configure = null);
+DbContextOptionsBuilder UseNextOrm(this DbContextOptionsBuilder optionsBuilder, Action<DataSessionBuilder>? configure = null);
 
-DbContextOptionsBuilder<TContext> UseNextOrm<TContext>(this DbContextOptionsBuilder<TContext> optionsBuilder, Action<DataContextBuilder>? configure = null)
+DbContextOptionsBuilder<TContext> UseNextOrm<TContext>(this DbContextOptionsBuilder<TContext> optionsBuilder, Action<DataSessionBuilder>? configure = null)
     where TContext : DbContext;
 ```
 
@@ -83,13 +83,13 @@ var top = next.From<Order>()
 `GetNextOrmContext` takes no arguments — it reads the connection, current transaction and model from `db`, plus the configuration stored by `UseNextOrm`:
 
 ```csharp
-IDataContext GetNextOrmContext(this DbContext dbContext);
+IDataSession GetNextOrmContext(this DbContext dbContext);
 ```
 
-`AddNextOrmFromDbContext<TDbContext>` registers `IDataContext` as a **scoped** service built from the scope's `TDbContext`, so its lifetime matches the EF context:
+`AddNextOrmFromDbContext<TDbContext>` registers `IDataSession` as a **scoped** service built from the scope's `TDbContext`, so its lifetime matches the EF context:
 
 ```csharp
-IServiceCollection AddNextOrmFromDbContext<TDbContext>(this IServiceCollection services, Action<DataContextBuilder>? configure = null)
+IServiceCollection AddNextOrmFromDbContext<TDbContext>(this IServiceCollection services, Action<DataSessionBuilder>? configure = null)
     where TDbContext : DbContext;
 ```
 
@@ -101,7 +101,7 @@ services.AddDbContext<AppDbContext>(options => options
 services.AddNextOrmFromDbContext<AppDbContext>();
 ```
 
-A class can then take `IDataContext` through its constructor. The `configure` callback passed to `AddNextOrmFromDbContext` runs after the delegate stored by `UseNextOrm`, so it can override it per registration.
+A class can then take `IDataSession` through its constructor. The `configure` callback passed to `AddNextOrmFromDbContext` runs after the delegate stored by `UseNextOrm`, so it can override it per registration.
 
 ## Translating an EF query with `ToNextOrm`
 
@@ -220,7 +220,7 @@ See [Transactions](../guide/23-transactions.md) for the contract for enlisting i
 - **Imported** — the model's global query filters (named/keyed and anonymous) are translated into nextorm filters, so soft-delete and multi-tenancy scoping is preserved (see [Global query filters from the EF model](#global-query-filters-from-the-ef-model)).
 - **Rejected** — model shapes the integration cannot represent and would otherwise map wrongly: a schema-qualified table (nextorm metadata has no schema member) and any inheritance hierarchy — TPH/TPT/TPC (nextorm carries no discriminator). Each throws `NotSupportedException`. A hierarchy can still be modelled by hand for nextorm — see [Inheritance and derived entities](../guide/32-inheritance-and-derived-entities.md).
 
-Because nextorm's metadata cache is process-wide and keyed by `Type` (`DataContextCache.Metadata`), **at most one mapping per CLR type exists per process**. Re-registering the identical mapping is a no-op; registering a *different* table/column layout for an already-mapped type throws `InvalidOperationException`. Clear the cache (`DataContextCache.Clear()`) to map that type afresh. Clearing the cache also drops the global query filters the bridge imported; a bridge-bound context then **fails closed** with the documented `InvalidOperationException` on its next query or DML build — never unfiltered rows — and recovery is a fresh or rebound bridge context. See [Lifecycle, recovery, and bounded concurrency](#lifecycle-recovery-and-bounded-concurrency).
+Because nextorm's metadata cache is process-wide and keyed by `Type` (`DataSessionCache.Metadata`), **at most one mapping per CLR type exists per process**. Re-registering the identical mapping is a no-op; registering a *different* table/column layout for an already-mapped type throws `InvalidOperationException`. Clear the cache (`DataSessionCache.Clear()`) to map that type afresh. Clearing the cache also drops the global query filters the bridge imported; a bridge-bound context then **fails closed** with the documented `InvalidOperationException` on its next query or DML build — never unfiltered rows — and recovery is a fresh or rebound bridge context. See [Lifecycle, recovery, and bounded concurrency](#lifecycle-recovery-and-bounded-concurrency).
 
 ## Global query filters from the EF model
 
@@ -348,17 +348,17 @@ An imported filter lives in the process-wide metadata cache, so the metadata can
 
 The metadata is dropped by:
 
-- an explicit `DataContextCache.Clear()`, or
+- an explicit `DataSessionCache.Clear()`, or
 - a sliding-expiration eviction (`UseCacheSlidingExpiration`), which removes an entry not read within its TTL on the next access.
 
 **Recovery** is to create or rebind a context through the bridge — `CreateNextOrmContext`, `GetNextOrmContext`, `ToNextOrm` or `AddNextOrmFromDbContext`. EF filter registration happens at context creation, so a fresh/rebound context re-publishes the imported filters and re-records the expectation; an already-created context cannot be repaired in place.
 
-Concurrency is bounded, not free-threaded: metadata writers are serialised, but concurrent-reader snapshot atomicity is **not** promised (see [Fail-fast, atomic registration](#fail-fast-atomic-registration)). Do not run `DataContextCache.Clear()` or a bridge import concurrently with queries on a bridge context.
+Concurrency is bounded, not free-threaded: metadata writers are serialised, but concurrent-reader snapshot atomicity is **not** promised (see [Fail-fast, atomic registration](#fail-fast-atomic-registration)). Do not run `DataSessionCache.Clear()` or a bridge import concurrently with queries on a bridge context.
 
 Two guards protect the imported-filter identity:
 
 - **Parameter identity.** Each `DbContext` read (`this.TenantId`, `this.CurrentTenant.Threshold`, a nested chain) is named from its full host-free member chain, so two distinct chains that end in the same member (`…TenantId` versus `…Settings.TenantId`) bind distinct parameters. A collapse that would reuse one parameter name for two different owner chains is rejected before any SQL is produced, rather than silently binding one value in place of the other.
-- **Accessor cache.** The compiled owner accessors take the executing context as an argument and are keyed host-free, so the cache does not retain a live `IDataContext`/`DbContext` (or its connection) after the caller's scope ends.
+- **Accessor cache.** The compiled owner accessors take the executing context as an argument and are keyed host-free, so the cache does not retain a live `IDataSession`/`DbContext` (or its connection) after the caller's scope ends.
 
 ### IgnoreQueryFilters forwarding
 
@@ -416,22 +416,22 @@ Other limitations are inherited from the bridge and the filter subsystem:
 
 | `Database.ProviderName` (exact) | nextorm provider |
 |---|---|
-| `Npgsql.EntityFrameworkCore.PostgreSQL` | `nextorm.postgres` ([`PostgresDataContext`](xref:NextORM.Postgres.PostgresDataContext)) |
-| `Microsoft.EntityFrameworkCore.SqlServer` | `nextorm.sqlserver` ([`SqlServerDataContext`](xref:NextORM.SqlServer.SqlServerDataContext)) |
-| `Pomelo.EntityFrameworkCore.MySql` | `nextorm.mysql` ([`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext)) |
-| `MySql.EntityFrameworkCore` | `nextorm.mysql` ([`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext)) |
-| `Microsoft.EntityFrameworkCore.Sqlite` | `nextorm.sqlite` ([`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext)) |
+| `Npgsql.EntityFrameworkCore.PostgreSQL` | `nextorm.postgres` ([`PostgresDataSession`](xref:NextORM.Postgres.PostgresDataSession)) |
+| `Microsoft.EntityFrameworkCore.SqlServer` | `nextorm.sqlserver` ([`SqlServerDataSession`](xref:NextORM.SqlServer.SqlServerDataSession)) |
+| `Pomelo.EntityFrameworkCore.MySql` | `nextorm.mysql` ([`MySqlDataSession`](xref:NextORM.MySql.MySqlDataSession)) |
+| `MySql.EntityFrameworkCore` | `nextorm.mysql` ([`MySqlDataSession`](xref:NextORM.MySql.MySqlDataSession)) |
+| `Microsoft.EntityFrameworkCore.Sqlite` | `nextorm.sqlite` ([`SqliteDataSession`](xref:NextORM.Sqlite.SqliteDataSession)) |
 
 Provider names are matched exactly (ordinal), so a look-alike name is rejected. Anything else — including `Microsoft.EntityFrameworkCore.InMemory`, a missing provider name, or an EF provider for a database nextorm does not bridge (for example ClickHouse or Oracle) — throws `InvalidOperationException` before a context is created. Both MySQL provider names route to the same `nextorm.mysql` context, which also serves MariaDB connections (verified live with Oracle's `MySql.EntityFrameworkCore` 10.0.9 on MariaDB `12.2.2-MariaDB-ubu2404`). The `configure` callback cannot add a provider; build the nextorm context yourself over the EF connection if you need one of the other nextorm providers.
 
 ## Limitations
 
-- **No change-tracking or `SaveChanges` bridge.** The bridge runs on EF Core's connection and, when EF has one open, inside EF's transaction: nextorm reads and writes executed there participate in that transaction, so a nextorm `CreateInsertBuilder` run inside EF's open transaction is visible to EF and commits or rolls back with it (verified on PostgreSQL, SQL Server and MySQL). It is still not a `SaveChanges` bridge — nextorm DML bypasses EF's change tracker, so rows it wrote are unknown to the tracker. Write through EF Core when you need tracking; use the returned [`IDataContext`](xref:NextORM.Core.IDataContext) for queries and for DML that should enlist in the same transaction.
+- **No change-tracking or `SaveChanges` bridge.** The bridge runs on EF Core's connection and, when EF has one open, inside EF's transaction: nextorm reads and writes executed there participate in that transaction, so a nextorm `CreateInsertBuilder` run inside EF's open transaction is visible to EF and commits or rolls back with it (verified on PostgreSQL, SQL Server and MySQL). It is still not a `SaveChanges` bridge — nextorm DML bypasses EF's change tracker, so rows it wrote are unknown to the tracker. Write through EF Core when you need tracking; use the returned [`IDataSession`](xref:NextORM.Core.IDataSession) for queries and for DML that should enlist in the same transaction.
 - **`ToNextOrm` translates a bounded operator subset.** Every operator outside the [supported set](#supported-operators) — `Select`/`SelectMany`, `Include`/navigations, `Join`/`GroupJoin`, `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, raw-SQL roots, a second primary `OrderBy` after sorting has started, `ThenBy` without a primary, and an invalid sort/`Distinct`/paging order — throws `NotSupportedException`. Nested `DbSet` subqueries are supported only in the bounded forms listed under [Nested `DbSet` queries](#nested-dbset-queries-in-predicates-and-ordering); every other nested shape fails closed at conversion. Unsupported `EF.Functions` calls in the guarded lambdas — the `Where` predicate and the ordering selectors (`OrderBy`/`OrderByDescending`/`ThenBy`/`ThenByDescending`) — are rejected deterministically at conversion time by `ToNextOrm` itself, not surfaced later as a provider error. Nothing is silently evaluated in memory; unlike `Select`, which is terminal in nextorm and must be applied after `ToNextOrm(...)`. `IgnoreQueryFilters`/`IgnoreQueryFilters(keys)` **are** accepted and forwarded to the nextorm query-local filter scope (see [Global query filters from the EF model](#global-query-filters-from-the-ef-model)).
-- **One CLR mapping per process.** The mapping lives in nextorm's process-wide metadata cache keyed by `Type`; re-registering the identical mapping is fine, but a second `DbContext` that maps an already-mapped CLR type differently throws `InvalidOperationException` (clear `DataContextCache.Metadata` to reset).
+- **One CLR mapping per process.** The mapping lives in nextorm's process-wide metadata cache keyed by `Type`; re-registering the identical mapping is fine, but a second `DbContext` that maps an already-mapped CLR type differently throws `InvalidOperationException` (clear `DataSessionCache.Metadata` to reset).
 - **EF InMemory is unsupported.** `Microsoft.EntityFrameworkCore.InMemory` has no `DbConnection` and its provider name is rejected as unsupported before the connection is touched. Only relational EF providers are bridged.
 - **Unsupported model shapes are rejected, not silently mapped.** Schema-qualified tables and inheritance (TPH/TPT/TPC) throw `NotSupportedException`, because nextorm has no schema or discriminator support and would otherwise emit wrong SQL. Global query filters are not rejected: they are imported and applied (see [Global query filters from the EF model](#global-query-filters-from-the-ef-model)). Owned types, table splitting, shadow properties, value converters and temporal tables are not projected either.
-- **Imported filters and the bridge lifecycle.** Import is failure-atomic: a refused registration preserves the previously published metadata (concurrent-reader snapshot atomicity is not guaranteed). A bridge-bound context whose imported filter metadata is later dropped — by `DataContextCache.Clear()` or a sliding-expiration eviction — fails closed with the documented `InvalidOperationException` on the next query or DML build instead of running unfiltered; recovery is a fresh or rebound bridge context. An imported filter is process-wide metadata, so on a context not created through the bridge the owner lookup fails closed with `InvalidOperationException` instead of dropping the filter. Invalid lambda signatures, incompatible context types and a duplicate named key are defensive translator guards, not promised public-EF reproduction cases: EF may overwrite a repeated named-key registration before import, so the duplicate check applies only to duplicates observable in the imported/normalized input.
+- **Imported filters and the bridge lifecycle.** Import is failure-atomic: a refused registration preserves the previously published metadata (concurrent-reader snapshot atomicity is not guaranteed). A bridge-bound context whose imported filter metadata is later dropped — by `DataSessionCache.Clear()` or a sliding-expiration eviction — fails closed with the documented `InvalidOperationException` on the next query or DML build instead of running unfiltered; recovery is a fresh or rebound bridge context. An imported filter is process-wide metadata, so on a context not created through the bridge the owner lookup fails closed with `InvalidOperationException` instead of dropping the filter. Invalid lambda signatures, incompatible context types and a duplicate named key are defensive translator guards, not promised public-EF reproduction cases: EF may overwrite a repeated named-key registration before import, so the duplicate check applies only to duplicates observable in the imported/normalized input.
 
 ## Features in this guide
 

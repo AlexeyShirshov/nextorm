@@ -249,7 +249,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Fact]
     public void Cte_Recursive_WithDistinctUnion_ShouldProduceNumberSeries()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var anchor = _sut.SimpleEntity.Where(s => s.Id == 1).Select(s => new CommonTestSuite.CteNumberRow { n = s.Id });
         var step = ctx.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new CommonTestSuite.CteNumberRow { n = t["n"].AsInt + 1 });
@@ -281,7 +281,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Fact]
     public void LobStream_OnView_ShouldThrowRawSqliteException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var cleanup = SetUpLobView();
 
         var command = ctx.From<ILobViewEntity>().Where(it => it.Id == 1).Select(it => it.Data!);
@@ -295,7 +295,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Fact]
     public void LobTextReader_OnView_ShouldThrowRawSqliteException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var cleanup = SetUpLobView();
 
         var command = ctx.From<ILobViewEntity>().Where(it => it.Id == 1).Select(it => it.Body!);
@@ -309,7 +309,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Fact]
     public async Task LobStreamAsync_OnView_ShouldThrowRawSqliteException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var cleanup = SetUpLobView();
 
         var command = ctx.From<ILobViewEntity>().Where(it => it.Id == 1).Select(it => it.Data!);
@@ -322,7 +322,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Fact]
     public async Task LobTextReaderAsync_OnView_ShouldThrowRawSqliteException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var cleanup = SetUpLobView();
 
         var command = ctx.From<ILobViewEntity>().Where(it => it.Id == 1).Select(it => it.Body!);
@@ -338,7 +338,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Fact]
     public void LobStream_OnWithoutRowidTable_ShouldThrowRawSqliteException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var cleanup = SetUpLobWithoutRowidTable();
 
         var command = ctx.From<ILobWithoutRowidEntity>().Where(it => it.Id == 1).Select(it => it.Data!);
@@ -351,7 +351,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Fact]
     public void LobTextReader_OnWithoutRowidTable_ShouldThrowRawSqliteException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var cleanup = SetUpLobWithoutRowidTable();
 
         var command = ctx.From<ILobWithoutRowidEntity>().Where(it => it.Id == 1).Select(it => it.Body!);
@@ -364,7 +364,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Fact]
     public async Task LobStreamAsync_OnWithoutRowidTable_ShouldThrowRawSqliteException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var cleanup = SetUpLobWithoutRowidTable();
 
         var command = ctx.From<ILobWithoutRowidEntity>().Where(it => it.Id == 1).Select(it => it.Data!);
@@ -377,7 +377,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Fact]
     public async Task LobTextReaderAsync_OnWithoutRowidTable_ShouldThrowRawSqliteException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var cleanup = SetUpLobWithoutRowidTable();
 
         var command = ctx.From<ILobWithoutRowidEntity>().Where(it => it.Id == 1).Select(it => it.Body!);
@@ -389,12 +389,12 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
 
     /// <summary>
     /// There is no buffered fallback: after a fail-closed LOB attempt (binary and text, sync and
-    /// async) the same <see cref="DataContext"/> still serves an ordinary buffered query.
+    /// async) the same <see cref="DataSession"/> still serves an ordinary buffered query.
     /// </summary>
     [Fact]
     public async Task LobFailClosed_ShouldKeepContextUsable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var cleanup = SetUpLobView();
 
         var blob = ctx.From<ILobViewEntity>().Where(it => it.Id == 1).Select(it => it.Data!);
@@ -596,7 +596,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     public void LobDataReader_ToDataReader_BufferedBlobAndText_ShouldRoundTripNullEmptyNonEmpty()
     {
         using var cleanup = SetUpLobReaderProbeTable();
-        using var reader = _sut.DataProvider.From<ILobReaderProbeEntity>()
+        using var reader = _sut.DataSession.From<ILobReaderProbeEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Payload, x.Body })
             .ToDataReader();
@@ -627,7 +627,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     public async Task LobDataReader_ToDataReaderAsync_BufferedBlobAndText_ShouldRoundTripNullEmptyNonEmpty()
     {
         using var cleanup = SetUpLobReaderProbeTable();
-        await using var reader = await _sut.DataProvider.From<ILobReaderProbeEntity>()
+        await using var reader = await _sut.DataSession.From<ILobReaderProbeEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Payload, x.Body })
             .ToDataReaderAsync(TestContext.Current.CancellationToken);
@@ -694,7 +694,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
 
     private IDisposable SetUpLobView()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop view if exists lob_view");
         Execute(ctx, "drop table if exists lob_view_source");
         Execute(ctx, "create table lob_view_source (id integer primary key, data blob, body text)");
@@ -709,7 +709,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
 
     private IDisposable SetUpLobWithoutRowidTable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists lob_without_rowid");
         Execute(ctx, "create table lob_without_rowid (id integer primary key, data blob, body text) without rowid");
         Execute(ctx, "insert into lob_without_rowid (id, data, body) values (1, x'01020304', 'abcd')");
@@ -719,7 +719,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     /// <summary>Seed for the buffered multi-column reader: non-empty, empty and NULL blob/text values.</summary>
     private IDisposable SetUpLobReaderProbeTable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists lob_reader_probe");
         Execute(ctx, "create table lob_reader_probe (id integer primary key, payload blob, body text)");
         Execute(ctx, "insert into lob_reader_probe (id, payload, body) values (1, x'0102', 'hello')");
@@ -783,7 +783,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Fact]
     public void ColumnCollation_ShouldApplyDeclaredBinaryCollation()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists collation_probe");
         Execute(ctx, "create table collation_probe (id bigint, name varchar(50))");
 
@@ -921,7 +921,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Fact]
     public void SqliteJsonEachTableFunction_ShouldReturnRows()
     {
-        var values = _sut.DataProvider
+        var values = _sut.DataSession
             .From(() => SqlFunctions.Sqlite.json_each("[\"a\",\"b\",\"c\"]"))
             .Select(r => r.Value)
             .ToList();
@@ -932,7 +932,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Fact]
     public void SqliteJsonTreeTableFunction_ShouldReturnRows()
     {
-        var count = _sut.DataProvider
+        var count = _sut.DataSession
             .From(() => SqlFunctions.Sqlite.json_tree("{\"a\":{\"b\":1}}"))
             .Select(r => r.FullKey)
             .ToList();
@@ -990,7 +990,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
         public double? Score { get; set; }
     }
 
-    private static void ResetFtsTables(IDataContext ctx)
+    private static void ResetFtsTables(IDataSession ctx)
     {
         foreach (var table in new[] { "fts5_docs", "fts4_docs", "fts3_docs" })
             Execute(ctx, $"drop table if exists {table}");
@@ -1006,9 +1006,9 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
         }
     }
 
-    private static void RegisterRankUdf(IDataContext ctx)
+    private static void RegisterRankUdf(IDataSession ctx)
     {
-        var db = (DataContext)ctx;
+        var db = (DataSession)ctx;
         db.EnsureConnectionOpen();
         var connection = (SqliteConnection)db.GetConnection();
         connection.CreateFunction<byte[]?, long>("rank", static info =>
@@ -1024,7 +1024,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
         });
     }
 
-    private static List<long> NativeRowIds(IDataContext ctx, string table, string matchExpression, string query)
+    private static List<long> NativeRowIds(IDataSession ctx, string table, string matchExpression, string query)
     {
         using var result = ctx.ExecuteRaw(
             $"select rowid from {table} where {matchExpression} match @q order by rowid",
@@ -1038,7 +1038,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_TableMatch_ShouldFilterParameterisedAndMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "hello";
 
@@ -1056,7 +1056,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_ColumnMatch_ShouldFilterAndMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "hello";
 
@@ -1074,7 +1074,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_Bm25_ShouldRankWithAndWithoutWeightsAndMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "hello";
 
@@ -1114,7 +1114,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_Highlight_ShouldMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "hello";
 
@@ -1137,7 +1137,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_Snippet_ShouldMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "fox";
 
@@ -1160,7 +1160,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_RankHiddenColumn_ShouldMatchBm25()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "hello";
 
@@ -1184,7 +1184,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_AdvancedQuerySyntax_ShouldMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
 
         foreach (var query in new[] { "hel*", "\"hello world\"", "hello OR goodbye", "café", "wörld" })
@@ -1203,7 +1203,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_MalformedQuery_ShouldThrowTheSameNativeError()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "nosuchcolumn:value";
 
@@ -1226,7 +1226,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_MatchTableFromSource_ShouldProjectAndCompose()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "hello";
 
@@ -1251,7 +1251,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts4_Match_ShouldFilterAndMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "fox";
 
@@ -1276,7 +1276,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts4_Helpers_ShouldMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "hello";
 
@@ -1329,7 +1329,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts4_RankOverMatchInfo_ShouldMatchNativeWithUdf()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         RegisterRankUdf(ctx);
         var query = "hello";
@@ -1356,7 +1356,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
         var path = Path.Combine(Path.GetTempPath(), $"nextorm.fts.norank.{Guid.NewGuid():N}.db");
         try
         {
-            using var ctx = new SqliteDataContext($"Data Source='{path}';Pooling=False", new DataContextBuilder());
+            using var ctx = new SqliteDataSession($"Data Source='{path}';Pooling=False", new DataSessionBuilder());
             Execute(ctx, "create virtual table fts4_docs using fts4(title, body)");
             Execute(ctx, "insert into fts4_docs(title, body) values ('hello world', 'x')");
 
@@ -1380,7 +1380,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts3_Match_ShouldFilterAndMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "fox";
 
@@ -1405,7 +1405,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts3_Helpers_ShouldMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "hello";
 
@@ -1449,7 +1449,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts3_RankOverMatchInfo_ShouldMatchNativeWithUdf()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         RegisterRankUdf(ctx);
         var query = "hello";
@@ -1476,7 +1476,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
         var path = Path.Combine(Path.GetTempPath(), $"nextorm.fts3.norank.{Guid.NewGuid():N}.db");
         try
         {
-            using var ctx = new SqliteDataContext($"Data Source='{path}';Pooling=False", new DataContextBuilder());
+            using var ctx = new SqliteDataSession($"Data Source='{path}';Pooling=False", new DataSessionBuilder());
             Execute(ctx, "create virtual table fts3_docs using fts3(title, body)");
             Execute(ctx, "insert into fts3_docs(title, body) values ('hello world', 'x')");
 
@@ -1498,7 +1498,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts3_AdvancedQuerySyntax_ShouldMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
 
         foreach (var query in new[] { "hel*", "\"hello world\"", "hello AND world", "hello OR goodbye", "hello NOT goodbye", "café", "wörld" })
@@ -1517,7 +1517,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts4_AdvancedQuerySyntax_ShouldMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
 
         foreach (var query in new[] { "hel*", "\"hello world\"", "hello AND world", "hello OR goodbye", "hello NOT goodbye", "café", "wörld" })
@@ -1536,7 +1536,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts3_MalformedQuery_ShouldThrowTheSameNativeError()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "\"hello";
 
@@ -1559,7 +1559,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts4_MalformedQuery_ShouldThrowTheSameNativeError()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "\"hello";
 
@@ -1584,7 +1584,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_MatchTableFromSourceAliased_ShouldProjectAliasQualifiedAndMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var query = "hello";
 
@@ -1612,7 +1612,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_RankHiddenColumn_ShouldMatchNativeConfiguredRankAndDifferFromBm25()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         // Reconfigure the FTS5 hidden `rank` column to a weighted bm25, so the native `rank` is no
         // longer equal to the unconfigured bm25() and the oracle is non-degenerate.
@@ -1649,7 +1649,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts_TokenAdversarial_ShouldStayEscapedAndNotDropSentinel()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         Execute(ctx, "create table if not exists sentinel(value text)");
         Execute(ctx, "insert into sentinel(value) values ('kept')");
@@ -1679,7 +1679,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_MatchTableFromSourceAdversarialToken_ShouldStayEscapedAndNotDropSentinel()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         Execute(ctx, "create table if not exists sentinel(value text)");
         Execute(ctx, "insert into sentinel(value) values ('kept')");
@@ -1708,7 +1708,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "181")]
     public void Fts5_ApostropheScalarConstants_ShouldBindAndMatchNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         Execute(ctx, "insert into fts5_docs(title, body) values ('O''Brien', 'l''hopital')");
         var query = "hello";
@@ -1761,7 +1761,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "196")]
     public void Fts5Maintenance_AllOperations_ShouldExecuteAndKeepIndexQueryable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         NativeRowIds(ctx, "fts5_docs", "fts5_docs", "hello").Should().Equal(1L, 3L);
 
@@ -1791,7 +1791,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "196")]
     public async Task Fts5Maintenance_AllOperations_ShouldExecuteAsyncAndKeepIndexQueryable()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
 
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -1819,7 +1819,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "195")]
     public void Fts5Maintenance_Rebuild_ShouldRepairStaleExternalContentIndex()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateExternalContentFts(ctx, "ext_fts", "ext_content");
 
         // Fresh: the index was built from the content table.
@@ -1840,7 +1840,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "195")]
     public void Fts5Maintenance_IntegrityCheck_OmittedAndFalse_ShouldSucceed_TrueOnStale_ShouldThrowNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateExternalContentFts(ctx, "ic_fts", "ic_content");
 
         ctx.CreateSqliteFts5CommandBuilder("ic_fts").IntegrityCheck().Execute();
@@ -1863,7 +1863,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "195")]
     public void Fts5Maintenance_RebuildOnContentlessTable_ShouldThrowNativeError()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists cl_fts");
         Execute(ctx, "create virtual table cl_fts using fts5(title, content='')");
         Execute(ctx, "insert into cl_fts(rowid, title) values (1, 'hello')");
@@ -1884,7 +1884,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "195")]
     public void Fts5Maintenance_MissingTable_ShouldThrowNativeError()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists no_such_fts");
 
         var ours = Attempt(() => ctx.CreateSqliteFts5CommandBuilder("no_such_fts").Optimize().Execute());
@@ -1903,7 +1903,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "195")]
     public void Fts5Maintenance_NonFtsTable_ShouldThrowNativeError()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists plain_table");
         Execute(ctx, "create table plain_table (id integer primary key)");
 
@@ -1932,7 +1932,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [Trait("Issue", "195")]
     public async Task Fts5Maintenance_PreCancelledToken_ShouldNotExecute()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         ResetFtsTables(ctx);
         var before = NativeRowIds(ctx, "fts5_docs", "fts5_docs", "hello");
         using var cts = new CancellationTokenSource();
@@ -1950,7 +1950,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [InlineData(int.MaxValue, "2147483647")]
     public void Fts5Maintenance_ExtremeMergeValue_ShouldMatchCanonicalDirectSql(int pages, string literal)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateFtsProbe(ctx, "mnt_a");
         CreateFtsProbe(ctx, "mnt_b");
 
@@ -1984,7 +1984,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
     [InlineData(int.MaxValue, "2147483647")]
     public void Fts5Maintenance_ExtremeCrisisMergeValue_ShouldMatchCanonicalDirectSql(int value, string literal)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateFtsProbe(ctx, "cm_a");
         CreateFtsProbe(ctx, "cm_b");
 
@@ -2013,7 +2013,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
         }
     }
 
-    private static void CreateExternalContentFts(IDataContext ctx, string ftsTable, string contentTable)
+    private static void CreateExternalContentFts(IDataSession ctx, string ftsTable, string contentTable)
     {
         Execute(ctx, $"drop table if exists {ftsTable}");
         Execute(ctx, $"drop table if exists {contentTable}");
@@ -2023,7 +2023,7 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
         Execute(ctx, $"insert into {ftsTable}({ftsTable}) values('rebuild')");
     }
 
-    private static void CreateFtsProbe(IDataContext ctx, string table)
+    private static void CreateFtsProbe(IDataSession ctx, string table)
     {
         Execute(ctx, $"drop table if exists {table}");
         Execute(ctx, $"create virtual table {table} using fts5(title, body)");
@@ -2043,13 +2043,13 @@ public sealed class SqliteSpecificTests : ProviderTestSuite
         }
     }
 
-    private static void ConfigureFts5Rank(IDataContext ctx, string rankExpression)
+    private static void ConfigureFts5Rank(IDataSession ctx, string rankExpression)
         => Execute(ctx, $"insert into fts5_docs(fts5_docs, rank) values('rank', '{rankExpression}')");
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

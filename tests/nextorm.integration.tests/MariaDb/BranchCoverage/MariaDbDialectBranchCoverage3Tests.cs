@@ -13,7 +13,7 @@ namespace NextORM.Integration.Tests;
 ///
 /// <para>
 /// MariaDB has no <c>ITestProvider</c>, so this class follows the existing MariaDB integration
-/// pattern (<c>MariaDbFunctionsIntegrationTests</c>): a direct <see cref="MariaDbDataContext"/> with an
+/// pattern (<c>MariaDbFunctionsIntegrationTests</c>): a direct <see cref="MariaDbDataSession"/> with an
 /// explicit skip unless <see cref="MariaDbContainer"/> is available. All three
 /// <c>IntegrationSuiteScopingTests</c> database-evidence markers hold (container type, harness type,
 /// connection open).
@@ -36,13 +36,13 @@ public sealed class MariaDbDialectBranchCoverage3Tests : IDisposable
         + "(2, '2023-01-02 00:00:00', 'two', 1), "
         + "(3, '2024-03-04 05:06:07', 'three', 2)";
 
-    private readonly IDataContext? _ctx;
+    private readonly IDataSession? _ctx;
 
     public MariaDbDialectBranchCoverage3Tests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         CreateMarker();
     }
 
@@ -148,7 +148,7 @@ public sealed class MariaDbDialectBranchCoverage3Tests : IDisposable
 
     private void Execute(string sql)
     {
-        var context = (DataContext)_ctx!;
+        var context = (DataSession)_ctx!;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();

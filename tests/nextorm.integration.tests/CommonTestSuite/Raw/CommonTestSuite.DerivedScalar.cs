@@ -77,7 +77,7 @@ public abstract partial class CommonTestSuite
         // The temp-table read projects the created column under a named member, so its ORDER BY
         // resolves the projection item; a bare scalar ORDER BY over a raw temp-table source renders no
         // key (an unrelated limitation, not part of this contract).
-        var read = () => _sut.DataProvider.From(source)
+        var read = () => _sut.DataSession.From(source)
             .Select(t => new { V = t.GetInt32("c0") })
             .OrderBy(x => x.V)
             .ToList();

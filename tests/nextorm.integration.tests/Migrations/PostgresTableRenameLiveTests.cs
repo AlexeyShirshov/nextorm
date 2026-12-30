@@ -24,7 +24,7 @@ public sealed class PostgresTableRenameLiveTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder().UsePostgres();
+            var options = new DataSessionBuilder().UsePostgres();
             using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
             connection.Open();
             using var transaction = connection.BeginTransaction();

@@ -37,12 +37,12 @@ internal static class QueryFilterValidator
     /// </summary>
     /// <typeparam name="TEntity">The mapped entity type written.</typeparam>
     /// <param name="scope">The scope of filters disabled for the statement.</param>
-    /// <param name="dataContext">The executing context, read by context-aware filters.</param>
+    /// <param name="dataSession">The executing context, read by context-aware filters.</param>
     /// <param name="operation">The statement name used in the error message.</param>
     /// <returns>A check that throws on a violating row, or <see langword="null"/> when no filter applies.</returns>
-    public static Action<TEntity>? CreateEntityCheck<TEntity>(QueryFilterScope scope, IDataContext dataContext, string operation)
+    public static Action<TEntity>? CreateEntityCheck<TEntity>(QueryFilterScope scope, IDataSession dataSession, string operation)
     {
-        var predicates = BuildEntityPredicates<TEntity>(scope, dataContext, operation);
+        var predicates = BuildEntityPredicates<TEntity>(scope, dataSession, operation);
         if (predicates.Count == 0)
             return null;
 
@@ -62,15 +62,15 @@ internal static class QueryFilterValidator
     /// <typeparam name="TEntity">The mapped entity type written.</typeparam>
     /// <param name="rows">The rows about to be written.</param>
     /// <param name="scope">The scope of filters disabled for the statement.</param>
-    /// <param name="dataContext">The executing context, read by context-aware filters.</param>
+    /// <param name="dataSession">The executing context, read by context-aware filters.</param>
     /// <param name="operation">The statement name used in the error message (<c>INSERT</c>/<c>MERGE</c>).</param>
     /// <exception cref="QueryFilterException">A row violates an active filter.</exception>
-    public static void ValidateEntities<TEntity>(IReadOnlyList<TEntity> rows, QueryFilterScope scope, IDataContext dataContext, string operation)
+    public static void ValidateEntities<TEntity>(IReadOnlyList<TEntity> rows, QueryFilterScope scope, IDataSession dataSession, string operation)
     {
         if (rows.Count == 0)
             return;
 
-        var predicates = BuildEntityPredicates<TEntity>(scope, dataContext, operation);
+        var predicates = BuildEntityPredicates<TEntity>(scope, dataSession, operation);
         if (predicates.Count == 0)
             return;
 
@@ -94,14 +94,14 @@ internal static class QueryFilterValidator
     /// <param name="writtenColumns">The columns the statement writes, in row order.</param>
     /// <param name="rows">The projected values, each aligned to <paramref name="writtenColumns"/>; a <see langword="null"/> entry means an unwritten/default value.</param>
     /// <param name="scope">The scope of filters disabled for the statement.</param>
-    /// <param name="dataContext">The executing context, read by context-aware filters.</param>
+    /// <param name="dataSession">The executing context, read by context-aware filters.</param>
     /// <param name="operation">The statement name used in the error message.</param>
     /// <exception cref="QueryFilterException">A row violates an active filter, or an active filter reads a column the statement does not write.</exception>
-    public static void ValidateColumnRows(Type entityType, IReadOnlyList<IPropertyMetadata> writtenColumns, IReadOnlyList<object?[]> rows, QueryFilterScope scope, IDataContext dataContext, string operation)
+    public static void ValidateColumnRows(Type entityType, IReadOnlyList<IPropertyMetadata> writtenColumns, IReadOnlyList<object?[]> rows, QueryFilterScope scope, IDataSession dataSession, string operation)
     {
         // Predicates are built before the row check so an omitted-column filter fails closed even for an
         // empty row set (for example an all-defaults insert).
-        var predicates = BuildColumnPredicates(entityType, writtenColumns, scope, dataContext, operation);
+        var predicates = BuildColumnPredicates(entityType, writtenColumns, scope, dataSession, operation);
         if (predicates.Count == 0 || rows.Count == 0)
             return;
 
@@ -127,12 +127,12 @@ internal static class QueryFilterValidator
     /// <param name="source">The source command.</param>
     /// <param name="projectedColumns">The target columns the source projection actually writes, or <see langword="null"/> when the source is the whole entity so every column is present.</param>
     /// <param name="scope">The scope of filters disabled for the statement.</param>
-    /// <param name="dataContext">The executing context.</param>
+    /// <param name="dataSession">The executing context.</param>
     /// <param name="operation">The statement name used in the error message.</param>
     /// <exception cref="QueryFilterException">The source contains a row the target filter rejects, or an active filter reads a column the projection does not write.</exception>
-    public static void ValidateSource<TEntity, TResult>(QueryCommand<TResult> source, IReadOnlyList<IPropertyMetadata>? projectedColumns, QueryFilterScope scope, IDataContext dataContext, string operation)
+    public static void ValidateSource<TEntity, TResult>(QueryCommand<TResult> source, IReadOnlyList<IPropertyMetadata>? projectedColumns, QueryFilterScope scope, IDataSession dataSession, string operation)
     {
-        var violation = BuildSourceViolation<TEntity, TResult>(scope, dataContext, operation, projectedColumns);
+        var violation = BuildSourceViolation<TEntity, TResult>(scope, dataSession, operation, projectedColumns);
         if (violation is null)
             return;
 
@@ -141,7 +141,7 @@ internal static class QueryFilterValidator
         // IgnoreFilters is essential here: the derived source's row type is the target entity, so the
         // target's own global filters would otherwise be injected into the pre-check SELECT and hide
         // exactly the rows we are looking for.
-        if (dataContext.From(source).IgnoreFilters().Where(violation.Value.Predicate).Any())
+        if (dataSession.From(source).IgnoreFilters().Where(violation.Value.Predicate).Any())
             throw Violation(violation.Value.Key, typeof(TEntity), operation, rowIndex: null);
     }
 
@@ -155,15 +155,15 @@ internal static class QueryFilterValidator
     /// <param name="source">The source command.</param>
     /// <param name="projectedColumns">The target columns the source projection actually writes, or <see langword="null"/> when the source is the whole entity so every column is present.</param>
     /// <param name="scope">The scope of filters disabled for the statement.</param>
-    /// <param name="dataContext">The executing context.</param>
+    /// <param name="dataSession">The executing context.</param>
     /// <param name="operation">The statement name used in the error message.</param>
     /// <param name="cancellationToken">Cancels the pre-check query.</param>
     /// <returns>A task that completes when the source has been checked.</returns>
     /// <exception cref="QueryFilterException">The source contains a row the target filter rejects, or an active filter reads a column the projection does not write.</exception>
     /// <exception cref="OperationCanceledException">The operation was cancelled.</exception>
-    public static async Task ValidateSourceAsync<TEntity, TResult>(QueryCommand<TResult> source, IReadOnlyList<IPropertyMetadata>? projectedColumns, QueryFilterScope scope, IDataContext dataContext, string operation, CancellationToken cancellationToken)
+    public static async Task ValidateSourceAsync<TEntity, TResult>(QueryCommand<TResult> source, IReadOnlyList<IPropertyMetadata>? projectedColumns, QueryFilterScope scope, IDataSession dataSession, string operation, CancellationToken cancellationToken)
     {
-        var violation = BuildSourceViolation<TEntity, TResult>(scope, dataContext, operation, projectedColumns);
+        var violation = BuildSourceViolation<TEntity, TResult>(scope, dataSession, operation, projectedColumns);
         if (violation is null)
             return;
 
@@ -172,7 +172,7 @@ internal static class QueryFilterValidator
         // IgnoreFilters is essential here: the derived source's row type is the target entity, so the
         // target's own global filters would otherwise be injected into the pre-check SELECT and hide
         // exactly the rows we are looking for.
-        if (await dataContext.From(source).IgnoreFilters().Where(violation.Value.Predicate).AnyAsync(cancellationToken).ConfigureAwait(false))
+        if (await dataSession.From(source).IgnoreFilters().Where(violation.Value.Predicate).AnyAsync(cancellationToken).ConfigureAwait(false))
             throw Violation(violation.Value.Key, typeof(TEntity), operation, rowIndex: null);
     }
 
@@ -183,13 +183,13 @@ internal static class QueryFilterValidator
     }
 
     internal static Action<TEntity>? CreateEntityFiller<TEntity>(
-        IReadOnlyList<IPropertyMetadata> columns, QueryFilterScope scope, IDataContext dataContext, bool keepIdentity = false)
+        IReadOnlyList<IPropertyMetadata> columns, QueryFilterScope scope, IDataSession dataSession, bool keepIdentity = false)
     {
-        if (dataContext is not DataContext { FillInsertValuesFromQueryFilters: true } || typeof(TEntity).IsValueType)
+        if (dataSession is not DataSession { FillInsertValuesFromQueryFilters: true } || typeof(TEntity).IsValueType)
             return null;
 
         Action<TEntity>? fill = null;
-        foreach (var filter in QueryFilterResolver.GetFilters(typeof(TEntity), scope, dataContext))
+        foreach (var filter in QueryFilterResolver.GetFilters(typeof(TEntity), scope, dataSession))
         {
             if (filter.Lambda is not { } lambda)
                 continue;
@@ -204,7 +204,7 @@ internal static class QueryFilterValidator
                 if (!column.IsComputed && (keepIdentity || !column.IsIdentity) && column.RangeColumns is null
                     && MemberInfoExtensions.SameProperty(column.PropertyInfo, member))
                 {
-                    fill += assignment.Bind!(dataContext);
+                    fill += assignment.Bind!(dataSession);
                     break;
                 }
             }
@@ -215,7 +215,7 @@ internal static class QueryFilterValidator
 
     // Filter metadata owns the expression. Weak keys let its compiled accessor disappear when the
     // metadata is replaced, and the cache never holds a bound context or its current tenant value.
-    private sealed record EntityInsertAssignment<TEntity>(PropertyInfo? Member, Func<IDataContext, Action<TEntity>>? Bind)
+    private sealed record EntityInsertAssignment<TEntity>(PropertyInfo? Member, Func<IDataSession, Action<TEntity>>? Bind)
     {
         internal static readonly ConditionalWeakTable<LambdaExpression, EntityInsertAssignment<TEntity>> Cache = new();
         private static readonly EntityInsertAssignment<TEntity> Unsupported = new(null, null);
@@ -228,7 +228,7 @@ internal static class QueryFilterValidator
                 return Unsupported;
 
             var (member, expression) = assignment;
-            var context = Expression.Parameter(typeof(IDataContext), "context");
+            var context = Expression.Parameter(typeof(IDataSession), "context");
             if (lambda.Parameters.Count > 1)
                 expression = ReplaceParameter(lambda.Parameters[1], context).Visit(expression);
 
@@ -241,23 +241,23 @@ internal static class QueryFilterValidator
             var value = Expression.Variable(type);
             var fill = Expression.Lambda<Action<TEntity>>(
                 Expression.IfThen(isDefault, Expression.Call(entity, setter, value)), entity);
-            var bind = Expression.Lambda<Func<IDataContext, Action<TEntity>>>(
+            var bind = Expression.Lambda<Func<IDataSession, Action<TEntity>>>(
                 Expression.Block([value], Expression.Assign(value, expression), fill), context);
             return new(member, bind.Compile());
         }
     }
 
     internal static IEnumerable<(PropertyInfo Property, Expression Value)> GetInsertAssignments(
-        Type entityType, QueryFilterScope scope, IDataContext dataContext)
+        Type entityType, QueryFilterScope scope, IDataSession dataSession)
     {
-        foreach (var filter in QueryFilterResolver.GetFilters(entityType, scope, dataContext))
+        foreach (var filter in QueryFilterResolver.GetFilters(entityType, scope, dataSession))
         {
             if (filter.Lambda is not { } lambda || GetInsertAssignment(entityType, lambda) is not { } assignment)
                 continue;
 
             var (member, value) = assignment;
             if (lambda.Parameters.Count > 1)
-                value = ReplaceParameter(lambda.Parameters[1], ContextProperty(dataContext)).Visit(value);
+                value = ReplaceParameter(lambda.Parameters[1], ContextProperty(dataSession)).Visit(value);
 
             yield return (member, value);
         }
@@ -290,9 +290,9 @@ internal static class QueryFilterValidator
         return member.PropertyType == value.Type ? (member, value) : null;
     }
 
-    private static List<(string Key, Func<TEntity, bool> Predicate)> BuildEntityPredicates<TEntity>(QueryFilterScope scope, IDataContext dataContext, string operation)
+    private static List<(string Key, Func<TEntity, bool> Predicate)> BuildEntityPredicates<TEntity>(QueryFilterScope scope, IDataSession dataSession, string operation)
     {
-        var filters = QueryFilterResolver.GetFilters(typeof(TEntity), scope, dataContext);
+        var filters = QueryFilterResolver.GetFilters(typeof(TEntity), scope, dataSession);
         var predicates = new List<(string, Func<TEntity, bool>)>(filters.Count);
 
         foreach (var filter in filters)
@@ -305,7 +305,7 @@ internal static class QueryFilterValidator
             }
 
             var parameter = Expression.Parameter(typeof(TEntity), "e");
-            var body = RewriteParameters(lambda, dataContext, lambda.Parameters[0], parameter);
+            var body = RewriteParameters(lambda, dataSession, lambda.Parameters[0], parameter);
 
             // The filter may read a column through a base declaration or an interface while the mapped
             // column is declared on the concrete entity (a new-hidden member, an explicit implementation).
@@ -320,9 +320,9 @@ internal static class QueryFilterValidator
         return predicates;
     }
 
-    private static List<(string Key, Func<object?[], bool> Predicate)> BuildColumnPredicates(Type entityType, IReadOnlyList<IPropertyMetadata> writtenColumns, QueryFilterScope scope, IDataContext dataContext, string operation)
+    private static List<(string Key, Func<object?[], bool> Predicate)> BuildColumnPredicates(Type entityType, IReadOnlyList<IPropertyMetadata> writtenColumns, QueryFilterScope scope, IDataSession dataSession, string operation)
     {
-        var filters = QueryFilterResolver.GetFilters(entityType, scope, dataContext);
+        var filters = QueryFilterResolver.GetFilters(entityType, scope, dataSession);
         var predicates = new List<(string, Func<object?[], bool>)>(filters.Count);
         if (filters.Count == 0)
             return predicates;
@@ -347,7 +347,7 @@ internal static class QueryFilterValidator
 
             Expression body = lambda.Body;
             if (lambda.Parameters.Count > 1)
-                body = ReplaceParameter(lambda.Parameters[1], ContextProperty(dataContext)).Visit(body);
+                body = ReplaceParameter(lambda.Parameters[1], ContextProperty(dataSession)).Visit(body);
 
             var values = Expression.Parameter(typeof(object?[]), "values");
             var visitor = new ColumnSubstitutionVisitor(lambda.Parameters[0], values, indexByProperty, filter.Key, entityType, operation);
@@ -435,11 +435,11 @@ internal static class QueryFilterValidator
 
     private static (Expression<Func<TResult, bool>> Predicate, string? Key)? BuildSourceViolation<TEntity, TResult>(
         QueryFilterScope scope,
-        IDataContext dataContext,
+        IDataSession dataSession,
         string operation,
         IReadOnlyList<IPropertyMetadata>? projectedColumns)
     {
-        var filters = QueryFilterResolver.GetFilters(typeof(TEntity), scope, dataContext);
+        var filters = QueryFilterResolver.GetFilters(typeof(TEntity), scope, dataSession);
         if (filters.Count == 0)
             return null;
 
@@ -472,7 +472,7 @@ internal static class QueryFilterValidator
 
             Expression body = lambda.Body;
             if (lambda.Parameters.Count > 1)
-                body = ReplaceParameter(lambda.Parameters[1], ContextProperty(dataContext)).Visit(body);
+                body = ReplaceParameter(lambda.Parameters[1], ContextProperty(dataSession)).Visit(body);
 
             var visitor = new ResultMemberRewriteVisitor(lambda.Parameters[0], parameter, typeof(TEntity), typeof(TResult), projectedKeys);
             body = visitor.Visit(body);
@@ -502,20 +502,20 @@ internal static class QueryFilterValidator
         return (Expression.Lambda<Func<TResult, bool>>(Expression.Not(combined), parameter), key);
     }
 
-    private static Expression RewriteParameters(LambdaExpression filter, IDataContext dataContext, Expression from, Expression to)
+    private static Expression RewriteParameters(LambdaExpression filter, IDataSession dataSession, Expression from, Expression to)
     {
         Expression body = filter.Body;
         if (filter.Parameters.Count > 1)
-            body = ReplaceParameter(filter.Parameters[1], ContextProperty(dataContext)).Visit(body);
+            body = ReplaceParameter(filter.Parameters[1], ContextProperty(dataSession)).Visit(body);
 
         return ReplaceParameter(from, to).Visit(body);
     }
 
     // The filter's context parameter is substituted with a member access on a host constant, so the
     // compiled predicate reads the live context at evaluation time (mirroring the query preparer).
-    private static Expression ContextProperty(IDataContext dataContext)
+    private static Expression ContextProperty(IDataSession dataSession)
     {
-        var host = new QueryFilterContext(dataContext);
+        var host = new QueryFilterContext(dataSession);
         return Expression.Property(Expression.Constant(host), nameof(QueryFilterContext.Context));
     }
 

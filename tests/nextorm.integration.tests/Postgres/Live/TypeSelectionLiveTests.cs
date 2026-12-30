@@ -143,7 +143,7 @@ public sealed class TypeSelectionPostgresLiveTests
     }
 
     private sealed class PgTypeSelectionContext(NpgsqlConnection connection)
-        : PostgresDataContext(connection, new DataContextBuilder());
+        : PostgresDataSession(connection, new DataSessionBuilder());
 
     [SqlTable("ts514_pg_person")]
     public class Ts514PgPerson

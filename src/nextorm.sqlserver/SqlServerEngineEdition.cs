@@ -1,7 +1,7 @@
 namespace NextORM.SqlServer;
 
 /// <summary>
-/// The SQL Server engine edition a <see cref="SqlServerDataContext"/> declares, mirroring the values of
+/// The SQL Server engine edition a <see cref="SqlServerDataSession"/> declares, mirroring the values of
 /// <c>SERVERPROPERTY('EngineEdition')</c>. The declaration is immutable and supplied by the caller: nextorm
 /// never queries the server for this value, so the emitted SQL stays a pure function of the constructor
 /// arguments.

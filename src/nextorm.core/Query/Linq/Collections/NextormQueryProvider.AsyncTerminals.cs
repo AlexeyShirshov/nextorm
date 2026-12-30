@@ -44,7 +44,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (input is MethodCallExpression grouping && IsGrouping(grouping))
         {
             var grouped = TranslateGroupTerminal(grouping, predicate);
-            var context = grouped.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+            var context = grouped.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
             return context.From(grouped).AnyAsync(token);
         }
 

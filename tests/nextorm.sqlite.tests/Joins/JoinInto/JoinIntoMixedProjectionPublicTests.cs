@@ -20,7 +20,7 @@ public class JoinIntoMixedProjectionPublicTests
     [Fact]
     public void MixedProjection_EntityPlusScalar_ThroughPublicJoin_ShouldFailClosed()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var scalarIds = ctx.From<MpScalar>().Select(s => s.Id);
         var builder = ctx.From<MpJunction>().Join(ctx.From(scalarIds), (j, s) => j.Id == s);
 
@@ -33,7 +33,7 @@ public class JoinIntoMixedProjectionPublicTests
     [Fact]
     public void MixedProjection_EntityPlusNullableScalar_ThroughPublicJoin_ShouldFailClosed()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var scalarValues = ctx.From<MpScalar>().Select(s => (int?)s.Id);
         var builder = ctx.From<MpJunction>().Join(ctx.From(scalarValues), (j, s) => j.Id == s);
 

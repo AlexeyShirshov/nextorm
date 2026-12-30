@@ -137,7 +137,7 @@ public sealed class MySqlStringLiteralSafetyExecutionTests : IDisposable
         return ids.Select(id => StringLiteralSafetyCases.Strings.Single(c => c.Id == id).Value);
     }
 
-    private static MySqlDataContext CreateContext(string noBackslashEscapes)
+    private static MySqlDataSession CreateContext(string noBackslashEscapes)
     {
         var suffix = noBackslashEscapes switch
         {
@@ -147,16 +147,16 @@ public sealed class MySqlStringLiteralSafetyExecutionTests : IDisposable
             _ => throw new ArgumentOutOfRangeException(nameof(noBackslashEscapes)),
         };
 
-        return new MySqlDataContext(MySqlContainer.ConnectionString + suffix, new DataContextBuilder());
+        return new MySqlDataSession(MySqlContainer.ConnectionString + suffix, new DataSessionBuilder());
     }
 
-    private static string ConfigureSessionMode(MySqlDataContext context, string sqlMode)
+    private static string ConfigureSessionMode(MySqlDataSession context, string sqlMode)
     {
         Execute(context, $"set session sql_mode = '{sqlMode}'");
         return ReadSessionMode(context);
     }
 
-    private static string ReadSessionMode(MySqlDataContext context)
+    private static string ReadSessionMode(MySqlDataSession context)
     {
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand("select @@SESSION.sql_mode");
@@ -165,14 +165,14 @@ public sealed class MySqlStringLiteralSafetyExecutionTests : IDisposable
         return Convert.ToString(reader.GetValue(0), CultureInfo.InvariantCulture)!.Trim();
     }
 
-    private static void Execute(MySqlDataContext context, string sql)
+    private static void Execute(MySqlDataSession context, string sql)
     {
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
-    private static void RecreateProbeTable(MySqlDataContext context)
+    private static void RecreateProbeTable(MySqlDataSession context)
     {
         Execute(context, $"drop table if exists {ProbeTable}");
         Execute(context,
@@ -180,7 +180,7 @@ public sealed class MySqlStringLiteralSafetyExecutionTests : IDisposable
         Execute(context, $"insert into {ProbeTable} (id, marker, svalue) values (1, 0, 'seed-row')");
     }
 
-    private static string? Inline(MySqlDataContext context, string? value)
+    private static string? Inline(MySqlDataSession context, string? value)
     {
         var parameter = Expression.Parameter(typeof(IMySqlStringLiteralProbe), "e");
         var projection = Expression.Lambda<Func<IMySqlStringLiteralProbe, string?>>(
@@ -189,13 +189,13 @@ public sealed class MySqlStringLiteralSafetyExecutionTests : IDisposable
         return context.From<IMySqlStringLiteralProbe>().Limit(1).Select(projection).First();
     }
 
-    private static string? Captured(MySqlDataContext context, string? value)
+    private static string? Captured(MySqlDataSession context, string? value)
     {
         var captured = value;
         return context.From<IMySqlStringLiteralProbe>().Limit(1).Select(e => captured).First();
     }
 
-    private static char InlineChar(MySqlDataContext context, char value)
+    private static char InlineChar(MySqlDataSession context, char value)
     {
         var parameter = Expression.Parameter(typeof(IMySqlStringLiteralProbe), "e");
         var projection = Expression.Lambda<Func<IMySqlStringLiteralProbe, char>>(
@@ -204,19 +204,19 @@ public sealed class MySqlStringLiteralSafetyExecutionTests : IDisposable
         return context.From<IMySqlStringLiteralProbe>().Limit(1).Select(projection).First();
     }
 
-    private static char CapturedChar(MySqlDataContext context, char value)
+    private static char CapturedChar(MySqlDataSession context, char value)
     {
         var captured = value;
         return context.From<IMySqlStringLiteralProbe>().Limit(1).Select(e => captured).First();
     }
 
-    private static string? Read(MySqlDataContext context, int marker)
+    private static string? Read(MySqlDataSession context, int marker)
         => context.From<IMySqlStringLiteralProbe>()
             .Where(x => x.Marker == marker)
             .Select(x => x.Svalue)
             .Single();
 
-    private static Dictionary<string, long> SeedLikeRows(MySqlDataContext context, int marker)
+    private static Dictionary<string, long> SeedLikeRows(MySqlDataSession context, int marker)
     {
         var ids = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var (_, value) in StringLiteralSafetyLike.LikeRows)
@@ -233,7 +233,7 @@ public sealed class MySqlStringLiteralSafetyExecutionTests : IDisposable
         return ids;
     }
 
-    private static List<long> LikeInline(MySqlDataContext context, int marker, LikePatternCase pattern)
+    private static List<long> LikeInline(MySqlDataSession context, int marker, LikePatternCase pattern)
         => context.From<IMySqlStringLiteralProbe>()
             .Where(StringLiteralSafetyLike.InlinePatternPredicate<IMySqlStringLiteralProbe>(
                 nameof(IMySqlStringLiteralProbe.Marker), nameof(IMySqlStringLiteralProbe.Svalue), marker, pattern.Pattern, pattern.ExplicitEscape))
@@ -242,7 +242,7 @@ public sealed class MySqlStringLiteralSafetyExecutionTests : IDisposable
             .OrderBy(id => id)
             .ToList();
 
-    private static List<long> LikeCaptured(MySqlDataContext context, int marker, LikePatternCase pattern)
+    private static List<long> LikeCaptured(MySqlDataSession context, int marker, LikePatternCase pattern)
     {
         var captured = pattern.Pattern;
 
@@ -261,7 +261,7 @@ public sealed class MySqlStringLiteralSafetyExecutionTests : IDisposable
                 .ToList();
     }
 
-    private static List<long> NativeLikeIds(MySqlDataContext context, int marker, LikePatternCase pattern)
+    private static List<long> NativeLikeIds(MySqlDataSession context, int marker, LikePatternCase pattern)
     {
         // The driver's text escaping is governed by the connection's NoBackslashEscapes option, not by
         // the live session mode, so a text-bound pattern is not a stable oracle across this matrix. The

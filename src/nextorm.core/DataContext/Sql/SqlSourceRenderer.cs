@@ -1476,7 +1476,7 @@ internal static class SqlSourceRenderer
             throw new NotSupportedException(
                 $"The table function '{function.Name}' declares a result schema in the '{function.ResultSchema}' form, which is not supported by this provider.");
 
-        if (function.ResultType is null || !DataContextCache.Metadata.TryGetValue(function.ResultType, out var metadata) || metadata.Properties.Count == 0)
+        if (function.ResultType is null || !DataSessionCache.Metadata.TryGetValue(function.ResultType, out var metadata) || metadata.Properties.Count == 0)
             throw new BuildSqlCommandException(
                 $"The table function '{function.Name}' declares a result schema but its row type '{function.ResultType?.Name}' has no mapped properties.");
 
@@ -1726,7 +1726,7 @@ internal static class SqlSourceRenderer
     private static IPropertyMetadata? ResolveTargetProperty(Type entityType, Expression target)
     {
         if (target is MemberExpression { Member: PropertyInfo pi }
-            && DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+            && DataSessionCache.Metadata.TryGetValue(entityType, out var metadata))
             return metadata.Properties.FirstOrDefault(p => MemberInfoExtensions.SameProperty(p.PropertyInfo, pi));
 
         return null;

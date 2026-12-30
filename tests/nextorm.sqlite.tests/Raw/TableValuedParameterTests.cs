@@ -17,7 +17,7 @@ public class TableValuedParameterTests
         public string? Name { get; set; }
     }
 
-    private static SqliteDataContext CreateContext() => new("Data Source=:memory:", new DataContextBuilder());
+    private static SqliteDataSession CreateContext() => new("Data Source=:memory:", new DataSessionBuilder());
 
     [Fact]
     public void SupportsTableValuedParameters_IsTrue()

@@ -19,10 +19,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void Merge_EntityAndBatchSources_UseExplicitScopedTargetAndColumns()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new AlphaVariantResolver());
-        using var context = new SqlServerDataContext("Server=localhost", builder);
+        using var context = new SqlServerDataSession("Server=localhost", builder);
         var scope = new global::NextORM.Core.MappingVariant("beta");
 
         var entitySql = context.CreateMergeBuilder<ScopedRow>()
@@ -42,10 +42,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void Merge_EntityBatchAndQuerySources_DoNotReuseSqlAcrossScopes()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new FixedVariantResolver());
-        using var context = new SqlServerDataContext("Server=localhost", builder);
+        using var context = new SqlServerDataSession("Server=localhost", builder);
         var alpha = new global::NextORM.Core.MappingVariant("alpha");
         var beta = new global::NextORM.Core.MappingVariant("beta");
         var entity = new ScopedRow { Id = 4, Name = "one" };
@@ -80,10 +80,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void Truncate_UsesEachResolvedScopeOnTheSameContext()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new AlternatingVariantResolver());
-        using var context = new SqlServerDataContext("Server=localhost", builder);
+        using var context = new SqlServerDataSession("Server=localhost", builder);
 
         var alpha = context.CreateTruncateBuilder<ScopedRow>().ToSql();
         var beta = context.CreateTruncateBuilder<ScopedRow>().ToSql();
@@ -96,10 +96,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void Truncate_UsesResolvedScopedTableAndSchema()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new AlphaVariantResolver());
-        using var context = new SqlServerDataContext("Server=localhost", builder);
+        using var context = new SqlServerDataSession("Server=localhost", builder);
 
         context.CreateTruncateBuilder<ScopedRow>().ToSql()
             .Should().Contain("alpha_schema.alpha_rows");
@@ -108,10 +108,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void InsertAndDelete_UseScopedTargetAndParameterPrefix()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new AlphaVariantResolver());
-        using var context = new SqliteDataContext("Data Source=:memory:", builder);
+        using var context = new SqliteDataSession("Data Source=:memory:", builder);
 
         var insert = context.CreateInsertBuilder<ScopedRow>().Value(row => row.Id, 5);
         var delete = context.CreateDeleteBuilder<ScopedRow>().Where(row => row.Id == 5);
@@ -123,10 +123,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void DmlFactories_ExplicitVariantOverridesContextResolver()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new AlphaVariantResolver());
-        using var context = new SqlServerDataContext("Server=localhost", builder);
+        using var context = new SqlServerDataSession("Server=localhost", builder);
         var beta = new global::NextORM.Core.MappingVariant("beta");
 
         context.CreateInsertBuilder<ScopedRow>(beta).Value(row => row.Id, 1).ToSql()
@@ -142,8 +142,8 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void BulkInsertOptions_UseVariant_RendersResolvedTargetAndRefusesNativeMode()
     {
-        using var context = new SqlServerDataContext("Server=localhost",
-            new DataContextBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider()));
+        using var context = new SqlServerDataSession("Server=localhost",
+            new DataSessionBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider()));
         var beta = new global::NextORM.Core.MappingVariant("beta");
         var rows = new[] { new ScopedRow { Id = 1, Name = "bulk" } };
 
@@ -158,10 +158,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void FromOptions_UseVariant_OverridesContextResolverForOneQuery()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new AlphaVariantResolver());
-        using var context = new SqliteDataContext("Data Source=:memory:", builder);
+        using var context = new SqliteDataSession("Data Source=:memory:", builder);
         var beta = new global::NextORM.Core.MappingVariant("beta");
 
         var explicitQuery = context.From<ScopedRow>(options: options => options.UseVariant(beta))
@@ -179,7 +179,7 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void DefaultScope_PreservesLegacySelectAndInsertSqlAndParameterNames()
     {
-        using var context = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var context = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var minimum = 3;
         var query = context.From<ScopedRow>(global::NextORM.Core.MappingVariant.Default)
             .Where(row => row.Id > minimum).Select(row => row.Id);
@@ -198,10 +198,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void DefaultScope_IdenticalQueriesReuseCachedPlan_AndNonDefaultScopeDoesNotReuseIt()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new FixedVariantResolver());
-        using var context = new SqliteDataContext("Data Source=:memory:", builder);
+        using var context = new SqliteDataSession("Data Source=:memory:", builder);
 
         var defaultFirst = BoundQueryInvocation<int>.GetPlan(context.GetPreparedQueryCommand(
             BuildScopedQuery(context, global::NextORM.Core.MappingVariant.Default, 3), false, true, CancellationToken.None))!;
@@ -218,10 +218,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void SameContext_DifferentScopes_IsolateFromCachePlanSqlAndParameters()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new FixedVariantResolver());
-        using var context = new SqliteDataContext("Data Source=:memory:", builder);
+        using var context = new SqliteDataSession("Data Source=:memory:", builder);
 
         var alpha = Prepare(context, new global::NextORM.Core.MappingVariant("alpha"), 3);
         var beta = Prepare(context, new global::NextORM.Core.MappingVariant("beta"), 3);
@@ -241,10 +241,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void Join_ReadSource_UsesTheQueryMappingVariant()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new FixedVariantResolver());
-        using var context = new SqliteDataContext("Data Source=:memory:", builder);
+        using var context = new SqliteDataSession("Data Source=:memory:", builder);
         var alpha = new global::NextORM.Core.MappingVariant("alpha");
         var query = context.From<ScopedRow>(alpha)
             .Join(context.From<ScopedRow>(), (left, right) => left.Id == right.Id)
@@ -259,8 +259,8 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void Join_ExplicitRightSource_KeepsItsOwnMappingVariant()
     {
-        using var context = new SqliteDataContext("Data Source=:memory:",
-            new DataContextBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider()));
+        using var context = new SqliteDataSession("Data Source=:memory:",
+            new DataSessionBuilder().UseEntityMetadataProvider(new ScopedMetadataProvider()));
         var alpha = new global::NextORM.Core.MappingVariant("alpha");
         var beta = new global::NextORM.Core.MappingVariant("beta");
 
@@ -277,10 +277,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void Subquery_ReadSource_UsesItsMappingVariant()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new FixedVariantResolver());
-        using var context = new SqliteDataContext("Data Source=:memory:", builder);
+        using var context = new SqliteDataSession("Data Source=:memory:", builder);
         var alpha = new global::NextORM.Core.MappingVariant("alpha");
         var beta = new global::NextORM.Core.MappingVariant("beta");
         var subquery = context.From<ScopedRow>(beta).Where(row => row.Id > 1);
@@ -297,10 +297,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void Cte_ReadSource_UsesItsMappingVariant()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new FixedVariantResolver());
-        using var context = new SqliteDataContext("Data Source=:memory:", builder);
+        using var context = new SqliteDataSession("Data Source=:memory:", builder);
         var alpha = new global::NextORM.Core.MappingVariant("alpha");
         var beta = new global::NextORM.Core.MappingVariant("beta");
         var cte = context.From<ScopedRow>(beta).ToCommand().AsCte("scoped_rows");
@@ -315,10 +315,10 @@ public sealed class MappingVariantIsolationTests
     [Fact]
     public void SameContext_ScopedThenDefaultThenOtherScope_KeepMetadataIsolated()
     {
-        var builder = new DataContextBuilder()
+        var builder = new DataSessionBuilder()
             .UseEntityMetadataProvider(new ScopedMetadataProvider())
             .UseVariantResolver(new FixedVariantResolver());
-        using var context = new SqliteDataContext("Data Source=:memory:", builder);
+        using var context = new SqliteDataSession("Data Source=:memory:", builder);
 
         var alpha = Prepare(context, new global::NextORM.Core.MappingVariant("alpha"), 1);
         var defaultQuery = context.From<ScopedRow>().Where(row => row.Id > 1).Select(row => row.Id);
@@ -360,7 +360,7 @@ public sealed class MappingVariantIsolationTests
     }
 
     private static (string Sql, (string ParameterName, object? Value)[] Parameters) Prepare(
-        SqliteDataContext context, global::NextORM.Core.MappingVariant variant, int minimum)
+        SqliteDataSession context, global::NextORM.Core.MappingVariant variant, int minimum)
     {
         var command = BuildScopedQuery(context, variant, minimum);
         var invocation = context.GetPreparedQueryCommand(command, false, true, CancellationToken.None);
@@ -373,7 +373,7 @@ public sealed class MappingVariantIsolationTests
     }
 
     private static QueryCommand<int> BuildScopedQuery(
-        SqliteDataContext context, global::NextORM.Core.MappingVariant variant, int minimum)
+        SqliteDataSession context, global::NextORM.Core.MappingVariant variant, int minimum)
         => context.From<ScopedRow>(variant)
             .Where(row => row.Id > minimum)
             .Select(row => row.Id);

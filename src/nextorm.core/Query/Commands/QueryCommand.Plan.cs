@@ -24,13 +24,13 @@ public partial class QueryCommand
     private InValuesShape? _planKeyPreWhereValueListShape;
 
     private PlanMappingIdentity _detachedPlanMapping;
-    internal PlanMappingIdentity PlanMapping => _dataContext is not null
-        ? PlanMappingIdentity.For(_dataContext)
+    internal PlanMappingIdentity PlanMapping => _dataSession is not null
+        ? PlanMappingIdentity.For(_dataSession)
         : _detachedPlanMapping;
 
     private object? _detachedPlanDialect;
-    internal object? PlanDialect => _dataContext is not null
-        ? PlanDialectIdentity.For(_dataContext)
+    internal object? PlanDialect => _dataSession is not null
+        ? PlanDialectIdentity.For(_dataSession)
         : _detachedPlanDialect;
 
     private object? _detachedPlanNamingIdentity;

@@ -21,7 +21,7 @@ public sealed class ConfiguredServerSessionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task Postgres(bool asynchronous) => ExerciseTransactional<PostgresDataSession, PostgresDataContext>(
+    public Task Postgres(bool asynchronous) => ExerciseTransactional<PostgresDataSession, PostgresDataSession>(
         new NpgsqlConnection(Connection("Postgres")),
         b => b.UsePostgresSession(Connection("Postgres")),
         (b, c) => b.UsePostgresSession(connection: c),
@@ -35,7 +35,7 @@ public sealed class ConfiguredServerSessionTests
     public async Task SqlServer(bool asynchronous)
     {
         var connectionString = Connection("SqlServer");
-        await ExerciseTransactional<SqlServerDataSession, SqlServerDataContext>(
+        await ExerciseTransactional<SqlServerDataSession, SqlServerDataSession>(
             new SqlConnection(connectionString),
             b => b.UseSqlServerSession(connectionString: connectionString),
             (b, c) => b.UseSqlServerSession(connection: c),
@@ -73,7 +73,7 @@ public sealed class ConfiguredServerSessionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task MySql(bool asynchronous) => ExerciseTransactional<MySqlDataSession, MySqlDataContext>(
+    public Task MySql(bool asynchronous) => ExerciseTransactional<MySqlDataSession, MySqlDataSession>(
         new MySqlConnection(Connection("MySql")),
         b => b.UseMySqlSession(Connection("MySql")),
         (b, c) => b.UseMySqlSession(connection: c),
@@ -84,7 +84,7 @@ public sealed class ConfiguredServerSessionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task MariaDb(bool asynchronous) => ExerciseTransactional<MariaDbDataSession, MariaDbDataContext>(
+    public Task MariaDb(bool asynchronous) => ExerciseTransactional<MariaDbDataSession, MariaDbDataSession>(
         new MySqlConnection(Connection("MariaDb")),
         b => b.UseMariaDbSession(Connection("MariaDb")),
         (b, c) => b.UseMariaDbSession(connection: c),
@@ -115,7 +115,7 @@ public sealed class ConfiguredServerSessionTests
         var disposals = new List<Action>();
         try
         {
-            var legacy = scope.ServiceProvider.GetRequiredService<IDataContext>().Should().BeOfType<ClickHouseDataContext>().Which;
+            var legacy = scope.ServiceProvider.GetRequiredService<IDataSession>().Should().BeOfType<ClickHouseDataSession>().Which;
             Convert.ToInt32(Scalar(legacy, "select 42")).Should().Be(42);
             var borrowed = Resolve<ClickHouseDataSession>(scope.ServiceProvider, null);
             borrowed.GetConnection().Should().BeSameAs(connection);
@@ -144,11 +144,11 @@ public sealed class ConfiguredServerSessionTests
     }
 
     private static async Task ExerciseTransactional<TSession, TLegacy>(
-        DbConnection connection, Action<DataContextBuilder> owned, Action<DataContextBuilder, DbConnection> borrowed,
-        Action<DataContextBuilder> topology, Action<DataContextBuilder, DbConnection> legacy,
+        DbConnection connection, Action<DataSessionBuilder> owned, Action<DataSessionBuilder, DbConnection> borrowed,
+        Action<DataSessionBuilder> topology, Action<DataSessionBuilder, DbConnection> legacy,
         string engine, string versionSql, string createSql, string table, bool asynchronous)
-        where TSession : DataContext
-        where TLegacy : DataContext
+        where TSession : DataSession
+        where TLegacy : DataSession
     {
         await using var callerOwned = connection;
         var connectionString = connection.ConnectionString;
@@ -170,7 +170,7 @@ public sealed class ConfiguredServerSessionTests
         try
         {
             var sp = scope.ServiceProvider;
-            var legacyContext = sp.GetRequiredService<IDataContext>().Should().BeOfType<TLegacy>().Which;
+            var legacyContext = sp.GetRequiredService<IDataSession>().Should().BeOfType<TLegacy>().Which;
             Scalar(legacyContext, versionSql).Should().BeOfType<string>().Which.Should().Contain(engine);
             var session = Resolve<TSession>(sp, null);
             session.GetConnection().Should().BeSameAs(connection);
@@ -226,7 +226,7 @@ public sealed class ConfiguredServerSessionTests
         reader.Read().Should().BeFalse("teardown must not commit the observed pending write");
     }
 
-    private static T Resolve<T>(IServiceProvider scope, string? key) where T : DataContext
+    private static T Resolve<T>(IServiceProvider scope, string? key) where T : DataSession
     {
         IDataSession Get() => key is null
             ? scope.GetRequiredService<IDataSession>()
@@ -239,7 +239,7 @@ public sealed class ConfiguredServerSessionTests
         return session;
     }
 
-    private static Action ObserveOwned(DataContext session)
+    private static Action ObserveOwned(DataSession session)
     {
         var connection = session.GetConnection();
         var disposed = 0;
@@ -253,7 +253,7 @@ public sealed class ConfiguredServerSessionTests
         };
     }
 
-    private static object? Scalar(DataContext session, string sql)
+    private static object? Scalar(DataSession session, string sql)
     {
         session.EnsureConnectionOpen();
         using var command = session.CreateCommand(sql);

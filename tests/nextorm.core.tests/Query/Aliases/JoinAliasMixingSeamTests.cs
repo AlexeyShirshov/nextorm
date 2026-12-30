@@ -55,7 +55,7 @@ public class JoinAliasMixingSeamTests
     [Fact]
     public void Positional_join_drops_source_entity_type_and_bind_flag_but_clone_preserves()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.From<SimpleEntity>();
 
         // (1) set the internal array-join source seam on the plain From<X>() builder.
@@ -90,7 +90,7 @@ public class JoinAliasMixingSeamTests
     [Fact]
     public void Positional_chain_expression_identity_is_frozen_and_deterministic()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var dir = Path.Combine(EvidenceRoot(), "positional");
         Directory.CreateDirectory(dir);
 
@@ -171,7 +171,7 @@ public class JoinAliasMixingSeamTests
     [Fact]
     public void Positional_join_returns_core_joined_builder_and_does_not_alias_refuse()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var source = ctx.From<SimpleEntity>();
 
         JoinedEntityBuilder<SimpleEntity, ConventionalEntity> joined = null!;

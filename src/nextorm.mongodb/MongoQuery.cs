@@ -7,7 +7,7 @@ namespace NextORM.MongoDB;
 
 internal static class MongoQuery
 {
-    internal static MongoMapping Validate(IDataContext context, QueryCommand command)
+    internal static MongoMapping Validate(IDataSession context, QueryCommand command)
     {
         var type = command.EntityType ?? (command.ProjectionExpression is { Parameters.Count: 1 } projection ? projection.Parameters[0].Type : null);
         if (type is null || command.From is not (null or { SourceType: not null })
@@ -29,7 +29,7 @@ internal static class MongoQuery
         return new MongoMapping(context, type);
     }
 
-    internal static BsonDocument MutationFilter(IDataContext context, QueryCommand command)
+    internal static BsonDocument MutationFilter(IDataSession context, QueryCommand command)
     {
         var mapping = Validate(context, command);
         if (!command.Paging.IsEmpty || command.Sorting is { Length: > 0 } || command.ProjectionExpression is not null)

@@ -4,7 +4,7 @@
 
 ## Построенная команда
 
-`ctx.From<TEntity>()` — одна из фабрик построителей контекста (см. [точки входа построителей](index.md#точки-входа-построителей)). Она возвращает [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1). Каждый метод цепочки (`Where`, `Join`, `Select`, `OrderBy`, `GroupBy`, `With` и методы задания хинтов) записывает часть запроса в [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1). На этом этапе команда лишь описывает запрос: она не является открытым соединением и ничего ещё не исполняет.
+`session.From<TEntity>()` — одна из фабрик построителей контекста (см. [точки входа построителей](index.md#точки-входа-построителей)). Она возвращает [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1). Каждый метод цепочки (`Where`, `Join`, `Select`, `OrderBy`, `GroupBy`, `With` и методы задания хинтов) записывает часть запроса в [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1). На этом этапе команда лишь описывает запрос: она не является открытым соединением и ничего ещё не исполняет.
 
 Остальные фабрики создают построители других команд (`InsertBuilder<T>`, `UpdateBuilder<T>`, `DeleteBuilder<T>`, `MergeBuilder<T>`, `BatchBuilder`, ...). Отдельные пути формируют и выполняют команды изменения данных и батчи; кэш планов из этой страницы к ним не относится. Здесь рассматривается путь `SELECT`.
 

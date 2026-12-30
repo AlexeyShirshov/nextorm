@@ -31,14 +31,14 @@ public sealed class PostgresMergeBatchLiveTests
         public int Amount { get; set; }
     }
 
-    private static MergeBuilder<MergeBatch652Row> Upsert(PostgresDataContext context, params MergeBatch652Row[] rows)
+    private static MergeBuilder<MergeBatch652Row> Upsert(PostgresDataSession context, params MergeBatch652Row[] rows)
         => context.CreateMergeBuilder<MergeBatch652Row>()
             .Using(rows)
             .OnKeys()
             .WhenMatchedUpdate()
             .WhenNotMatchedInsert();
 
-    private static (NpgsqlConnection Connection, PostgresDataContext Context, NpgsqlCommand Command) CreateLiveContext()
+    private static (NpgsqlConnection Connection, PostgresDataSession Context, NpgsqlCommand Command) CreateLiveContext()
     {
         Assert.SkipUnless(PostgresContainer.IsExternallyConfigured, "Requires an external PostgreSQL endpoint.");
         var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
@@ -52,7 +52,7 @@ public sealed class PostgresMergeBatchLiveTests
             """;
         command.ExecuteNonQuery();
 
-        var context = new PostgresDataContext(connection, new DataContextBuilder());
+        var context = new PostgresDataSession(connection, new DataSessionBuilder());
         return (connection, context, command);
     }
 

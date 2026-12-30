@@ -181,7 +181,7 @@ internal static class RelationshipResolver
     /// <exception cref="NotSupportedException">More than one distinct navigation declares the same canonical mapping.</exception>
     internal static IRelationshipMetadata? FindInverse(RelationshipMetadata relationship)
     {
-        if (!DataContextCache.Metadata.TryGetValue(relationship.RelatedType, out var related) || string.IsNullOrEmpty(related.TableName))
+        if (!DataSessionCache.Metadata.TryGetValue(relationship.RelatedType, out var related) || string.IsNullOrEmpty(related.TableName))
             return null;
 
         var relationships = related.Relationships;
@@ -427,7 +427,7 @@ internal static class RelationshipResolver
         => Nullable.GetUnderlyingType(type) ?? type;
 
     private static IEntityMetadata ResolveEntityMetadata(Type entityType)
-        => DataContextExtensions.ResolveMetadata(null, entityType);
+        => DataSessionExtensions.ResolveMetadata(null, entityType);
 
     /// <summary>Describes a relationship as <c>DeclaringType.Navigation</c> or <c>DeclaringType</c>.</summary>
     internal static string Describe(Type declaringType, PropertyInfo? navigation)

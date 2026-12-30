@@ -5,5 +5,5 @@ namespace NextORM.Sqlite.Tests.QueryComponents;
 
 public sealed class ExternalSelectWhereSqlGenerationTests : ExternalSelectWhereSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => SqliteTestContext.Create();
+    protected override IDataSession CreateContext() => SqliteTestContext.Create();
 }

@@ -38,7 +38,7 @@ public sealed class SqliteBucketMigrationTests
         GenerateSqlite(west, westHistory, typeof(BucketEntry), true)!.Value.Sql.Should().Contain(
             "ALTER TABLE \"main\".\"ledger_entries_52\" DROP COLUMN \"note\";");
 
-        (long Version, string Sql, string Snapshot)? GenerateSqlite(DataContextBuilder options, TemporaryMigrationHistory history,
+        (long Version, string Sql, string Snapshot)? GenerateSqlite(DataSessionBuilder options, TemporaryMigrationHistory history,
             Type model, bool remove = false) => SqliteMigrationHistory.GenerateForVariant(options, variant, history.Sql, history.Snapshots, remove, model);
 
         static void Save(TemporaryMigrationHistory history, (long Version, string Sql, string Snapshot) value)
@@ -47,12 +47,12 @@ public sealed class SqliteBucketMigrationTests
             File.WriteAllText(Path.Combine(history.Snapshots, $"{value.Version}_migration.snapshot.json"), value.Snapshot);
         }
 
-        static DataContextBuilder BucketOptions(params string[] shards)
+        static DataSessionBuilder BucketOptions(params string[] shards)
         {
             var topology = new ShardTopology(128, BucketPlacementMode.TableSuffix);
             foreach (var shard in shards)
                 topology.AddShard(shard, $"Data Source={shard}.invalid");
-            return new DataContextBuilder().UseSharding(topology);
+            return new DataSessionBuilder().UseSharding(topology);
         }
     }
 
@@ -79,14 +79,14 @@ public sealed class SqliteBucketMigrationTests
             first, 52, history.Sql, history.Snapshots, typeof(ExpandedBucketEntry)))
             .Should().Throw<NotSupportedException>().WithMessage("*only an unchanged Initial snapshot*");
 
-        (long Version, string Sql, string Snapshot)? Generate(DataContextBuilder options, int id)
+        (long Version, string Sql, string Snapshot)? Generate(DataSessionBuilder options, int id)
             => SqliteMigrationHistory.GenerateBucketInitial(options, id, history.Sql, history.Snapshots, typeof(BucketEntry));
 
-        static DataContextBuilder CreateOptions(string owner)
+        static DataSessionBuilder CreateOptions(string owner)
         {
             var topology = new ShardTopology(128, BucketPlacementMode.TableSuffix);
             topology.AddShard(owner, $"Data Source={owner}.invalid");
-            return new DataContextBuilder().UseSharding(topology);
+            return new DataSessionBuilder().UseSharding(topology);
         }
     }
 
@@ -96,7 +96,7 @@ public sealed class SqliteBucketMigrationTests
         using var history = new TemporaryMigrationHistory();
         var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
         topology.AddShard("west", "Data Source=west.invalid");
-        var options = new DataContextBuilder().UseSharding(topology);
+        var options = new DataSessionBuilder().UseSharding(topology);
         FluentActions.Invoking(() => SqliteMigrationHistory.GenerateBucketInitial(
                 options, 52, history.Sql, history.Snapshots, typeof(BucketEntry)))
             .Should().Throw<NotSupportedException>().WithMessage("*TableSuffix*");
@@ -111,7 +111,7 @@ public sealed class SqliteBucketMigrationTests
         using var history = new TemporaryMigrationHistory();
         var topology = new ShardTopology(128, BucketPlacementMode.TableSuffix);
         topology.AddShard("west", "Data Source=west.invalid");
-        var options = new DataContextBuilder().UseSharding(topology);
+        var options = new DataSessionBuilder().UseSharding(topology);
         FluentActions.Invoking(() => SqliteMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(BucketEntry)))
             .Should().Throw<NotSupportedException>().WithMessage("*sharded*GenerateForVariant*");
     }
@@ -124,7 +124,7 @@ public sealed class SqliteBucketMigrationTests
         {
             var topology = new ShardTopology(128, BucketPlacementMode.TableSuffix);
             topology.AddShard("west", "Data Source=west.invalid");
-            var options = new DataContextBuilder().UseSharding(topology);
+            var options = new DataSessionBuilder().UseSharding(topology);
             var input = Path.Combine(root.FullName, "1_initial.snapshot.json");
             var initial = SqliteMigrationHistory.GenerateBucketInitial(options, 52, root.FullName,
                 root.FullName, typeof(BucketEntry))!.Value;
@@ -161,7 +161,7 @@ public sealed class SqliteBucketMigrationTests
         {
             var topology = new ShardTopology(128, BucketPlacementMode.TableSuffix);
             topology.AddShard("west", "Data Source=west.invalid");
-            var options = new DataContextBuilder().UseSharding(topology);
+            var options = new DataSessionBuilder().UseSharding(topology);
             var initial = SqliteMigrationHistory.GenerateBucketInitial(options, 52, root.FullName,
                 root.FullName, typeof(BucketEntry))!.Value;
             var input = Path.Combine(root.FullName, "1_initial.snapshot.json");

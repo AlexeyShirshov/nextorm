@@ -25,7 +25,7 @@ public class CorrelatedApplyAfterJoinLateralGuardTests
     {
         using var ctx = SqliteTestContext.Create();
 
-        ((DataContext)ctx).Dialect.SupportsApply.Should().BeFalse(
+        ((DataSession)ctx).Dialect.SupportsApply.Should().BeFalse(
             "the N01 refusal is the dialect capability gate, not a projection-shape heuristic");
     }
 
@@ -115,16 +115,16 @@ public class CorrelatedApplyAfterJoinLateralGuardTests
             "join projection", "a correlated APPLY over a projection must be refused for the missing lateral capability");
     }
 
-    private static (SqliteDataContext Context, RecordingInterceptor Recorder) CreateRecordingContext()
+    private static (SqliteDataSession Context, RecordingInterceptor Recorder) CreateRecordingContext()
     {
         var recorder = new RecordingInterceptor();
-        var context = new SqliteDataContext(
+        var context = new SqliteDataSession(
             "Data Source=:memory:",
-            new DataContextBuilder().AddInterceptor(recorder));
+            new DataSessionBuilder().AddInterceptor(recorder));
         return (context, recorder);
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 

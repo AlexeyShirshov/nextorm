@@ -2,7 +2,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Per-query options for the primary <c>FROM</c> source, configured at query start through
-/// <see cref="DataContextExtensions.From{T}(IDataContext, Action{FromOptions}, Action{EntityMetadataBuilder{T}}?)"/>
+/// <see cref="DataSessionExtensions.From{T}(IDataSession, Action{FromOptions}, Action{EntityMetadataBuilder{T}}?)"/>
 /// (or the raw-table <c>From(string, Action&lt;FromOptions&gt;)</c> overload). The values are copied into
 /// the returned builder, so the options object is not retained.
 /// </summary>

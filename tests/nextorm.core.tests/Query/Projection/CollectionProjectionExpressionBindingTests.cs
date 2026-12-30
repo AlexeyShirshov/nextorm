@@ -38,7 +38,7 @@ public sealed class CollectionProjectionExpressionBindingTests
     [Fact]
     public void EntityBuilder_ParameterlessToListAndToArray_ShouldBindInsideExpressionTrees()
     {
-        var context = (IDataContext)null!;
+        var context = (IDataSession)null!;
 
         Expression<Func<ParentRow, List<ChildRow>>> list = p => context.From<ChildRow>().Where(c => c.ParentId == p.Id).ToList();
         Expression<Func<ParentRow, ChildRow[]>> array = p => context.From<ChildRow>().Where(c => c.ParentId == p.Id).ToArray();

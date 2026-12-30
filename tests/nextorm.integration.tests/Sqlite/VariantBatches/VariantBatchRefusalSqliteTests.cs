@@ -43,7 +43,7 @@ public sealed class VariantBatchRefusalSqliteTests
             using var context = CreateContext(file);
             using var foreignConnection = new SqliteConnection(address);
             foreignConnection.Open();
-            using var foreign = new SqliteDataContext(foreignConnection, new DataContextBuilder());
+            using var foreign = new SqliteDataSession(foreignConnection, new DataSessionBuilder());
             var foreignQuery = foreign.From<VariantSeed>().Select(row => row.Value);
 
             FluentActions.Invoking(() => context.CreateBatchBuilder().AddQuery(foreignQuery))
@@ -106,7 +106,7 @@ public sealed class VariantBatchRefusalSqliteTests
         var scenario = $"{typeof(VariantBatchRefusalSqliteTests).FullName}.{nameof(BatchRawStepsRejectedUnderDisallowedPolicy_InChildProcess)}";
         if (Environment.GetEnvironmentVariable(scenarioKey) == scenario)
         {
-            DataContext.ConfigureRawSqlPolicy(true);
+            DataSession.ConfigureRawSqlPolicy(true);
             using var connection = new SqliteConnection("Data Source=:memory:");
             connection.Open();
             using (var seed = connection.CreateCommand())
@@ -118,7 +118,7 @@ public sealed class VariantBatchRefusalSqliteTests
                     """;
                 seed.ExecuteNonQuery();
             }
-            using var context = new SqliteDataContext(connection, new DataContextBuilder());
+            using var context = new SqliteDataSession(connection, new DataSessionBuilder());
             const string refusal = "Raw SQL execution is disabled for this data context.";
             var typed = context.From<RawSeed>().Select(row => row.Id);
             var raw = context.FromSql("select 1 as id").Select(row => row["id"].AsInt);
@@ -206,13 +206,13 @@ public sealed class VariantBatchRefusalSqliteTests
         return file;
     }
 
-    private static SqliteDataContext CreateContext(string file)
+    private static SqliteDataSession CreateContext(string file)
     {
         var topology = new ShardTopology(8, BucketPlacementMode.TableSuffix);
         topology.AddShard("one", $"Data Source={file};Pooling=False");
-        var builder = new DataContextBuilder().UseSharding(topology)
+        var builder = new DataSessionBuilder().UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
-        return new SqliteDataContext(builder);
+        return new SqliteDataSession(builder);
     }
 
     [ShardKey(nameof(Tenant))]

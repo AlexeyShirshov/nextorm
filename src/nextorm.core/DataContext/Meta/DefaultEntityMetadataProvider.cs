@@ -18,18 +18,18 @@ public sealed class DefaultEntityMetadataProvider : IEntityMetadataProvider
             // and a cache hit returns the already configured mapping without rerunning delegates.
             using (EntityMetadataStartup.AcquirePublicationLock(entityType, "metadata", variant))
             {
-                lock (DataContextCache.MetadataRegistrationGate)
+                lock (DataSessionCache.MetadataRegistrationGate)
                 {
-                    if (DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+                    if (DataSessionCache.Metadata.TryGetValue(entityType, out var metadata))
                         return metadata;
                 }
 
                 var built = EntityMetadataStartup.ApplyToCandidate(BuildMetadata(entityType), entityType);
-                lock (DataContextCache.MetadataRegistrationGate)
+                lock (DataSessionCache.MetadataRegistrationGate)
                 {
-                    if (DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+                    if (DataSessionCache.Metadata.TryGetValue(entityType, out var metadata))
                         return metadata;
-                    DataContextCache.Metadata[entityType] = built;
+                    DataSessionCache.Metadata[entityType] = built;
                     return built;
                 }
             }
@@ -37,11 +37,11 @@ public sealed class DefaultEntityMetadataProvider : IEntityMetadataProvider
 
         using (EntityMetadataStartup.AcquirePublicationLock(entityType, "scoped", variant))
         {
-            if (DataContextCache.ScopedMetadata.TryGetValue((entityType, variant), out var scoped))
+            if (DataSessionCache.ScopedMetadata.TryGetValue((entityType, variant), out var scoped))
                 return scoped;
 
             var built = EntityMetadataStartup.ApplyToCandidate(BuildMetadata(entityType), entityType);
-            return DataContextCache.ScopedMetadata.GetOrAdd((entityType, variant), built);
+            return DataSessionCache.ScopedMetadata.GetOrAdd((entityType, variant), built);
         }
     }
 

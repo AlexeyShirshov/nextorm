@@ -51,7 +51,7 @@ public class DurationConverterTests
             setup.ExecuteNonQuery();
         }
 
-        using var ctx = new SqliteDataContext(conn, new DataContextBuilder());
+        using var ctx = new SqliteDataSession(conn, new DataSessionBuilder());
 
         ctx.CreateInsertBuilder<IConverterDurationEntity>()
             .Values(new ConverterDurationEntity { Id = 1, Elapsed = 90 })

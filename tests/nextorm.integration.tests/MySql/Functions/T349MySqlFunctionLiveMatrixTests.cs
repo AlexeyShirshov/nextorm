@@ -80,8 +80,8 @@ internal sealed record LiveCase(
     string Family,
     string RawSql,
     string? RawNullSql,
-    Func<MySqlDataContext, Task<object?>> Translated,
-    Func<MySqlDataContext, Task<object?>>? TranslatedNull,
+    Func<MySqlDataSession, Task<object?>> Translated,
+    Func<MySqlDataSession, Task<object?>>? TranslatedNull,
     string ExpectedClr,
     Func<object?, object?, bool> Eq,
     string NullPolicy,
@@ -131,7 +131,7 @@ public sealed class T349MySqlFunctionLiveMatrixTests : ProviderTestSuite
         var oraclePath = PathOf("T349_ORACLE_PATH", DefaultOraclePath);
         var resultPath = PathOf("T349_LIVE_RESULT_PATH", DefaultResultPath);
 
-        using var ctx = new MySqlDataContext(MySqlContainer.ConnectionString, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(MySqlContainer.ConnectionString, new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         CreateProbe(ctx);
 
@@ -249,7 +249,7 @@ public sealed class T349MySqlFunctionLiveMatrixTests : ProviderTestSuite
     {
         var barePath = PathOf("T349_BARE_PATH", DefaultBarePath);
 
-        using var ctx = new MySqlDataContext(MySqlContainer.ConnectionString, new DataContextBuilder());
+        using var ctx = new MySqlDataSession(MySqlContainer.ConnectionString, new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         CreateProbe(ctx);
 
@@ -343,7 +343,7 @@ public sealed class T349MySqlFunctionLiveMatrixTests : ProviderTestSuite
     }
 
     private static async Task<Attempt> TryTranslated(
-        MySqlDataContext ctx, LiveCase @case, Func<MySqlDataContext, Task<object?>> projection)
+        MySqlDataSession ctx, LiveCase @case, Func<MySqlDataSession, Task<object?>> projection)
     {
         try
         {
@@ -359,7 +359,7 @@ public sealed class T349MySqlFunctionLiveMatrixTests : ProviderTestSuite
 
     // ---------------------------------------------------------------- raw oracle
 
-    private static RawObservation Observe(MySqlDataContext ctx, string sql, string? prepareSql)
+    private static RawObservation Observe(MySqlDataSession ctx, string sql, string? prepareSql)
     {
         if (prepareSql is { Length: > 0 } prepare)
             ExecuteRaw(ctx, prepare);
@@ -395,7 +395,7 @@ public sealed class T349MySqlFunctionLiveMatrixTests : ProviderTestSuite
         }
     }
 
-    private static Dictionary<string, object?> ServerFacts(MySqlDataContext ctx) => new()
+    private static Dictionary<string, object?> ServerFacts(MySqlDataSession ctx) => new()
     {
         ["serverVersion"] = Scalar(ctx, "select version()"),
         ["sqlMode"] = Scalar(ctx, "select @@session.sql_mode"),
@@ -404,7 +404,7 @@ public sealed class T349MySqlFunctionLiveMatrixTests : ProviderTestSuite
         ["timeZone"] = Scalar(ctx, "select @@session.time_zone")
     };
 
-    private static string? Scalar(MySqlDataContext ctx, string sql)
+    private static string? Scalar(MySqlDataSession ctx, string sql)
     {
         try
         {
@@ -467,7 +467,7 @@ public sealed class T349MySqlFunctionLiveMatrixTests : ProviderTestSuite
     // ---------------------------------------------------------------- bare projection
 
     private static async Task<BareObservation> ObserveBare<T>(
-        MySqlDataContext ctx, StreamWriter writer, string name, bool preExisting, QueryCommand<T> query)
+        MySqlDataSession ctx, StreamWriter writer, string name, bool preExisting, QueryCommand<T> query)
     {
         var sql = PreparedSql(ctx, query);
         object? value = null;
@@ -500,13 +500,13 @@ public sealed class T349MySqlFunctionLiveMatrixTests : ProviderTestSuite
         return observation;
     }
 
-    private static string PreparedSql<T>(MySqlDataContext ctx, QueryCommand<T> query)
+    private static string PreparedSql<T>(MySqlDataSession ctx, QueryCommand<T> query)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(query, false, false, CancellationToken.None))
             .DbCommand.CommandText;
 
     // ---------------------------------------------------------------- probe table
 
-    private static void CreateProbe(MySqlDataContext ctx)
+    private static void CreateProbe(MySqlDataSession ctx)
     {
         ExecuteRaw(ctx, "drop temporary table if exists t349_probe");
         ExecuteRaw(
@@ -521,7 +521,7 @@ public sealed class T349MySqlFunctionLiveMatrixTests : ProviderTestSuite
             "'12:34:56.789012', '{\"a\":1,\"b\":[1,2]}', 18446744073709551615)");
     }
 
-    private static void ExecuteRaw(MySqlDataContext ctx, string sql)
+    private static void ExecuteRaw(MySqlDataSession ctx, string sql)
     {
         using var command = ctx.CreateCommand(sql);
         command.ExecuteNonQuery();

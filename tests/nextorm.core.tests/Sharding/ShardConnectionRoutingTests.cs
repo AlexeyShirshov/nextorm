@@ -209,8 +209,8 @@ public sealed class ShardConnectionRoutingTests : IDisposable
 
     private string ConnectionString(string name) => $"Data Source={Path.Combine(_directory, name + ".db")}";
 
-    private static SqliteDataContext CreateContext(ShardTopology topology)
-        => new(new DataContextBuilder()
+    private static SqliteDataSession CreateContext(ShardTopology topology)
+        => new(new DataSessionBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:")));
 
@@ -235,7 +235,7 @@ public sealed class ShardConnectionRoutingTests : IDisposable
         var targets = shardIds.Length == 0 ? topology.ShardIds : shardIds;
         foreach (var shardId in targets)
         {
-            using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+            using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
             context.EnsureConnectionOpen();
             for (var bucket = 0; bucket < BucketCount; bucket++)
             {
@@ -250,7 +250,7 @@ public sealed class ShardConnectionRoutingTests : IDisposable
     private static void InsertRaw(
         ShardTopology topology, string shardId, int bucket, int id, string tenant, string name)
     {
-        using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+        using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(
             $"INSERT INTO ShardedRow_{bucket} (Id, Tenant, Name) VALUES ({id}, '{tenant}', '{name}')");
@@ -259,13 +259,13 @@ public sealed class ShardConnectionRoutingTests : IDisposable
 
     private static object? CountIn(ShardTopology topology, string shardId, int bucket)
     {
-        using var context = new SqliteDataContext(topology.GetConnectionString(shardId), new DataContextBuilder());
+        using var context = new SqliteDataSession(topology.GetConnectionString(shardId), new DataSessionBuilder());
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand($"SELECT COUNT(*) FROM ShardedRow_{bucket}");
         return command.ExecuteScalar();
     }
 
-    private static object? CountInMemory(SqliteDataContext context)
+    private static object? CountInMemory(SqliteDataSession context)
     {
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(

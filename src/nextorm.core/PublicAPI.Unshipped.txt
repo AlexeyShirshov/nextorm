@@ -1,5 +1,5 @@
 #nullable enable
-*REMOVED*NextORM.Core.DataContext.ExecuteVariantBatch(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants, System.Action<NextORM.Core.VariantTemporaryBatch!>! configure) -> NextORM.Core.BatchResult!
+*REMOVED*NextORM.Core.DataSession.ExecuteVariantBatch(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants, System.Action<NextORM.Core.VariantTemporaryBatch!>! configure) -> NextORM.Core.BatchResult!
 *REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMaxOld<TValue, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.QueryCommand<TResult>!
 *REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMaxOld<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.EntityBuilder<TEntity>!
 *REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMinOld<TValue, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.QueryCommand<TResult>!
@@ -66,11 +66,11 @@
 *REMOVED*override NextORM.Core.ExtremeRowRenderRequest.Equals(object? obj) -> bool
 *REMOVED*override NextORM.Core.ExtremeRowRenderRequest.GetHashCode() -> int
 *REMOVED*override NextORM.Core.ExtremeRowRenderRequest.ToString() -> string!
-*REMOVED*static NextORM.Core.DataContextExtensions.CreateDeleteBuilder<TEntity>(this NextORM.Core.IDataContext! dataContext, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.DeleteBuilder<TEntity>!
-*REMOVED*static NextORM.Core.DataContextExtensions.CreateInsertBuilder<TEntity>(this NextORM.Core.IDataContext! dataContext, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.InsertBuilder<TEntity>!
-*REMOVED*static NextORM.Core.DataContextExtensions.CreateMergeBuilder<TEntity>(this NextORM.Core.IDataContext! dataContext, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.MergeBuilder<TEntity>!
-*REMOVED*static NextORM.Core.DataContextExtensions.CreateTruncateBuilder<TEntity>(this NextORM.Core.IDataContext! dataContext, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.TruncateBuilder<TEntity>!
-*REMOVED*static NextORM.Core.DataContextExtensions.CreateUpdateBuilder<TEntity>(this NextORM.Core.IDataContext! dataContext, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.UpdateBuilder<TEntity>!
+*REMOVED*static NextORM.Core.DataSessionExtensions.CreateDeleteBuilder<TEntity>(this NextORM.Core.IDataSession! dataSession, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.DeleteBuilder<TEntity>!
+*REMOVED*static NextORM.Core.DataSessionExtensions.CreateInsertBuilder<TEntity>(this NextORM.Core.IDataSession! dataSession, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.InsertBuilder<TEntity>!
+*REMOVED*static NextORM.Core.DataSessionExtensions.CreateMergeBuilder<TEntity>(this NextORM.Core.IDataSession! dataSession, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.MergeBuilder<TEntity>!
+*REMOVED*static NextORM.Core.DataSessionExtensions.CreateTruncateBuilder<TEntity>(this NextORM.Core.IDataSession! dataSession, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.TruncateBuilder<TEntity>!
+*REMOVED*static NextORM.Core.DataSessionExtensions.CreateUpdateBuilder<TEntity>(this NextORM.Core.IDataSession! dataSession, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.UpdateBuilder<TEntity>!
 *REMOVED*static NextORM.Core.EntityBuilderExtensions.Prepare<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.PrepareOptions options = default(NextORM.Core.PrepareOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> NextORM.Core.IPreparedQueryCommand<TEntity>!
 *REMOVED*static NextORM.Core.ExtremeRowDescription.operator !=(NextORM.Core.ExtremeRowDescription? left, NextORM.Core.ExtremeRowDescription? right) -> bool
 *REMOVED*static NextORM.Core.ExtremeRowDescription.operator ==(NextORM.Core.ExtremeRowDescription? left, NextORM.Core.ExtremeRowDescription? right) -> bool
@@ -81,3 +81,22 @@
 *REMOVED*static NextORM.Core.ReplaceConstantsExpressionVisitor.GetOuterRefMarkerCI(System.Type! type) -> System.Reflection.ConstructorInfo!
 *REMOVED*virtual NextORM.Core.SqlDialectBase.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
+NextORM.Core.PreparedSqlQuery
+NextORM.Core.PreparedSqlQuery.PreparedSqlQuery(string! Sql, System.Collections.Generic.IReadOnlyList<NextORM.Core.Parameter!>! Parameters) -> void
+NextORM.Core.PreparedSqlQuery.Sql.get -> string!
+NextORM.Core.PreparedSqlQuery.Sql.init -> void
+NextORM.Core.PreparedSqlQuery.Parameters.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.Parameter!>!
+NextORM.Core.PreparedSqlQuery.Parameters.init -> void
+override NextORM.Core.PreparedSqlQuery.ToString() -> string!
+override NextORM.Core.PreparedSqlQuery.Equals(object? obj) -> bool
+NextORM.Core.PreparedSqlQuery.Equals(NextORM.Core.PreparedSqlQuery? other) -> bool
+override NextORM.Core.PreparedSqlQuery.GetHashCode() -> int
+NextORM.Core.PreparedSqlQuery.<Clone>$() -> NextORM.Core.PreparedSqlQuery!
+static NextORM.Core.PreparedSqlQuery.operator ==(NextORM.Core.PreparedSqlQuery? left, NextORM.Core.PreparedSqlQuery? right) -> bool
+static NextORM.Core.PreparedSqlQuery.operator !=(NextORM.Core.PreparedSqlQuery? left, NextORM.Core.PreparedSqlQuery? right) -> bool
+NextORM.Core.PreparedSqlQuery.Deconstruct(out string! Sql, out System.Collections.Generic.IReadOnlyList<NextORM.Core.Parameter!>! Parameters) -> void
+NextORM.Core.DataSession.PrepareSqlQuery(NextORM.Core.QueryCommand! queryCommand, System.Threading.CancellationToken cancellationToken) -> NextORM.Core.PreparedSqlQuery!
+NextORM.Core.SqlFunctions.IArrayJoinRow<T>
+NextORM.Core.SqlFunctions.IArrayJoinRow<T>.Value.get -> T
+NextORM.Core.SqlFunctions.IArrayJoinRow<T>.Value.set -> void
+NextORM.Core.ClickHouseFunctions.array_join_source<T>(T[]! array) -> NextORM.Core.TvfEntityBuilder<NextORM.Core.SqlFunctions.IArrayJoinRow<T>!>!

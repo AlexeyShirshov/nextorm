@@ -42,7 +42,7 @@ public class Product
 Запросите сущность целиком и перечислите заполненный словарь:
 
 ```csharp
-var products = ctx.From<Product>().ToList();
+var products = session.From<Product>().ToList();
 
 foreach (var product in products)
 {
@@ -99,7 +99,7 @@ var product = new Product
     },
 };
 
-ctx.CreateInsertBuilder<Product>().Values(product).Insert();
+session.CreateInsertBuilder<Product>().Values(product).Insert();
 ```
 
 Генерируемая инструкция (показано квотирование PostgreSQL/SQLite; каждый диалект использует своё):
@@ -133,7 +133,7 @@ insert into product (Id, Name, "supplier_code", "weight") values (@p0, @p1, @p2,
 когда маппинг объявляется fluent-методами, а не атрибутами:
 
 ```csharp
-var products = ctx.From<Product>(b => b
+var products = session.From<Product>(b => b
     .Property(x => x.Id).Key()
     .Property(x => x.Name)
     .Property(x => x.Attributes).DynamicColumnsStore());
@@ -164,7 +164,7 @@ MariaDB) заставляет инструкцию алиасить сопост
 ### Форма запроса
 
 Хранилище применяется только к запросу по **одному физическому источнику**, читаемому целиком
-(`ctx.From<TEntity>()` и его терминалы). Оно не применяется к явной проекции
+(`session.From<TEntity>()` и его терминалы). Оно не применяется к явной проекции
 (`Select(x => new { ... })`). Запрос с соединениями бросает `NotSupportedException`, поскольку
 добавляемый `*` захватил бы и колонки присоединённых таблиц. Коррелированный подзапрос по сущности
 тоже не собирает хранилище.

@@ -53,7 +53,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [InlineData(8)]
     public void UpdateJoinIdentity_ShouldMaterializeEverySlot(int arity)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -75,7 +75,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [InlineData(8)]
     public void DeleteJoinIdentity_ShouldMaterializeEverySlot(int arity)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -93,7 +93,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [InlineData(8)]
     public void UpdateJoinIdentity_LambdaForm_ShouldEqualParameterless(int arity)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -117,7 +117,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [InlineData(8)]
     public void DeleteJoinIdentity_LambdaForm_ShouldEqualParameterless(int arity)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -140,7 +140,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void UpdateJoinIdentity_ShouldReturnPostUpdateTargetValues()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -165,7 +165,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void DeleteJoinIdentity_ShouldReturnDeletedRowValues()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -190,7 +190,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void UpdateJoinIdentity_SelfJoinSameType_ShouldKeepSlotsDistinct()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -215,7 +215,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void UpdateJoinIdentity_DifferentTypesSamePropertyNames_ShouldMaterializeBothSlots()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateAlphaBeta(ctx);
         try
         {
@@ -245,7 +245,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void UpdateJoinIdentity_MixedRepeatedNonAdjacentTypes_Arity3()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateAlphaBeta(ctx);
         try
         {
@@ -280,7 +280,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void UpdateJoinIdentity_MixedRepeatedNonAdjacentTypes_Arity8()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateAlphaBeta(ctx);
         try
         {
@@ -318,7 +318,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void UpdateJoinIdentity_PhysicalNamesDifferFromClrNames()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateMapped(ctx);
         try
         {
@@ -352,7 +352,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void UpdateJoinIdentity_RepeatedAndAliasShapedColumns_ShouldMaterializeDistinctSlots()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateAliasCollision(ctx);
         try
         {
@@ -379,7 +379,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void MutationCteUpdateIdentity_RepeatedAndAliasShapedColumns_ShouldMaterializeDistinctSlots()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateAliasCollision(ctx);
         try
         {
@@ -408,7 +408,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void UpdateJoinIdentity_ConverterAndDurationMetadata_ShouldMaterialize()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateConverted(ctx);
         try
         {
@@ -447,7 +447,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [InlineData(8)]
     public void MutationCteUpdateIdentity_ShouldMaterializeFullProjection(int arity)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -471,7 +471,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [InlineData(8)]
     public void MutationCteDeleteIdentity_ShouldMaterializeFullProjection(int arity)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -492,7 +492,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void MutationCteIdentity_ShouldSelectAndFilterSlotsSeparately()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -527,7 +527,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void DerivedJoinedSide_UpdateIdentity_ShouldMaterializeCompleteShape()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -558,7 +558,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void DerivedJoinedSide_DeleteIdentity_ShouldMaterializeCompleteShape()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -590,7 +590,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void DerivedMetadataLessFullShape_UpdateIdentity_ShouldMaterializeCompleteShape()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -629,7 +629,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void DerivedMetadataLessFullShape_DeleteIdentity_ShouldMaterializeCompleteShape()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -665,7 +665,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void DerivedMetadataLessFullShape_UpdateIdentity_MutationCteShouldMaterialize()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -701,7 +701,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void DerivedMetadataLessFullShape_DeleteIdentity_MutationCteShouldMaterialize()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -742,7 +742,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [InlineData(false)]
     public void DerivedPartialShape_Identity_ShouldRejectNamingSlotAndMember(bool update)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -781,7 +781,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [InlineData(false)]
     public void DerivedPartialShape_Identity_MutationCteShouldRejectNamingSlotAndMember(bool update)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -825,7 +825,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void ZeroRowUpdateIdentity_ShouldReturnEmpty()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -849,7 +849,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void ZeroRowDeleteIdentity_ShouldReturnEmpty()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateIdnEntity(ctx);
         try
         {
@@ -874,7 +874,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     [Fact]
     public void ExplicitReturningProjections_ShouldStillMaterialize()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateAlphaBeta(ctx);
         try
         {
@@ -922,65 +922,46 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
 
     // --- arity-specific builders ---
 
-    private static U2 Update2(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static U2 Update2(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning();
 
-    private static U3 Update3(IDataContext ctx) => ctx.From<IdnEntity>()
-        .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
-        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
-        .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning();
-
-    private static U4 Update4(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static U3 Update3(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
-        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4)
         .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning();
 
-    private static U5 Update5(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static U4 Update4(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4)
-        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 5)
         .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning();
 
-    private static U6 Update6(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static U5 Update5(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 5)
-        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 6)
         .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning();
 
-    private static U7 Update7(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static U6 Update6(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 5)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 6)
-        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 7)
         .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning();
 
-    private static U8 Update8(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static U7 Update7(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 5)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 6)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 7)
-        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 8)
         .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning();
 
-    private static U2 Update2Lambda(IDataContext ctx) => ctx.From<IdnEntity>()
-        .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
-        .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning(p => p);
-
-    private static U3 Update3Lambda(IDataContext ctx) => ctx.From<IdnEntity>()
-        .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
-        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
-        .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning(p => p);
-
-    private static U8 Update8Lambda(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static U8 Update8(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4)
@@ -988,34 +969,53 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 6)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 7)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 8)
+        .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning();
+
+    private static U2 Update2Lambda(IDataSession ctx) => ctx.From<IdnEntity>()
+        .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning(p => p);
 
-    private static D2 Delete2(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static U3 Update3Lambda(IDataSession ctx) => ctx.From<IdnEntity>()
+        .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
+        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
+        .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning(p => p);
+
+    private static U8 Update8Lambda(IDataSession ctx) => ctx.From<IdnEntity>()
+        .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
+        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
+        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4)
+        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 5)
+        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 6)
+        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 7)
+        .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 8)
+        .CreateUpdateJoinBuilder().Set(p => p.Item1.Name, p => p.Item2.Name).Returning(p => p);
+
+    private static D2 Delete2(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2).CreateDeleteJoinBuilder().Returning();
 
-    private static D3 Delete3(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static D3 Delete3(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3).CreateDeleteJoinBuilder().Returning();
 
-    private static D4 Delete4(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static D4 Delete4(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4).CreateDeleteJoinBuilder().Returning();
 
-    private static D5 Delete5(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static D5 Delete5(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 5).CreateDeleteJoinBuilder().Returning();
 
-    private static D6 Delete6(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static D6 Delete6(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 5)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 6).CreateDeleteJoinBuilder().Returning();
 
-    private static D7 Delete7(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static D7 Delete7(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4)
@@ -1023,7 +1023,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 6)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 7).CreateDeleteJoinBuilder().Returning();
 
-    private static D8 Delete8(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static D8 Delete8(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4)
@@ -1032,14 +1032,14 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 7)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 8).CreateDeleteJoinBuilder().Returning();
 
-    private static D2 Delete2Lambda(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static D2 Delete2Lambda(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2).CreateDeleteJoinBuilder().Returning(p => p);
 
-    private static D3 Delete3Lambda(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static D3 Delete3Lambda(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3).CreateDeleteJoinBuilder().Returning(p => p);
 
-    private static D8 Delete8Lambda(IDataContext ctx) => ctx.From<IdnEntity>()
+    private static D8 Delete8Lambda(IDataSession ctx) => ctx.From<IdnEntity>()
         .Join(ctx.From<IdnEntity>(), (a, b) => a.Id == 1 && b.Id == 2)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 3)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 4)
@@ -1048,7 +1048,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 7)
         .Join(ctx.From<IdnEntity>(), (p, c) => c.Id == 8).CreateDeleteJoinBuilder().Returning(p => p);
 
-    private static void RunUpdateIdentity(IDataContext ctx, int arity)
+    private static void RunUpdateIdentity(IDataSession ctx, int arity)
     {
         switch (arity)
         {
@@ -1063,7 +1063,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
         }
     }
 
-    private static void RunDeleteIdentity(IDataContext ctx, int arity)
+    private static void RunDeleteIdentity(IDataSession ctx, int arity)
     {
         switch (arity)
         {
@@ -1078,7 +1078,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
         }
     }
 
-    private static void AssertCteUpdateIdentity<TProjection>(IDataContext ctx, UpdateJoinReturningBuilder<TProjection, TProjection> builder, int arity)
+    private static void AssertCteUpdateIdentity<TProjection>(IDataSession ctx, UpdateJoinReturningBuilder<TProjection, TProjection> builder, int arity)
     {
         var scope = ctx.With("upd", builder);
 
@@ -1088,7 +1088,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
         AssertUpdateRow((object)rows[0]!, arity);
     }
 
-    private static void AssertCteDeleteIdentity<TProjection>(IDataContext ctx, DeleteJoinReturningBuilder<TProjection, TProjection> builder, int arity)
+    private static void AssertCteDeleteIdentity<TProjection>(IDataSession ctx, DeleteJoinReturningBuilder<TProjection, TProjection> builder, int arity)
     {
         var scope = ctx.With("del", builder);
 
@@ -1177,7 +1177,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
 
     // --- schema and seeding ---
 
-    private static void CreateIdnEntity(IDataContext ctx)
+    private static void CreateIdnEntity(IDataSession ctx)
     {
         Execute(ctx, "drop table if exists idn_entity");
         Execute(ctx, "create table idn_entity (id integer primary key, name varchar(50), age integer)");
@@ -1185,7 +1185,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
             ctx.CreateInsertBuilder<IdnEntity>().Value(x => x.Id, i).Value(x => x.Name, $"n{i}").Value(x => x.Age, i * 10).Insert();
     }
 
-    private static void CreateAlphaBeta(IDataContext ctx)
+    private static void CreateAlphaBeta(IDataSession ctx)
     {
         Execute(ctx, "drop table if exists idn_alpha");
         Execute(ctx, "drop table if exists idn_beta");
@@ -1198,13 +1198,13 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
         }
     }
 
-    private static void DropAlphaBeta(IDataContext ctx)
+    private static void DropAlphaBeta(IDataSession ctx)
     {
         Execute(ctx, "drop table if exists idn_alpha");
         Execute(ctx, "drop table if exists idn_beta");
     }
 
-    private static void CreateMapped(IDataContext ctx)
+    private static void CreateMapped(IDataSession ctx)
     {
         Execute(ctx, "drop table if exists idn_mapped");
         Execute(ctx, "create table idn_mapped (id integer primary key, phys_code integer, phys_label varchar(50), phys_amount integer)");
@@ -1212,7 +1212,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
         ctx.CreateInsertBuilder<IdnMapped>().Value(x => x.Id, 2).Value(x => x.Code, 200).Value(x => x.Label, "two").Value(x => x.Amount, 25).Insert();
     }
 
-    private static void CreateAliasCollision(IDataContext ctx)
+    private static void CreateAliasCollision(IDataSession ctx)
     {
         Execute(ctx, "drop table if exists idn_alias_collision");
         Execute(ctx, "create table idn_alias_collision (id integer primary key, id_2 integer, name varchar(50))");
@@ -1228,7 +1228,7 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
         ((string?)Value(item, "Name")).Should().Be(name);
     }
 
-    private static void CreateConverted(IDataContext ctx)
+    private static void CreateConverted(IDataSession ctx)
     {
         Execute(ctx, "drop table if exists idn_converted");
         Execute(ctx, "create table idn_converted (id integer primary key, state text, span interval, span_sec interval)");
@@ -1247,16 +1247,16 @@ public sealed class IdentityReturningIntegrationTests : ProviderTestSuite
     }
 
     // The raw-command helper mirrors PostgresSpecificTests.Execute.
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 
     // The SQL-of-command helper mirrors DynamicColumnsMariaDbContainerTests.SqlOf; the SQL-generation
     // tests use the same prepared-command mechanism.
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 }

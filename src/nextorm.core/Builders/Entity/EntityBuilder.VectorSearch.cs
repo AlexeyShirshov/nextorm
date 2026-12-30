@@ -90,7 +90,7 @@ public partial class EntityBuilder<TEntity>
         VectorSearchMode mode)
         where TVector : IVectorValue
     {
-        if (DataProvider is InMemoryDataContext)
+        if (DataSession is InMemoryDataSession)
             throw new NotSupportedException(
                 "Vector distance and nearest-neighbor search are not supported by the InMemoryDialect provider.");
 
@@ -108,7 +108,7 @@ public partial class EntityBuilder<TEntity>
         if (mode is not (VectorSearchMode.Exact or VectorSearchMode.Approximate))
             throw new ArgumentException("The vector search mode must be Exact or Approximate.", nameof(mode));
 
-        var dialect = (DataProvider as DataContext)?.Dialect;
+        var dialect = (DataSession as DataSession)?.Dialect;
         var sqlServerApproximate = mode == VectorSearchMode.Approximate
             && dialect?.SqlServerFunctions is not null;
         var clickHouseApproximate = mode == VectorSearchMode.Approximate
@@ -125,7 +125,7 @@ public partial class EntityBuilder<TEntity>
 
             var hasSourceFilter = _condition is not null
                 || _preWhere is not null
-                || (_dataProvider is not null && QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataProvider).Count > 0);
+                || (_dataSession is not null && QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataSession).Count > 0);
             var hasComplexSource = _query is not null
                 || _joins is { Count: > 0 }
                 || _group is not null
@@ -157,7 +157,7 @@ public partial class EntityBuilder<TEntity>
         search.Paging.Limit = topK;
         search.Paging.Offset = 0;
         var parameter = vectorSelector.Parameters[0];
-        if (DataProvider is IVectorSearchProvider provider)
+        if (DataSession is IVectorSearchProvider provider)
         {
             var (predicate, nativeDistance) = provider.CreateVectorSearch(vectorSelector, queryVector, metric, topK, mode);
             search = search.Where(Expression.Lambda<Func<TEntity, bool>>(predicate, parameter));
@@ -258,7 +258,7 @@ public partial class EntityBuilder<TEntity>
         if (collector.HasOtherAccess)
             return false;
 
-        if (!DataContextCache.Metadata.TryGetValue(typeof(TEntity), out var metadata))
+        if (!DataSessionCache.Metadata.TryGetValue(typeof(TEntity), out var metadata))
             return false;
 
         var keyProperties = metadata.Properties
@@ -320,8 +320,8 @@ public partial class EntityBuilder<TEntity>
 
     private (string TableName, string ColumnName) ResolveApproximateVectorSource(Expression vectorSelector)
     {
-        var dialect = (DataProvider as DataContext)?.Dialect
-            ?? throw new NotSupportedException("SQL Server approximate VECTOR_SEARCH requires a provider backed by DataContext.");
+        var dialect = (DataSession as DataSession)?.Dialect
+            ?? throw new NotSupportedException("SQL Server approximate VECTOR_SEARCH requires a provider backed by DataSession.");
 
         if (TypeFacts.UnwrapConvert(vectorSelector) is not MemberExpression { Member: PropertyInfo property })
             throw new NotSupportedException("SQL Server approximate VECTOR_SEARCH requires a direct mapped vector property.");
@@ -332,7 +332,7 @@ public partial class EntityBuilder<TEntity>
                 || source.RawSqlSource is not null || source.TableExpressionOverride is not null))
             throw new NotSupportedException("SQL Server approximate VECTOR_SEARCH requires a physical entity-table source.");
 
-        if (!DataContextCache.Metadata.TryGetValue(typeof(TEntity), out var metadata))
+        if (!DataSessionCache.Metadata.TryGetValue(typeof(TEntity), out var metadata))
             throw new InvalidOperationException($"Entity metadata for '{typeof(TEntity).Name}' is unavailable for SQL Server approximate VECTOR_SEARCH.");
 
         var tableName = _table ?? source?.Table ?? metadata.TableName ?? typeof(TEntity).Name;

@@ -35,16 +35,16 @@ public sealed class SqliteStep3CrossJoinFilterTests : ProviderTestSuite
 
     public SqliteStep3CrossJoinFilterTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
 
         Context.Properties[TenantKey] = 1;
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private EntityBuilder<S3XjBound> BoundSource()
         => Context.FromSql(BoundSql).BindEntity<S3XjBound>(["id", "tenant_id", "is_deleted", "name"]);
@@ -137,7 +137,7 @@ public sealed class SqliteStep3CrossJoinFilterTests : ProviderTestSuite
 
         public static Expression<Func<S3XjBound, bool>> ActiveOnly() => row => !row.IsDeleted;
 
-        public static Expression<Func<S3XjBound, IDataContext, bool>> Tenant()
+        public static Expression<Func<S3XjBound, IDataSession, bool>> Tenant()
             => (row, context) => row.TenantId == (int)context.Properties[TenantKey];
     }
 }

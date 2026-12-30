@@ -65,13 +65,13 @@ public class T360CompositeOrderByTests
     /// <summary>7 families × 2 directions × 3 NULL placements × 4 source shapes.</summary>
     internal const int ExpectedMatrixCardinality = 168;
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Prepare(ctx, cmd).DbCommand.CommandText;
 
-    private static IDataContext Ctx() => PostgresTestContext.Create();
+    private static IDataSession Ctx() => PostgresTestContext.Create();
 
     // ---------------------------------------------------------------- generated matrix
 
@@ -222,7 +222,7 @@ public class T360CompositeOrderByTests
     // ---------------------------------------------------------------- helpers
 
     private static T360MatrixResult BuildMatrix(
-        IDataContext ctx,
+        IDataSession ctx,
         T360Family family,
         OrderDirection direction,
         NullsPosition nulls,
@@ -236,7 +236,7 @@ public class T360CompositeOrderByTests
             _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, "unhandled source shape"),
         };
 
-    private static T360MatrixResult Plain(IDataContext ctx, T360Family family, OrderDirection direction, NullsPosition nulls)
+    private static T360MatrixResult Plain(IDataSession ctx, T360Family family, OrderDirection direction, NullsPosition nulls)
     {
         var e = ctx.From<IComplexEntity>();
         var composite = family switch
@@ -258,7 +258,7 @@ public class T360CompositeOrderByTests
             composite.Select(x => new { x.Id }), chained.Select(x => new { x.Id }), e.Select(x => new { x.Id }));
     }
 
-    private static T360MatrixResult Joined(IDataContext ctx, T360Family family, OrderDirection direction, NullsPosition nulls)
+    private static T360MatrixResult Joined(IDataSession ctx, T360Family family, OrderDirection direction, NullsPosition nulls)
     {
         var joined = ctx.From<IComplexEntity>().Join<IComplexEntity>((a, b) => a.Id == b.Id);
         var composite = family switch
@@ -281,7 +281,7 @@ public class T360CompositeOrderByTests
             joined.Select(x => new { x.Item1.Id }));
     }
 
-    private static T360MatrixResult AliasChain(IDataContext ctx, T360Family family, OrderDirection direction, NullsPosition nulls)
+    private static T360MatrixResult AliasChain(IDataSession ctx, T360Family family, OrderDirection direction, NullsPosition nulls)
     {
         var src = ctx.From(ctx.From<IComplexEntity>().Select(x => new { x.Id, x.Int }));
         var composite = family switch
@@ -303,7 +303,7 @@ public class T360CompositeOrderByTests
             composite.Select(x => new { x.Id }), chained.Select(x => new { x.Id }), src.Select(x => new { x.Id }));
     }
 
-    private static T360MatrixResult CteSource(IDataContext ctx, T360Family family, OrderDirection direction, NullsPosition nulls)
+    private static T360MatrixResult CteSource(IDataSession ctx, T360Family family, OrderDirection direction, NullsPosition nulls)
     {
         var cte = ctx.From<IComplexEntity>().Where(x => x.Id > 1).Select(x => new { x.Id, x.Int }).AsCte("recent");
         var src = ctx.From(cte);
@@ -327,7 +327,7 @@ public class T360CompositeOrderByTests
     }
 
     private static T360MatrixResult Capture<TEntity, TRow>(
-        IDataContext ctx,
+        IDataSession ctx,
         EntityBuilder<TEntity> composite,
         EntityBuilder<TEntity> chained,
         QueryCommand<TRow> compositeCommand,
@@ -346,7 +346,7 @@ public class T360CompositeOrderByTests
 
     // ---- Rest shapes -----------------------------------------------------------------------
 
-    private static void AssertRestPlain(IDataContext ctx, T360TupleCtor ctor)
+    private static void AssertRestPlain(IDataSession ctx, T360TupleCtor ctor)
     {
         var e = ctx.From<IComplexEntity>();
         var composite = ctor == T360TupleCtor.ValueTuple
@@ -361,7 +361,7 @@ public class T360CompositeOrderByTests
             composite.Select(x => new { x.Id }), chained.Select(x => new { x.Id }), IdIntOrder.Length);
     }
 
-    private static void AssertRestJoined(IDataContext ctx, T360TupleCtor ctor)
+    private static void AssertRestJoined(IDataSession ctx, T360TupleCtor ctor)
     {
         var joined = ctx.From<IComplexEntity>().Join<IComplexEntity>((a, b) => a.Id == b.Id);
         var composite = ctor == T360TupleCtor.ValueTuple
@@ -378,7 +378,7 @@ public class T360CompositeOrderByTests
             composite.Select(x => new { x.Item1.Id }), chained.Select(x => new { x.Item1.Id }), JoinedOrder.Length);
     }
 
-    private static void AssertRestAliasChain(IDataContext ctx, T360TupleCtor ctor)
+    private static void AssertRestAliasChain(IDataSession ctx, T360TupleCtor ctor)
     {
         var src = ctx.From(ctx.From<IComplexEntity>().Select(x => new { x.Id, x.Int }));
         var composite = ctor == T360TupleCtor.ValueTuple
@@ -393,7 +393,7 @@ public class T360CompositeOrderByTests
             composite.Select(x => new { x.Id }), chained.Select(x => new { x.Id }), IdIntOrder.Length);
     }
 
-    private static void AssertRestCte(IDataContext ctx, T360TupleCtor ctor)
+    private static void AssertRestCte(IDataSession ctx, T360TupleCtor ctor)
     {
         var cte = ctx.From<IComplexEntity>().Where(x => x.Id > 1).Select(x => new { x.Id, x.Int }).AsCte("recent");
         var composite = ctor == T360TupleCtor.ValueTuple
@@ -468,7 +468,7 @@ public class T360CompositeOrderByTests
 
     /// <summary>Prepares both commands and asserts per-key plan-key equality (AST comparer) of the expanded keys.</summary>
     private static void AssertPreparedPlanKeyEqual<TRow>(
-        IDataContext ctx,
+        IDataSession ctx,
         QueryCommand<TRow> compositeCommand,
         QueryCommand<TRow> chainedCommand,
         int expectedKeyCount)

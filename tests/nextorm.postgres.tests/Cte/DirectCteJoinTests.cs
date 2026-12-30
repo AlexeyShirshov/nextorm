@@ -14,7 +14,7 @@ public class DirectCteJoinTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static (string Sql, object?[] Parameters) Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static (string Sql, object?[] Parameters) Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
         var parameters = prepared.DbCommand.Parameters.Cast<DbParameter>().Select(p => p.Value).ToArray();
@@ -23,7 +23,7 @@ public class DirectCteJoinTests
 
     // Runs the whole prepare pipeline (build + SQL compilation) so the declared outcome covers the
     // stage the exception is promised at, instead of reading the expectation from the reference call.
-    private static (string? Sql, object?[]? Parameters, Exception? Error) TryPrepare<T>(IDataContext ctx, Func<QueryCommand<T>> build)
+    private static (string? Sql, object?[]? Parameters, Exception? Error) TryPrepare<T>(IDataSession ctx, Func<QueryCommand<T>> build)
     {
         try
         {

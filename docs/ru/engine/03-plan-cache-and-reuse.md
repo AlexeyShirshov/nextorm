@@ -58,9 +58,9 @@
 
 Например, запрос выбирает `Id` каждой сущности и возвращает строки списком:
 ```csharp
-using var ctx = new SqliteDataContext("Data Source=app.db", new DataContextBuilder());
+using var session = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 
-var rows = await ctx.From<ISimpleEntity>()
+var rows = await session.From<ISimpleEntity>()
     .Select(x => x.Id)
     .ToListAsync();
 ```
@@ -78,7 +78,7 @@ for (var i = 0; i < 2; i++)
 {
     var entityId = i;
 
-    var row = await ctx.From<ISimpleEntity>()
+    var row = await session.From<ISimpleEntity>()
         .Where(entity => entity.Id == entityId)
         .Select(entity => new { Id = (long)entity.Id })
         .FirstOrDefaultAsync();
@@ -100,30 +100,30 @@ public IPreparedBufferedQueryCommand<TResult> PrepareBuffered(PrepareOptions opt
 public IPreparedStreamingQueryCommand<TResult> PrepareStreaming(PrepareOptions options = default, CancellationToken cancellationToken = default)
 ```
 
-По умолчанию оба метода переиспользуют одну базовую команду на соединение. `PrepareOptions.Cache` задаёт политику переиспользования. Каждый терминал принимает `IDataContext` первым аргументом: команду можно выполнить в другом контексте того же провайдера.
+По умолчанию оба метода переиспользуют одну базовую команду на соединение. `PrepareOptions.Cache` задаёт политику переиспользования. Каждый терминал принимает `IDataSession` первым аргументом: команду можно выполнить в другом контексте того же провайдера.
 
 ```csharp
-var prepared = ctx.From<ISimpleEntity>()
+var prepared = session.From<ISimpleEntity>()
     .Select(x => x.Id)
     .PrepareBuffered();
 
 // Terminal methods declared on IPreparedBufferedQueryCommand<TResult>.
-List<int> all = prepared.ToList(ctx);
-int first = prepared.First(ctx);
-List<int> asyncAll = await prepared.ToListAsync(ctx);
-int? scalar = prepared.ExecuteScalar(ctx, throwIfNull: false);
+List<int> all = prepared.ToList(session);
+int first = prepared.First(session);
+List<int> asyncAll = await prepared.ToListAsync(session);
+int? scalar = prepared.ExecuteScalar(session, throwIfNull: false);
 ```
 
 Одну и ту же команду можно повторно выполнять с разными значениями параметров времени выполнения:
 
 ```csharp
-var byId = ctx.From<ISimpleEntity>()
+var byId = session.From<ISimpleEntity>()
     .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
     .Select(x => x.Id)
     .PrepareBuffered();
 
-var one = await byId.FirstAsync(ctx, 42);    // 42 fills norm_p0
-var many = await byId.ToListAsync(ctx, 43);  // same prepared command, new value
+var one = await byId.FirstAsync(session, 42);    // 42 fills norm_p0
+var many = await byId.ToListAsync(session, 43);  // same prepared command, new value
 ```
 
 ### `PrepareOptions` и `PreparedCommandCache`
@@ -150,14 +150,14 @@ public readonly record struct PrepareOptions
 
 ```csharp
 // Буферизация, одна команда на соединение (безаргументная форма).
-var cached = ctx.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
+var cached = session.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
 
 // Буферизация, свежая команда на каждое выполнение.
-var fresh = ctx.From<ISimpleEntity>().Select(x => x.Id)
+var fresh = session.From<ISimpleEntity>().Select(x => x.Id)
     .PrepareBuffered(new PrepareOptions { Cache = PreparedCommandCache.None });
 
 // Потоковая передача, одна команда на соединение.
-var streamed = ctx.From<ISimpleEntity>().Select(x => x.Id)
+var streamed = session.From<ISimpleEntity>().Select(x => x.Id)
     .PrepareStreaming();
 ```
 
@@ -179,15 +179,15 @@ var streamed = ctx.From<ISimpleEntity>().Select(x => x.Id)
 
 ```csharp
 // Буферизация по умолчанию: перечислитель не создаётся.
-var buffered = ctx.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
-buffered.ToList(ctx); // fine
+var buffered = session.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
+buffered.ToList(session); // fine
 
 // Потоковая передача: единственный способ получить потоковую подготовленную команду.
-var streaming = ctx.From<ISimpleEntity>()
+var streaming = session.From<ISimpleEntity>()
     .Select(x => x.Id)
     .PrepareStreaming();
 
-await foreach (var id in streaming.ToAsyncEnumerable(ctx))
+await foreach (var id in streaming.ToAsyncEnumerable(session))
 {
     Console.WriteLine(id);
 }
@@ -198,13 +198,13 @@ await foreach (var id in streaming.ToAsyncEnumerable(ctx))
 Оба метода вызывают планировщик с `storeInCache: false`:
 
 ```csharp
-ctx.PurgeQueryCache();
+session.PurgeQueryCache();
 
-var prepared = ctx.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
-prepared.ToList(ctx); // executes, but adds no plan-cache entry
+var prepared = session.From<ISimpleEntity>().Select(x => x.Id).PrepareBuffered();
+prepared.ToList(session); // executes, but adds no plan-cache entry
 
 // A later implicit terminal builds its own plan.
-var implicitRows = ctx.From<ISimpleEntity>().Select(x => x.Id).ToList();
+var implicitRows = session.From<ISimpleEntity>().Select(x => x.Id).ToList();
 ```
 
 ## Область действия кэша планов и его очистка
@@ -219,37 +219,37 @@ var implicitRows = ctx.From<ISimpleEntity>().Select(x => x.Id).ToList();
 Чтобы очистить общие SQL-планы, дождитесь завершения активных операций и вызовите следующий метод на SQL-контексте:
 
 ```csharp
-ctx.PurgeQueryCache();
+session.PurgeQueryCache();
 ```
 
 У остальных кэшей другая область действия. Метаданные, списки выборки, скомпилированные делегаты выражений и аксессоры для списков `IN` общие для всего процесса. Кэш выражений в памяти относится к конкретному экземпляру контекста, потому что его записи захватывают сам контекст:
 
 ```csharp
-using var ctx = new InMemoryDataContext();
+using var session = new InMemoryDataSession();
 
-ReferenceEquals(ctx.Metadata, DataContextCache.Metadata);                 // true  (process-wide)
-ReferenceEquals(ctx.SelectListCache, DataContextCache.SelectListCache);   // true  (process-wide)
-ReferenceEquals(ctx.ExpressionsCache, DataContextCache.ExpressionsCache); // false (per instance)
+ReferenceEquals(session.Metadata, DataSessionCache.Metadata);                 // true  (process-wide)
+ReferenceEquals(session.SelectListCache, DataSessionCache.SelectListCache);   // true  (process-wide)
+ReferenceEquals(session.ExpressionsCache, DataSessionCache.ExpressionsCache); // false (per instance)
 ```
 
 ## Управление кэшем
 
 На SQL-контексте `PurgeQueryCache()` очищает общие неявные SQL-планы и локальные данные кэша запросов этого контекста. На in-memory-контексте метод очищает скомпилированные запросы этого экземпляра. Очищайте кэш и меняйте маппинг, только когда затронутые запросы не выполняются. Перечисленные ниже средства не меняют флаг `Cache` самой команды:
 
-* [`DataContextCache.Clear()`](xref:NextORM.Core.DataContextCache.Clear) очищает общие неявные SQL-планы, метаданные, преобразователи строк и другие кэши трансляции запросов. Вызывайте `Clear()` после изменения схемы или маппинга. Следующие запросы подготовятся по актуальным метаданным.
+* [`DataSessionCache.Clear()`](xref:NextORM.Core.DataSessionCache.Clear) очищает общие неявные SQL-планы, метаданные, преобразователи строк и другие кэши трансляции запросов. Вызывайте `Clear()` после изменения схемы или маппинга. Следующие запросы подготовятся по актуальным метаданным.
 
   `Clear()` также удаляет глобальные фильтры запросов, импортированные мостом EF Core. При следующем запросе или построении DML контекст, привязанный к мосту, безопасно завершится с документированным `InvalidOperationException`, а не выполнит запрос без фильтра. Чтобы восстановить работу, создайте контекст через мост или привяжите его заново (см. [Мост фильтров запросов EF Core](../advanced/integration-efcore.md#жизненный-цикл-восстановление-и-ограниченная-конкурентность)).
-* [`DataContextBuilder.UseQueryCache(false)`](xref:NextORM.Core.DataContextBuilder.UseQueryCache(System.Boolean)) — или свойство `DataContext.QueryCacheEnabled` / `InMemoryDataContext.QueryCacheEnabled` — перестраивает каждый план вместо кэширования. Значение передаётся как `storeInCache: false` для вызова и не трогает `QueryCommand<TResult>.Cache`.
-* [`DataContextBuilder.UseCacheSlidingExpiration(ttl)`](xref:NextORM.Core.DataContextBuilder.UseCacheSlidingExpiration(System.TimeSpan)) включает ленивое вытеснение кэшей процесса. Если к записи не обращались в течение `ttl`, её удаляют при следующем обращении; каждое чтение продлевает срок её жизни. `TimeSpan.Zero` (по умолчанию) отключает вытеснение. Маппинг сущности с ключом `HasShardKey` не вытесняется по времени. Если так удалён фильтр запросов EF Core, контекст, привязанный к мосту, завершит следующий запрос или построение DML с документированным `InvalidOperationException`, а не выполнит его без фильтра — так же, как после `Clear`.
+* [`DataSessionBuilder.UseQueryCache(false)`](xref:NextORM.Core.DataSessionBuilder.UseQueryCache(System.Boolean)) — или свойство `DataSession.QueryCacheEnabled` / `InMemoryDataSession.QueryCacheEnabled` — перестраивает каждый план вместо кэширования. Значение передаётся как `storeInCache: false` для вызова и не трогает `QueryCommand<TResult>.Cache`.
+* [`DataSessionBuilder.UseCacheSlidingExpiration(ttl)`](xref:NextORM.Core.DataSessionBuilder.UseCacheSlidingExpiration(System.TimeSpan)) включает ленивое вытеснение кэшей процесса. Если к записи не обращались в течение `ttl`, её удаляют при следующем обращении; каждое чтение продлевает срок её жизни. `TimeSpan.Zero` (по умолчанию) отключает вытеснение. Маппинг сущности с ключом `HasShardKey` не вытесняется по времени. Если так удалён фильтр запросов EF Core, контекст, привязанный к мосту, завершит следующий запрос или построение DML с документированным `InvalidOperationException`, а не выполнит его без фильтра — так же, как после `Clear`.
 
 ```csharp
-var builder = new DataContextBuilder().UseQueryCache(false);
-using var ctx = new SqliteDataContext("Data Source=app.db", builder); // каждый терминал пересобирает план
+var builder = new DataSessionBuilder().UseQueryCache(false);
+using var session = new SqliteDataSession("Data Source=app.db", builder); // каждый терминал пересобирает план
 
-new DataContextBuilder().UseCacheSlidingExpiration(TimeSpan.FromMinutes(10)); // ленивое вытеснение, на процесс
+new DataSessionBuilder().UseCacheSlidingExpiration(TimeSpan.FromMinutes(10)); // ленивое вытеснение, на процесс
 
-DataContextCache.Clear(); // очистить общие кэши и кэш планов
-ctx.PurgeQueryCache();    // очистить общие SQL-планы и локальные данные кэша запросов
+DataSessionCache.Clear(); // очистить общие кэши и кэш планов
+session.PurgeQueryCache();    // очистить общие SQL-планы и локальные данные кэша запросов
 ```
 
 ## Захваченные коллекции `in`/`Contains`
@@ -263,15 +263,15 @@ ctx.PurgeQueryCache();    // очистить общие SQL-планы и ло�
 ```csharp
 var values = new long[] { 1 };
 
-var first = ctx.GetPreparedQueryCommand(
-    ctx.From<IComplexEntity>().Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id),
+var first = session.GetPreparedQueryCommand(
+    session.From<IComplexEntity>().Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id),
     createEnumerator: false, storeInCache: true, CancellationToken.None);
 // one parameter: p0
 
 values = new long[] { 2, 3 };
 
-var second = ctx.GetPreparedQueryCommand(
-    ctx.From<IComplexEntity>().Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id),
+var second = session.GetPreparedQueryCommand(
+    session.From<IComplexEntity>().Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id),
     createEnumerator: false, storeInCache: true, CancellationToken.None);
 // two parameters: p0, p1
 ```
@@ -294,12 +294,13 @@ id in ($p0, $p1)
 | Провайдер | Поведение |
 |---|---|
 | SQLite | Кэш планов и [`PrepareBuffered`](xref:NextORM.Core.EntityBuilderExtensions.PrepareBuffered``1(NextORM.Core.EntityBuilder{``0},NextORM.Core.PrepareOptions,System.Threading.CancellationToken)) — основное поведение; подготовленная команда оборачивает `SqliteCommand`. |
+| libSQL | Тот же механизм; подготовленная команда оборачивает Turso `DbCommand`. |
 | SQL Server | Тот же механизм; разбиение на страницы `TOP` против `OFFSET ... FETCH` является частью записанной формы плана, поэтому режим разбиения на страницы «запекается» в кэшированный SQL. |
 | PostgreSQL | Тот же механизм; подготовленная команда оборачивает `NpgsqlCommand`. |
 | MySQL | Кэш планов и [`PrepareBuffered`](xref:NextORM.Core.EntityBuilderExtensions.PrepareBuffered``1(NextORM.Core.EntityBuilder{``0},NextORM.Core.PrepareOptions,System.Threading.CancellationToken)) — основное поведение; подготовленная команда оборачивает `MySqlCommand`. |
 | MariaDB | Тот же механизм; подготовленная команда оборачивает `MySqlCommand` (драйвер MySQL). |
 | ClickHouse | Кэш планов и [`PrepareBuffered`](xref:NextORM.Core.EntityBuilderExtensions.PrepareBuffered``1(NextORM.Core.EntityBuilder{``0},NextORM.Core.PrepareOptions,System.Threading.CancellationToken)) — основное поведение; подготовленная команда оборачивает `ClickHouseCommand`. |
-| In-memory | [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) хранит собственный кэш скомпилированных запросов и возвращает [`InMemoryPreparedQueryCommand<TResult>`](xref:NextORM.Core.InMemoryPreparedQueryCommand`1); [`PrepareBuffered`](xref:NextORM.Core.EntityBuilderExtensions.PrepareBuffered``1(NextORM.Core.EntityBuilder{``0},NextORM.Core.PrepareOptions,System.Threading.CancellationToken)) работает, но [`PrepareFromSql`](xref:NextORM.Core.EntityExtensions.PrepareFromSql``1(NextORM.Core.EntityBuilder{``0},System.String)) для raw-SQL не поддерживается (`NotSupportedException`). |
+| In-memory | [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) хранит собственный кэш скомпилированных запросов и возвращает [`InMemoryPreparedQueryCommand<TResult>`](xref:NextORM.Core.InMemoryPreparedQueryCommand`1); [`PrepareBuffered`](xref:NextORM.Core.EntityBuilderExtensions.PrepareBuffered``1(NextORM.Core.EntityBuilder{``0},NextORM.Core.PrepareOptions,System.Threading.CancellationToken)) работает, но [`PrepareFromSql`](xref:NextORM.Core.EntityExtensions.PrepareFromSql``1(NextORM.Core.EntityBuilder{``0},System.String)) для raw-SQL не поддерживается (`NotSupportedException`). |
 
 ## Фичи в этом гайде
 
@@ -325,12 +326,12 @@ Source: `tests/nextorm.sqlite.tests/PlanCache/PlanCacheTests.cs:48` (buffered th
 `tests/nextorm.sqlite.tests/PlanCache/InListCacheTests.cs:41` (same-shape captured collection),
 `tests/nextorm.sqlite.tests/PlanCache/InListCacheTests.cs:92` (reassigned array),
 `tests/nextorm.sqlite.tests/PlanCache/InListCacheTests.cs:117` (grown list);
-`tests/nextorm.core.tests/Caching/DataContextCacheScopeTests.cs:20` (cache sharing scope);
+`tests/nextorm.core.tests/Caching/DataSessionCacheScopeTests.cs:20` (cache sharing scope);
 `tests/nextorm.core.tests/Caching/QueryCacheControlsTests.cs:45` (clear, disable without mutating `Cache`, sliding expiration);
-`tests/nextorm.sqlite.tests/PlanCache/DataContextCacheClearTests.cs:31` (`DataContextCache.Clear` invalidates the plan cache);
+`tests/nextorm.sqlite.tests/PlanCache/DataSessionCacheClearTests.cs:31` (`DataSessionCache.Clear` invalidates the plan cache);
 `tests/nextorm.integration.tests/CommonTestSuite/Caching/CommonTestSuite.Cache.cs:6`;
 `src/nextorm.core/Query/Commands/QueryCommand.TResult.cs:81` ([`PrepareBuffered`](xref:NextORM.Core.EntityBuilderExtensions.PrepareBuffered``1(NextORM.Core.EntityBuilder{``0},NextORM.Core.PrepareOptions,System.Threading.CancellationToken))),
-`src/nextorm.core/DataContext/Cache/Preparation/PrepareOptions.cs:6` (`PreparedCommandCache` / `PrepareOptions`),
-`src/nextorm.core/DataContext/Cache/Commands/DbPreparedQueryCommand.cs:199` (`Acquire`: состояние на соединение и отказ при перекрытии на одном соединении),
-`src/nextorm.core/DataContext/Cache/Commands/IPreparedBufferedQueryCommand.cs`, `src/nextorm.core/DataContext/Cache/Commands/IPreparedStreamingQueryCommand.cs`,
-`src/nextorm.core/DataContext/DataContext.cs:315` (`GetPreparedQueryCommand`).
+`src/nextorm.core/DataSession/Cache/Preparation/PrepareOptions.cs:6` (`PreparedCommandCache` / `PrepareOptions`),
+`src/nextorm.core/DataSession/Cache/Commands/DbPreparedQueryCommand.cs:199` (`Acquire`: состояние на соединение и отказ при перекрытии на одном соединении),
+`src/nextorm.core/DataSession/Cache/Commands/IPreparedBufferedQueryCommand.cs`, `src/nextorm.core/DataSession/Cache/Commands/IPreparedStreamingQueryCommand.cs`,
+`src/nextorm.core/DataSession/DataSession.cs:315` (`GetPreparedQueryCommand`).

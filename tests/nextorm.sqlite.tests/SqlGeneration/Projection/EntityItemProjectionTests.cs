@@ -14,7 +14,7 @@ namespace NextORM.Sqlite.Tests;
 /// </summary>
 public class EntityItemProjectionTests
 {
-    private static (IDataContext Ctx, string Path) CreateDb()
+    private static (IDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-entity-items-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -30,12 +30,12 @@ public class EntityItemProjectionTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText;
 
     [Fact]
@@ -393,7 +393,7 @@ public class EntityItemProjectionTests
     /// over the same LEFT JOIN pair; the case id is carried into the test display name so a per-shape
     /// failure is identifiable in the run output.
     /// </summary>
-    private static QueryCommand T207Shape(IDataContext ctx, string shape)
+    private static QueryCommand T207Shape(IDataSession ctx, string shape)
     {
         if (shape == "new-expression")
             return ctx.From<EntityItemParent>()
@@ -411,7 +411,7 @@ public class EntityItemProjectionTests
     }
 
     /// <summary>Builds a fresh command of the named shape and returns its rendered SQL.</summary>
-    private static string T207Sql(IDataContext ctx, string shape)
+    private static string T207Sql(IDataSession ctx, string shape)
     {
         if (shape == "new-expression")
             return SqlOf(ctx, ctx.From<EntityItemParent>()

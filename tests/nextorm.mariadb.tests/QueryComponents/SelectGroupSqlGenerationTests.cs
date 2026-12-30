@@ -6,9 +6,9 @@ namespace NextORM.MariaDb.Tests.QueryComponents;
 
 public sealed class SelectGroupSqlGenerationTests : SelectGroupSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => MariaDbTestContext.Create();
+    protected override IDataSession CreateContext() => MariaDbTestContext.Create();
 
-    protected override IDataContext CreateQuotedContext() => MariaDbTestContext.CreateQuoted();
+    protected override IDataSession CreateQuotedContext() => MariaDbTestContext.CreateQuoted();
 
     protected override SelectGroupSqlExpectations Expected { get; } = new(
         ThreeKeyGroupBy: """

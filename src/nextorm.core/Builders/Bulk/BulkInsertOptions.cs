@@ -474,7 +474,9 @@ internal static class BulkInsertProviders
         return (type.Assembly.GetName().Name, type.FullName) switch
         {
             ("nextorm.sqlserver", "NextORM.SqlServer.SqlServerDialect") => BulkInsertProvider.SqlServer,
-            ("nextorm.postgres", "NextORM.Postgres.PostgresDialect") => BulkInsertProvider.Postgres,
+            // The PostgreSQL dialect lives in the driver-free nextorm.postgres.sql assembly
+            // (issue #461); its identity for this exact-type mapping moved with it.
+            ("nextorm.postgres.sql", "NextORM.Postgres.PostgresDialect") => BulkInsertProvider.Postgres,
             ("nextorm.mysql", "NextORM.MySql.MySqlDialect") => BulkInsertProvider.MySql,
             ("nextorm.mariadb", "NextORM.MariaDb.MariaDbDialect") => BulkInsertProvider.MariaDb,
             ("nextorm.clickhouse", "NextORM.ClickHouse.ClickHouseDialect") => BulkInsertProvider.ClickHouse,

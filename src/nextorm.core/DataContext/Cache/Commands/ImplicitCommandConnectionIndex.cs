@@ -13,7 +13,7 @@ internal static class ImplicitCommandConnectionIndex
     internal static void Register(DbConnection connection, IDbCommandHolder holder)
         => Holders.GetValue(connection, static _ => new()).TryAdd(holder, Registered);
 
-    internal static void Forget(DbConnection connection, IDataContext owner)
+    internal static void Forget(DbConnection connection, IDataSession owner)
     {
         if (!Holders.TryGetValue(connection, out var holders))
         {

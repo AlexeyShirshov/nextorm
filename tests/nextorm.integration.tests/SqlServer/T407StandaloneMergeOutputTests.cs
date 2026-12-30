@@ -15,7 +15,7 @@ public sealed class T407StandaloneMergeOutputTests(ITestOutputHelper output) : P
     [InlineData(true)]
     public void WritesInsertAndUpdateActionsAndOptionallyReturnsOnlyAffectedProjection(bool returnRows)
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var connection = new SqlConnection(SqlServerContainer.ConnectionString);
         connection.Open();
         using var setup = connection.CreateCommand();

@@ -5,5 +5,5 @@ namespace NextORM.MariaDb.Tests.QueryComponents;
 
 public sealed class ExtremeRowExSqlGenerationTests : ExtremeRowExSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => MariaDbTestContext.Create();
+    protected override IDataSession CreateContext() => MariaDbTestContext.Create();
 }

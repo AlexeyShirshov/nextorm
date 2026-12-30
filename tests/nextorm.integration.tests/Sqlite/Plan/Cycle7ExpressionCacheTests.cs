@@ -9,7 +9,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Expression-cache branch coverage (cycle 7, cluster D1) executed against a live SQLite database. Each
-/// fact seeds the class-owned <c>ex7_item</c> table, builds TWO commands over one <see cref="IDataContext"/>
+/// fact seeds the class-owned <c>ex7_item</c> table, builds TWO commands over one <see cref="IDataSession"/>
 /// that differ in exactly one expression component, prepares both through the cached path, asserts the
 /// live rows of each side, and asserts the expression/plan-key outcome through the public
 /// <see cref="QueryCommand.GetExpressionPlanEqualityComparer"/> and
@@ -63,20 +63,20 @@ public sealed class Cycle7ExpressionCacheTests : ProviderTestSuite
 
     public Cycle7ExpressionCacheTests() => ExecuteRaw(Ddl);
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
 
     /// <summary>Prepares through the cached path (<c>storeInCache: true</c>), returning the plan holder.</summary>
     private IPreparedQueryCommand<TResult> Prepare<TResult>(QueryCommand<TResult> command)
-        => ((DataContext)Context).GetPreparedQueryCommand(
+        => ((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: true,

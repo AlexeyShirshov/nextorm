@@ -4,7 +4,7 @@
 
 ## Исполнение команды
 
-`DataContext.CreateCommand` создаёт команду провайдера `DbCommand` и привязывает к ней подготовленный SQL-текст и параметры в нужном порядке. `QueryExecutor` запускает команду через ADO.NET `ExecuteReader`, который возвращает `DbDataReader` со строками результата. `CommandReaderOwner` отвечает за время жизни команды и считывателя как единого целого.
+`DataSession.CreateCommand` создаёт команду провайдера `DbCommand` и привязывает к ней подготовленный SQL-текст и параметры в нужном порядке. `QueryExecutor` запускает команду через ADO.NET `ExecuteReader`, который возвращает `DbDataReader` со строками результата. `CommandReaderOwner` отвечает за время жизни команды и считывателя как единого целого.
 
 ## Материализация
 
@@ -33,7 +33,7 @@
 
 Буферизованные и потоковые терминалы используют один план, но материализуют строки в разное время. Сериализующие терминалы не используют преобразователь строк.
 
-Агрегатные терминалы объявлены на построителе сущности (`ctx.From<T>()`) и принимают селектор; `Count()` и `LongCount()` обходятся без него. `ToDataReader`, `ToStream`, `ToTextReader` и `Pipeline` объявлены на `QueryCommand<TResult>`, который возвращает `Select`.
+Агрегатные терминалы объявлены на построителе сущности (`session.From<T>()`) и принимают селектор; `Count()` и `LongCount()` обходятся без него. `ToDataReader`, `ToStream`, `ToTextReader` и `Pipeline` объявлены на `QueryCommand<TResult>`, который возвращает `Select`.
 
 Построители мутаций (`CreateInsertBuilder`/`CreateUpdateBuilder`/`CreateDeleteBuilder`/`CreateMergeBuilder`/`CreateBulkInsertBuilder`) работают по тому же принципу. `ToSql()` формирует оператор, не исполняя его; `Insert()`/`Update()`/`Delete()`/`Merge()`/`BulkInsert()` запускают его выполнение. Описание этих операций см. в главах Руководства, перечисленных в разделе [точки входа построителей](index.md#точки-входа-построителей).
 

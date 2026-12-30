@@ -38,7 +38,7 @@ public sealed class NativeQueryableDistinctBySqlGenerationTests
         sql.ToUpperInvariant().Should().Contain("COUNT(");
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
         return prepared.DbCommand.CommandText.Replace("\r\n", "\n");

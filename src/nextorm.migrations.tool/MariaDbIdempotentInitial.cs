@@ -7,7 +7,7 @@ namespace NextORM.Migrations.Tool;
 internal static class MariaDbIdempotentInitial
 {
     internal static (long Version, string Sql, string Snapshot)? Generate(
-        DataContextBuilder options, string migrations, string snapshots, Type[] models)
+        DataSessionBuilder options, string migrations, string snapshots, Type[] models)
     {
         if (Directory.EnumerateFiles(migrations, "*.sql").Any()
             || Directory.EnumerateFiles(snapshots, "*.json").Any()

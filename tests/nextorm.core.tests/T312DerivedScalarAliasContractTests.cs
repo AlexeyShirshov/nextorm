@@ -163,7 +163,7 @@ public class T312DerivedScalarAliasContractTests
     [Fact]
     public void D1_InMemory_ShouldStillEvaluateDerivedScalarClientSide()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ISimpleEntity>().WithData([new SimpleEntity { Id = 1 }, new SimpleEntity { Id = 2 }]);
 
         var inner = ctx.From<ISimpleEntity>().Where(s => s.Id <= 2).Select(s => s.Id * 2);
@@ -177,7 +177,7 @@ public class T312DerivedScalarAliasContractTests
     [Fact]
     public void D1_InMemory_ShouldRefuseDataDefinitionWithTheDefinedMessage()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<ISimpleEntity>().WithData([new SimpleEntity { Id = 1 }]);
         var inner = ctx.From<ISimpleEntity>().Where(s => s.Id <= 2).Select(s => s.Id * 2);
         var outer = ctx.From(inner).Select(x => x * 3);

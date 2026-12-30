@@ -14,7 +14,7 @@ public sealed class ClickHouseQueryComponentsExIntegrationTests : ProviderTestSu
 {
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private EntityBuilder<ExtremaEntity> E => _sut.DataProvider.From<ExtremaEntity>();
+    private EntityBuilder<ExtremaEntity> E => _sut.DataSession.From<ExtremaEntity>();
 
     private static int[] Ids(IEnumerable<ExtremaEntity> rows) => rows.Select(e => e.Id).OrderBy(id => id).ToArray();
 

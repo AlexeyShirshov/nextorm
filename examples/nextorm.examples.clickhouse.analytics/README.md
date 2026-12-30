@@ -73,12 +73,12 @@ uses `COUNT(DISTINCT)` (exact) and the `Users` column can differ by a small amou
 ## SQL → nextorm: general rules
 
 Start a table query with `.Query()` on a repository from `AnalyticsRepositoryContext`. The following
-examples use `ctx` for that context and `ctx.DataContext` for its underlying data context.
+examples use `ctx` for that context and `ctx.DataSession` for its underlying data context.
 
 | SQL (ClickHouse) | nextorm |
 |---|---|
 | `FROM datasets.hits_v1` | `ctx.HitsV1.Query()` |
-| `WITH x AS (SELECT …)` | `query.AsCte("x")` declares a typed CTE; `ctx.DataContext.From(cte)` reads it |
+| `WITH x AS (SELECT …)` | `query.AsCte("x")` declares a typed CTE; `ctx.DataSession.From(cte)` reads it |
 | `SELECT a AS x` | `.Select(h => new { x = h.A })` |
 | `JOIN first_visits ON …` | In `Retention`, name the root with `.WithAlias(Alias.Hit)` and pass the CTE descriptor with `.Join(firstVisits, (h, fv) => …, Alias.FirstVisit)`. Read the joined slots as `p.Hit` and `p.FirstVisit`. |
 | `WHERE c` | `.Where(h => c)` |

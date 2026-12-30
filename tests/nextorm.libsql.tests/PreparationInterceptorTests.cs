@@ -16,11 +16,11 @@ public sealed class PreparationInterceptorTests
     public void PreparationInterceptor_ObservesTheLibSqlQueryPreparation()
     {
         var receiver = new TimedPreparationReceiver();
-        using var context = (LibSqlDataContext)new DataContextBuilder()
+        using var context = (LibSqlDataSession)new DataSessionBuilder()
             .UseLibSql("Data Source=http://localhost:1")
             .AddPreparationInterceptor(new FaultingPreparationReceiver())
             .AddPreparationInterceptor(receiver)
-            .CreateDataContext();
+            .CreateDataSession();
 
         context.PurgeQueryCache();
         var query = context.From<SimpleRow>().Select(x => x.Id);

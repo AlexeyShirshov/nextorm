@@ -17,9 +17,9 @@ internal readonly record struct NativeContextStamp(
     /// <summary>Computes the stamp of <paramref name="context"/>.</summary>
     /// <param name="context">The context the plan will execute on.</param>
     /// <returns>A stable value for one combination of rendering options.</returns>
-    internal static NativeContextStamp For(IDataContext? context)
+    internal static NativeContextStamp For(IDataSession? context)
     {
-        if (context is not DataContext sql)
+        if (context is not DataSession sql)
             return default;
 
         return new NativeContextStamp(sql.QuoteIdentifiers, PlanObjectIdentity.ForNamingConvention(sql.NamingConvention),

@@ -14,7 +14,7 @@ public sealed class MySqlMigrationTypeChangeTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             var initial = MySqlMigrationHistory.Generate(options, sql, snapshots, false, typeof(Before))!.Value;
             var original = new Dictionary<string, string>
             {

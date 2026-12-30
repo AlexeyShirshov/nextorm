@@ -15,11 +15,11 @@ public sealed class ConnectionLoggingTests
         var marker = Guid.NewGuid().ToString("N");
         var logger = new ConnectionLogger(marker);
         using var factory = LoggerFactory.Create(logging => logging.SetMinimumLevel(LogLevel.Debug).AddProvider(logger));
-        using var context = (LibSqlDataContext)new DataContextBuilder()
+        using var context = (LibSqlDataSession)new DataSessionBuilder()
             .UseLoggerFactory(factory)
             .LogSensitiveData(true)
             .UseLibSql($"Data Source=http://localhost:1;Auth Token={marker}{replicaOption}")
-            .CreateDataContext();
+            .CreateDataSession();
 
         _ = context.GetConnection();
 

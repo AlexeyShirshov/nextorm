@@ -37,7 +37,7 @@
 using NextORM.Postgres;
 
 await using var file = File.Create("orders.json");
-await ctx.From<Order>()
+await session.From<Order>()
     .Where(o => o.CreatedAt >= from)
     .Select(o => new { o.Id, o.CreatedAt, o.Total })
     .CopyJson(file, forceArray: true, cancellationToken);
@@ -69,7 +69,7 @@ public Task WriteJsonAsync(Stream destination, JsonStreamOptions options, Cancel
 ```csharp
 await using var file = File.Create("orders.ndjson");
 
-await ctx.From<Order>()
+await session.From<Order>()
     .Where(o => o.CreatedAt >= from)
     .Select(o => new { o.Id, o.CreatedAt, o.Total })
     .WriteJsonAsync(file, new JsonStreamOptions
@@ -121,7 +121,7 @@ await ctx.From<Order>()
 ```csharp
 await using var file = File.Create("orders.ndjson");
 
-await ctx.From<Order>()
+await session.From<Order>()
     .Where(o => o.CreatedAt >= SqlFunctions.Parameter<DateTime>(0)
              && o.Total > SqlFunctions.Parameter<decimal>(1))
     .Select(o => new { o.Id, o.CreatedAt, o.Total })
@@ -143,13 +143,13 @@ await ctx.From<Order>()
 ```csharp
 app.MapGet("/orders", async (HttpContext http, DateTime from, decimal minTotal, CancellationToken ct) =>
 {
-    using var ctx = new DataContextBuilder()
-        .UsePostgres(connectionString)
-        .CreateDataContext();
+    using var session = new DataSessionBuilder()
+        .UsePostgresSession(connectionString)
+        .CreateDataSession();
 
     http.Response.ContentType = "application/x-ndjson; charset=utf-8";
 
-    await ctx.From<Order>()
+    await session.From<Order>()
         .Where(o => o.CreatedAt >= from && o.Total > minTotal)   // захвачено -> @from, @minTotal
         .Select(o => new { o.Id, o.CreatedAt, o.Total })
         .WriteJsonAsync(http.Response.Body, new JsonStreamOptions
@@ -398,18 +398,18 @@ public static Task WriteCsvAsync<TEntity>(this EntityBuilder<TEntity> builder, S
 ### Использование
 
 ```csharp
-using var ctx = new DataContextBuilder().UsePostgres(connectionString).CreateDataContext();
+using var session = new DataSessionBuilder().UsePostgresSession(connectionString).CreateDataSession();
 
 // Поверхность QueryCommand<TResult>: проецируйте колонки, которые нужны в файле.
 await using var file = File.Create("orders.csv");
-ctx.From<Order>()
+session.From<Order>()
     .Where(x => x.Total > 100)
     .Select(x => new { x.Id, x.CustomerName, x.Total, x.CreatedAt })
     .WriteCsv(file);
 
 // Поверхность EntityBuilder<TEntity>: вся сущность, с захваченным значением и токеном.
 await using var report = File.Create("report.csv");
-await ctx.From<Order>()
+await session.From<Order>()
     .Where(x => x.CreatedAt >= from)
     .WriteCsvAsync(report, null, cancellationToken);
 ```
@@ -430,7 +430,7 @@ public sealed class CsvStreamOptions
 Передайте `null` (или опустите аргумент) для значений по умолчанию либо экземпляр, чтобы изменить диалект. Опции читаются один раз, когда экспорт начинается:
 
 ```csharp
-ctx.From<Order>()
+session.From<Order>()
     .Select(x => new { x.Id, x.CustomerName })
     .WriteCsv(file, new CsvStreamOptions
     {
@@ -509,14 +509,14 @@ ctx.From<Order>()
 // Minimal API: стримим запрос прямо в тело ответа.
 app.MapGet("/orders.csv", async (HttpContext http, CancellationToken ct) =>
 {
-    using var ctx = new DataContextBuilder()
-        .UsePostgres(connectionString)
-        .CreateDataContext();
+    using var session = new DataSessionBuilder()
+        .UsePostgresSession(connectionString)
+        .CreateDataSession();
 
     http.Response.ContentType = "text/csv; charset=utf-8";
     http.Response.Headers.ContentDisposition = "attachment; filename=orders.csv";
 
-    await ctx.From<Order>()
+    await session.From<Order>()
         .Select(x => new { x.Id, x.CustomerName, x.Total, x.CreatedAt })
         .WriteCsvAsync(http.Response.Body, cancellationToken: ct);
 });
@@ -526,13 +526,13 @@ app.MapGet("/orders.csv", async (HttpContext http, CancellationToken ct) =>
 
 ```csharp
 await using var file = File.Create("orders.csv");   // файлом владеет вызывающий
-await ctx.From<Order>().WriteCsvAsync(file);
+await session.From<Order>().WriteCsvAsync(file);
 ```
 
 ### Владение, отмена и ошибки
 
 * **Владение потоком.** Терминал никогда не закрывает `destination` — ни при успехе, ни при отмене, ни при ошибке. Освобождайте поток сами, если открывали его.
-* **Владение reader'ом/командой.** Терминал открывает per-call команду и reader и освобождает оба при возврате (или исключении); [`DataContext`](xref:NextORM.Core.DataContext) остаётся живым и пригодным.
+* **Владение reader'ом/командой.** Терминал открывает per-call команду и reader и освобождает оба при возврате (или исключении); [`DataSession`](xref:NextORM.Core.DataSession) остаётся живым и пригодным.
 * **Отмена.** Токен учитывается при чтении строк и, на асинхронном пути, при записи в destination; для chunked `byte[]`-поля он проверяется между чтениями `GetBytes` и передаётся в каждую запись в приёмник, поэтому отмена наблюдается с гранулярностью чанка, а не в середине блокирующего чтения провайдера. Отменённый экспорт бросает `OperationCanceledException`, не закрывая поток назначения.
 * **Ошибки записи.** Исключение из потока назначения (оборванный сокет, заполненный диск) пробрасывается после освобождения reader'а и команды; поток назначения по-прежнему остаётся открытым.
 

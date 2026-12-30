@@ -5,7 +5,7 @@ namespace NextORM.Sqlite.Tests;
 
 /// <summary>
 /// SQL generation for the SQLite FTS5 maintenance/control command surface
-/// (<see cref="DataContextExtensions.CreateSqliteFts5CommandBuilder"/>) without a database. The
+/// (<see cref="DataSessionExtensions.CreateSqliteFts5CommandBuilder"/>) without a database. The
 /// canonical shape is uppercase keywords with quoted identifiers, matching the frozen contract.
 /// </summary>
 public class SqliteFts5MaintenanceSqlGenerationTests
@@ -102,7 +102,7 @@ public class SqliteFts5MaintenanceSqlGenerationTests
             .Should().Be($"INSERT INTO \"ft\" (\"ft\", \"rank\") VALUES ('merge', {value})");
     }
 
-    // Regression (D195-FTS5-IDENTIFIER-QUOTING): the DataContextBuilder default is unquoted
+    // Regression (D195-FTS5-IDENTIFIER-QUOTING): the DataSessionBuilder default is unquoted
     // (`QuoteIdentifiers == false`), but FC195-1 requires the FTS5 maintenance identifiers to be always
     // safely double-quoted. The old renderer emitted the caller-supplied name verbatim here.
     [Fact]

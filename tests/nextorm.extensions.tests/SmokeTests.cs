@@ -21,7 +21,7 @@ public class SmokeTests
     [Fact]
     public void Api_Compiles_And_Returns_Expected_Types()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         var builder = ExtremeRowExtensions.SelectWhereMin(e, x => x.Score);
@@ -35,7 +35,7 @@ public class SmokeTests
     [Fact]
     public void MinEx_GeneratesRankWindow_AndRestoresProjection()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         var cmd = ExtremeRowExtensions.SelectWhereMin(e, x => x.Score).Select(x => new { x.Id, x.Name });
@@ -50,7 +50,7 @@ public class SmokeTests
     [Fact]
     public void WarmHit_ReusesThePreparedPlan_WithoutRebuilding()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         var cmd = ExtremeRowExtensions.SelectWhereMin(e, x => x.Score).ToCommand();
@@ -65,7 +65,7 @@ public class SmokeTests
     [Fact]
     public void Min_Then_Max_Replaces_InPlace()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<Entity>();
 
         var builder = ExtremeRowExtensions.SelectWhereMax(ExtremeRowExtensions.SelectWhereMin(e, x => x.Score), x => x.Score);
@@ -79,7 +79,7 @@ public class SmokeTests
     [Fact]
     public void InMemory_Context_Is_Rejected()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var e = ctx.From<Entity>();
         var cmd = ExtremeRowExtensions.SelectWhereMin(e, x => x.Score).ToCommand();
 
@@ -87,7 +87,7 @@ public class SmokeTests
         act.Should().Throw<NotSupportedException>();
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");

@@ -85,7 +85,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
             if (_seeded)
                 return;
 
-            var context = (DataContext)_sut.DataProvider;
+            var context = (DataSession)_sut.DataSession;
             context.EnsureConnectionOpen();
             using var command = context.CreateCommand(
                 "if object_id('native_json_unicode') is null " +
@@ -114,7 +114,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
             if (_surrogateSeeded)
                 return;
 
-            var context = (DataContext)_sut.DataProvider;
+            var context = (DataSession)_sut.DataSession;
             context.EnsureConnectionOpen();
             using var command = context.CreateCommand(
                 "if object_id('native_json_surrogate') is null " +
@@ -138,7 +138,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
             if (_measureSeeded)
                 return;
 
-            var context = (DataContext)_sut.DataProvider;
+            var context = (DataSession)_sut.DataSession;
             context.EnsureConnectionOpen();
             using var command = context.CreateCommand(
                 "if object_id('native_json_measure') is null " +
@@ -161,8 +161,8 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
     // per-invocation counter seam exists.
     private (double ElapsedMs, long AllocatedBytes, byte[] Output, bool Native) MeasureJson(int rows, bool managed)
     {
-        var context = (DataContext)_sut.DataProvider;
-        var command = _sut.DataProvider.From<INativeJsonMeasureEntity>()
+        var context = (DataSession)_sut.DataSession;
+        var command = _sut.DataSession.From<INativeJsonMeasureEntity>()
             .Where(x => x.Id <= SqlFunctions.Parameter<int>(0))
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Name });
@@ -215,7 +215,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
     {
         EnsureNativeTable();
         using var buffer = new MemoryStream();
-        _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Name })
             .WriteJson(buffer);
@@ -252,7 +252,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
     {
         EnsureNativeTable();
         using var buffer = new MemoryStream();
-        _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id < 0)
             .Select(x => new { x.Id, x.Name })
             .WriteJson(buffer);
@@ -268,7 +268,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         var sync = StreamNative();
 
         using var asyncBuffer = new MemoryStream();
-        await _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        await _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Name })
             .WriteJsonAsync(asyncBuffer, cancellationToken: TestContext.Current.CancellationToken);
@@ -279,7 +279,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        var act = async () => await _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var act = async () => await _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Name })
             .WriteJsonAsync(cancelled, cancellationToken: cts.Token);
@@ -294,7 +294,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         EnsureNativeTable();
 
         using var sink = new TrackingStream();
-        _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Name })
             .WriteJson(sink);
@@ -330,7 +330,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
 
         // Prove the transport really splits the pair: read the raw FOR JSON rows and assert the reader-row
         // boundary falls between the high and low surrogate of the emoji.
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
         context.EnsureConnectionOpen();
         using (var command = context.CreateCommand(
             "select [name] as [Name] from native_json_surrogate where id = 1 for json path"))
@@ -348,7 +348,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         }
 
         using var buffer = new MemoryStream();
-        _sut.DataProvider.From<INativeJsonSurrogateEntity>()
+        _sut.DataSession.From<INativeJsonSurrogateEntity>()
             .Where(x => x.Id == 1)
             .Select(x => new { x.Name })
             .WriteJson(buffer);
@@ -364,7 +364,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         EnsureNativeTable();
 
         using var sink = new TrackingStream();
-        await _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        await _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Name })
             .WriteJsonAsync(sink, cancellationToken: TestContext.Current.CancellationToken);
@@ -382,7 +382,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
 
         using var cts = new CancellationTokenSource();
         using var sink = new CancelAfterFirstWriteStream(cts);
-        var act = async () => await _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var act = async () => await _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Name })
             .WriteJsonAsync(sink, cancellationToken: cts.Token);
@@ -392,7 +392,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         sink.Disposed.Should().BeFalse();
 
         // The reader must have been released: the same context still serves a later query.
-        _sut.DataProvider.From<INativeJsonUnicodeEntity>().Count().Should().Be(4);
+        _sut.DataSession.From<INativeJsonUnicodeEntity>().Count().Should().Be(4);
     }
 
     [Fact]
@@ -401,7 +401,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         EnsureNativeTable();
 
         using var sink = new ThrowAfterFirstWriteStream();
-        var act = () => _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var act = () => _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Name })
             .WriteJson(sink);
@@ -410,7 +410,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         sink.Length.Should().BeGreaterThan(0, "the write failure must keep the already-written partial document");
         sink.Disposed.Should().BeFalse();
 
-        _sut.DataProvider.From<INativeJsonUnicodeEntity>().Count().Should().Be(4);
+        _sut.DataSession.From<INativeJsonUnicodeEntity>().Count().Should().Be(4);
     }
 
     [Fact]
@@ -421,7 +421,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         // The whole-entity EntityBuilder surface (no Select) reaches native: raw Unicode proves the
         // database document transport.
         using var full = new MemoryStream();
-        _sut.DataProvider.From<INativeJsonUnicodeEntity>().OrderBy(x => x.Id).WriteJson(full);
+        _sut.DataSession.From<INativeJsonUnicodeEntity>().OrderBy(x => x.Id).WriteJson(full);
         var fullText = Encoding.UTF8.GetString(full.ToArray());
         fullText.Should().Contain("😀").And.NotContain("\\u003C");
         using (var document = JsonDocument.Parse(fullText))
@@ -433,7 +433,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         // Native IgnoreNull=true maps to FOR JSON without INCLUDE_NULL_VALUES, so the SQL NULL Name member
         // is omitted exactly as the managed writer omits it.
         using var ignore = new MemoryStream();
-        _sut.DataProvider.From<INativeJsonUnicodeEntity>().OrderBy(x => x.Id)
+        _sut.DataSession.From<INativeJsonUnicodeEntity>().OrderBy(x => x.Id)
             .WriteJson(ignore, new JsonStreamOptions { IgnoreNull = true });
         var ignoreText = Encoding.UTF8.GetString(ignore.ToArray());
         using (var document = JsonDocument.Parse(ignoreText))
@@ -452,9 +452,9 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
     public void Native_MethodCallProjection_LiveSqlServer_ShouldSelectNativeRoute()
     {
         EnsureNativeTable();
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
 
-        var command = _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var command = _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == 2)
             .Select(x => new { Upper = x.Name!.ToUpper() });
 
@@ -486,9 +486,9 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
     public async Task NativeProjectedParameter_ShouldExecuteNativeWithExactAliasSyncAndAsync()
     {
         EnsureNativeTable();
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
 
-        var command = _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var command = _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, Param = SqlFunctions.Parameter<int>(0) });
 
@@ -543,9 +543,9 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
     public void NativeProjectedStringParameter_ShouldBindNonNullAndNullValues()
     {
         EnsureNativeTable();
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
 
-        var command = _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var command = _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, Param = SqlFunctions.Parameter<string>(0) });
 
@@ -581,9 +581,9 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
     public async Task NativeProjectedParameter_NamedProjection_ShouldExecuteNativeWithExactAliasSyncAndAsync()
     {
         EnsureNativeTable();
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
 
-        var command = _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var command = _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new NativeJsonProjectedParamRow { Id = x.Id, Param = SqlFunctions.Parameter<int>(0) });
 
@@ -629,9 +629,9 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
     public void Native_RepeatedCalls_ChangedParams_ShouldIsolateStateAndNotLeakCachePolicy()
     {
         EnsureNativeTable();
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
 
-        var command = _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var command = _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
             .Select(x => new { x.Id, x.Name });
 
@@ -655,7 +655,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         // false, which would silently disable the plan cache for every later query on this context.
         command.Cache.Should().BeTrue("a native JSON call must not disable the caller's plan cache");
         context.QueryCacheEnabled.Should().BeTrue();
-        _sut.DataProvider.From<INativeJsonUnicodeEntity>().Count().Should().Be(4);
+        _sut.DataSession.From<INativeJsonUnicodeEntity>().Count().Should().Be(4);
     }
 
     // R16 (live): native -> managed -> native on one context must route each call independently; the
@@ -665,12 +665,12 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
     public void NativeThenManagedThenNative_OnOneContext_ShouldRouteEachCallIndependently()
     {
         EnsureNativeTable();
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
 
         byte[] Native()
         {
             using var buffer = new MemoryStream();
-            _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+            _sut.DataSession.From<INativeJsonUnicodeEntity>()
                 .Where(x => x.Id == 2)
                 .Select(x => new { x.Id, x.Name })
                 .WriteJson(buffer);
@@ -686,7 +686,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
             return buffer.ToArray();
         }
 
-        var nativeCommand = _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var nativeCommand = _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == 2)
             .Select(x => new { x.Id, x.Name });
         IsNativeRoute(context, nativeCommand, new JsonStreamOptions()).Should().BeTrue();
@@ -717,9 +717,9 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
     public async Task NativeParams_QueryCommandSurface_ShouldBindChangedValuesSyncAndAsync()
     {
         EnsureNativeTable();
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
 
-        var command = _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var command = _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id >= SqlFunctions.Parameter<int>(0) && x.Id <= SqlFunctions.Parameter<int>(1))
             .Select(x => new { x.Id, x.Name });
         IsNativeRoute(context, command, new JsonStreamOptions()).Should().BeTrue();
@@ -745,12 +745,12 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
 
         // Absent cancellation token (the async overload's default) streams the same document as sync.
         using var syncDefault = new MemoryStream();
-        _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == 2)
             .Select(x => new { x.Id, x.Name })
             .WriteJson(syncDefault);
         using var asyncAbsent = new MemoryStream();
-        var absentCommand = _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var absentCommand = _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == 2)
             .Select(x => new { x.Id, x.Name });
         await WriteJsonWithoutToken(absentCommand, asyncAbsent);
@@ -764,22 +764,22 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
     public async Task NativeParams_EntityBuilderSurface_ShouldBindChangedValuesSyncAndAsync()
     {
         EnsureNativeTable();
-        var context = (DataContext)_sut.DataProvider;
+        var context = (DataSession)_sut.DataSession;
 
-        var builder = _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var builder = _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == SqlFunctions.Parameter<int>(0));
         IsNativeRoute(context, (QueryCommand<INativeJsonUnicodeEntity>)builder, new JsonStreamOptions())
             .Should().BeTrue("the whole-entity EntityBuilder surface must select the native route");
 
         using var syncTwo = new MemoryStream();
-        _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
             .WriteJson(syncTwo, new JsonStreamOptions(), TestContext.Current.CancellationToken, 2);
         var twoText = Encoding.UTF8.GetString(syncTwo.ToArray());
         twoText.Should().Contain("\"Id\":2").And.Contain("é中😀<b>\\/slash");
 
         using var syncOne = new MemoryStream();
-        _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
             .WriteJson(syncOne, new JsonStreamOptions(), TestContext.Current.CancellationToken, 1);
         Encoding.UTF8.GetString(syncOne.ToArray())
@@ -787,7 +787,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
 
         // Explicit options on the async params overload omit the SQL NULL member.
         using var asyncThree = new MemoryStream();
-        await _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        await _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
             .WriteJsonAsync(asyncThree, new JsonStreamOptions { IgnoreNull = true },
                 TestContext.Current.CancellationToken, 3);
@@ -796,17 +796,17 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
 
         // Sync/async parity for the same bound value, plus an absent cancellation token on the sync twin.
         using var syncCompare = new MemoryStream();
-        _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
             .WriteJson(syncCompare, new JsonStreamOptions(), TestContext.Current.CancellationToken, 2);
         using var asyncCompare = new MemoryStream();
-        await _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        await _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
             .WriteJsonAsync(asyncCompare, new JsonStreamOptions(), TestContext.Current.CancellationToken, 2);
         asyncCompare.ToArray().Should().Equal(syncCompare.ToArray());
 
         using var asyncAbsent = new MemoryStream();
-        var absentBuilder = _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var absentBuilder = _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == 2);
         await WriteJsonWithoutToken(absentBuilder, asyncAbsent);
         asyncAbsent.ToArray().Should().Equal(syncCompare.ToArray());
@@ -821,7 +821,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        var command = _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var command = _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
             .Select(x => new { x.Id, x.Name });
         using var syncBuffer = new MemoryStream();
@@ -829,7 +829,7 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         syncAct.Should().Throw<OperationCanceledException>();
         syncBuffer.Length.Should().Be(0, "a pre-cancelled call must not execute or write output");
 
-        var builder = _sut.DataProvider.From<INativeJsonUnicodeEntity>()
+        var builder = _sut.DataSession.From<INativeJsonUnicodeEntity>()
             .Where(x => x.Id == SqlFunctions.Parameter<int>(0));
         using var asyncBuffer = new MemoryStream();
         var asyncAct = async () => await builder.WriteJsonAsync(asyncBuffer, new JsonStreamOptions(), cts.Token, 1);
@@ -837,12 +837,12 @@ public sealed class SqlServerNativeJsonStreamTests : ProviderTestSuite
         asyncBuffer.Length.Should().Be(0, "a pre-cancelled async call must not execute or write output");
     }
 
-    // Invokes the private DataContext.PrepareJsonStream guard-bearing selection seam so a test can assert
+    // Invokes the private DataSession.PrepareJsonStream guard-bearing selection seam so a test can assert
     // the actual native-vs-managed route without opening a connection; the named tuple's Item4 is the
     // native flag (mirrors SqlServerNativeJsonSqlTests.PrepareJsonStream).
-    private static bool IsNativeRoute<TResult>(DataContext context, QueryCommand<TResult> command, JsonStreamOptions options)
+    private static bool IsNativeRoute<TResult>(DataSession context, QueryCommand<TResult> command, JsonStreamOptions options)
     {
-        var method = typeof(DataContext)
+        var method = typeof(DataSession)
             .GetMethod("PrepareJsonStream", BindingFlags.Instance | BindingFlags.NonPublic)!
             .MakeGenericMethod(typeof(TResult));
         var result = method.Invoke(context, [command, options, CancellationToken.None])!;

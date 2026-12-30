@@ -17,7 +17,7 @@ public sealed class SelectGroupODataTests(ITestOutputHelper output)
     public async Task SelectGroupUsesServerGroupingAndMaterializesGroupedRows()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
 
         var rows = await context.From<Order>().Where(order => order.Key > 1)
             .SelectGroup(order => new { order.Title, Total = SqlFunctions.Sql.sum(order.Total) })
@@ -35,7 +35,7 @@ public sealed class SelectGroupODataTests(ITestOutputHelper output)
     public async Task SelectGroupHavingFiltersGroupsAfterGrouping()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
 
         var rows = await context.From<Order>()
             .SelectGroupHaving(
@@ -60,7 +60,7 @@ public sealed class SelectGroupODataTests(ITestOutputHelper output)
     public async Task SelectGroupGlobalAggregateUsesApplyWithoutGroupBy()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
 
         var rows = await context.From<Order>()
             .SelectGroup(order => new { Total = SqlFunctions.Sql.sum(order.Total) })
@@ -74,7 +74,7 @@ public sealed class SelectGroupODataTests(ITestOutputHelper output)
     public async Task SelectGroupNonMappedKeyFailsBeforeAnyHttpRequest()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var query = context.From<GhostOrder>()
             .SelectGroup(order => new { order.Ghost, Total = SqlFunctions.Sql.sum(order.Total) });
 
@@ -89,7 +89,7 @@ public sealed class SelectGroupODataTests(ITestOutputHelper output)
     public async Task SelectGroupUnsupportedAggregateFailsBeforeAnyHttpRequest()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var query = context.From<Order>()
             .SelectGroup(order => new { order.Title, Spread = SqlFunctions.Sql.stdev(order.Total) });
 
@@ -104,7 +104,7 @@ public sealed class SelectGroupODataTests(ITestOutputHelper output)
     public async Task SelectGroupHavingInvalidConditionFailsBeforeAnyHttpRequest()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var query = context.From<Order>()
             .SelectGroupHaving(
                 order => new HavingRow { Title = order.Title, Total = SqlFunctions.Sql.sum(order.Total) },
@@ -121,7 +121,7 @@ public sealed class SelectGroupODataTests(ITestOutputHelper output)
     public async Task SelectGroupConstantProjectionFailsBeforeAnyHttpRequest()
     {
         await using var service = await ODataService.Start(output);
-        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        using var context = new DataSessionBuilder().UseOData(service.Root).CreateDataSession();
         var query = context.From<Order>().SelectGroup(order => new { Value = 1 });
 
         var act = () => query.ToListAsync(TestContext.Current.CancellationToken);

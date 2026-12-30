@@ -28,7 +28,7 @@ public sealed class AddNextOrmFromDbContextTests : EfCoreMetadataCleanup
         db.Rows.Add(new DiRow { Name = marker });
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-        var ctx = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var ctx = scope.ServiceProvider.GetRequiredService<IDataSession>();
         ctx.From<DiRow>().Where(x => x.Name == marker).Select(x => x.Id).ToList().Should().HaveCount(1);
     }
 
@@ -41,13 +41,13 @@ public sealed class AddNextOrmFromDbContextTests : EfCoreMetadataCleanup
         using var provider = BuildProvider(connection);
 
         using var scope = provider.CreateScope();
-        var first = scope.ServiceProvider.GetRequiredService<IDataContext>();
-        var second = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var first = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        var second = scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         first.Should().BeSameAs(second);
 
         using var otherScope = provider.CreateScope();
-        var other = otherScope.ServiceProvider.GetRequiredService<IDataContext>();
+        var other = otherScope.ServiceProvider.GetRequiredService<IDataSession>();
 
         other.Should().NotBeSameAs(first);
     }
@@ -65,7 +65,7 @@ public sealed class AddNextOrmFromDbContextTests : EfCoreMetadataCleanup
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        var ctx = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var ctx = scope.ServiceProvider.GetRequiredService<IDataSession>();
         var sql = NextOrmSql.Of(ctx, ctx.From<DiRow>().Select(x => new { x.Id }));
 
         sql.Should().Be("SELECT di_id AS 'Id'\n FROM di_entity");
@@ -84,7 +84,7 @@ public sealed class AddNextOrmFromDbContextTests : EfCoreMetadataCleanup
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        var ctx = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var ctx = scope.ServiceProvider.GetRequiredService<IDataSession>();
         var sql = NextOrmSql.Of(ctx, ctx.From<DiRow>().Select(x => new { x.Id }));
 
         sql.Should().Be("SELECT \"di_id\" AS 'Id'\n FROM \"di_entity\"");
@@ -102,7 +102,7 @@ public sealed class AddNextOrmFromDbContextTests : EfCoreMetadataCleanup
         var db = scope.ServiceProvider.GetRequiredService<DiContext>();
         db.Database.EnsureCreated();
 
-        var ctx = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var ctx = scope.ServiceProvider.GetRequiredService<IDataSession>();
         ctx.From<DiRow>().Select(x => x.Id).ToList();
         ctx.Dispose();
 

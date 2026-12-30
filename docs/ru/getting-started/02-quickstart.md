@@ -20,8 +20,8 @@ using System.ComponentModel.DataAnnotations.Schema;
 using NextORM.Core;
 using NextORM.Sqlite;
 
-using var dataContext = new SqliteDataContext(
-    "Data Source=:memory:", new DataContextBuilder());
+using var dataSession = new SqliteDataSession(
+    "Data Source=:memory:", new DataSessionBuilder());
 
 var customers = new[] { (Id: 1, Name: "Amina"), (Id: 2, Name: "Malika") };
 var sampleOrders = new[]
@@ -31,7 +31,7 @@ var sampleOrders = new[]
     (Id: 3, CustomerId: 1, Status: "Paid", TotalCents: 4250),
 };
 
-var orders = await dataContext.CreateBatchBuilder()
+var orders = await dataSession.CreateBatchBuilder()
     .Raw("""
         create table customers (
             id integer primary key,
@@ -123,7 +123,7 @@ select id, status
 [Вставка данных](../guide/17-insert-statement.md).
 
 В итоговом запросе
-[`From`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+[`From`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 выбирает источник `orders`, а
 [`Select`](xref:NextORM.Core.EntityBuilder`1.Select``1(System.Linq.Expressions.Expression{System.Func{`0,``0}}))
 задаёт возвращаемые колонки.
@@ -134,8 +134,8 @@ select id, status
 работать с файлом SQLite вместо базы в памяти, укажите путь к нему в `Data Source`:
 
 ```csharp
-using var dataContext = new SqliteDataContext(
-    "Data Source=app.db", new DataContextBuilder());
+using var dataSession = new SqliteDataSession(
+    "Data Source=app.db", new DataSessionBuilder());
 ```
 
 ## Чтение данных

@@ -84,7 +84,7 @@ public sealed class SqliteWarmSetOperationAllocationTests : IDisposable
     public const long IntersectPreparedBytesPerQueryCeiling = 1090;
 
     private readonly string _databasePath;
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly EntityBuilder<ISimpleEntity> _simple;
     private readonly EntityBuilder<IComplexEntity> _complex;
     private readonly QueryCommand<int> _reusedExcept;
@@ -104,7 +104,7 @@ public sealed class SqliteWarmSetOperationAllocationTests : IDisposable
             Path.GetTempPath(),
             $"nextorm.t245.allocation.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
 
-        _db = new SqliteDataContext($"Data Source='{_databasePath}'", new DataContextBuilder());
+        _db = new SqliteDataSession($"Data Source='{_databasePath}'", new DataSessionBuilder());
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         Seed();
@@ -125,7 +125,7 @@ public sealed class SqliteWarmSetOperationAllocationTests : IDisposable
     /// <summary>Creates and fills both tables once, before any measurement.</summary>
     private void Seed()
     {
-        var connection = ((DataContext)_db).GetConnection();
+        var connection = ((DataSession)_db).GetConnection();
         using var command = connection.CreateCommand();
         command.CommandText = $"""
             create table simple_entity (id integer primary key);

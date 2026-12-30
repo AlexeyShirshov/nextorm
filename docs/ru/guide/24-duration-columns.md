@@ -56,7 +56,7 @@ public class Task
 или fluent-маппинг:
 
 ```csharp
-ctx.From<Task>(b => b
+session.From<Task>(b => b
     .Table("tasks")
     .Property(x => x.Estimate).Duration(DurationUnit.Seconds).HasColumnName("estimate"));
 ```
@@ -75,7 +75,7 @@ ctx.From<Task>(b => b
 ```csharp
 // Читает хранимое целое в объявленной единице на SQL Server/SQLite/ClickHouse
 // и нативный interval/TIME на PostgreSQL/MySQL/MariaDB.
-var overdue = ctx.From<Task>()
+var overdue = session.From<Task>()
     .Where(x => x.Estimate > TimeSpan.FromMinutes(5))
     .Select(x => new { x.Id, x.Estimate })
     .ToList();

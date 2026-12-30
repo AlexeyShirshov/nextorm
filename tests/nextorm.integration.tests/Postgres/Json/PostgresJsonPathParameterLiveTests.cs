@@ -19,7 +19,7 @@ public sealed class PostgresJsonPathParameterLiveTests
             setup.ExecuteNonQuery();
         }
 
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
         using var json = JsonDocument.Parse("""{"values":[1,2],"name":"alpha"}""");
         var jsonText = json.RootElement.GetRawText();
         var arrayPath = "$.values[*]";
@@ -60,7 +60,7 @@ public sealed class PostgresJsonPathParameterLiveTests
     public void StringPathParameterWorksInJsonPathTableFunction()
     {
         using var connection = Open();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
         using var json = JsonDocument.Parse("""{"values":[3,7]}""");
         var path = "$.values[*]";
         var values = context.From(() => SqlFunctions.Postgres.jsonb_path_query(json, SqlFunctions.Postgres.jsonpath(path)))

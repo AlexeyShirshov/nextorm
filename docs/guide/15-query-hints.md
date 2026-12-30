@@ -24,7 +24,7 @@ Both forms are equivalent:
 
 ```csharp
 // one call with several arguments:
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(c => c.Id > 1)
     .Select(c => new { c.Id, c.RequiredString })
     .Hint("recompile", "fast 10")
@@ -33,7 +33,7 @@ var rows = dataContext.From<IComplexEntity>()
 
 ```csharp
 // equivalent two-call form:
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(c => c.Id > 1)
     .Select(c => new { c.Id, c.RequiredString })
     .Hint("recompile")
@@ -57,7 +57,7 @@ comment (`/* tag */`), not an optimizer hint, so it renders on **every** SQL pro
 gated. It is emitted immediately after the `SELECT` keyword:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .WithTag("reports.orders")
     .Where(c => c.Id > 1)
     .Select(c => new { c.Id })
@@ -88,7 +88,7 @@ SQL Server allows only one `OPTION` clause per statement. When a query also decl
 limit, the hints are merged into that same clause:
 
 ```csharp
-var sql = dataContext.WithRecursive("nums", body, 100)
+var sql = dataSession.WithRecursive("nums", body, 100)
     .From("nums")
     .Select(t => new CteNumberRow { n = t["n"].AsInt })
     .Hint("recompile");
@@ -106,7 +106,7 @@ To attach SQL Server locking hints (`nolock`/`updlock`/`holdlock`) to the primar
 between the table name and its alias:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>(o => o.WithTableHint("nolock"))
+var rows = dataSession.From<IComplexEntity>(o => o.WithTableHint("nolock"))
     .Select(c => new { c.Id })
     .ToList();
 ```
@@ -124,7 +124,7 @@ different from `WithTablesInScopeHint`, which covers every physical table. SQL S
 hint as a `WITH (...)` clause on that joined table only:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Join<ISimpleEntity>((a, b) => a.Id == b.Id, j => j.WithJoinTableHint("nolock"))
     .Select(p => new { p.Item1.Id })
     .ToList();
@@ -141,7 +141,7 @@ joined table. The join-local hint comes first, followed by the scope hints. Scop
 other physical table:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .WithTablesInScopeHint("holdlock")
     .Join<ISimpleEntity>((a, b) => a.Id == b.Id, j => j.WithJoinTableHint("nolock"))
     .Select(p => new { p.Item1.Id })
@@ -181,7 +181,7 @@ To guide index selection for the primary physical table, use
 index use. Each dialect renders its native form after the table name and before its alias:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>(o => o.WithIndex("ix_complex_id"))
+var rows = dataSession.From<IComplexEntity>(o => o.WithIndex("ix_complex_id"))
     .Select(c => new { c.Id })
     .ToList();
 ```
@@ -214,6 +214,7 @@ names are rendered verbatim, so only pass trusted values, and the hint list is p
 | PostgreSQL | Supported: rendered as an inline `/*+ hint ... */` comment immediately after `SELECT`, the position the optional `pg_hint_plan` extension reads; on a server without the extension it is an ordinary comment. |
 | MySQL / MariaDB | Supported: rendered as an inline `/*+ hint ... */` optimizer-hint comment immediately after `SELECT`. |
 | SQLite | Not supported: building the SQL throws `NotSupportedException`. |
+| libSQL | Not supported: building the SQL throws `NotSupportedException`. |
 | ClickHouse | Not supported: use `Settings(...)` instead; `Hint(...)` throws `NotSupportedException`. |
 
 Multiple hints are joined inside one comment (space-separated), the form both `pg_hint_plan` and the
@@ -222,13 +223,13 @@ MySQL/MariaDB optimizer expect:
 ```csharp
 // PostgreSQL:  select /*+ SeqScan(simple_entity) */ id
 // from simple_entity
-var pg = dataContext.From<ISimpleEntity>()
+var pg = dataSession.From<ISimpleEntity>()
     .Select(x => new { x.Id })
     .Hint("SeqScan(simple_entity)");
 
 // MySQL / MariaDB:  select /*+ MAX_EXECUTION_TIME(1000) */ id
 // from simple_entity
-var my = dataContext.From<ISimpleEntity>()
+var my = dataSession.From<ISimpleEntity>()
     .Select(x => new { x.Id })
     .Hint("MAX_EXECUTION_TIME(1000)");
 ```
@@ -270,7 +271,7 @@ specific join, subquery, or table scope. Each dialect renders only the forms it 
 others:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>(o => o.WithTableHint("nolock"))
+var rows = dataSession.From<ISimpleEntity>(o => o.WithTableHint("nolock"))
     .Join<IComplexEntity>((s, c) => s.Id == c.Id, j => j.WithJoinHint("loop"))
     .Select(p => new { p.Item1.Id })
     .ToList();
@@ -316,7 +317,7 @@ part of the plan key. SQLite, ClickHouse, and the in-memory provider reject them
 `SELECT`: the hints reach the target and every joined physical source.
 
 ```csharp
-dataContext.From<IComplexEntity>()
+dataSession.From<IComplexEntity>()
     .WithTablesInScopeHint("SeqScan(t1)")        // SQL Server: .WithTablesInScopeHint("nolock")
     .Join<ISimpleEntity>((c, s) => c.Id == s.Id)
     .CreateUpdateJoinBuilder()
@@ -350,7 +351,7 @@ These modifiers are ClickHouse-only extension methods from the `nextorm.clickhou
 `NotSupportedException`.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>(o => o.Sample(0.1, 0.5))
+var rows = dataSession.From<IComplexEntity>(o => o.Sample(0.1, 0.5))
     .Final()
     .PreWhere(c => c.Int > 0)
     .Where(c => c.Boolean == true)
@@ -373,7 +374,7 @@ terminal adds paging — `First`/`FirstOrDefault` render `limit 1`, `Single`/`Si
 `limit 2` — so the settings clause follows it:
 
 ```csharp
-var count = dataContext.From<IComplexEntity>()
+var count = dataSession.From<IComplexEntity>()
     .Settings(("max_threads", "2"))
     .Select(c => SqlFunctions.Sql.count())
     .First();
@@ -407,8 +408,8 @@ both.
 ---
 
 Source: `src/nextorm.core/Query/Commands/QueryCommand.TResult.cs` ([`Hint`](xref:NextORM.Core.QueryCommand`1.Hint(System.String[]))),
-`src/nextorm.core/DataContext/Sql/FromOptions.cs` (`WithTableHint`/`WithIndex`/`WithoutIndex`),
-`src/nextorm.core/Builders/JoinOptions.cs` (`WithJoinTableHint`/`WithJoinHint`), `src/nextorm.core/DataContext/Sql/FromOptions.cs` (`WithSubQueryHint`), `src/nextorm.core/Builders/Entity/EntityBuilder.cs` (`WithTablesInScopeHint`),
-`src/nextorm.core/DataContext/Dialect/ISqlDialect.cs` ([`SupportsQueryHints`](xref:NextORM.Core.ISqlDialect.SupportsQueryHints) / [`RenderQueryHints`](xref:NextORM.Core.ISqlDialect.RenderQueryHints(System.String,System.Collections.Generic.IReadOnlyList{System.String},System.String,NextORM.Core.KeywordCase))),
+`src/nextorm.core/DataSession/Sql/FromOptions.cs` (`WithTableHint`/`WithIndex`/`WithoutIndex`),
+`src/nextorm.core/Builders/JoinOptions.cs` (`WithJoinTableHint`/`WithJoinHint`), `src/nextorm.core/DataSession/Sql/FromOptions.cs` (`WithSubQueryHint`), `src/nextorm.core/Builders/Entity/EntityBuilder.cs` (`WithTablesInScopeHint`),
+`src/nextorm.core/DataSession/Dialect/ISqlDialect.cs` ([`SupportsQueryHints`](xref:NextORM.Core.ISqlDialect.SupportsQueryHints) / [`RenderQueryHints`](xref:NextORM.Core.ISqlDialect.RenderQueryHints(System.String,System.Collections.Generic.IReadOnlyList{System.String},System.String,NextORM.Core.KeywordCase))),
 `src/nextorm.sqlserver/SqlServerDialect.cs`, `src/nextorm.postgres/PostgresDialect.cs`,
 `src/nextorm.mysql/MySqlDialect.cs` (MariaDB inherits).

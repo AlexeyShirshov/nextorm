@@ -1,7 +1,7 @@
 # Table-valued functions
 
 > Declare a database table-valued function as a runtime descriptor and query it as a `FROM`, join or
-> APPLY source with `ctx.From(() => Db.MyTvf(...))`, mapping its rows like any other entity.
+> APPLY source with `session.From(() => Db.MyTvf(...))`, mapping its rows like any other entity.
 
 **Prerequisites:** [Entities and metadata](../getting-started/03-entities-and-metadata.md) · [Joins](04-joins.md) · [Grouping and aggregates](05-grouping-and-aggregates.md)
 
@@ -22,7 +22,7 @@ the function name, schema, clauses, verbatim argument indices, and result schema
 **expression** so the SQL builder can inspect the factory call and preserve its arguments:
 
 ```csharp
-var values = dataContext
+var values = dataSession
     .From(() => Tvf.JsonEach("[1,2,3]"))
     .Select(r => r.Value)
     .ToList();
@@ -38,7 +38,7 @@ select value
  from json_each('[1,2,3]') as [t1]
 ```
 
-The descriptor is context-independent: it carries no `DataContext`, composes without one and is bound to
+The descriptor is context-independent: it carries no `DataSession`, composes without one and is bound to
 a context only when it is consumed by `From`, a join or an APPLY. nextorm only emits the call — the
 function must already exist in the target database.
 
@@ -159,7 +159,7 @@ expressions are preserved, and an outer-row member stays an outer-column referen
 ```csharp
 var id = 5L;
 
-var prepared = dataContext
+var prepared = dataSession
     .From(() => Tvf.ById(id))
     .Select(r => new { r.Id })
     .PrepareBuffered();
@@ -177,7 +177,7 @@ A schema-qualified name with two arguments renders as `app.rows_between(...)`:
 var lo = 1L;
 var hi = 3L;
 
-var prepared = dataContext
+var prepared = dataSession
     .From(() => Tvf.Between(lo, hi))
     .Select(r => new { r.Id })
     .PrepareBuffered();
@@ -194,7 +194,7 @@ literal is part of the statement text and therefore a different literal is a dif
 
 ```csharp
 var id = 1L;
-QueryCommand<long> Build() => dataContext.From(() => Tvf.ById(id)).Select(r => r.Id);
+QueryCommand<long> Build() => dataSession.From(() => Tvf.ById(id)).Select(r => r.Id);
 
 var first = Build().PrepareBuffered();   // id = 1
 id = 2;
@@ -208,8 +208,8 @@ later query on the same context.
 
 ## Querying a function
 
-Pass the factory call directly to `ctx.From(() => ...)`. This lambda retains the call and its arguments;
-`ctx.From(Tvf.ById(5))` receives only the descriptor, which no longer carries the call. See
+Pass the factory call directly to `session.From(() => ...)`. This lambda retains the call and its arguments;
+`session.From(Tvf.ById(5))` receives only the descriptor, which no longer carries the call. See
 [Unbound chains and captured descriptors](#unbound-chains-and-captured-descriptors) for related cases.
 
 You can compose a normal builder chain inside the lambda. nextorm reapplies supported builder-returning
@@ -217,7 +217,7 @@ operations in their original order when their lambda or constant arguments are p
 mistake the factory call for the outermost operation:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => Tvf.JsonEach("[3,1,2]").Where(r => r.Value > 1).OrderByDescending(r => r.Value))
     .Select(r => r.Value)
     .ToList();
@@ -234,7 +234,7 @@ where (value > 1) order by value desc
 Grouping and aggregation work the same way:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => Tvf.JsonEach("[1,1,2]"))
     .GroupBy(r => new { r.Value })
     .Select(g => new { g.Value, Cnt = SqlFunctions.Sql.count() })
@@ -258,7 +258,7 @@ covers the generic, non-generic and joined receivers at arities 2–8, with and 
 `JoinOptions` callback:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From<ISimpleEntity>()
     .Join(() => Tvf.AllRows(), (s, r) => r.Id == s.Id)
     .Select(p => new { p.Item1.Id, p.Item2.Value })
@@ -286,7 +286,7 @@ runtime factory. nextorm does not evaluate the outer parameter in CLR: its membe
 column references, and the function is applied once per left-hand row.
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From<ISimpleEntity>()
     .CrossApply(s => Tvf.ById(s.Id))
     .Select(p => new { p.Item1.Id, p.Item2.Value })
@@ -327,7 +327,7 @@ select t1.id, jt.child_id
 An uncorrelated function is passed with an empty parameter list and applied once:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From<ISimpleEntity>()
     .CrossApply(() => Tvf.AllRows())
     .Select(p => new { p.Item1.Id, p.Item2.Value })
@@ -364,7 +364,7 @@ it without a context, and the same chain works inside the `From` lambda (see
 tracked separately, so a projection to another DTO keeps the source and its arguments:
 
 ```csharp
-var builder = dataContext.From(() => Tvf.ById(id).As(row => new RowDto { Id = row.Id }));
+var builder = dataSession.From(() => Tvf.ById(id).As(row => new RowDto { Id = row.Id }));
 ```
 
 The same applies to a typed reference, a clone and an upcast to `EntityBuilder<T>`: the TVF semantics
@@ -380,7 +380,7 @@ written into the descriptor:
 var descriptor = Tvf.ById(5);
 descriptor.Where(r => r.Id > 0).ToCommand();
 // InvalidOperationException: The builder composes an unbound table-valued-function source and carries
-// no data context; consume it with ctx.From(...) before any context-dependent operation.
+// no data context; consume it with session.From(...) before any context-dependent operation.
 ```
 
 A **captured descriptor** — a variable holding the result of a factory call — is rejected by name,
@@ -388,7 +388,7 @@ because the original call node and therefore the argument provenance are gone:
 
 ```csharp
 var descriptor = Tvf.ById(5);
-var act = () => dataContext.From(() => descriptor);
+var act = () => dataSession.From(() => descriptor);
 // NotSupportedException: The source expression must be a direct call to a runtime
 // table-valued-function factory, ... A captured descriptor loses the original argument provenance
 // and cannot be lowered.
@@ -406,19 +406,19 @@ A few common table-valued functions are pre-declared as `TvfEntityBuilder<T>` fa
 custom factory, which is emitted verbatim.
 
 For each supported built-in PostgreSQL table function, you can start a query with
-its named `IDataContext` extension in `NextORM.Core`, such as `FromGenerateSeries`,
+its named `IDataSession` extension in `NextORM.Core`, such as `FromGenerateSeries`,
 `FromUnnest`, or `FromJsonbArrayElements`. Pass a lambda for each argument. Both
 `SqlFunctions.Parameter<T>(index)` and captured values stay in the expression tree
 and are translated and bound as with `From(() => SqlFunctions.Postgres.… )`.
 The returned `EntityBuilder<T>` supports composition, including `Where` and `Select`:
 
 ```csharp
-var numbers = dataContext
+var numbers = dataSession
     .FromGenerateSeries(() => 1L, () => 3L)
     .Select(row => row.Value)
     .ToList();
 
-var elements = dataContext
+var elements = dataSession
     .FromUnnest(() => SqlFunctions.Parameter<long[]>(0))
     .Where(row => row.Value > 1L)
     .Select(row => row.Value)
@@ -444,7 +444,7 @@ For example, given an `Order` mapping where `Items` is a nullable `jsonb` array,
 expand the array and sort by order ID and element position:
 
 ```csharp
-var rows = dataContext.From<Order>()
+var rows = dataSession.From<Order>()
     .OuterApply(o => SqlFunctions.Postgres.jsonb_array_elements(o.Items)
         .WithOrdinality<OrderItem>())
     .OrderBy(p => p.Item1.Id)
@@ -484,7 +484,7 @@ PostgreSQL also ships the regexp, JSON and text-search set-returning functions:
 ```csharp
 var json = JsonDocument.Parse("""{"a":1,"b":2}""");
 
-var entries = dataContext
+var entries = dataSession
     .From(() => SqlFunctions.Postgres.jsonb_each_text(json))
     .Select(r => new { r.Key, r.Value })
     .ToList();
@@ -498,7 +498,7 @@ A JSONPath operand is passed as text through `SqlFunctions.Postgres.jsonpath(pat
 var json = JsonDocument.Parse("""{"a":[1,2]}""");
 var path = "$.a[*]";
 
-var values = dataContext
+var values = dataSession
     .From(() => SqlFunctions.Postgres.jsonb_path_query(json, SqlFunctions.Postgres.jsonpath(path)))
     .Select(r => r.Value)
     .ToList();
@@ -519,7 +519,7 @@ matters:
 var csv = "a,b,c";
 var separator = ",";
 
-var fragments = dataContext
+var fragments = dataSession
     .From(() => SqlFunctions.SqlServer.string_split(csv, separator))
     .Select(r => r.Value)
     .ToList();
@@ -536,7 +536,7 @@ default schema yields the properties of a JSON object or the elements of a JSON 
 ```csharp
 var json = """{"a":1,"b":2}""";
 
-var entries = dataContext
+var entries = dataSession
     .From(() => SqlFunctions.SqlServer.openjson(json))
     .Select(r => new { r.Key, r.Value, r.Type })
     .ToList();
@@ -565,7 +565,7 @@ public static class OpenJsonTvf
         new("openjson", null, "name nvarchar(50) '$.name', age int '$.age'");
 }
 
-var person = dataContext
+var person = dataSession
     .From(() => OpenJsonTvf.Typed("""{"name":"Ada","age":36}"""))
     .Select(r => new { r.Name, r.Age })
     .First();
@@ -584,7 +584,7 @@ function back to the indexed table on `Key` and order by `Rank`:
 ```csharp
 var search = "stuffed bear";
 
-var ranked = dataContext
+var ranked = dataSession
     .From(() => SqlFunctions.SqlServer.containstable<int>("documents", "title", search))
     .Join<IDocument>((k, d) => k.Key == d.Id)
     .OrderByDescending(p => p.Item1.Rank)
@@ -638,7 +638,7 @@ See [SQLite](provider-specific-sql/sqlite.md#json_each--json_tree-table-function
 consecutive integers from zero, `numbers(start, stop[, step])` an arbitrary range:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.ClickHouse.numbers(3))
     .Select(r => new { r.Value })
     .ToList();
@@ -657,7 +657,7 @@ in a casting subquery (`toInt64(number) as number`).
 [`SqlFunctions.IZerosRow`](xref:NextORM.Core.SqlFunctions.IZerosRow) (the single `zero UInt8` column):
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.ClickHouse.zeros(3))
     .Select(r => new { r.Value })
     .ToList();
@@ -671,6 +671,28 @@ select zero as `Value`
 Unlike `numbers`, the `zero` column is `UInt8`, which the row reader materialises directly as `byte`,
 so no cast wrapper is needed.
 
+`arrayJoin` is not a table function, but a standalone captured array can still be the source: the
+typed [`FromArrayJoin`](xref:NextORM.ClickHouse.ClickHouseTvfExtensions.FromArrayJoin``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{``0[]}}))
+shortcut (or `From(() => SqlFunctions.ClickHouse.array_join_source(ids))`) returns
+[`SqlFunctions.IArrayJoinRow<T>`](xref:NextORM.Core.SqlFunctions.IArrayJoinRow`1) with the single
+`value` column. The dialect wraps the set-returning call in a subquery that aliases the expanded
+element:
+
+```csharp
+var ids = new[] { 3, 1, 2 };
+var rows = dataSession
+    .FromArrayJoin(() => ids)
+    .OrderBy(r => r.Value)
+    .Select(r => r.Value)
+    .ToList();
+```
+
+```sql
+select value
+ from (select arrayJoin(@ids) as value) as `t1`
+ order by value
+```
+
 `SqlFunctions.ClickHouse.generate_random`/`generate_random(seed)` are the ClickHouse test-data table
 functions returning [`SqlFunctions.IGenerateRandomRow`](xref:NextORM.Core.SqlFunctions.IGenerateRandomRow)
 (`id UInt64`, `value Float64`, `name String`). ClickHouse's own schema is a string argument and its
@@ -679,7 +701,7 @@ cast to `Int64` through the same wrapping subquery as `numbers`; the stream is u
 page/limit:
 
 ```csharp
-var rows = dataContext
+var rows = dataSession
     .From(() => SqlFunctions.ClickHouse.generate_random())
     .Page(3, 0)
     .Select(r => new { r.Id, r.Value, r.Name })
@@ -717,7 +739,7 @@ public interface IHitsRow
     string? Name { get; set; }
 }
 
-var hits = dataContext
+var hits = dataSession
     .From(() => SqlFunctions.ClickHouse.url<IHitsRow>(
         "http://127.0.0.1:12345/", "CSV", "id UInt64, name String"))
     .Select(r => new { r.Id, r.Name })
@@ -734,7 +756,7 @@ and require the matching server permissions; URL/S3/remote authentication is the
 so prefer named collections or `<remote_servers>` to keep secrets out of the query and its plan. The
 `format`/`merge`/`input` table functions are intentionally **not** pre-declared — `format`'s schema may be
 inferred from the data, `merge` derives it from the underlying tables and `input` is INSERT-only — so
-declare a custom factory or use [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object))
+declare a custom factory or use [`FromSql`](xref:NextORM.Core.DataSessionExtensions.FromSql(NextORM.Core.IDataSession,System.String,System.Object))
 for those.
 
 The mapped function must exist in the database — nextorm only emits the call, it does not create the
@@ -743,7 +765,7 @@ function — so use the helper only on the provider that defines it. The built-i
 `regexp_matches`, `regexp_split_to_table`, `jsonb_array_elements(_text)`, `jsonb_each(_text)`,
 `jsonb_object_keys`, `jsonb_path_query`, `ts_stat` and the record functions `jsonb_to_record`/`jsonb_to_recordset`; SQL
 Server enables `string_split`/`openjson`, ClickHouse enables `numbers`/`numbers_mt`,
-`zeros`/`zeros_mt`, `generateRandom`, `values` and the server/cluster functions
+`zeros`/`zeros_mt`, `generateRandom`, `values`, `arrayJoin` and the server/cluster functions
 `url`/`s3`/`file`/`remote`/`remoteSecure`/`cluster`/`clusterAllReplicas`, SQLite enables
 `json_each`/`json_tree`/`fts5`, and any other provider rejects them with `NotSupportedException`. A
 custom factory is never gated, but a caller-declared `ResultSchema` is gated by
@@ -798,6 +820,7 @@ for an uncorrelated source.
 | Provider | Behaviour |
 |---|---|
 | SQLite | Function call emitted without an alias for a bare source; an alias is still emitted when the source is joined. Correlated APPLY is rejected. |
+| libSQL | Function call emitted without an alias for a bare source; an alias is still emitted when the source is joined. Correlated APPLY is rejected. |
 | SQL Server | The derived source gets an alias (`as [t1]`); correlated APPLY renders `cross apply`/`outer apply`. |
 | PostgreSQL | An alias is required and always emitted (`as "t1"`); correlated APPLY renders `cross join lateral`/`left join lateral`. |
 | MySQL | The derived source gets an alias (`` as `t1` ``); a correlated `JSON_TABLE` is the join source itself, without `LATERAL`. |
@@ -823,7 +846,7 @@ The result-schema forms each provider can render are listed in
 
 ---
 
-Source: `src/nextorm.core/Builders/Tvf/TvfEntityBuilder.cs`, `src/nextorm.core/Builders/Tvf/SourceExpressionLowerer.cs`, `src/nextorm.core/Builders/Tvf/TvfJoinSourceExtensions.cs`, `src/nextorm.core/DataContext/Sql/SqlSourceRenderer.cs`;
+Source: `src/nextorm.core/Builders/Tvf/TvfEntityBuilder.cs`, `src/nextorm.core/Builders/Tvf/SourceExpressionLowerer.cs`, `src/nextorm.core/Builders/Tvf/TvfJoinSourceExtensions.cs`, `src/nextorm.core/DataSession/Sql/SqlSourceRenderer.cs`;
 `tests/nextorm.core.tests/Builders/Tvf/T320RuntimeTvfTests.cs`, `tests/nextorm.core.tests/Builders/Tvf/T320RuntimeTvfIdentityTests.cs`;
 `tests/nextorm.integration.tests/T320/T320MariaDbTvfTests.cs`;
 generated SQL: `tests/nextorm.sqlite.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.sqlserver.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.postgres.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.mysql.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.clickhouse.tests/T320/T320RuntimeTvfSqlTests.cs`.

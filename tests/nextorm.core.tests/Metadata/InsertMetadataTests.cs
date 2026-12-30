@@ -191,7 +191,7 @@ public class InsertMetadataTests
 
     [Fact]
     public void InMemoryContext_ShouldRejectInsert()    {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var builder = ctx.CreateInsertBuilder<ConventionalEntity>().Value(x => x.Name, "a");
 
@@ -205,7 +205,7 @@ public class InsertMetadataTests
     [Fact]
     public void InMemoryContext_ShouldRejectInsertFromQuery()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var builder = ctx.CreateInsertBuilder<ConventionalEntity>()
             .Values(ctx.From<ConventionalEntity>(), x => new { x.Name });
@@ -222,7 +222,7 @@ public class InsertMetadataTests
     [Fact]
     public void InMemoryContext_ShouldRejectDataModifyingCte()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var insert = ctx.CreateInsertBuilder<ConventionalEntity>()
             .Value(x => x.Name, "a")
@@ -236,7 +236,7 @@ public class InsertMetadataTests
     [Fact]
     public void ReturningIdentity_OnNonIdentityColumn_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<ConventionalEntity>()
             .Value(x => x.Name, "a")
@@ -248,7 +248,7 @@ public class InsertMetadataTests
     [Fact]
     public void ReturningIdentity_Function_OnInMemory_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var builder = ctx.CreateInsertBuilder<ConventionalEntity>().Value(x => x.Name, "a").ReturningIdentity<long>();
 
         var act = () => builder.Single();
@@ -259,7 +259,7 @@ public class InsertMetadataTests
     [Fact]
     public void ReturningKey_OnEntityWithoutKey_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<NoKeyEntity>()
             .Value(x => x.Name, "a")
@@ -271,7 +271,7 @@ public class InsertMetadataTests
     [Fact]
     public void ReturningKey_OnMismatchedType_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<ConventionalEntity>()
             .Value(x => x.Name, "a")
@@ -283,7 +283,7 @@ public class InsertMetadataTests
     [Fact]
     public void InMemoryContext_ShouldRejectReturning()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var builder = ctx.CreateInsertBuilder<ConventionalEntity>().Value(x => x.Name, "a").Returning();
 
         var toSql = () => builder.ToSql();
@@ -296,7 +296,7 @@ public class InsertMetadataTests
     [Fact]
     public void Returning_OnUnmappedMember_ShouldThrow()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateInsertBuilder<GetOnlyMemberEntity>()
             .Value(x => x.Id, 1)
@@ -308,7 +308,7 @@ public class InsertMetadataTests
     [Fact]
     public void Returning_WholeEntity_OnInterface_ShouldParseForSqlGeneration()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var builder = ctx.CreateInsertBuilder<IAttributedEntity>()
             .Value(x => x.Name, "a")

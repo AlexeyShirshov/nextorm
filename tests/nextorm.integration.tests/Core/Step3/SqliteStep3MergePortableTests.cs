@@ -8,7 +8,7 @@ namespace NextORM.Integration.Tests;
 /// <summary>
 /// Step 3, batch 1 — the portable key-upsert form of <c>MergeBuilder&lt;TEntity&gt;</c> on live SQLite
 /// (<c>src/nextorm.core/Builders/Merge/MergeBuilder.cs</c>, <c>MergeBuilder.Columns.cs</c> and
-/// <c>DataContext/Sql/Lowering/MergeAssignmentRenderer.cs</c>). The accepted facts execute a real
+/// <c>DataSession/Sql/Lowering/MergeAssignmentRenderer.cs</c>). The accepted facts execute a real
 /// <c>INSERT ... ON CONFLICT ... DO UPDATE</c> and assert the persisted state; every refusal is a pre-SQL
 /// guard (<c>AC-STEP-REAL-PROVIDER</c> class b) asserted by exception type plus the semantic identifier
 /// the guard carries. The global-filter refusal/binding pair additionally proves that the fail-closed
@@ -33,14 +33,14 @@ public sealed class SqliteStep3MergePortableTests : ProviderTestSuite
 
     public SqliteStep3MergePortableTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>Reads the class-owned row back, proving the statement reached the database.</summary>
     private (string? Name, int Age) Read(int id)

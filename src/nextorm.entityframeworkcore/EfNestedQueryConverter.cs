@@ -24,16 +24,16 @@ namespace NextORM.EntityFrameworkCore;
 // nothing is evaluated client-side row by row.
 internal sealed class EfNestedQueryConverter
 {
-    private readonly IDataContext _dataContext;
+    private readonly IDataSession _dataSession;
     private readonly DbContext _dbContext;
     private readonly Dictionary<object, Expression> _rootBuilders = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Type, MethodInfo> _fromMethods = [];
     private string _operatorName = nameof(Queryable.Where);
     private int _lambdaDepth;
 
-    internal EfNestedQueryConverter(IDataContext dataContext, DbContext dbContext)
+    internal EfNestedQueryConverter(IDataSession dataSession, DbContext dbContext)
     {
-        _dataContext = dataContext;
+        _dataSession = dataSession;
         _dbContext = dbContext;
     }
 
@@ -453,19 +453,19 @@ internal sealed class EfNestedQueryConverter
     {
         if (!_fromMethods.TryGetValue(entityType, out var method))
         {
-            var definition = typeof(DataContextExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .Single(m => m.Name == nameof(DataContextExtensions.From)
+            var definition = typeof(DataSessionExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Single(m => m.Name == nameof(DataSessionExtensions.From)
                     && m.IsGenericMethodDefinition
                     && m.GetGenericArguments().Length == 1
                     && m.GetParameters().Length == 2
-                    && m.GetParameters()[0].ParameterType == typeof(IDataContext)
+                    && m.GetParameters()[0].ParameterType == typeof(IDataSession)
                     && m.GetParameters()[1].ParameterType.IsGenericType
                     && m.GetParameters()[1].ParameterType.GetGenericTypeDefinition() == typeof(Action<>));
             method = definition.MakeGenericMethod(entityType);
             _fromMethods[entityType] = method;
         }
 
-        return method.Invoke(null, [_dataContext, null])!;
+        return method.Invoke(null, [_dataSession, null])!;
     }
 
     private static DbContext? TryResolveDbContext(IQueryable queryable)

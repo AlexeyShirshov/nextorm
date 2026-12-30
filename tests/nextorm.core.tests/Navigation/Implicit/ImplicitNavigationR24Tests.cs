@@ -16,13 +16,13 @@ namespace NextORM.Core.Tests;
 [Collection("Query cache controls")]
 public class ImplicitNavigationR24Tests
 {
-    public ImplicitNavigationR24Tests() => DataContextCache.Clear();
+    public ImplicitNavigationR24Tests() => DataSessionCache.Clear();
 
     private const long Wide = (long)int.MaxValue + 1;
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<R24Parent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         ctx.From<R24Child>();
         ctx.From<R24Parent>().WithData([new R24Parent { Id = 1 }, new R24Parent { Id = 2 }]);
@@ -36,11 +36,11 @@ public class ImplicitNavigationR24Tests
     /// helper: preparation, correlation rewrite, projection compilation and the four consumers all run
     /// through the ordinary in-memory pipeline.
     /// </summary>
-    private static void StubWideCount<T>(InMemoryDataContext ctx, QueryCommand<T> command)
+    private static void StubWideCount<T>(InMemoryDataSession ctx, QueryCommand<T> command)
     {
         ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None);
 
-        var field = typeof(InMemoryDataContext).GetField("_correlatedPlans", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var field = typeof(InMemoryDataSession).GetField("_correlatedPlans", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var plans = (IDictionary)field.GetValue(ctx)!;
         var stubbed = 0;
 

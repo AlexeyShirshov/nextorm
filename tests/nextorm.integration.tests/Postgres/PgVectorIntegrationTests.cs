@@ -41,7 +41,7 @@ public sealed class PgVectorIntegrationTests : ProviderTestSuite
     [Fact]
     public void NextOrmVectorMaterialization_ShouldRoundTripEntityAndProjections()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
         connection.Open();
         using var command = connection.CreateCommand();
@@ -154,7 +154,7 @@ public sealed class PgVectorIntegrationTests : ProviderTestSuite
     [Fact]
     public void VectorCtas_ShouldPreserveNativeVectorColumnType()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         const string tableName = "pgvector_ctas_probe";
         using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
         connection.Open();
@@ -261,7 +261,7 @@ public sealed class PgVectorIntegrationTests : ProviderTestSuite
     [Fact]
     public void PgVectorOperatorsAndUtilities_ShouldComputeLive()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
         connection.Open();
         using var command = connection.CreateCommand();
@@ -298,7 +298,7 @@ public sealed class PgVectorIntegrationTests : ProviderTestSuite
     [Fact]
     public void VectorDistanceWithCapturedMetric_Refuses()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var target = new PgVector([4f, 5f, 6f]);
         var metric = VectorDistanceMetric.Cosine;
 
@@ -312,7 +312,7 @@ public sealed class PgVectorIntegrationTests : ProviderTestSuite
     [Fact]
     public void VectorDistanceWithUnknownMetric_Refuses()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var target = new PgVector([4f, 5f, 6f]);
 
         var act = () => ctx.From<VectorOpsProbe>()

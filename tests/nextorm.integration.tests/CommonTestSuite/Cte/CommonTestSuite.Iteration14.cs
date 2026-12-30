@@ -17,9 +17,9 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Iteration14_PreparedDml_ExecutesEveryTime()
     {
-        Assert.SkipUnless(((DataContext)_sut.DataProvider).Dialect.SupportsDataModifyingCtes, DataModifyingCteSkipReason);
+        Assert.SkipUnless(((DataSession)_sut.DataSession).Dialect.SupportsDataModifyingCtes, DataModifyingCteSkipReason);
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = UpdateKey();
         ctx.CreateInsertBuilder<IDeleteEntity>()
             .Values(new DeleteEntity { Id = id, Name = "iter14", Age = 10 })
@@ -48,9 +48,9 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Iteration14_MutationBesideRecursiveRead_ExecutesEveryTime()
     {
-        Assert.SkipUnless(((DataContext)_sut.DataProvider).Dialect.SupportsDataModifyingCtes, DataModifyingCteSkipReason);
+        Assert.SkipUnless(((DataSession)_sut.DataSession).Dialect.SupportsDataModifyingCtes, DataModifyingCteSkipReason);
 
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var anchorId = UpdateKey();
         var targetId = UpdateKey();
         ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -90,15 +90,15 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Iteration14_ReadCteReuse_DoesNotDisableLaterCache()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var readCommand = ctx.With("recent", _sut.ComplexEntity.Where(c => c.Id > 1).Select(c => new { c.Id }))
             .From("recent")
             .Select(t => new { id = t["id"].AsInt });
 
-        var dataContext = (DataContext)ctx;
-        var firstPrepared = dataContext.GetPreparedQueryCommand(readCommand, false, true, CancellationToken.None);
-        var secondPrepared = dataContext.GetPreparedQueryCommand(readCommand, false, true, CancellationToken.None);
+        var dataSession = (DataSession)ctx;
+        var firstPrepared = dataSession.GetPreparedQueryCommand(readCommand, false, true, CancellationToken.None);
+        var secondPrepared = dataSession.GetPreparedQueryCommand(readCommand, false, true, CancellationToken.None);
 
         // A read-only CTE graph is cacheable: the second lookup returns the stored plan by reference.
         ReferenceEquals(firstPrepared, secondPrepared).Should()

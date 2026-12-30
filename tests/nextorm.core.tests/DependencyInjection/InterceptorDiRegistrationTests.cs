@@ -6,7 +6,7 @@ namespace NextORM.Core.Tests;
 
 /// <summary>
 /// DI-backed builder interceptor resolution (T221/#221): a type entry is resolved from the builder's
-/// captured provider, once per <see cref="DataContextBuilder.CreateDataContext"/> call, with
+/// captured provider, once per <see cref="DataSessionBuilder.CreateDataSession"/> call, with
 /// first-wins deduplication, dual-interface dispatch, DI lifetimes and fail-closed error boundaries.
 /// The in-memory context ignores interceptors, so these tests observe resolution directly; the SQLite
 /// suite observes the actual callbacks.
@@ -69,17 +69,17 @@ public class InterceptorDiRegistrationTests
         public int Invocations;
         public List<(IQueryInterceptor[] Query, IConnectionInterceptor[] Connection)> Creations { get; } = [];
 
-        public IDataContext Create(DataContextBuilder builder)
+        public IDataSession Create(DataSessionBuilder builder)
         {
             Invocations++;
             Creations.Add(builder.ResolveInterceptors());
-            return new InMemoryDataContext();
+            return new InMemoryDataSession();
         }
     }
 
     private static ServiceProvider BuildProvider(
         Action<IServiceCollection> register,
-        Action<DataContextBuilder> configure)
+        Action<DataSessionBuilder> configure)
     {
         var services = new ServiceCollection();
         services.AddSingleton<Resolutions>();
@@ -97,11 +97,11 @@ public class InterceptorDiRegistrationTests
             builder =>
             {
                 builder.AddInterceptor<DiQueryInterceptor>();
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>();
+        scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         probe.Invocations.Should().Be(1);
         probe.Creations.Should().ContainSingle();
@@ -118,11 +118,11 @@ public class InterceptorDiRegistrationTests
             builder =>
             {
                 builder.AddInterceptor(typeof(DiConnectionInterceptor));
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>();
+        scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         probe.Creations[0].Connection.Should().ContainSingle().Which.Should().BeOfType<DiConnectionInterceptor>();
         probe.Creations[0].Query.Should().BeEmpty();
@@ -137,11 +137,11 @@ public class InterceptorDiRegistrationTests
             builder =>
             {
                 builder.AddInterceptor(typeof(IQueryInterceptor));
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>();
+        scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         probe.Creations[0].Query.Should().ContainSingle().Which.Should().BeOfType<DiQueryInterceptor>();
     }
@@ -151,10 +151,10 @@ public class InterceptorDiRegistrationTests
     {
         var probe = new FactoryProbe();
         var interceptor = (IQueryInterceptor)new StructQueryInterceptor();
-        var builder = new DataContextBuilder().AddInterceptor(interceptor);
-        builder.Factory = probe.Create;
+        var builder = new DataSessionBuilder().AddInterceptor(interceptor);
+        builder.SessionFactory = probe.Create;
 
-        builder.CreateDataContext();
+        builder.CreateDataSession();
 
         probe.Creations[0].Query.Should().ContainSingle().Which.Should().BeSameAs(interceptor);
     }
@@ -168,11 +168,11 @@ public class InterceptorDiRegistrationTests
             builder =>
             {
                 builder.AddInterceptor<DiQueryInterceptor>();
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
 
-        var act = () => scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var act = () => scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         act.Should().Throw<InvalidOperationException>();
         probe.Invocations.Should().Be(0, "resolution must complete (and fail) before the context factory runs");
@@ -182,13 +182,13 @@ public class InterceptorDiRegistrationTests
     public void StandaloneTypeEntry_FailsBeforeTheFactoryIsInvoked()
     {
         var probe = new FactoryProbe();
-        var builder = new DataContextBuilder().AddInterceptor<DiQueryInterceptor>();
-        builder.Factory = probe.Create;
+        var builder = new DataSessionBuilder().AddInterceptor<DiQueryInterceptor>();
+        builder.SessionFactory = probe.Create;
 
-        var act = () => builder.CreateDataContext();
+        var act = () => builder.CreateDataSession();
 
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*requires a DI-backed DataContextBuilder*");
+            .WithMessage("*requires a DI-backed DataSessionBuilder*");
         probe.Invocations.Should().Be(0);
     }
 
@@ -206,11 +206,11 @@ public class InterceptorDiRegistrationTests
                     .AddInterceptor(first)
                     .AddInterceptor<DiDualInterceptor>()
                     .AddInterceptor(second);
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>();
+        scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         var creation = probe.Creations[0];
         creation.Query.Should().HaveCount(2);
@@ -233,11 +233,11 @@ public class InterceptorDiRegistrationTests
                 builder
                     .AddInterceptor<DiQueryInterceptor>()
                     .AddInterceptor<DiQueryInterceptor>();
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>();
+        scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         scope.ServiceProvider.GetRequiredService<Resolutions>().Query.Should().ContainSingle();
         probe.Creations[0].Query.Should().ContainSingle();
@@ -256,11 +256,11 @@ public class InterceptorDiRegistrationTests
                 builder
                     .AddInterceptor(instance)
                     .AddInterceptor<DiQueryInterceptor>();
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>();
+        scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         resolutions.Query.Should().ContainSingle("the instance registered first wins over the type entry");
         probe.Creations[0].Query.Should().ContainSingle().Which.Should().BeSameAs(instance);
@@ -279,11 +279,11 @@ public class InterceptorDiRegistrationTests
                 builder
                     .AddInterceptor<DiQueryInterceptor>()
                     .AddInterceptor(instance);
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>();
+        scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         probe.Creations[0].Query.Should().ContainSingle("the type entry registered first wins over the instance")
             .Which.Should().NotBeSameAs(instance);
@@ -299,11 +299,11 @@ public class InterceptorDiRegistrationTests
             builder =>
             {
                 builder.AddInterceptor(typeof(AbstractQueryInterceptor));
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>();
+        scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         probe.Creations[0].Query.Should().ContainSingle().Which.Should().BeOfType<ConcreteAbstractInterceptor>();
     }
@@ -323,11 +323,11 @@ public class InterceptorDiRegistrationTests
                 builder
                     .AddInterceptor<IQueryInterceptor>()
                     .AddInterceptor<DiQueryInterceptor>();
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>();
+        scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         probe.Creations[0].Query.Should().HaveCount(2, "an interface key and the concrete key are distinct registrations");
     }
@@ -341,11 +341,11 @@ public class InterceptorDiRegistrationTests
             builder =>
             {
                 builder.AddInterceptor<DiDualInterceptor>();
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>();
+        scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         scope.ServiceProvider.GetRequiredService<Resolutions>().Dual.Should().ContainSingle();
         probe.Creations[0].Query.Should().ContainSingle();
@@ -361,18 +361,18 @@ public class InterceptorDiRegistrationTests
             builder =>
             {
                 builder.AddInterceptor<DiQueryInterceptor>();
-                builder.Factory = _ => new InMemoryDataContext();
+                builder.SessionFactory = _ => new InMemoryDataSession();
             });
 
         using var first = provider.CreateScope();
         using var second = provider.CreateScope();
 
-        first.ServiceProvider.GetRequiredService<IDataContext>();
+        first.ServiceProvider.GetRequiredService<IDataSession>();
         var scopedFromFirst = first.ServiceProvider.GetRequiredService<DiQueryInterceptor>();
         var eagerFromFirst = first.ServiceProvider.GetRequiredService<DiQueryInterceptor>();
-        first.ServiceProvider.GetRequiredService<IDataContext>();
+        first.ServiceProvider.GetRequiredService<IDataSession>();
 
-        second.ServiceProvider.GetRequiredService<IDataContext>();
+        second.ServiceProvider.GetRequiredService<IDataSession>();
         var scopedFromSecond = second.ServiceProvider.GetRequiredService<DiQueryInterceptor>();
 
         scopedFromFirst.Should().BeSameAs(eagerFromFirst);
@@ -388,14 +388,14 @@ public class InterceptorDiRegistrationTests
             builder =>
             {
                 builder.AddInterceptor<DiQueryInterceptor>();
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
 
         using var first = provider.CreateScope();
         using var second = provider.CreateScope();
 
-        first.ServiceProvider.GetRequiredService<IDataContext>();
-        second.ServiceProvider.GetRequiredService<IDataContext>();
+        first.ServiceProvider.GetRequiredService<IDataSession>();
+        second.ServiceProvider.GetRequiredService<IDataSession>();
 
         probe.Creations[0].Query[0].Should().BeSameAs(probe.Creations[1].Query[0]);
     }
@@ -409,13 +409,13 @@ public class InterceptorDiRegistrationTests
             builder =>
             {
                 builder.AddInterceptor<DiQueryInterceptor>();
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
-        var builder = scope.ServiceProvider.GetRequiredService<DataContextBuilder>();
+        var builder = scope.ServiceProvider.GetRequiredService<DataSessionBuilder>();
 
-        builder.CreateDataContext();
-        builder.CreateDataContext();
+        builder.CreateDataSession();
+        builder.CreateDataSession();
 
         probe.Creations.Should().HaveCount(2);
         probe.Creations[0].Query[0].Should().NotBeSameAs(probe.Creations[1].Query[0]);
@@ -430,18 +430,18 @@ public class InterceptorDiRegistrationTests
             builder =>
             {
                 builder.AddInterceptor<DiQueryInterceptor>();
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             });
         using var scope = provider.CreateScope();
         var resolutions = scope.ServiceProvider.GetRequiredService<Resolutions>();
 
         // Resolving the scoped builder runs the options delegate (registration) but must not resolve
-        // the interceptor yet; resolution happens at CreateDataContext().
-        var builder = scope.ServiceProvider.GetRequiredService<DataContextBuilder>();
+        // the interceptor yet; resolution happens at CreateDataSession().
+        var builder = scope.ServiceProvider.GetRequiredService<DataSessionBuilder>();
         resolutions.Query.Should().BeEmpty("registration must not resolve the service");
         probe.Invocations.Should().Be(0);
 
-        builder.CreateDataContext();
+        builder.CreateDataSession();
 
         resolutions.Query.Should().HaveCount(1);
     }
@@ -455,12 +455,12 @@ public class InterceptorDiRegistrationTests
             builder =>
             {
                 builder.AddInterceptor<DisposableQueryInterceptor>();
-                builder.Factory = _ => new InMemoryDataContext();
+                builder.SessionFactory = _ => new InMemoryDataSession();
             }))
         {
             using (var scope = provider.CreateScope())
             {
-                scope.ServiceProvider.GetRequiredService<IDataContext>();
+                scope.ServiceProvider.GetRequiredService<IDataSession>();
                 interceptor = scope.ServiceProvider.GetRequiredService<DisposableQueryInterceptor>();
                 interceptor.Disposed.Should().BeFalse("the builder never disposes a DI-owned interceptor");
             }
@@ -480,13 +480,13 @@ public class InterceptorDiRegistrationTests
             (_, builder) =>
             {
                 builder.AddInterceptor<DiQueryInterceptor>();
-                builder.Factory = probe.Create;
+                builder.SessionFactory = probe.Create;
             },
             "primary");
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredKeyedService<IDataContext>("primary");
+        scope.ServiceProvider.GetRequiredKeyedService<IDataSession>("primary");
 
         probe.Creations[0].Query.Should().ContainSingle();
     }
@@ -497,12 +497,12 @@ public class InterceptorDiRegistrationTests
         var probe = new FactoryProbe();
         using var provider = BuildProvider(
             _ => { },
-            builder => builder.Factory = probe.Create);
+            builder => builder.SessionFactory = probe.Create);
         using var scope = provider.CreateScope();
-        var builder = scope.ServiceProvider.GetRequiredService<DataContextBuilder>();
+        var builder = scope.ServiceProvider.GetRequiredService<DataSessionBuilder>();
 
-        builder.CreateDataContext();
-        builder.CreateDataContext();
+        builder.CreateDataSession();
+        builder.CreateDataSession();
 
         probe.Invocations.Should().Be(2);
         probe.Creations[0].Query.Should().BeEmpty();

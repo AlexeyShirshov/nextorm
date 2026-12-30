@@ -9,9 +9,9 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class EntityItemProjectionInMemoryTests
 {
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<MemoryItemParent>().WithData([new MemoryItemParent { Id = 1, Name = "p1" }, new MemoryItemParent { Id = 2, Name = "p2" }]);
         ctx.From<MemoryItemChild>().WithData([new MemoryItemChild { Id = 10, ParentId = 1, Name = "c1" }, new MemoryItemChild { Id = 11, ParentId = 1, Name = "c2" }]);
         return ctx;
@@ -99,7 +99,7 @@ public class EntityItemProjectionInMemoryTests
     {
         // The in-memory source carries the entity object itself, so a matched entity whose scalar
         // values are all default (0/0/null) must materialize as that object, never as null.
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<MemoryItemParent>().WithData([new MemoryItemParent { Id = 0, Name = null }]);
         ctx.From<MemoryItemChild>().WithData([new MemoryItemChild { Id = 0, ParentId = 0, Name = null }]);
 

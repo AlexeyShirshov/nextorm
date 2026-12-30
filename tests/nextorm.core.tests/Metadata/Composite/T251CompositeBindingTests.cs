@@ -18,7 +18,7 @@ public class T251CompositeBindingTests
 {
     public T251CompositeBindingTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     public sealed class Blog
@@ -310,8 +310,8 @@ public class T251CompositeBindingTests
     [Fact]
     public void CompositeOverloads_ShouldProduceOrderedMetadata()
     {
-        DataContextCache.Metadata[typeof(Blog)] = CompositeBlogMetadata();
-        DataContextCache.Metadata[typeof(Tag)] = CompositeTagMetadata();
+        DataSessionCache.Metadata[typeof(Blog)] = CompositeBlogMetadata();
+        DataSessionCache.Metadata[typeof(Tag)] = CompositeTagMetadata();
 
         var a = new EntityMetadataBuilder<Blog>()
             .HasMany(b => b.Posts, p => new { p.ParentTenantId, p.ParentId }, b => new { b.TenantId, b.Id })

@@ -18,7 +18,7 @@ namespace NextORM.Core.Tests;
 /// </para>
 /// <para>
 /// Runs in the "Query cache controls" collection because it writes the process-wide
-/// <see cref="DataContextCache"/>.
+/// <see cref="DataSessionCache"/>.
 /// </para>
 /// </summary>
 [Collection("Query cache controls")]
@@ -27,7 +27,7 @@ public class T331JoinIntoApiTests
 {
     public T331JoinIntoApiTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -104,9 +104,9 @@ public class T331JoinIntoApiTests
         public Dictionary<string, object?> Second { get; set; } = new();
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<ApiParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId)
                 .HasMany(p => p.ListChildren, c => c.ParentId)
@@ -126,7 +126,7 @@ public class T331JoinIntoApiTests
         return ctx;
     }
 
-    private static Exception ObserveResolutionFailure(InMemoryDataContext ctx)
+    private static Exception ObserveResolutionFailure(InMemoryDataSession ctx)
         => FluentActions.Invoking(() => { _ = ctx.From<ApiUnresolvableChild>(); })
             .Should().Throw<Exception>().Which;
 
@@ -168,7 +168,7 @@ public class T331JoinIntoApiTests
     [Fact]
     public void AC01_NullNavigation_ShouldThrowBeforeOptionsAndChildResolution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var resolution = ObserveResolutionFailure(ctx);
         var callbackCalls = 0;
         var sentinel = new InvalidOperationException("the options callback must not run");

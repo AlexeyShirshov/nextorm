@@ -12,7 +12,7 @@
 
 Единица маппинга — **CLR-тип**. Когда строятся метаданные для `T`, отображаются его публичные
 записываемые свойства, включая унаследованные от базового класса (`GetProperties(FlattenHierarchy | Public | Instance)`,
-см. `src/nextorm.core/DataContext/Meta/Entities/EntityMetadataBuilder.cs`). Это даёт обычное CLR-наследование
+см. `src/nextorm.core/DataSession/Meta/Entities/EntityMetadataBuilder.cs`). Это даёт обычное CLR-наследование
 бесплатно: базовый класс может держать общие колонки, а каждый конкретный тип мапится на свою таблицу.
 
 Чего движок **не** делает — не интерпретирует иерархию:
@@ -56,7 +56,7 @@ public sealed class Order
 ```
 
 ```csharp
-var express = ctx.From<Order>()
+var express = session.From<Order>()
     .Where(o => o.Kind == "express" && o.PromisedAt < cutoff)
     .ToList();
 ```
@@ -97,7 +97,7 @@ public sealed class ExpressOrder : OrderBase
 ```
 
 ```csharp
-var express = ctx.From<ExpressOrder>()
+var express = session.From<ExpressOrder>()
     .Where(o => o.Kind == "express" && o.PromisedAt < cutoff)
     .ToList();
 ```
@@ -155,11 +155,11 @@ public sealed class ExpressOrder : OrderBase
 Запросите и вставьте конкретный тип, например так:
 
 ```csharp
-var express = ctx.From<ExpressOrder>()
+var express = session.From<ExpressOrder>()
     .Where(o => o.PromisedAt < cutoff)
     .ToList();
 
-ctx.CreateInsertBuilder<ExpressOrder>()
+session.CreateInsertBuilder<ExpressOrder>()
     .Values(new ExpressOrder
     {
         Id = 10,
@@ -218,7 +218,7 @@ public sealed class OrderExpress
 Чтобы прочитать колонки из обеих таблиц, выполните соединение:
 
 ```csharp
-var rows = ctx.From<Order>()
+var rows = session.From<Order>()
     .Join<OrderExpress>((o, e) => o.Id == e.OrderId)
     .Select(p => new
     {
@@ -238,11 +238,11 @@ var rows = ctx.From<Order>()
 В nextorm нет unit of work, поэтому явно вставьте обе строки в одной транзакции:
 
 ```csharp
-var transactions = (ITransactionManager)ctx;
+var transactions = (ITransactionManager)session;
 await using var tx = await transactions.BeginTransactionAsync();
 
-ctx.CreateInsertBuilder<Order>().Values(order).Insert();
-ctx.CreateInsertBuilder<OrderExpress>().Values(details).Insert();
+session.CreateInsertBuilder<Order>().Values(order).Insert();
+session.CreateInsertBuilder<OrderExpress>().Values(details).Insert();
 
 await tx.CommitAsync();
 ```
@@ -354,8 +354,8 @@ SQL-провайдерами; in-memory провайдер его отклоня
 Выберите этот вариант, если список небольшой или типы обычно запрашиваются отдельно:
 
 ```csharp
-var standard = ctx.From<StandardOrder>().ToList();
-var express = ctx.From<ExpressOrder>().ToList();
+var standard = session.From<StandardOrder>().ToList();
+var express = session.From<ExpressOrder>().ToList();
 
 var all = standard.Cast<OrderBase>().Concat(express).ToList();
 ```
@@ -373,14 +373,14 @@ public sealed class OrderRow
     public DateTime? PromisedAt { get; set; }
 }
 
-var rows = ctx.From<StandardOrder>()
+var rows = session.From<StandardOrder>()
     .Select(o => new OrderRow
     {
         Id = o.Id,
         Kind = "standard",
         Number = o.Number,
     })
-    .UnionAll(ctx.From<ExpressOrder>()
+    .UnionAll(session.From<ExpressOrder>()
         .Select(o => new OrderRow
         {
             Id = o.Id,
@@ -417,7 +417,7 @@ public sealed class OrderView
     public DateTime? PromisedAt { get; set; }
 }
 
-var all = ctx.From<OrderView>().ToList();
+var all = session.From<OrderView>().ToList();
 ```
 
 Представление, его `UNION ALL` и дискриминатор — схема, которой владеете вы. Запись по-прежнему идёт в

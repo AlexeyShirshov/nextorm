@@ -42,7 +42,7 @@ public class Product
 Query the whole entity, then enumerate the populated dictionary:
 
 ```csharp
-var products = ctx.From<Product>().ToList();
+var products = session.From<Product>().ToList();
 
 foreach (var product in products)
 {
@@ -98,7 +98,7 @@ var product = new Product
     },
 };
 
-ctx.CreateInsertBuilder<Product>().Values(product).Insert();
+session.CreateInsertBuilder<Product>().Values(product).Insert();
 ```
 
 The generated statement (PostgreSQL/SQLite quoting shown; each dialect uses its own):
@@ -132,7 +132,7 @@ Use [`DynamicColumnsStore`](xref:NextORM.Core.EntityPropertyBuilder`1.DynamicCol
 mapping is declared fluently instead of with attributes:
 
 ```csharp
-var products = ctx.From<Product>(b => b
+var products = session.From<Product>(b => b
     .Property(x => x.Id).Key()
     .Property(x => x.Name)
     .Property(x => x.Attributes).DynamicColumnsStore());
@@ -163,7 +163,7 @@ makes the statement alias-qualify the mapped columns and the star.
 ### Query shape
 
 The store applies only when you query a **single physical source** as a whole
-(`ctx.From<TEntity>()` and its terminals). It does not apply to an explicit projection
+(`session.From<TEntity>()` and its terminals). It does not apply to an explicit projection
 (`Select(x => new { ... })`). A query with joins throws `NotSupportedException`, because the appended
 `*` would also include columns from joined tables. A correlated subquery over the entity does not collect
 the store either.

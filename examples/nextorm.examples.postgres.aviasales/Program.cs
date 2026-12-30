@@ -28,16 +28,17 @@ static async Task RunComparison(string[] args)
         ? LoggerFactory.Create(builder => builder.AddConsole().SetMinimumLevel(LogLevel.Debug))
         : null;
 
-    var contextBuilder = new DataContextBuilder();
+    var contextBuilder = new DataSessionBuilder();
     if (loggerFactory is not null)
         contextBuilder.UseLoggerFactory(loggerFactory);
 
 #if NEXTORM_SOURCE_SESSION
-    await using var dataContext = new PostgresDataSession(database.ConnectionString, contextBuilder);
+    await using var session = new PostgresDataSession(database.ConnectionString, contextBuilder);
+    var ctx = new AviasalesRepositoryContext(session);
 #else
-    await using var dataContext = new PostgresDataContext(database.ConnectionString, contextBuilder);
+    await using var dataSession = new PostgresDataSession(database.ConnectionString, contextBuilder);
+    var ctx = new AviasalesRepositoryContext(dataSession);
 #endif
-    var ctx = new AviasalesRepositoryContext(dataContext);
     using var l2db = new DataConnection(new DataOptions()
         .UsePostgreSQL(database.ConnectionString, PostgreSQLVersion.v15));
 

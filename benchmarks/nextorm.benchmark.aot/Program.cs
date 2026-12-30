@@ -147,7 +147,7 @@ public class AotMaterializerBenchmarks
             }
         }
 
-        _context = new SqliteDataSession($"Data Source='{_databasePath}';Default Timeout=30", new DataContextBuilder());
+        _context = new SqliteDataSession($"Data Source='{_databasePath}';Default Timeout=30", new DataSessionBuilder());
 
         // Prepared once: the timed body must not pay command construction, preparation or hashing.
         _preparedCtor = _context.From<BenchRow>()

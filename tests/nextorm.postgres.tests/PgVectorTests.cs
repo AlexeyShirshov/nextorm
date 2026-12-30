@@ -19,7 +19,7 @@ public sealed class PgVectorTests
         PgVector Value { get; set; }
     }
 
-    private static DbPreparedQueryCommand<T> Prepared<T>(IDataContext ctx, QueryCommand<T> command)
+    private static DbPreparedQueryCommand<T> Prepared<T>(IDataSession ctx, QueryCommand<T> command)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None);
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();

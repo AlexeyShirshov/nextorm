@@ -26,7 +26,7 @@ public class JoinIntoChildWhereTests
     private const string Keep = "keep";
     private const string Skip = "skip";
 
-    public JoinIntoChildWhereTests() => DataContextCache.Clear();
+    public JoinIntoChildWhereTests() => DataSessionCache.Clear();
 
     // ---------------------------------------------------------------- supported shapes
 
@@ -353,7 +353,7 @@ public class JoinIntoChildWhereTests
     private static int[] ChildrenOf(IReadOnlyList<CwParent> parents, int parentId)
         => [.. parents.Single(p => p.Id == parentId).Children.Select(c => c.Id).OrderBy(id => id)];
 
-    private static EntityBuilder<CwParent> Declare(InMemoryDataContext ctx, JoinIntoOverload overload)
+    private static EntityBuilder<CwParent> Declare(InMemoryDataSession ctx, JoinIntoOverload overload)
     {
         var child = ctx.From<CwChild>().Where(c => c.Tag != Skip);
         var profile = ctx.From<CwProfile>().Where(c => c.Tag != Skip);
@@ -375,7 +375,7 @@ public class JoinIntoChildWhereTests
         };
     }
 
-    private static EntityBuilder<CwM2MParent> DeclareManyToMany(InMemoryDataContext ctx)
+    private static EntityBuilder<CwM2MParent> DeclareManyToMany(InMemoryDataSession ctx)
         => ctx.From<CwM2MParent>()
             .JoinInto(ctx.From<CwM2MChild>().Where(c => c.Tag != Skip), (p, c) => true, p => p.Children);
 
@@ -453,7 +453,7 @@ public class JoinIntoChildWhereTests
         _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, "unsupported child-shape row"),
     };
 
-    private static EntityBuilder<CwChild> ChildWithShape(InMemoryDataContext ctx, ChildShape shape)
+    private static EntityBuilder<CwChild> ChildWithShape(InMemoryDataSession ctx, ChildShape shape)
     {
         var plain = ctx.From<CwChild>();
 
@@ -488,9 +488,9 @@ public class JoinIntoChildWhereTests
         };
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
 
         ctx.From<CwParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId)

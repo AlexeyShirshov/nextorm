@@ -11,8 +11,8 @@ namespace NextORM.Core;
 public static class EntityBuilderExtensions
 {
     /// <summary>
-    /// Binds a direct raw source (<see cref="DataContextExtensions.FromSql"/> or
-    /// <see cref="DataContextExtensions.From(IDataContext, string)"/>) to
+    /// Binds a direct raw source (<see cref="DataSessionExtensions.FromSql"/> or
+    /// <see cref="DataSessionExtensions.From(IDataSession, string)"/>) to
     /// <typeparamref name="TEntity"/> so its global query filters can be applied. A configured mapping
     /// takes precedence over the auto mapping.
     /// <para>
@@ -73,10 +73,10 @@ public static class EntityBuilderExtensions
         // mapping fails here instead of producing a query whose filters were silently dropped. The
         // registration is process-wide, exactly like From<TEntity>(); a repeated bind is a no-op. The
         // metadata is not frozen into the binding; the filter resolver re-resolves it per preparation,
-        // so DataContextCache.Clear() is honored. TableAlias is rejected later with NotSupportedException
+        // so DataSessionCache.Clear() is honored. TableAlias is rejected later with NotSupportedException
         // and has no mapping to register.
         if (typeof(TEntity) != typeof(TableAlias) && !IsRegisteredInMetadata(typeof(TEntity)))
-            _ = DataContextExtensions.ResolveMetadata<TEntity>(source.DataProvider, null);
+            _ = DataSessionExtensions.ResolveMetadata<TEntity>(source.DataSession, null);
 
         return source.BindEntitySource<TEntity>(binding);
     }
@@ -84,10 +84,10 @@ public static class EntityBuilderExtensions
     /// <summary>
     /// Whether <paramref name="entityType"/> already has a usable entry in the process-wide configured
     /// metadata cache. An entry without a table name is not a registration (the registration path
-    /// rebuilds it), matching the lookup in <see cref="DataContextExtensions.ResolveMetadata{TEntity}"/>.
+    /// rebuilds it), matching the lookup in <see cref="DataSessionExtensions.ResolveMetadata{TEntity}"/>.
     /// </summary>
     private static bool IsRegisteredInMetadata(Type entityType)
-        => DataContextCache.Metadata.TryGetValue(entityType, out var metadata)
+        => DataSessionCache.Metadata.TryGetValue(entityType, out var metadata)
             && !string.IsNullOrEmpty(metadata.TableName);
 
     /// <summary>Copies, deduplicates and case-insensitively sorts the declared output columns.</summary>
@@ -120,7 +120,7 @@ public static class EntityBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
-        return source.DataProvider.From(ToOperandCommand(source).Union(ToOperandCommand(other)));
+        return source.DataSession.From(ToOperandCommand(source).Union(ToOperandCommand(other)));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>UNION ALL</c> (duplicates preserved).</summary>
@@ -133,7 +133,7 @@ public static class EntityBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
-        return source.DataProvider.From(ToOperandCommand(source).UnionAll(ToOperandCommand(other)));
+        return source.DataSession.From(ToOperandCommand(source).UnionAll(ToOperandCommand(other)));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>INTERSECT</c> (distinct rows present in both operands).</summary>
@@ -146,7 +146,7 @@ public static class EntityBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
-        return source.DataProvider.From(ToOperandCommand(source).Intersect(ToOperandCommand(other)));
+        return source.DataSession.From(ToOperandCommand(source).Intersect(ToOperandCommand(other)));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>INTERSECT ALL</c> (duplicates preserved).</summary>
@@ -159,7 +159,7 @@ public static class EntityBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
-        return source.DataProvider.From(ToOperandCommand(source).IntersectAll(ToOperandCommand(other)));
+        return source.DataSession.From(ToOperandCommand(source).IntersectAll(ToOperandCommand(other)));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>EXCEPT</c> (distinct rows of this builder not present in the other).</summary>
@@ -172,7 +172,7 @@ public static class EntityBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
-        return source.DataProvider.From(ToOperandCommand(source).Except(ToOperandCommand(other)));
+        return source.DataSession.From(ToOperandCommand(source).Except(ToOperandCommand(other)));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>EXCEPT ALL</c> (duplicates preserved).</summary>
@@ -185,7 +185,7 @@ public static class EntityBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
-        return source.DataProvider.From(ToOperandCommand(source).ExceptAll(ToOperandCommand(other)));
+        return source.DataSession.From(ToOperandCommand(source).ExceptAll(ToOperandCommand(other)));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through a keyed union: deduplicated by <paramref name="keySelector"/>, first occurrence wins (left side first).</summary>
@@ -201,7 +201,7 @@ public static class EntityBuilderExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
         ArgumentNullException.ThrowIfNull(keySelector);
-        return source.DataProvider.From(ToOperandCommand(source).UnionBy(ToOperandCommand(other), keySelector));
+        return source.DataSession.From(ToOperandCommand(source).UnionBy(ToOperandCommand(other), keySelector));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/> through a keyed union: deduplicated by <paramref name="keySelector"/>, first occurrence wins (left side first).</summary>
@@ -217,7 +217,7 @@ public static class EntityBuilderExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
         ArgumentNullException.ThrowIfNull(keySelector);
-        return source.DataProvider.From(ToOperandCommand(source).UnionBy(ToOperandCommand(other), keySelector));
+        return source.DataSession.From(ToOperandCommand(source).UnionBy(ToOperandCommand(other), keySelector));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/>'s keys through a keyed intersect: first-occurrence rows of this builder whose key (<paramref name="keySelector"/>) appears in <paramref name="other"/>.</summary>
@@ -233,7 +233,7 @@ public static class EntityBuilderExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
         ArgumentNullException.ThrowIfNull(keySelector);
-        return source.DataProvider.From(ToOperandCommand(source).IntersectBy(other.Select(keySelector), keySelector));
+        return source.DataSession.From(ToOperandCommand(source).IntersectBy(other.Select(keySelector), keySelector));
     }
 
     /// <summary>Returns this builder's command combined with the keys of <paramref name="otherKeys"/> through a keyed intersect: first-occurrence rows of this builder whose key (<paramref name="keySelector"/>) appears among the keys.</summary>
@@ -249,7 +249,7 @@ public static class EntityBuilderExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(otherKeys);
         ArgumentNullException.ThrowIfNull(keySelector);
-        return source.DataProvider.From(ToOperandCommand(source).IntersectBy(otherKeys, keySelector));
+        return source.DataSession.From(ToOperandCommand(source).IntersectBy(otherKeys, keySelector));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/>'s keys through a keyed except: first-occurrence rows of this builder whose key (<paramref name="keySelector"/>) does not appear in <paramref name="other"/>.</summary>
@@ -265,7 +265,7 @@ public static class EntityBuilderExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
         ArgumentNullException.ThrowIfNull(keySelector);
-        return source.DataProvider.From(ToOperandCommand(source).ExceptBy(other.Select(keySelector), keySelector));
+        return source.DataSession.From(ToOperandCommand(source).ExceptBy(other.Select(keySelector), keySelector));
     }
 
     /// <summary>Returns this builder's command combined with the keys of <paramref name="otherKeys"/> through a keyed except: first-occurrence rows of this builder whose key (<paramref name="keySelector"/>) does not appear among the keys.</summary>
@@ -281,7 +281,7 @@ public static class EntityBuilderExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(otherKeys);
         ArgumentNullException.ThrowIfNull(keySelector);
-        return source.DataProvider.From(ToOperandCommand(source).ExceptBy(otherKeys, keySelector));
+        return source.DataSession.From(ToOperandCommand(source).ExceptBy(otherKeys, keySelector));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>UNION</c> (duplicates removed).</summary>
@@ -295,7 +295,7 @@ public static class EntityBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
-        return source.DataProvider.From(ToOperandCommand(source).Union(ToOperandCommand(other)));
+        return source.DataSession.From(ToOperandCommand(source).Union(ToOperandCommand(other)));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>UNION ALL</c> (duplicates preserved).</summary>
@@ -309,7 +309,7 @@ public static class EntityBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
-        return source.DataProvider.From(ToOperandCommand(source).UnionAll(ToOperandCommand(other)));
+        return source.DataSession.From(ToOperandCommand(source).UnionAll(ToOperandCommand(other)));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>INTERSECT</c> (distinct rows present in both operands).</summary>
@@ -323,7 +323,7 @@ public static class EntityBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
-        return source.DataProvider.From(ToOperandCommand(source).Intersect(ToOperandCommand(other)));
+        return source.DataSession.From(ToOperandCommand(source).Intersect(ToOperandCommand(other)));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>INTERSECT ALL</c> (duplicates preserved).</summary>
@@ -337,7 +337,7 @@ public static class EntityBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
-        return source.DataProvider.From(ToOperandCommand(source).IntersectAll(ToOperandCommand(other)));
+        return source.DataSession.From(ToOperandCommand(source).IntersectAll(ToOperandCommand(other)));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>EXCEPT</c> (distinct rows of this builder not present in the other).</summary>
@@ -351,7 +351,7 @@ public static class EntityBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
-        return source.DataProvider.From(ToOperandCommand(source).Except(ToOperandCommand(other)));
+        return source.DataSession.From(ToOperandCommand(source).Except(ToOperandCommand(other)));
     }
 
     /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>EXCEPT ALL</c> (duplicates preserved).</summary>
@@ -365,7 +365,7 @@ public static class EntityBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(other);
-        return source.DataProvider.From(ToOperandCommand(source).ExceptAll(ToOperandCommand(other)));
+        return source.DataSession.From(ToOperandCommand(source).ExceptAll(ToOperandCommand(other)));
     }
 
     /// <summary>
@@ -604,7 +604,7 @@ public static class EntityBuilderExtensions
         // miss published and the current closure values bound into it. Nothing is built, prepared or
         // re-rendered on a hit; an ineligible builder keeps the legacy path below.
         var preparedCommand = PrepareAnyInvocation(builder, @params, CancellationToken.None);
-        return builder.DataProvider.ExecuteScalar<bool>(preparedCommand, @params, true);
+        return builder.DataSession.ExecuteScalar<bool>(preparedCommand, @params, true);
     }
     /// <summary>
     /// Determines asynchronously whether the query matches at least one row.
@@ -626,17 +626,17 @@ public static class EntityBuilderExtensions
     public static async Task<bool> AnyAsync<TEntity>(this EntityBuilder<TEntity> builder, CancellationToken cancellationToken, params object[] @params)
     {
         var preparedCommand = PrepareAnyInvocation(builder, @params, cancellationToken);
-        return await builder.DataProvider.ExecuteScalar<bool>(preparedCommand, @params, true, cancellationToken).ConfigureAwait(false);
+        return await builder.DataSession.ExecuteScalar<bool>(preparedCommand, @params, true, cancellationToken).ConfigureAwait(false);
     }
 
     internal static IPreparedQueryCommand<bool> PrepareAnyInvocation<TEntity>(
         EntityBuilder<TEntity> builder, ReadOnlySpan<object?> args, CancellationToken token)
     {
-        var provider = builder.DataProvider;
-        if (provider is SourceDataContext source)
+        var provider = builder.DataSession;
+        if (provider is SourceDataSession source)
             return source.PrepareSource<bool>(builder.ToCommand(), streaming: false, token, exists: true);
 
-        var context = provider as DataContext;
+        var context = provider as DataSession;
         using var activity = context is null ? null : QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
         using var metrics = context?.BeginPreparationMetrics();
         if (NativeAnyRoute.TryPrepare(builder, args, metrics) is { } native)
@@ -674,7 +674,7 @@ public static class EntityBuilderExtensions
     private static bool ExecuteScopedAny<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params)
     {
         var preparedCommand = PrepareScopedAny(builder);
-        return builder.DataProvider.ExecuteScalar<bool>(preparedCommand, @params, true);
+        return builder.DataSession.ExecuteScalar<bool>(preparedCommand, @params, true);
     }
 
     /// <summary>Asynchronous twin of <c>ExecuteScopedAny</c>.</summary>
@@ -687,7 +687,7 @@ public static class EntityBuilderExtensions
         EntityBuilder<TEntity> builder, CancellationToken cancellationToken, object[] @params)
     {
         var preparedCommand = PrepareScopedAny(builder);
-        return builder.DataProvider.ExecuteScalar<bool>(preparedCommand, @params, true, cancellationToken);
+        return builder.DataSession.ExecuteScalar<bool>(preparedCommand, @params, true, cancellationToken);
     }
 
     /// <summary>Builds and prepares a private <c>EXISTS</c> command carrying the builder's bucket scope.</summary>
@@ -697,7 +697,7 @@ public static class EntityBuilderExtensions
     /// <param name="context">The SQL context that owns the terminal, when available.</param>
     /// <param name="metrics">Observations owned by the current preparation invocation.</param>
     private static IPreparedQueryCommand<bool> PrepareScopedAny<TEntity>(EntityBuilder<TEntity> builder,
-        DataContext? context = null, PreparationMetrics? metrics = null)
+        DataSession? context = null, PreparationMetrics? metrics = null)
     {
         var queryCommand = AnyCommand(builder);
         queryCommand.MappingVariant = builder.MappingVariant;
@@ -705,7 +705,7 @@ public static class EntityBuilderExtensions
         // the entity the scope belongs to so the planner can route the bucket to its topology's host.
         queryCommand.RouteEntityType = typeof(TEntity);
         return context is null
-            ? builder.DataProvider.GetPreparedQueryCommand(queryCommand, false, true, CancellationToken.None)
+            ? builder.DataSession.GetPreparedQueryCommand(queryCommand, false, true, CancellationToken.None)
             : context.PrepareTerminal(queryCommand, CancellationToken.None, metrics);
     }
 
@@ -718,7 +718,7 @@ public static class EntityBuilderExtensions
     public static QueryCommand<bool> AnyCommand<TEntity>(this EntityBuilder<TEntity> builder)
     {
         var cmd = builder.ToParentCommand();
-        var queryCommand = builder.DataProvider.CreateCommand<bool>(new QueryDefinition
+        var queryCommand = builder.DataSession.CreateCommand<bool>(new QueryDefinition
         {
             Exp = (TableAlias _) => SqlFunctions.Sql.exists(cmd),
             Logger = builder.Logger,
@@ -916,7 +916,7 @@ public static class EntityBuilderExtensions
     /// <param name="builder">The builder whose eager-load declarations are normalized.</param>
     /// <param name="context">The data context used to resolve child query builders.</param>
     /// <returns>The normalized nested eager-load graph.</returns>
-    internal static EagerLoadGraph NormalizeEagerLoadGraph<TEntity>(this EntityBuilder<TEntity> builder, IDataContext context)
+    internal static EagerLoadGraph NormalizeEagerLoadGraph<TEntity>(this EntityBuilder<TEntity> builder, IDataSession context)
         => EagerLoadGraph.Build(builder, context);
 
     /// <summary>
@@ -939,12 +939,12 @@ public static class EntityBuilderExtensions
 
         for (var i = 0; i < specs.Count; i++)
         {
-            if (specs[i].RequiresPerParentTopN(builder.DataProvider))
+            if (specs[i].RequiresPerParentTopN(builder.DataSession))
             {
                 // Fail closed here, at preparation, before the parent statement runs and before a plan is
                 // inserted: the ranked child source cannot lower an unsupported child shape or an
                 // unordered page, so it must be rejected rather than silently emit wrong rows.
-                specs[i].ValidatePerParentPaging(builder.DataProvider);
+                specs[i].ValidatePerParentPaging(builder.DataSession);
                 command.HasPerParentEagerTopN = true;
             }
         }
@@ -956,7 +956,7 @@ public static class EntityBuilderExtensions
     /// </summary>
     private static List<TEntity> MaterializeList<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params)
     {
-        if (builder.DataProvider is DataContext { HasEntityAccessPolicy: true } context &&
+        if (builder.DataSession is DataSession { HasEntityAccessPolicy: true } context &&
             builder.LoadSpecs is { Count: > 0 } && !UsesSingleQueryLoading(builder))
         {
             var requirements = new List<EntityAccessRequirements?>();
@@ -969,7 +969,7 @@ public static class EntityBuilderExtensions
             // Validate the whole declared graph once (deterministic cycle guard, one graph-wide mode, no
             // conflicting nested mode) before any nested join is built or recursed, so an invalid graph
             // fails closed instead of recursing without limit or being reinterpreted.
-            _ = builder.NormalizeEagerLoadGraph(builder.DataProvider);
+            _ = builder.NormalizeEagerLoadGraph(builder.DataSession);
             var (specs, joins) = builder.BuildSingleQueryJoins();
             var rows = builder.CreatePairCommand(specs, joins).ToObjectList(@params);
             return JoinIntoStitcher.Stitch(builder, specs, rows, requireMappedParentKey: true);
@@ -992,7 +992,7 @@ public static class EntityBuilderExtensions
     /// <summary>Asynchronous counterpart of <see cref="MaterializeList{TEntity}"/>.</summary>
     private static async Task<List<TEntity>> MaterializeListAsync<TEntity>(EntityBuilder<TEntity> builder, CancellationToken cancellationToken, object[] @params)
     {
-        if (builder.DataProvider is DataContext { HasEntityAccessPolicy: true } context &&
+        if (builder.DataSession is DataSession { HasEntityAccessPolicy: true } context &&
             builder.LoadSpecs is { Count: > 0 } && !UsesSingleQueryLoading(builder))
         {
             var requirements = new List<EntityAccessRequirements?>();
@@ -1004,7 +1004,7 @@ public static class EntityBuilderExtensions
         {
             cancellationToken.ThrowIfCancellationRequested();
             // Same single-graph validation as the synchronous terminal (see MaterializeList).
-            _ = builder.NormalizeEagerLoadGraph(builder.DataProvider);
+            _ = builder.NormalizeEagerLoadGraph(builder.DataSession);
             var (specs, joins) = builder.BuildSingleQueryJoins();
             var rows = await builder.CreatePairCommand(specs, joins).ToObjectListAsync(@params, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -1026,7 +1026,7 @@ public static class EntityBuilderExtensions
     }
 
     internal static PreparedEntityList<TEntity> PrepareEntityList<TEntity>(EntityBuilder<TEntity> builder,
-        DataContext context, List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
+        DataSession context, List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var singleQuery = UsesSingleQueryLoading(builder);
@@ -1048,7 +1048,7 @@ public static class EntityBuilderExtensions
                 command = builder.CreateJoinIntoPairCommand();
             }
             var plan = context.GetObjectPreparedQueryCommand(command, false, true, PreparedCommandCache.Connection, cancellationToken);
-            requirements.Add(DataContext.DescribePreparedAccess(plan));
+            requirements.Add(DataSession.DescribePreparedAccess(plan));
             if (!singleQuery)
                 EntityBuilderEagerLoading.DescribeSplitChildren(context, builder, requirements, cancellationToken);
             return new(builder, null, plan, specs, singleQuery);
@@ -1057,7 +1057,7 @@ public static class EntityBuilderExtensions
         var parent = builder.ToParentCommand(allowPerParentTopN: true);
         MarkPerParentTopN(builder, parent);
         var parentPlan = context.PrepareTerminal(parent, cancellationToken, null);
-        requirements.Add(DataContext.DescribePreparedAccess(parentPlan));
+        requirements.Add(DataSession.DescribePreparedAccess(parentPlan));
         EntityBuilderEagerLoading.DescribeSplitChildren(context, builder, requirements, cancellationToken);
         return new(builder, parentPlan, null, null, false);
     }
@@ -1066,7 +1066,7 @@ public static class EntityBuilderExtensions
         EntityBuilder<TEntity> Builder, IPreparedQueryCommand<TEntity>? Parent, IPreparedQueryCommand<object?>? Pairs,
         IReadOnlyList<IJoinIntoSpec<TEntity>>? Specs, bool SingleQuery)
     {
-        internal List<TEntity> Read(DataContext context, EntityAccessRequirements.Grant grant, ReadOnlySpan<object?> args)
+        internal List<TEntity> Read(DataSession context, EntityAccessRequirements.Grant grant, ReadOnlySpan<object?> args)
         {
             var rows = Pairs is { } pairs
                 ? JoinIntoStitcher.Stitch(Builder, Specs!, context.ReadAuthorizedList(pairs, args, grant), SingleQuery)
@@ -1076,7 +1076,7 @@ public static class EntityBuilderExtensions
             return rows;
         }
 
-        internal async Task<List<TEntity>> ReadAsync(DataContext context, EntityAccessRequirements.Grant grant, object[] args,
+        internal async Task<List<TEntity>> ReadAsync(DataSession context, EntityAccessRequirements.Grant grant, object[] args,
             CancellationToken cancellationToken)
         {
             var rows = Pairs is { } pairs
@@ -2969,15 +2969,15 @@ public static class EntityBuilderExtensions
         => throw new NotSupportedException(
             "AsEntityBuilder can only be used inside a query expression; a navigation collection or reference cannot be read outside the query.");
 
-    internal static QueryCommand<bool> GetAnyCommand(IDataContext dataProvider, QueryCommand cmd)
+    internal static QueryCommand<bool> GetAnyCommand(IDataSession dataSession, QueryCommand cmd)
     {
         var created = false;
-        if (dataProvider.AnyCommand is not Lazy<QueryCommand<bool>> anyCommand)
+        if (dataSession.AnyCommand is not Lazy<QueryCommand<bool>> anyCommand)
         {
             anyCommand = new Lazy<QueryCommand<bool>>(() =>
             {
                 created = true;
-                var queryCommand = dataProvider.CreateCommand<bool>(new QueryDefinition
+                var queryCommand = dataSession.CreateCommand<bool>(new QueryDefinition
                 {
                     Exp = (TableAlias _) => SqlFunctions.Sql.exists(cmd),
                     Logger = cmd.Logger,
@@ -2987,7 +2987,7 @@ public static class EntityBuilderExtensions
                 queryCommand.PrepareCommand(false, CancellationToken.None);
                 return queryCommand;
             });
-            dataProvider.AnyCommand = anyCommand;
+            dataSession.AnyCommand = anyCommand;
         }
 
         var queryCommand = anyCommand.Value;
@@ -3012,8 +3012,8 @@ public static class EntityBuilderExtensions
         EntityBuilder<TEntity> builder, ScalarTerminal terminal, MemberInfo? member, ReadOnlySpan<object?> args,
         TState state, Func<EntityBuilder<TEntity>, TState, QueryCommand<TResult>> createCommand)
     {
-        var provider = builder.DataProvider;
-        var context = provider as DataContext;
+        var provider = builder.DataSession;
+        var context = provider as DataSession;
         IPreparedQueryCommand<TResult> prepared;
         ScalarArtifactKey key;
         QueryCommand<TResult>? publish = null;
@@ -3107,7 +3107,7 @@ public static class EntityBuilderExtensions
         MemberInfo? member,
         ReadOnlySpan<object?> @params,
         out ScalarArtifactKey key,
-        out DataContext? context)
+        out DataSession? context)
     {
         key = default;
         context = null;
@@ -3117,7 +3117,7 @@ public static class EntityBuilderExtensions
             return false;
 
         // In-memory and any non-SQL context stay on their own executor; the SQL contexts own the cache.
-        if (builder.DataProvider is not DataContext sqlContext || sqlContext is SourceDataContext || !sqlContext.QueryCacheEnabled)
+        if (builder.DataSession is not DataSession sqlContext || sqlContext is SourceDataSession || !sqlContext.QueryCacheEnabled)
             return false;
 
         // The builder must prove that nothing besides the entity source and the terminal projection can
@@ -3154,9 +3154,9 @@ public static class EntityBuilderExtensions
     /// <param name="entityType">The mapped entity type.</param>
     /// <param name="member">The member the selector reads.</param>
     /// <returns><see langword="true"/> when the member is a mapped single-column property.</returns>
-    private static bool IsMappedScalarMember(IDataContext context, Type entityType, MemberInfo member)
+    private static bool IsMappedScalarMember(IDataSession context, Type entityType, MemberInfo member)
     {
-        var properties = DataContextExtensions.ResolveMetadata(context, entityType).Properties;
+        var properties = DataSessionExtensions.ResolveMetadata(context, entityType).Properties;
         for (var i = 0; i < properties.Count; i++)
         {
             var property = properties[i];

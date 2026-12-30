@@ -11,7 +11,7 @@ namespace NextORM.Integration.Tests;
 /// fact builds two DISTINCT commands over the class-owned <c>pk5_*</c> tables, prepares both through the
 /// cached path (the prepared state is what <c>QueryPlanEqualityComparer.EqualsCore</c> reads), compares
 /// them with the public <see cref="QueryCommand.GetQueryPlanEqualityComparer"/>, and executes the same
-/// shapes so a wrong cache reuse would surface as a wrong row set. No <see cref="InMemoryDataContext"/>,
+/// shapes so a wrong cache reuse would surface as a wrong row set. No <see cref="InMemoryDataSession"/>,
 /// no reflection, no global seed rows.
 ///
 /// <para>
@@ -85,20 +85,20 @@ public sealed class SqlitePlanKeyBranchCoverage5Tests : ProviderTestSuite
 
     public SqlitePlanKeyBranchCoverage5Tests() => ExecuteRaw(Ddl);
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void ExecuteRaw(string sql)
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
 
     /// <summary>Prepares through the cached path (<c>storeInCache: true</c>), returning the plan holder.</summary>
     private IPreparedQueryCommand<TResult> Prepare<TResult>(QueryCommand<TResult> command)
-        => ((DataContext)Context).GetPreparedQueryCommand(
+        => ((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: true,

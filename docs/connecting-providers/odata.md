@@ -6,7 +6,7 @@ Install `nextorm.odata` for read-only queries against an OData v4 service:
 dotnet add package nextorm.odata
 ```
 
-Import `NextORM.Core` and call `UseOData` on a `DataContextBuilder`. Pass the
+Import `NextORM.Core` and call `UseOData` on a `DataSessionBuilder`. Pass the
 base URL of a trusted service, preferably HTTPS, without an entity-set name,
 credentials, query string, or fragment. Map models using the standard Nextorm
 entity metadata.
@@ -53,9 +53,9 @@ using System;
 using System.ComponentModel.DataAnnotations.Schema;
 using NextORM.Core;
 
-using var context = new DataContextBuilder()
+using var context = new DataSessionBuilder()
     .UseOData(new Uri("https://example.com/odata/"))
-    .CreateDataContext();
+    .CreateDataSession();
 
 var orders = context.From<Order>();
 var rows = await orders
@@ -161,7 +161,7 @@ reference, request both levels:
 ```csharp
 var withLines = await orders
     .LoadWith(order => order.Lines,
-        ctx => ctx.From<Line>().LoadWith(line => line.Product))
+        session => session.From<Line>().LoadWith(line => line.Product))
     .ToCommand()
     .ToListAsync();
 ```
@@ -282,9 +282,9 @@ query options in a `text/plain` POST body. Use this when a filter or other
 option is too long for a URL:
 
 ```csharp
-using var context = new DataContextBuilder()
+using var context = new DataSessionBuilder()
     .UseOData(serviceRoot, new Version(4, 1), useQueryBody: true)
-    .CreateDataContext();
+    .CreateDataSession();
 
 var rows = await context.From<Order>()
     .Where(order => order.Total > 10m)
@@ -415,9 +415,9 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="dcx-001-odata"></a>[`DCX-001-ODATA`](#dcx-001-odata) | [`IDataContext` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
-| <a id="dcx-002-odata"></a>[`DCX-002-ODATA`](#dcx-002-odata) | [`IDataContext` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
-| <a id="dcx-003-odata"></a>[`DCX-003-ODATA`](#dcx-003-odata) | [Data source configuration with `DataContextBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
+| <a id="dcx-001-odata"></a>[`DCX-001-ODATA`](#dcx-001-odata) | [`IDataSession` and resource disposal](../features/index.md#dcx-001) | [Connections](../infrastructure/01-connections.md) |
+| <a id="dcx-002-odata"></a>[`DCX-002-ODATA`](#dcx-002-odata) | [`IDataSession` registration with dependency injection](../features/index.md#dcx-002) | [Registering a context](../getting-started/04-dependency-injection.md#registering-a-context) |
+| <a id="dcx-003-odata"></a>[`DCX-003-ODATA`](#dcx-003-odata) | [Data source configuration with `DataSessionBuilder`](../features/index.md#dcx-003) | [Registering a provider](../connecting-providers/overview.md#registering-a-provider) |
 
 ### Data mapping
 
@@ -436,7 +436,7 @@ For version and mode restrictions, see the [support requirements](../features/fe
 
 | Provider feature code | Feature | Guide |
 | --- | --- | --- |
-| <a id="spe-001-odata"></a>[`SPE-001-ODATA`](#spe-001-odata) | [`IDataContext` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
+| <a id="spe-001-odata"></a>[`SPE-001-ODATA`](#spe-001-odata) | [`IDataSession` planning and execution roles](../features/index.md#spe-001) | [Context and roles](../advanced/api-reference.md#context-and-roles) |
 
 ### Extension package operators
 

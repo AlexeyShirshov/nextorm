@@ -22,7 +22,7 @@ public sealed class SqlServerSpatialIntegrationTests : ProviderTestSuite
     }
 
     private sealed class SpatialTestContext(SqlConnection connection)
-        : SqlServerDataContext(new Version(17, 0), connection)
+        : SqlServerDataSession(new Version(17, 0), connection)
     {
     }
 

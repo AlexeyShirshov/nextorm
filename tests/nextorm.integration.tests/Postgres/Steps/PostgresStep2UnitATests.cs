@@ -56,7 +56,7 @@ public sealed class PostgresStep2UnitATests : ProviderTestSuite
     [Fact]
     public void ArityVariants_ShouldCompute()
     {
-        var ctx = (DataContext)_sut.DataProvider;
+        var ctx = (DataSession)_sut.DataSession;
         var indexOid = Scalar(ctx, "select oid from pg_class where relname = 'pg_class_oid_index'");
         var ruleOid = Scalar(ctx, "select oid from pg_rewrite where ev_class = 'pg_stat_activity'::regclass limit 1");
         var me = Scalar(ctx, "select current_user");
@@ -101,7 +101,7 @@ public sealed class PostgresStep2UnitATests : ProviderTestSuite
         r.Phrase3.Should().Be("'foo' <3> 'bar'");
     }
 
-    private static string Scalar(DataContext ctx, string sql)
+    private static string Scalar(DataSession ctx, string sql)
     {
         ctx.EnsureConnectionOpen();
         using var cmd = ctx.CreateCommand(sql);

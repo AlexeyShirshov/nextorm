@@ -67,10 +67,10 @@ public class ParamRefreshRecipeTests
         }
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd, bool cache = true)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd, bool cache = true)
         => Prepare(ctx, cmd, out _, cache);
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd, out object?[]? values, bool cache = true)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd, out object?[]? values, bool cache = true)
     {
         var prepared = ctx.GetPreparedQueryCommand(cmd, false, cache, CancellationToken.None);
         values = (prepared as BoundQueryInvocation<T>)?.Values;
@@ -814,11 +814,11 @@ public class ParamRefreshRecipeTests
         }
     }
 
-    internal sealed class RecipeTestContext : DataContext
+    internal sealed class RecipeTestContext : DataSession
     {
         private readonly FakeConnection _connection = new();
 
-        public RecipeTestContext() : base(new DataContextBuilder())
+        public RecipeTestContext() : base(new DataSessionBuilder())
         {
             // Several shape tests build a command straight from a QueryDefinition (CreateCapturedCommand)
             // without materialising the entity, so the planner's table-name lookup must not depend on

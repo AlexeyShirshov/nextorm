@@ -71,7 +71,7 @@ public sealed class LibSqlReplicaTests
         }
     }
 
-    private static LibSqlDataContext Replica(string connectionString, DirectoryInfo root, string file)
+    private static LibSqlDataSession Replica(string connectionString, DirectoryInfo root, string file)
     {
         var settings = new DbConnectionStringBuilder { ConnectionString = connectionString };
         settings["Replica Path"] = Path.Combine(root.FullName, file + ".db");
@@ -82,13 +82,13 @@ public sealed class LibSqlReplicaTests
     private static string Required(string variable) => Environment.GetEnvironmentVariable(variable)
         ?? throw new InvalidOperationException($"Set {variable} to the dedicated live fixture connection string.");
 
-    private static async Task Write(LibSqlDataContext db, string id, CancellationToken cancellationToken)
+    private static async Task Write(LibSqlDataSession db, string id, CancellationToken cancellationToken)
     {
         await using var result = await db.ExecuteRawAsync(
             "insert into sync_markers values ($id)", [new("$id", id)], cancellationToken);
     }
 
-    private static long Count(LibSqlDataContext db, string id)
+    private static long Count(LibSqlDataSession db, string id)
         => db.FromSql("select count(*) as total from sync_markers where id = $id", new { id })
             .Select(row => row.GetInt64("total")).Single();
 }

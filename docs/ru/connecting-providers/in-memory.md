@@ -1,6 +1,6 @@
 # Провайдер In-memory
 
-> [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) выполняет запросы по внутрипроцессным коллекциям CLR; используйте его для модульных тестов и тестов формы запросов/кэша планов, где запускать базу данных не нужно.
+> [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) выполняет запросы по внутрипроцессным коллекциям CLR; используйте его для модульных тестов и тестов формы запросов/кэша планов, где запускать базу данных не нужно.
 
 **Предварительные требования:** [Обзор провайдеров](overview.md) · [Внедрение зависимостей](../getting-started/04-dependency-injection.md)
 
@@ -11,46 +11,46 @@
 ```csharp
 using NextORM.Core;
 
-services.AddNextOrmContext<InMemoryDataContext>();
+services.AddNextOrmSession<InMemoryDataSession>();
 ```
 
-Или зарегистрируйте провайдер на `DataContextBuilder` (`DCX-003-MEM`):
+Или зарегистрируйте провайдер на `DataSessionBuilder` (`DCX-003-MEM`):
 
 ```csharp
 using NextORM.Core;
 
-var builder = new DataContextBuilder().UseInMemoryContext();
-using var ctx = (InMemoryDataContext)builder.CreateDataContext();
+var builder = new DataSessionBuilder().UseInMemoryContext();
+using var session = (InMemoryDataSession)builder.CreateDataSession();
 ```
 
-Прямое создание контекста через `new InMemoryDataContext()` остаётся доступно и не изменяется.
+Прямое создание сессии через `new InMemoryDataSession()` остаётся доступно и не изменяется.
 
-Параметры построителя для контекста in-memory:
+Параметры построителя для in-memory сессии:
 
 | Параметр | Поведение |
 | --- | --- |
-| Фабрика логгеров (`UseLoggerFactory`), логирование чувствительных данных (`LogSensitiveData`), кэш запросов (`UseQueryCache`) | **Применяется** — снимок попадает в созданный контекст. |
-| Перехватчики и политики доступа к сущностям (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Отклоняется** — создание завершается `InvalidOperationException`; контекст in-memory вычисляет деревья выражений внутри процесса и не открывает жизненный цикл команды или соединения, который можно перехватывать. |
+| Фабрика логгеров (`UseLoggerFactory`), логирование чувствительных данных (`LogSensitiveData`), кэш запросов (`UseQueryCache`) | **Применяется** — снимок попадает в созданную сессию. |
+| Перехватчики и политики доступа к сущностям (`AddInterceptor`, `AddPreparationInterceptor`, `AddEntityAccessPolicy`) | **Отклоняется** — создание завершается `InvalidOperationException`; in-memory сессия вычисляет деревья выражений внутри процесса и не открывает жизненный цикл команды или соединения, который можно перехватывать. |
 | Тайм-аут команды (`UseCommandTimeout`) | **Отклоняется** — команды для тайм-аута нет. |
 | Соглашение об именовании, кавычки идентификаторов, регистр ключевых слов SQL, многострочный батч-SQL (`UseNamingConvention`, `UseQuotedIdentifiers`, `UseKeywordCase`, `UseMultilineBatchSql`) | **Отклоняется** — SQL не рендерится; данные адресуются типом CLR-сущности. |
-| Нестандартный режим eager-load, собственные провайдеры метаданных/вариантов, топологии маршрутизации, шардинг | **Отклоняется** — не поддерживается этим контекстом. |
+| Нестандартный режим eager-load, собственные провайдеры метаданных/вариантов, топологии маршрутизации, шардинг | **Отклоняется** — не поддерживается этой сессией. |
 
-Никакой настроенный параметр не теряется молча: отклонённый параметр завершает создание контекста
+Никакой настроенный параметр не теряется молча: отклонённый параметр завершает создание сессии
 и называет параметр. Параметры, оставленные по умолчанию, никогда не блокируют регистрацию.
 
-Чтобы выполнить запрос, добавьте данные в контекст:
+Чтобы выполнить запрос, добавьте данные в in-memory сессию:
 
 ```csharp
 using NextORM.Core;
 
-using var ctx = new InMemoryDataContext();
-ctx.From<SimpleEntity>().WithData(new[]
+using var session = new InMemoryDataSession();
+session.From<SimpleEntity>().WithData(new[]
 {
     new SimpleEntity { Id = 1 },
     new SimpleEntity { Id = 2 },
 });
 
-var ids = ctx.From<SimpleEntity>()
+var ids = session.From<SimpleEntity>()
     .Where(it => it.Id == 1)
     .Select(it => new { it.Id })
     .SingleOrDefault();
@@ -61,17 +61,17 @@ var ids = ctx.From<SimpleEntity>()
 ## Обзор
 
 Провайдер in-memory встроен в `nextorm` (без дополнительного пакета) и находится в
-`src/nextorm.core/DataContext/InMemory/InMemoryDataContext.cs`. Публичный тип — [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext), который
-напрямую реализует [`IDataContext`](xref:NextORM.Core.IDataContext) — у него нет диалекта, нет соединения и нет SQL, и он вычисляет
+`src/nextorm.core/DataSession/InMemory/InMemoryDataSession.cs`. Публичный тип — [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession), который
+напрямую реализует [`IDataSession`](xref:NextORM.Core.IDataSession) — у него нет диалекта, нет соединения и нет SQL, и он вычисляет
 дерево выражений запроса по данным, которые вы к нему присоединяете.
 
-В отличие от SQL-провайдеров, [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) не требует строки подключения. Метаданные запросов и списки
-выборки являются общими для процесса с SQL-провайдерами через [`DataContextCache`](xref:NextORM.Core.DataContextCache), тогда как скомпилированные
-делегаты привязаны к экземпляру (они захватывают контекст, для которого были скомпилированы).
+В отличие от SQL-провайдеров, [`InMemoryDataSession`](xref:NextORM.Core.InMemoryDataSession) не требует строки подключения. Метаданные запросов и списки
+выборки являются общими для процесса с SQL-провайдерами через [`DataSessionCache`](xref:NextORM.Core.DataSessionCache), тогда как скомпилированные
+делегаты привязаны к экземпляру (они захватывают сессию, для которой были скомпилированы).
 
 Используйте его, когда вы хотите:
 
-- модульные тесты для кода приложения, который зависит от [`IDataContext`](xref:NextORM.Core.IDataContext);
+- модульные тесты для кода приложения, который зависит от [`IDataSession`](xref:NextORM.Core.IDataSession);
 - быстрые тесты формы запросов, проекции и поведения соединений без контейнера или файла;
 - тесты неявного кэша планов ([`QueryPlanEqualityComparer`](xref:NextORM.Core.QueryPlanEqualityComparer), [`GetCacheVersion`](xref:NextORM.Core.QueryPlan.GetCacheVersion)).
 
@@ -79,11 +79,11 @@ var ids = ctx.From<SimpleEntity>()
 возможностей намеренно не поддерживаются (см. ниже).
 
 [`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) и [`WithAsyncData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IAsyncEnumerable{``0})) (`src/nextorm.core/Builders/InMemoryCommandBuilder.cs`) присоединяют
-коллекцию к словарю `Data` контекста с ключом по типу сущности; [`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) принимает `IEnumerable<T>`,
+коллекцию к словарю `Data` сессии с ключом по типу сущности; [`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) принимает `IEnumerable<T>`,
 а [`WithAsyncData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IAsyncEnumerable{``0})) — `IAsyncEnumerable<T>`. Оба являются пустыми операциями для других провайдеров.
 
 ```csharp
-ctx.From<SimpleEntity>().WithAsyncData(GetRows());
+session.From<SimpleEntity>().WithAsyncData(GetRows());
 
 static async IAsyncEnumerable<SimpleEntity> GetRows()
 {
@@ -101,7 +101,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 |---|---|
 | Проекция: анонимная, примитив/скаляр, `Tuple` | `InMemoryTests.SelectPrimitive_ShouldReturnData`, `TestTuples` |
 | [`Where`](xref:NextORM.Core.EntityBuilder`1.Where(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})), включая `==` по nullable и захваченным значениям | `InMemoryTests.TestWhere`, `Contains_ShouldFilterData` |
-| Подзапрос, используемый как источник `FROM` (`ctx.From(subQuery)`) | `InMemoryTests.TestWhere_Subquery` |
+| Подзапрос, используемый как источник `FROM` (`session.From(subQuery)`) | `InMemoryTests.TestWhere_Subquery` |
 | Буферизованные и асинхронные источники ([`WithData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IEnumerable{``0})) / [`WithAsyncData`](xref:NextORM.Core.InMemoryCommandBuilderExtensions.WithAsyncData``1(NextORM.Core.EntityBuilder{``0},System.Collections.Generic.IAsyncEnumerable{``0}))) | `InMemoryTests.TestAsync` |
 | Потоковая передача с [`Pipeline`](xref:NextORM.Core.QueryCommand`1.Pipeline(System.Object[])), с соблюдением отмены | `InMemoryTests.TestFetch`, `TestFetch_PipelineStopsOnCancellation` |
 | [`Limit`](xref:NextORM.Core.Paging.Limit) / [`Offset`](xref:NextORM.Core.Paging.Offset) / [`First`](xref:NextORM.Core.EntityBuilderExtensions.First``1(NextORM.Core.EntityBuilder{``0})) / [`Single`](xref:NextORM.Core.EntityBuilderExtensions.Single``1(NextORM.Core.EntityBuilder{``0})) и их формы `OrDefault` | `InMemoryTests.Top_ShouldLimitData`, `First_ShouldReturnFirst`, `Single_ShouldReturnSingle` |
@@ -114,7 +114,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 | [`GroupBy`](xref:NextORM.Core.EntityBuilder`1.GroupBy``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})) / [`Having`](xref:NextORM.Core.EntityBuilder`1.Having(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})) с агрегатами по группам (буферизованные источники) | `InMemoryTests.GroupBy_ShouldAggregatePerGroup`, `GroupBy_Having_ShouldFilterGroups`, `GroupBy_Avg_ShouldAggregatePerGroup`, `GroupBy_OrderByColumn_ShouldSortGroups` |
 | Set-операции `UNION` / `UNION ALL` / `INTERSECT` / `INTERSECT ALL` / `EXCEPT` / `EXCEPT ALL` | `InMemoryTests.Union_ShouldRemoveDuplicates`, `UnionAll_ShouldKeepDuplicates`, `Intersect_ShouldReturnOnlyCommonRows`, `Except_ShouldReturnOnlyLeftRows`, `SetOperations_WhenChained_ShouldApplyLeftToRight` |
 | [`Last`](xref:NextORM.Core.EntityBuilderExtensions.Last``1(NextORM.Core.EntityBuilder{``0})) / [`LastOrDefault`](xref:NextORM.Core.EntityBuilderExtensions.LastOrDefault``1(NextORM.Core.EntityBuilder{``0})) по упорядоченному запросу (обратный `ORDER BY`) | `InMemoryTests.Last_ShouldReturnLastOrderedRow`, `LastOrDefault_ShouldReturnLastOrderedRow` |
-| Буферизованный подзапрос-источник (`ctx.From(cmd)`) с синхронной материализацией и агрегатами | `InMemoryTests.SubquerySource_SyncToList_ShouldReturnRows`, `SubquerySource_Count_ShouldReturnRowCount`, `SetOperation_AsSubquery_Count_ShouldReturnRowCount` |
+| Буферизованный подзапрос-источник (`session.From(cmd)`) с синхронной материализацией и агрегатами | `InMemoryTests.SubquerySource_SyncToList_ShouldReturnRows`, `SubquerySource_Count_ShouldReturnRowCount`, `SetOperation_AsSubquery_Count_ShouldReturnRowCount` |
 | [`SelectMany`](xref:NextORM.Core.EntityBuilder`1.SelectMany``1(System.Linq.Expressions.Expression{System.Func{`0,System.Collections.Generic.IEnumerable{``0}}})) (разворот, коррелированный) и [`GroupJoin`](xref:NextORM.Core.EntityBuilder`1.GroupJoin``3(NextORM.Core.EntityBuilder{``0},System.Linq.Expressions.Expression{System.Func{`0,``1}},System.Linq.Expressions.Expression{System.Func{``0,``1}},System.Linq.Expressions.Expression{System.Func{`0,System.Collections.Generic.IEnumerable{``0},``2}})) (сгруппированные строки внутренней стороны) | `InMemorySelectManyTests.SelectMany_Correlated_ShouldFlattenPerRow`, `GroupJoin_ShouldGroupInnerRows` |
 
 Провайдер in-memory разделяет тот же fluent-API `EntityBuilder<T>`, что и SQL-провайдеры, поэтому один и тот же объект запроса
@@ -131,7 +131,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 
 ## Потоковое чтение LOB
 
-Скалярные LOB-терминалы работают на провайдере in-memory. [`ToStream`](xref:NextORM.Core.QueryCommandExtensions.ToStream(NextORM.Core.QueryCommand{System.Byte[]},System.ReadOnlySpan{System.Object}))/`ToStreamAsync` возвращают `MemoryStream` над единственной спроецированной колонкой `byte[]`, а [`ToTextReader`](xref:NextORM.Core.QueryCommandExtensions.ToTextReader(NextORM.Core.QueryCommand{System.String},System.ReadOnlySpan{System.Object}))/`ToTextReaderAsync` — `StringReader` над единственной спроецированной `string`. Проекция должна быть ровно одной колонкой `byte[]`/`string`. Читается только первая строка; пустой результат и `NULL` в первом значении оба возвращают `Stream.Null`/`TextReader.Null` (скалярный API in-memory их не различает). Возвращённый объект — обычный BCL `MemoryStream`/`StringReader`, принадлежащий вызывающему, — на контексте освобождать нечего. Поскольку значение уже материализовано, выигрыша O(буфера) в памяти нет. Многоколоночный [`ToDataReader`](xref:NextORM.Core.QueryCommandExtensions.ToDataReader``1(NextORM.Core.QueryCommand{``0},System.ReadOnlySpan{System.Object})) остаётся неподдерживаемым (`NotSupportedException`: нет `DbDataReader`). См. [Потоковое чтение больших объектов](../guide/28-large-objects.md).
+Скалярные LOB-терминалы работают на провайдере in-memory. [`ToStream`](xref:NextORM.Core.QueryCommandExtensions.ToStream(NextORM.Core.QueryCommand{System.Byte[]},System.ReadOnlySpan{System.Object}))/`ToStreamAsync` возвращают `MemoryStream` над единственной спроецированной колонкой `byte[]`, а [`ToTextReader`](xref:NextORM.Core.QueryCommandExtensions.ToTextReader(NextORM.Core.QueryCommand{System.String},System.ReadOnlySpan{System.Object}))/`ToTextReaderAsync` — `StringReader` над единственной спроецированной `string`. Проекция должна быть ровно одной колонкой `byte[]`/`string`. Читается только первая строка; пустой результат и `NULL` в первом значении оба возвращают `Stream.Null`/`TextReader.Null` (скалярный API in-memory их не различает). Возвращённый объект — обычный BCL `MemoryStream`/`StringReader`, принадлежащий вызывающему, — на сессии освобождать нечего. Поскольку значение уже материализовано, выигрыша O(буфера) в памяти нет. Многоколоночный [`ToDataReader`](xref:NextORM.Core.QueryCommandExtensions.ToDataReader``1(NextORM.Core.QueryCommand{``0},System.ReadOnlySpan{System.Object})) остаётся неподдерживаемым (`NotSupportedException`: нет `DbDataReader`). См. [Потоковое чтение больших объектов](../guide/28-large-objects.md).
 
 ## Не поддерживается
 
@@ -141,7 +141,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
   Табличную функцию базы данных нельзя вычислить в процессе.
 
   ```csharp
-  var act = () => ctx
+  var act = () => session
       .From(() => Tvf.SimpleTvf())
       .Select(it => new { it.Id })
       .ToList();
@@ -153,7 +153,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
   `Equals`/`GetHashCode`. Спроецируйте анонимный тип или тип-значение, либо переопределите равенство.
 
   ```csharp
-  ctx.From<SimpleEntity>().Distinct().ToList();
+  session.From<SimpleEntity>().Distinct().ToList();
   // NotSupportedException: "DISTINCT is not supported by the in-memory provider for projection type ..."
   ```
 
@@ -254,9 +254,9 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-mem"></a>[`DCX-001-MEM`](#dcx-001-mem) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-mem"></a>[`DCX-002-MEM`](#dcx-002-mem) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-mem"></a>[`DCX-003-MEM`](#dcx-003-mem) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация и использование](#регистрация-и-использование) |
+| <a id="dcx-001-mem"></a>[`DCX-001-MEM`](#dcx-001-mem) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mem"></a>[`DCX-002-MEM`](#dcx-002-mem) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-mem"></a>[`DCX-003-MEM`](#dcx-003-mem) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация и использование](#регистрация-и-использование) |
 
 ### Сопоставление данных
 
@@ -274,7 +274,7 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-mem"></a>[`SPE-001-MEM`](#spe-001-mem) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-mem"></a>[`SPE-001-MEM`](#spe-001-mem) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 
 ### Интеграции и инструменты
 
@@ -295,5 +295,5 @@ static async IAsyncEnumerable<SimpleEntity> GetRows()
 
 Source: `tests/nextorm.core.tests/InMemory/Queries/InMemoryTests.cs:28,46,55,212,226,244,349,374`,
 `tests/nextorm.core.tests/InMemory/Queries/InMemoryJoinTests.cs:14,47,64,107,145,162`,
-`src/nextorm.core/DataContext/InMemory/InMemoryDataContext.cs`,
+`src/nextorm.core/DataSession/InMemory/InMemoryDataSession.cs`,
 `src/nextorm.core/Builders/InMemoryCommandBuilder.cs`.

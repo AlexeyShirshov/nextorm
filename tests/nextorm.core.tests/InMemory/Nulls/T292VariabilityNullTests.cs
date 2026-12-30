@@ -47,9 +47,9 @@ public class T292VariabilityNullTests
     public T292VariabilityNullTests(InMemoryRepository sut)
     {
         _sut = sut;
-        _children = sut.DataProvider.From<T292Child>();
+        _children = sut.DataSession.From<T292Child>();
 
-        sut.DataProvider.From<T292Parent>().WithData(
+        sut.DataSession.From<T292Parent>().WithData(
         [
             new T292Parent { Id = EmptyParent, Name = "empty" },
             new T292Parent { Id = SingleParent, Name = "single" },
@@ -75,7 +75,7 @@ public class T292VariabilityNullTests
         ]);
     }
 
-    private EntityBuilder<T292Parent> Parents() => _sut.DataProvider.From<T292Parent>();
+    private EntityBuilder<T292Parent> Parents() => _sut.DataSession.From<T292Parent>();
 
     private EntityBuilder<T292Child> Children(int parentId) => _children.Where(c => c.ParentId == parentId);
 

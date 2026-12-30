@@ -21,11 +21,11 @@ public sealed class T232SqlServerTestsRv5 : ProviderTestSuite
     protected override ITestProvider Provider => SqlServerTestProvider.Instance;
 
     /// <summary>The shared context with the T232 fixture tables created and seeded.</summary>
-    private IDataContext Ctx
+    private IDataSession Ctx
     {
         get
         {
-            var ctx = _sut.DataProvider;
+            var ctx = _sut.DataSession;
             T232SqlServerFixture.EnsureSeeded(ctx);
             return ctx;
         }

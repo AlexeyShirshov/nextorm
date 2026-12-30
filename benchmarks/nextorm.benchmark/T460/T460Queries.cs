@@ -21,7 +21,7 @@ internal static class T460Queries
     {
         var recent = repo.ComplexEntity.Where(c => c.Id > Id).Select(c => new { c.Id, c.RequiredString });
         var older = repo.ComplexEntity.Where(c => c.Id < Id).Select(c => new { c.Id, c.RequiredString });
-        return repo.DataContext
+        return repo.DataSession
             .With("recent", recent)
             .With("older", older)
             .From("recent")

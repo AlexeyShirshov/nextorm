@@ -11,7 +11,7 @@ public sealed class SqliteInitialMigrationTests
     [Fact]
     public void Cold_initial_and_snapshot_project_the_same_physical_columns()
     {
-        var options = new DataContextBuilder();
+        var options = new DataSessionBuilder();
         var initial = SqliteInitialMigration.Generate<ColdModel>(options);
         SqliteInitialMigration.Generate<ColdModel>(options).Should().Be(initial);
         initial.Sql.Should().StartWith("-- +goose Up\n").And.Contain("-- +goose Down\n");

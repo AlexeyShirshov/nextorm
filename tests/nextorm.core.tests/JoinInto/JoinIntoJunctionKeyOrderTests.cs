@@ -51,7 +51,7 @@ public class JoinIntoJunctionKeyOrderTests
         var childKey = typeof(OrderedChild).GetProperty(nameof(OrderedChild.Id))!;
         var linkChildKey = typeof(OrderedLink).GetProperty(nameof(OrderedLink.ChildId))!;
 
-        DataContextCache.Metadata[typeof(T)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(T)] = new EntityMetadata(
             typeof(T).Name,
             parentProps,
             relationships:
@@ -87,7 +87,7 @@ public class JoinIntoJunctionKeyOrderTests
         var junctionParentId = typeof(OrderedLink).GetProperty(nameof(OrderedLink.JunctionParentId))!;
         RegisterManyToMany<OrderedParent>(navigation, tenantKey, idKey, junctionTenant, junctionParentId);
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<OrderedParent>().WithData([new OrderedParent { TenantId = 1, Id = 5 }]);
         ctx.From<OrderedChild>().WithData([new OrderedChild { Id = 10 }]);
         ctx.From<OrderedLink>().WithData([new OrderedLink { JunctionTenant = 1, JunctionParentId = 5, ChildId = 10 }]);
@@ -107,7 +107,7 @@ public class JoinIntoJunctionKeyOrderTests
         // Deliberately reversed: [JunctionParentId, JunctionTenant] vs principal [TenantId, Id].
         RegisterManyToMany<MisorderedParent>(navigation, tenantKey, idKey, junctionParentId, junctionTenant);
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<MisorderedParent>().WithData([new MisorderedParent { TenantId = 1, Id = 5 }]);
         ctx.From<OrderedChild>().WithData([new OrderedChild { Id = 10 }]);
         ctx.From<OrderedLink>().WithData([new OrderedLink { JunctionTenant = 1, JunctionParentId = 5, ChildId = 10 }]);

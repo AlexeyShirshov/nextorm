@@ -17,14 +17,14 @@ public class InlineStringLiteralSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
 
     /// <summary>Builds the predicate the literal lambdas use, for values a lambda cannot spell readably.</summary>
-    private static string SqlForConstant(IDataContext ctx, string value)
+    private static string SqlForConstant(IDataSession ctx, string value)
     {
         var parameter = Expression.Parameter(typeof(IComplexEntity), "x");
         var predicate = Expression.Lambda<Func<IComplexEntity, bool>>(
@@ -278,7 +278,7 @@ public class InlineStringLiteralSqlGenerationTests
     /// materializer (char is not a materialisable result type), so the statement text is observable
     /// without a database — exactly the seam this regression pins.
     /// </summary>
-    private static string SqlForChar(IDataContext ctx, char value)
+    private static string SqlForChar(IDataSession ctx, char value)
     {
         var parameter = Expression.Parameter(typeof(IComplexEntity), "x");
         var projection = Expression.Lambda<Func<IComplexEntity, char>>(

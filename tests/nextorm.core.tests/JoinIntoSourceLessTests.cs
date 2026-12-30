@@ -8,7 +8,7 @@ namespace NextORM.Core.Tests;
 /// D3 core-contract tests for the five source-less <c>JoinInto</c> counterparts (#330).
 /// <para>
 /// The source-less forms remove only the <c>EntityBuilder&lt;TChild&gt;</c> argument and resolve the child
-/// source through <c>_dataProvider.From&lt;TChild&gt;()</c>. Every form must therefore (a) materialise the
+/// source through <c>_dataSession.From&lt;TChild&gt;()</c>. Every form must therefore (a) materialise the
 /// same rows as the explicit bare-source twin, (b) observe a configured child mapping, (c) fail at
 /// construction with the same exception as <c>From&lt;TChild&gt;()</c> for a genuinely unresolvable child,
 /// (d) forward options exactly once with the sentinel escaping unchanged, and, for <c>AC08</c>, (e) reject a
@@ -24,12 +24,12 @@ public class JoinIntoSourceLessTests
 {
     public JoinIntoSourceLessTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<SlParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId)
                 .HasOneToOne(p => p.Detail, p => p.Id, d => d.ParentId))
@@ -68,7 +68,7 @@ public class JoinIntoSourceLessTests
     /// two dynamic-columns stores. The observed type/message is returned so the AC08 cases can assert the
     /// <see cref="ArgumentNullException"/> came from the guard, not from resolution.
     /// </summary>
-    private static Exception ObserveChildResolutionFailure(InMemoryDataContext ctx)
+    private static Exception ObserveChildResolutionFailure(InMemoryDataSession ctx)
     {
         var failure = FluentActions.Invoking(() => { _ = ctx.From<SlUnresolvableChild>(); })
             .Should().Throw<Exception>().Which;
@@ -183,7 +183,7 @@ public class JoinIntoSourceLessTests
     [Fact]
     public void AC06_ConfiguredChildMapping_ShouldWinOverConvention_ForTheSourceLessResolution()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<SlChild>(b => b.Table("sl_child_configured")).WithData([
             new SlChild { Id = 10, ParentId = 1, Name = "c1" },
             new SlChild { Id = 11, ParentId = 1, Name = "c2" },
@@ -200,12 +200,12 @@ public class JoinIntoSourceLessTests
             .JoinInto<SlChild>((p, c) => p.Id == c.ParentId, p => p.Children)
             .ToList();
 
-        DataContextCache.Metadata[typeof(SlChild)].TableName.Should()
+        DataSessionCache.Metadata[typeof(SlChild)].TableName.Should()
             .Be("sl_child_configured", "the source-less form must resolve the already-registered configured mapping");
 
         // The explicit bare source resolves the same process-wide entry; a fresh context proves the
         // configured mapping (not a convention rebuild) is what both forms observe.
-        using var explicitCtx = new InMemoryDataContext();
+        using var explicitCtx = new InMemoryDataSession();
         explicitCtx.From<SlChild>().WithData([
             new SlChild { Id = 10, ParentId = 1, Name = "c1" },
             new SlChild { Id = 11, ParentId = 1, Name = "c2" },
@@ -217,7 +217,7 @@ public class JoinIntoSourceLessTests
                 new SlParent { Id = 1, Name = "p1" },
                 new SlParent { Id = 2, Name = "p2" },
             ]);
-        DataContextCache.Metadata[typeof(SlChild)].TableName.Should().Be("sl_child_configured");
+        DataSessionCache.Metadata[typeof(SlChild)].TableName.Should().Be("sl_child_configured");
 
         var explicitBare = explicitCtx.From<SlParent>()
             .JoinInto(explicitCtx.From<SlChild>(), (p, c) => p.Id == c.ParentId, p => p.Children)
@@ -229,7 +229,7 @@ public class JoinIntoSourceLessTests
     [Fact]
     public void AC06_UnresolvableChild_ShouldThrowTheSameResolutionExceptionAtConstruction()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var resolutionFailure = ObserveChildResolutionFailure(ctx);
 
         // Collection and key forms throw while the JoinInto call is being built; no builder is produced,
@@ -271,7 +271,7 @@ public class JoinIntoSourceLessTests
     [Fact]
     public void AC08_Form1_CollectionDefaultLeft_NullPredicate_ShouldWinOverResolutionAndOptions()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var resolutionFailure = ObserveChildResolutionFailure(ctx);
         var callbackCalls = 0;
         var sentinel = new InvalidOperationException("options callback must not run");
@@ -290,7 +290,7 @@ public class JoinIntoSourceLessTests
     [Fact]
     public void AC08_Form2_CollectionExplicitKind_NullPredicate_ShouldWinOverResolutionAndOptions()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var resolutionFailure = ObserveChildResolutionFailure(ctx);
         var callbackCalls = 0;
         var sentinel = new InvalidOperationException("options callback must not run");
@@ -309,7 +309,7 @@ public class JoinIntoSourceLessTests
     [Fact]
     public void AC08_Form3_ReferenceDefaultLeft_NullPredicate_ShouldWinOverResolutionAndOptions()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var resolutionFailure = ObserveChildResolutionFailure(ctx);
         var callbackCalls = 0;
         var sentinel = new InvalidOperationException("options callback must not run");
@@ -328,7 +328,7 @@ public class JoinIntoSourceLessTests
     [Fact]
     public void AC08_Form4_ReferenceExplicitKind_NullPredicate_ShouldWinOverResolutionAndOptions()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var resolutionFailure = ObserveChildResolutionFailure(ctx);
         var callbackCalls = 0;
         var sentinel = new InvalidOperationException("options callback must not run");
@@ -347,7 +347,7 @@ public class JoinIntoSourceLessTests
     [Fact]
     public void AC08_Form5_KeyForm_NullPredicate_ShouldWinOverResolutionAndOptions()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var resolutionFailure = ObserveChildResolutionFailure(ctx);
         var callbackCalls = 0;
         var sentinel = new InvalidOperationException("options callback must not run");
@@ -458,7 +458,7 @@ public class JoinIntoSourceLessTests
     [Fact]
     public void AC07_OptionsMutation_ShouldReachTheJoin_ForTheReferenceForm()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<SlUnregisteredParent>().WithData([
             new SlUnregisteredParent { Id = 1, Name = "p1" },
         ]);
@@ -513,7 +513,7 @@ public class JoinIntoSourceLessTests
     [Fact]
     public void AC05_InvalidKeySelectors_ShouldMatchTheLegacyRejection_ForTheKeyForm()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         // Unrelated key types pass compilation (int widens to long) but fail the shared key validation.
         var legacyMismatch = FluentActions.Invoking(() => ctx.From<SlKeyParent>()

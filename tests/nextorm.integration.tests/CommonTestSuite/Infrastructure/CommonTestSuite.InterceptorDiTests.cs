@@ -33,7 +33,7 @@ public abstract partial class CommonTestSuite
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
         var interceptor = scope.ServiceProvider.GetRequiredService<DiRecordingInterceptor>();
 
         context.PurgeQueryCache();
@@ -60,7 +60,7 @@ public abstract partial class CommonTestSuite
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>();
+        scope.ServiceProvider.GetRequiredService<IDataSession>();
 
         scope.ServiceProvider.GetRequiredService<DiCreationCounters>().Created.Should().Be(1);
     }
@@ -69,14 +69,14 @@ public abstract partial class CommonTestSuite
     [Trait("Category", "T221")]
     public void StandaloneTypeInterceptor_FailsBeforeTheFactoryRuns()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.AddInterceptor<DiRecordingInterceptor>();
-        builder.Factory = _ => Provider.CreateContext();
+        builder.SessionFactory = _ => Provider.CreateContext();
 
-        var act = () => builder.CreateDataContext();
+        var act = () => builder.CreateDataSession();
 
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*requires a DI-backed DataContextBuilder*");
+            .WithMessage("*requires a DI-backed DataSessionBuilder*");
     }
 }
 
@@ -103,7 +103,7 @@ public sealed class ClickHouseInterceptorDiTests : ProviderTestSuite
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
         var interceptor = scope.ServiceProvider.GetRequiredService<DiRecordingInterceptor>();
 
         context.PurgeQueryCache();
@@ -142,7 +142,7 @@ public sealed class DiRecordingInterceptor : IQueryInterceptor
 /// <summary>Selects the provider <c>Use…</c> extension for the shared DI integration test.</summary>
 internal static class DiProviderConfigurator
 {
-    public static DataContextBuilder Configure(string providerName, DataContextBuilder builder) => providerName switch
+    public static DataSessionBuilder Configure(string providerName, DataSessionBuilder builder) => providerName switch
     {
         "sqlite" => builder.UseSqlite(SqliteTestProvider.DatabasePath),
         "postgres" => builder.UsePostgres(PostgresContainer.ConnectionString),

@@ -17,7 +17,7 @@ namespace NextORM.Core.Tests;
 /// </para>
 /// <para>
 /// Runs in the "Query cache controls" collection because it writes the process-wide
-/// <see cref="DataContextCache"/>.
+/// <see cref="DataSessionCache"/>.
 /// </para>
 /// </summary>
 [Collection("Query cache controls")]
@@ -26,7 +26,7 @@ public class T331JoinIntoRelationshipTests
 {
     public T331JoinIntoRelationshipTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -167,9 +167,9 @@ public class T331JoinIntoRelationshipTests
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>AC04/AC05/AC06 fixture: 1-&gt;[10,12], 2-&gt;[11], 3-&gt;[] with <c>OtherId == ParentId</c>.</summary>
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<RelParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId)
                 .HasOneToOne(p => p.Detail, p => p.Id, d => d.ParentId))
@@ -190,9 +190,9 @@ public class T331JoinIntoRelationshipTests
         return ctx;
     }
 
-    private static InMemoryDataContext CreateNullableContext()
+    private static InMemoryDataSession CreateNullableContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<NullParent>(b => b
                 .HasMany(p => p.Children, c => c.ParentId, p => (int?)p.Id)
                 .HasOneToOne(p => p.Detail, p => (int?)p.Id, d => d.ParentId))
@@ -219,14 +219,14 @@ public class T331JoinIntoRelationshipTests
     {
         var pair = new EntityMetadataBuilder<Pair>();
         pair.HasMany(p => p.Children, c => new { c.TenantId, c.ParentId }, p => new { p.Id, p.TenantId });
-        DataContextCache.Metadata[typeof(Pair)] = pair.Build();
-        DataContextCache.Metadata[typeof(PairChild)] = new EntityMetadataBuilder<PairChild>().Build();
+        DataSessionCache.Metadata[typeof(Pair)] = pair.Build();
+        DataSessionCache.Metadata[typeof(PairChild)] = new EntityMetadataBuilder<PairChild>().Build();
     }
 
-    private static InMemoryDataContext CreateCompositeContext()
+    private static InMemoryDataSession CreateCompositeContext()
     {
         RegisterComposite();
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<Pair>().WithData([
             new Pair { TenantId = 1, Id = 20 },
             new Pair { TenantId = 2, Id = 10 },
@@ -245,9 +245,9 @@ public class T331JoinIntoRelationshipTests
         return ctx;
     }
 
-    private static InMemoryDataContext CreateJunctionContext()
+    private static InMemoryDataSession CreateJunctionContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<JParent>(b => b.HasManyThrough<JTag, JLink>(
                 p => p.Tags,
                 p => p.Id,
@@ -328,7 +328,7 @@ public class T331JoinIntoRelationshipTests
         // Every OtherId points at the OPPOSITE parent: the children still satisfy the declared-key ON, so
         // a filter that replaced it would keep 1->[10,12] and 2->[11]. As an extra conjunct it matches
         // nothing, and both parents must survive with empty collections.
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<RelParent>(b => b.HasMany(p => p.Children, c => c.ParentId))
             .WithData([new RelParent { Id = 1 }, new RelParent { Id = 2 }]);
         ctx.From<RelChild>().WithData([
@@ -499,7 +499,7 @@ public class T331JoinIntoRelationshipTests
     [Fact]
     public void AC07_AbsentOrMalformedMetadata_ShouldNotFallBackToAConventionalJoin()
     {
-        using var absent = new InMemoryDataContext();
+        using var absent = new InMemoryDataSession();
         absent.From<UnregisteredParent>().WithData([new UnregisteredParent { Id = 1 }]);
         absent.From<RelChild>().WithData([new RelChild { Id = 10, ParentId = 1 }]);
         absent.From<RelDetail>().WithData([new RelDetail { Id = 100, ParentId = 1 }]);
@@ -518,7 +518,7 @@ public class T331JoinIntoRelationshipTests
         var childProperties = new EntityMetadataBuilder<RelChild>().Build().Properties;
         var navigation = typeof(RelParent).GetProperty(nameof(RelParent.Children))!;
 
-        DataContextCache.Metadata[typeof(RelParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(RelParent)] = new EntityMetadata(
             typeof(RelParent).Name,
             parentProperties.Where(p => p.PropertyInfo != navigation).ToList(),
             relationships:
@@ -531,7 +531,7 @@ public class T331JoinIntoRelationshipTests
                     foreignKey: [.. childProperties.Where(p => p.PropertyInfo.Name is nameof(RelChild.ParentId))]),
             ]);
 
-        using var malformed = new InMemoryDataContext();
+        using var malformed = new InMemoryDataSession();
         malformed.From<RelChild>().WithData([new RelChild { Id = 10, ParentId = 1 }]);
 
         FluentActions.Invoking(() => malformed.From<RelParent>().JoinInto(p => p.Children))
@@ -571,11 +571,11 @@ public class T331JoinIntoRelationshipTests
             l => new { l.TenantId, l.ParentId },
             t => t.Id,
             l => l.TagId);
-        DataContextCache.Metadata[typeof(CjParent)] = parent.Build();
-        DataContextCache.Metadata[typeof(JTag)] = new EntityMetadataBuilder<JTag>().Build();
-        DataContextCache.Metadata[typeof(CjLink)] = new EntityMetadataBuilder<CjLink>().Build();
+        DataSessionCache.Metadata[typeof(CjParent)] = parent.Build();
+        DataSessionCache.Metadata[typeof(JTag)] = new EntityMetadataBuilder<JTag>().Build();
+        DataSessionCache.Metadata[typeof(CjLink)] = new EntityMetadataBuilder<CjLink>().Build();
 
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<CjParent>().WithData([
             new CjParent { TenantId = 1, Id = 20 },
             new CjParent { TenantId = 2, Id = 10 },

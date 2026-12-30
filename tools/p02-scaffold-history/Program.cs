@@ -10,7 +10,7 @@ if (args is not [("initial" or "compare"), var root])
 
 var migrations = Path.Combine(root, "migrations");
 var snapshots = Path.Combine(root, "snapshots");
-var options = new DataContextBuilder();
+var options = new DataSessionBuilder();
 
 if (args[0] == "initial")
 {

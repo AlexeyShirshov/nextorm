@@ -6,17 +6,17 @@
 
 ## Регистрация провайдера
 
-На [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder) доступны две перегрузки
-(`src/nextorm.clickhouse/DI/ClickHouseDataContextOptionsBuilderExtensions.cs`):
+На [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder) доступны две перегрузки
+(`src/nextorm.clickhouse/DI/ClickHouseDataSessionOptionsBuilderExtensions.cs`):
 
 ```csharp
 using NextORM.Core;
 using NextORM.ClickHouse;
 
-var builder = new DataContextBuilder()
-    .UseClickHouse("Host=localhost;Port=8123;Username=default;Password=secret;Database=app");
+var builder = new DataSessionBuilder()
+    .UseClickHouseSession("Host=localhost;Port=8123;Username=default;Password=secret;Database=app");
 
-using var ctx = builder.CreateDataContext();   // IDataContext
+using var session = builder.CreateDataSession();   // IDataSession
 ```
 
 Также можно создать контекст напрямую:
@@ -25,8 +25,8 @@ using var ctx = builder.CreateDataContext();   // IDataContext
 using NextORM.Core;
 using NextORM.ClickHouse;
 
-using IDataContext ctx = new ClickHouseDataContext(
-    "Host=localhost;Username=default;Database=app", new DataContextBuilder());
+using IDataSession session = new ClickHouseDataSession(
+    "Host=localhost;Username=default;Database=app", new DataSessionBuilder());
 ```
 
 > **Методы-расширения.** Эксклюзивные для ClickHouse fluent-члены — `Final`, `PreWhere`, `Settings`,
@@ -40,7 +40,7 @@ using IDataContext ctx = new ClickHouseDataContext(
 Диалект преобразует сложение строк в C# в вызов `concat(...)`:
 
 ```csharp
-var query = ctx.From<ISimpleEntity>().Select(x => new { Label = "id:" + x.Id });
+var query = session.From<ISimpleEntity>().Select(x => new { Label = "id:" + x.Id });
 ```
 
 Сгенерированный SQL:
@@ -52,7 +52,7 @@ select concat('id:', id) as `Label`
 
 ## Обзор
 
-[`ClickHouseDataContext`](xref:NextORM.ClickHouse.ClickHouseDataContext) (`src/nextorm.clickhouse/ClickHouseDataContext.cs`) оборачивает официальный
+[`ClickHouseDataSession`](xref:NextORM.ClickHouse.ClickHouseDataSession) (`src/nextorm.clickhouse/ClickHouseDataSession.cs`) оборачивает официальный
 ADO.NET-провайдер `ClickHouse.Driver`. Он создаёт `ClickHouseConnection` из строки подключения и
 возвращает [`Instance`](xref:NextORM.ClickHouse.ClickHouseDialect.Instance) из свойства `Dialect`.
 
@@ -215,10 +215,10 @@ ClickHouse не поддерживает рекурсивные CTE, поэто�
 версионированный конструктор (перегрузки с строкой подключения и с внешним соединением):
 
 ```csharp
-using var ctx = new ClickHouseDataContext(
+using var session = new ClickHouseDataSession(
     new Version(25, 9),
     "Host=localhost;Username=default;Database=app",
-    new DataContextBuilder());
+    new DataSessionBuilder());
 ```
 
 Объявленная версия 25.9 или новее включает нативную `arrayExcept` для
@@ -233,16 +233,16 @@ SQL). Контекст без объявленной версии отклоня
 
 ```csharp
 // Один тип контекста = одно неизменяемое объявление.
-public sealed class Declared25Context : ClickHouseDataContext
+public sealed class Declared25Context : ClickHouseDataSession
 {
-    public Declared25Context(string connectionString, DataContextBuilder optionsBuilder)
+    public Declared25Context(string connectionString, DataSessionBuilder optionsBuilder)
         : base(new Version(25, 9), connectionString, optionsBuilder)
     {
     }
 }
 
-var builder = new DataContextBuilder();
-builder.Factory = b => new Declared25Context(connectionString, b);   // путь через DI
+var builder = new DataSessionBuilder();
+builder.SessionFactory = b => new Declared25Context(connectionString, b);   // путь через DI
 ```
 
 Второе, отличающееся объявление для того же типа бросает `InvalidOperationException` до подготовки
@@ -290,17 +290,18 @@ ORDER BY id;
 ClickHouse эмулирует табличный параметр нативным массивом, связываемым через `ProcedureParameter.Table<T>` ([`SupportsTableValuedParameters`](xref:NextORM.Core.ISqlDialect.SupportsTableValuedParameters) равно `true`): скалярный тип строки связывается как `Array(T)`, а тип-сущность — как `Array(Tuple(col1, col2, ...))`, и сервер разворачивает массив через `arrayJoin`. Провайдер задаёт драйверу явный `ClickHouseType` (оборачивая nullable-колонку в `Nullable(...)`), потому что драйвер выводит non-nullable тип из CLR-значения и иначе не смог бы сериализовать null-элемент или пустой массив. Столбец `decimal` связывается как объявленный `Decimal(p, s)` (из `[DecimalPrecision(p, s)]` или fluent-отображения) либо как `Decimal(38, 10)`, если ничего не объявлено.
 
 ```csharp
-using var ctx = new ClickHouseDataContext(
-    "Host=localhost;Username=default;Database=app", new DataContextBuilder());
+using var session = new ClickHouseDataSession(
+    "Host=localhost;Username=default;Database=app", new DataSessionBuilder());
 
-// Скалярный набор: select arrayJoin(@ids).
-using var scalar = ctx.ExecuteRaw(
-    "select arrayJoin(@ids) as value order by value",
-    [ProcedureParameter.Table("ids", new[] { 3, 1, 2 })]);
-var values = scalar.Read<int>();   // [1, 2, 3]
+// Скалярный набор: типизированный источник arrayJoin по захваченному массиву.
+var ids = new[] { 3, 1, 2 };
+var values = session.FromArrayJoin(() => ids)
+    .OrderBy(r => r.Value)
+    .Select(r => r.Value)
+    .ToList();   // [1, 2, 3]
 
 // Набор сущностей: select t.1, t.2 from (select arrayJoin(@rows) as t).
-using var entity = ctx.ExecuteRaw(
+using var entity = session.ExecuteRaw(
     "select t.1 as Id, t.2 as Name from (select arrayJoin(@rows) as t) order by Id",
     [ProcedureParameter.Table("rows", new[]
     {
@@ -316,13 +317,30 @@ public sealed class TvpRow
 }
 ```
 
-Формы `format(JSONEachRow, ...)`, `values()` и `input()` для связанного параметра **не** используются — `format`/`values` требуют литеральной структуры, а `input` допустим только в `INSERT ... SELECT`, поэтому поддерживаемая эмуляция — именно массив. В ClickHouse **нет хранимых процедур** ([`SupportsStoredProcedures`](xref:NextORM.Core.ISqlDialect.SupportsStoredProcedures) равно `false`, а `ExecuteProcedure` бросает `NotSupportedException`), поэтому параметр потребляется SQL из `ExecuteRaw`/`ExecuteRawAsync`, вызывающим `arrayJoin` самостоятельно. `TypeName` — только для SQL Server и отклоняется через `ArgumentException`. Пустой набор связывается пустым массивом, а null-элементы, nullable-колонки и пустые наборы покрыты тестами провайдера. Поддерживаются только CLR-типы с маппингом на ClickHouse — набор скалярных колонок (целочисленные типы, `float`/`double`, `decimal` как объявленный `Decimal(p, s)` или `Decimal(38, 10)`, `bool`, `string`/`char`, `Guid`, `DateTime`/`DateTimeOffset`/`DateOnly`, перечисление как его базовое число; `TimeOnly` как `String` в инвариантном формате `HH:mm:ss.fffffff`, `TimeSpan` как `Int64` в объявленной единице длительности (по умолчанию тики), `byte[]` как `String`); любой другой тип колонки бросает `NotSupportedException`. Колонка `byte[]` связывается как `String`, поэтому читатель строк возвращает `string`, а не `byte[]` — не полагайтесь на круговой путь `byte[]`. Набор отправляется одним параметром-массивом, без стриминга и копирования, поэтому для очень больших наборов используйте API бинарной вставки драйвера. См. [Сырой SQL: табличные параметры](../guide/14-raw-sql.md#табличные-параметры).
+Формы `format(JSONEachRow, ...)`, `values()` и `input()` для связанного параметра **не** используются — `format`/`values` требуют литеральной структуры, а `input` допустим только в `INSERT ... SELECT`, поэтому поддерживаемая эмуляция — именно массив. В ClickHouse **нет хранимых процедур** ([`SupportsStoredProcedures`](xref:NextORM.Core.ISqlDialect.SupportsStoredProcedures) равно `false`, а `ExecuteProcedure` бросает `NotSupportedException`), поэтому параметр-сущность потребляется SQL из `ExecuteRaw`/`ExecuteRawAsync`, вызывающим `arrayJoin` самостоятельно, а скалярный набор вместо этого может использовать типизированный источник [`FromArrayJoin`](xref:NextORM.ClickHouse.ClickHouseTvfExtensions.FromArrayJoin``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{``0[]}})) по захваченному массиву. `TypeName` — только для SQL Server и отклоняется через `ArgumentException`. Пустой набор связывается пустым массивом, а null-элементы, nullable-колонки и пустые наборы покрыты тестами провайдера. Поддерживаются только CLR-типы с маппингом на ClickHouse — набор скалярных колонок (целочисленные типы, `float`/`double`, `decimal` как объявленный `Decimal(p, s)` или `Decimal(38, 10)`, `bool`, `string`/`char`, `Guid`, `DateTime`/`DateTimeOffset`/`DateOnly`, перечисление как его базовое число; `TimeOnly` как `String` в инвариантном формате `HH:mm:ss.fffffff`, `TimeSpan` как `Int64` в объявленной единице длительности (по умолчанию тики), `byte[]` как `String`); любой другой тип колонки бросает `NotSupportedException`. Колонка `byte[]` связывается как `String`, поэтому читатель строк возвращает `string`, а не `byte[]` — не полагайтесь на круговой путь `byte[]`. Набор отправляется одним параметром-массивом, без стриминга и копирования, поэтому для очень больших наборов используйте API бинарной вставки драйвера. См. [Сырой SQL: табличные параметры](../guide/14-raw-sql.md#табличные-параметры).
 
 ## Массовая вставка
 
 Встроенный путь использует `ClickHouseClient.InsertBinaryAsync` и собственный клиент контекста; для него нужен
 `ClickHouse.Driver` (`ClickHouseClient`/`ClickHouseDataSource` — перегрузки `UseClickHouse`). Настройки клиента
 копируются для вставки; объект настроек вызывающего и настройки соединения никогда не мутируются.
+
+Встроенный путь вызывается обычным построителем массовой вставки; группа `ClickHouse(...)` задаёт параллелизм
+и сессию:
+
+```csharp
+var written = session.CreateBulkInsertBuilder<IOrder>(o => o.ClickHouse(new ClickHouseBulkInsertOptions
+    {
+        MaxDegreeOfParallelism = 4,
+    }))
+    .Values(new[]
+    {
+        new Order { CustomerId = 1, Total = 10m },
+        new Order { CustomerId = 2, Total = 20m },
+    })
+    .BulkInsert();
+// written == 2
+```
 
 - `ClickHouse(new ClickHouseBulkInsertOptions { ... })` несёт `MaxDegreeOfParallelism` и `UseSession`: `null`
   сохраняет настроенное значение/сессию, `true` требует фактический session id, а `false` явно запрашивает
@@ -449,7 +467,7 @@ select `Id` as `Id`
   [`SqlFunctions.Column<T>`](xref:NextORM.Core.SqlFunctions.Column``1(System.Object,System.String)) (см.
   [Запросы и проекции](../guide/02-projections.md#колонки-по-имени)); имя — сырое имя,
   всегда безопасно квотируемое диалектом (независимо от опции
-  [`UseQuotedIdentifiers`](xref:NextORM.Core.DataContextBuilder.UseQuotedIdentifiers(System.Boolean))).
+  [`UseQuotedIdentifiers`](xref:NextORM.Core.DataSessionBuilder.UseQuotedIdentifiers(System.Boolean))).
 - Терминалы потокового чтения LOB (`ToStream`/`ToTextReader`) отклоняются через `NotSupportedException`:
   у `ClickHouse.Driver` нет потоковых геттеров (см.
   [Потоковое чтение больших объектов](../guide/28-large-objects.md)).
@@ -529,9 +547,9 @@ select `Id` as `Id`
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-ch"></a>[`DCX-001-CH`](#dcx-001-ch) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-ch"></a>[`DCX-002-CH`](#dcx-002-ch) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-ch"></a>[`DCX-003-CH`](#dcx-003-ch) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-001-ch"></a>[`DCX-001-CH`](#dcx-001-ch) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-ch"></a>[`DCX-002-CH`](#dcx-002-ch) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-ch"></a>[`DCX-003-CH`](#dcx-003-ch) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 | <a id="dcx-004-ch"></a>[`DCX-004-CH`](#dcx-004-ch) | [Переданное приложением соединение `DbConnection`](../features/index.md#dcx-004) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 
 ### Сопоставление данных
@@ -589,7 +607,7 @@ select `Id` as `Id`
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-ch"></a>[`SPE-001-CH`](#spe-001-ch) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-ch"></a>[`SPE-001-CH`](#spe-001-ch) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 | <a id="spe-002-ch"></a>[`SPE-002-CH`](#spe-002-ch) | [Провайдерный SQL-диалект `ISqlDialect`](../features/index.md#spe-002) | [Карта публичных хуков](../advanced/extensibility.md#карта-публичных-хуков) |
 | <a id="spe-003-ch"></a>[`SPE-003-CH`](#spe-003-ch) | [Структурное построение SQL-запроса (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Кто что реализует и кто это вызывает](../advanced/extensibility.md#кто-что-реализует-и-кто-это-вызывает) |
 
@@ -620,6 +638,6 @@ select `Id` as `Id`
 
 ---
 
-Source: `src/nextorm.clickhouse/ClickHouseDialect.cs`, `src/nextorm.clickhouse/ClickHouseDataContext.cs`,
-`src/nextorm.clickhouse/DI/ClickHouseDataContextOptionsBuilderExtensions.cs`,
+Source: `src/nextorm.clickhouse/ClickHouseDialect.cs`, `src/nextorm.clickhouse/ClickHouseDataSession.cs`,
+`src/nextorm.clickhouse/DI/ClickHouseDataSessionOptionsBuilderExtensions.cs`,
 `tests/nextorm.clickhouse.tests/Dialect/ClickHouseDialectTests.cs`, `tests/nextorm.clickhouse.tests/SqlGeneration/SqlGenerationTests.cs`.

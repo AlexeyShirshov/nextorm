@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace NextORM.Core.Tests;
 
 /// <summary>
-/// T342 (#342) guard for the process-wide <see cref="DataContextCache"/> isolation contract.
+/// T342 (#342) guard for the process-wide <see cref="DataSessionCache"/> isolation contract.
 /// <para>
 /// The assembly fixture (<c>Support/ProcessWideCacheIsolationFixture</c>) is the universal backstop: it
 /// restores the sliding-expiration window captured at assembly start and clears the five process-wide
@@ -39,7 +39,7 @@ public sealed class ProcessWideCacheIsolationTests
 
     private const string ControlsCollectionName = "Query cache controls";
 
-    private const string CacheReceiver = "DataContextCache";
+    private const string CacheReceiver = "DataSessionCache";
 
     private const string WindowMember = "CacheSlidingExpiration";
 
@@ -110,7 +110,7 @@ public sealed class ProcessWideCacheIsolationTests
         Fail(
             CheckFixtureLifecycle(source),
             $"{FixtureRelativePath} must clean on test finish only: no start-of-test clear, "
-            + "a finish callback that calls DataContextCache.Clear() and restores DataContextCache.CacheSlidingExpiration");
+            + "a finish callback that calls DataSessionCache.Clear() and restores DataSessionCache.CacheSlidingExpiration");
     }
 
     /// <summary>
@@ -126,7 +126,7 @@ public sealed class ProcessWideCacheIsolationTests
     }
 
     /// <summary>
-    /// E12 (T342) window ownership: a file that assigns <see cref="DataContextCache.CacheSlidingExpiration"/>
+    /// E12 (T342) window ownership: a file that assigns <see cref="DataSessionCache.CacheSlidingExpiration"/>
     /// must assign it back inside a <c>finally</c> (or a <c>Dispose</c>). Only the fixture is exempt - it is
     /// the universal backstop and captures the window once at assembly start.
     /// </summary>
@@ -452,7 +452,7 @@ public sealed class ProcessWideCacheIsolationTests
         {
             private readonly System.TimeSpan _window;
 
-            public ProcessWideCacheIsolationFixture() => _window = DataContextCache.CacheSlidingExpiration;
+            public ProcessWideCacheIsolationFixture() => _window = DataSessionCache.CacheSlidingExpiration;
 
             public void OnTestStarting(IXunitTest test) => Start(test.TestMethod.Method.Name);
 
@@ -462,8 +462,8 @@ public sealed class ProcessWideCacheIsolationTests
 
             public void Finish(string testName)
             {
-                DataContextCache.CacheSlidingExpiration = _window;
-                DataContextCache.Clear();
+                DataSessionCache.CacheSlidingExpiration = _window;
+                DataSessionCache.Clear();
             }
         }
         """;
@@ -481,7 +481,7 @@ public sealed class ProcessWideCacheIsolationTests
 
             public void Finish(string testName)
             {
-                DataContextCache.CacheSlidingExpiration = _window;
+                DataSessionCache.CacheSlidingExpiration = _window;
                 System.Console.WriteLine(testName);
             }
         }
@@ -498,13 +498,13 @@ public sealed class ProcessWideCacheIsolationTests
 
             public void Start(string testName)
             {
-                DataContextCache.Clear();
+                DataSessionCache.Clear();
             }
 
             public void Finish(string testName)
             {
-                DataContextCache.CacheSlidingExpiration = _window;
-                DataContextCache.Clear();
+                DataSessionCache.CacheSlidingExpiration = _window;
+                DataSessionCache.Clear();
             }
         }
         """;
@@ -515,7 +515,7 @@ public sealed class ProcessWideCacheIsolationTests
             [Fact]
             public void Mutates_Without_Restoring()
             {
-                DataContextCache.CacheSlidingExpiration = System.TimeSpan.FromMilliseconds(1000);
+                DataSessionCache.CacheSlidingExpiration = System.TimeSpan.FromMilliseconds(1000);
                 System.Console.WriteLine("body");
             }
         }
@@ -527,15 +527,15 @@ public sealed class ProcessWideCacheIsolationTests
             [Fact]
             public void Mutates_And_Restores()
             {
-                var previous = DataContextCache.CacheSlidingExpiration;
+                var previous = DataSessionCache.CacheSlidingExpiration;
                 try
                 {
-                    DataContextCache.CacheSlidingExpiration = System.TimeSpan.FromMilliseconds(1000);
+                    DataSessionCache.CacheSlidingExpiration = System.TimeSpan.FromMilliseconds(1000);
                     System.Console.WriteLine(previous.ToString());
                 }
                 finally
                 {
-                    DataContextCache.CacheSlidingExpiration = previous;
+                    DataSessionCache.CacheSlidingExpiration = previous;
                 }
             }
         }
@@ -547,7 +547,7 @@ public sealed class ProcessWideCacheIsolationTests
             [Fact]
             public void Reads_The_Cache()
             {
-                DataContextCache.Metadata.ContainsKey(typeof(string)).Should().BeFalse();
+                DataSessionCache.Metadata.ContainsKey(typeof(string)).Should().BeFalse();
             }
         }
         """;
@@ -559,8 +559,8 @@ public sealed class ProcessWideCacheIsolationTests
             [Fact]
             public void Reads_The_Cache()
             {
-                DataContextCache.Metadata.ContainsKey(typeof(string)).Should().BeFalse();
-                DataContextCache.ExpireTimedEntriesForTesting();
+                DataSessionCache.Metadata.ContainsKey(typeof(string)).Should().BeFalse();
+                DataSessionCache.ExpireTimedEntriesForTesting();
             }
         }
         """;
@@ -626,7 +626,7 @@ public sealed class ProcessWideCacheIsolationTests
         }
     }
 
-    /// <summary>Names the cache when <paramref name="expression"/> is <c>DataContextCache.&lt;one of the five&gt;</c>.</summary>
+    /// <summary>Names the cache when <paramref name="expression"/> is <c>DataSessionCache.&lt;one of the five&gt;</c>.</summary>
     private static string? CacheMember(ExpressionSyntax expression)
     {
         if (expression is MemberAccessExpressionSyntax access

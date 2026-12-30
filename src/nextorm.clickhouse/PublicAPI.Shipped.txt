@@ -1,21 +1,13 @@
 #nullable enable
-NextORM.ClickHouse.ClickHouseDataContext
-NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(ClickHouse.Driver.ClickHouseClient! client, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(System.Version! serverVersion, System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(System.Version! serverVersion, string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions
 NextORM.ClickHouse.ClickHouseDataSession
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(ClickHouse.Driver.ClickHouseClient! client, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(System.Version! serverVersion, System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(System.Version! serverVersion, string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource, NextORM.Core.DataSessionBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(ClickHouse.Driver.ClickHouseClient! client, NextORM.Core.DataSessionBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(NextORM.Core.DataSessionBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(System.Data.Common.DbConnection! connection, NextORM.Core.DataSessionBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(System.Version! serverVersion, System.Data.Common.DbConnection! connection, NextORM.Core.DataSessionBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(System.Version! serverVersion, string! connectionString, NextORM.Core.DataSessionBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSession.ClickHouseDataSession(string! connectionString, NextORM.Core.DataSessionBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions
 NextORM.ClickHouse.ClickHouseDialect
 NextORM.ClickHouse.ClickHouseDialect.ClickHouseDialect() -> void
 NextORM.ClickHouse.ClickHouseDialect.ClickHouseDialect(System.Version! serverVersion) -> void
@@ -37,13 +29,13 @@ NextORM.ClickHouse.ClickHouseMigrationForeignKey.PrincipalColumn.init -> void
 NextORM.ClickHouse.ClickHouseMigrationForeignKey.PrincipalTable.get -> string!
 NextORM.ClickHouse.ClickHouseMigrationForeignKey.PrincipalTable.init -> void
 NextORM.ClickHouse.ClickHouseMigrationHistory
-override NextORM.ClickHouse.ClickHouseDataContext.CreateDbConnection(string? connectionString) -> System.Data.Common.DbConnection!
-override NextORM.ClickHouse.ClickHouseDataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
-override NextORM.ClickHouse.ClickHouseDataContext.CreateProcedureParameter(NextORM.Core.ProcedureParameter parameter) -> System.Data.Common.DbParameter!
-override NextORM.ClickHouse.ClickHouseDataContext.Dialect.get -> NextORM.Core.ISqlDialect!
-override NextORM.ClickHouse.ClickHouseDataContext.Dispose(bool disposing) -> void
-override NextORM.ClickHouse.ClickHouseDataContext.MapColumnExpression(NextORM.Core.SelectExpression! column, System.Linq.Expressions.Expression! param) -> System.Linq.Expressions.Expression!
-override NextORM.ClickHouse.ClickHouseDataContext.TimeOnlyProjectionRefusal.get -> string?
+override NextORM.ClickHouse.ClickHouseDataSession.CreateDbConnection(string? connectionString) -> System.Data.Common.DbConnection!
+override NextORM.ClickHouse.ClickHouseDataSession.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
+override NextORM.ClickHouse.ClickHouseDataSession.CreateProcedureParameter(NextORM.Core.ProcedureParameter parameter) -> System.Data.Common.DbParameter!
+override NextORM.ClickHouse.ClickHouseDataSession.Dialect.get -> NextORM.Core.ISqlDialect!
+override NextORM.ClickHouse.ClickHouseDataSession.Dispose(bool disposing) -> void
+override NextORM.ClickHouse.ClickHouseDataSession.MapColumnExpression(NextORM.Core.SelectExpression! column, System.Linq.Expressions.Expression! param) -> System.Linq.Expressions.Expression!
+override NextORM.ClickHouse.ClickHouseDataSession.TimeOnlyProjectionRefusal.get -> string?
 override NextORM.ClickHouse.ClickHouseDialect.AggregateFilterStyle.get -> NextORM.Core.AggregateFilterStyle
 override NextORM.ClickHouse.ClickHouseDialect.ArrayJoinClause.get -> NextORM.Core.IArrayJoinRenderer!
 override NextORM.ClickHouse.ClickHouseDialect.ClickHouseAggregates.get -> NextORM.Core.IClickHouseAggregateRenderer!
@@ -190,16 +182,16 @@ override NextORM.ClickHouse.ClickHouseDialect.WrapsCountResult.get -> bool
 override NextORM.ClickHouse.ClickHouseMigrationForeignKey.Equals(object? obj) -> bool
 override NextORM.ClickHouse.ClickHouseMigrationForeignKey.GetHashCode() -> int
 override NextORM.ClickHouse.ClickHouseMigrationForeignKey.ToString() -> string!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder, ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder, ClickHouse.Driver.ClickHouseClient! client) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder, ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder, ClickHouse.Driver.ClickHouseClient! client) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
+static NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataSessionBuilder! builder) -> NextORM.Core.DataSessionBuilder!
+static NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataSessionBuilder! builder, ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource) -> NextORM.Core.DataSessionBuilder!
+static NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataSessionBuilder! builder, ClickHouse.Driver.ClickHouseClient! client) -> NextORM.Core.DataSessionBuilder!
+static NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataSessionBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataSessionBuilder!
+static NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataSessionBuilder! builder, string! connectionString) -> NextORM.Core.DataSessionBuilder!
+static NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataSessionBuilder! builder) -> NextORM.Core.DataSessionBuilder!
+static NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataSessionBuilder! builder, ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource) -> NextORM.Core.DataSessionBuilder!
+static NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataSessionBuilder! builder, ClickHouse.Driver.ClickHouseClient! client) -> NextORM.Core.DataSessionBuilder!
+static NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataSessionBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataSessionBuilder!
+static NextORM.ClickHouse.ClickHouseDataSessionOptionsBuilderExtensions.UseClickHouseSession(this NextORM.Core.DataSessionBuilder! builder, string! connectionString) -> NextORM.Core.DataSessionBuilder!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.AntiJoin(this NextORM.Core.EntityBuilder! builder, NextORM.Core.EntityBuilder! from, System.Linq.Expressions.Expression<System.Func<NextORM.Core.TableAlias!, NextORM.Core.TableAlias!, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.EntityBuilder!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.AntiJoin<TEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.EntityBuilder<TJoinEntity>! join, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.AntiJoin<TEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.QueryCommand<TJoinEntity>! query, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.EntityBuilder<TEntity>!
@@ -260,14 +252,14 @@ static NextORM.ClickHouse.ClickHouseJoinedEntityBuilderExtensions.SemiJoin<T1, T
 static NextORM.ClickHouse.ClickHouseJoinedEntityBuilderExtensions.SemiJoin<T1, T2, T3>(this NextORM.Core.JoinedEntityBuilder<T1, T2>! builder, NextORM.Core.EntityBuilder<T3>! join, System.Linq.Expressions.Expression<System.Func<NextORM.Core.Projection<T1, T2>!, T3, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.JoinedEntityBuilder<T1, T2>!
 static NextORM.ClickHouse.ClickHouseMigrationForeignKey.operator !=(NextORM.ClickHouse.ClickHouseMigrationForeignKey? left, NextORM.ClickHouse.ClickHouseMigrationForeignKey? right) -> bool
 static NextORM.ClickHouse.ClickHouseMigrationForeignKey.operator ==(NextORM.ClickHouse.ClickHouseMigrationForeignKey? left, NextORM.ClickHouse.ClickHouseMigrationForeignKey? right) -> bool
-static NextORM.ClickHouse.ClickHouseMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
-static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateBucketInitial(NextORM.Core.DataContextBuilder! options, int bucketId, string! migrationDirectory, string! snapshotDirectory, System.Type! model) -> (long Version, string! Sql, string! Snapshot)?
-static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
-static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateForVariant(NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
-static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateMixedBucketUpgrade(NextORM.Core.DataContextBuilder! options, int bucketId, long previousVersion, string! previousSnapshotPath, System.Type! globalModel, System.Type! bucketModel) -> (long Version, string! GlobalSql, string! BucketSql, string! Snapshot)
-static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateSnapshotOnly(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, long version, params System.Type![]! models) -> (string! FileName, string! Snapshot)
-static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateSnapshotOnly(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
-static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateSnapshotOnlyForVariant(NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
-static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateSnapshotOnlyWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.ClickHouse.ClickHouseMigrationForeignKey! foreignKey, params System.Type![]! models) -> (string! FileName, string! Snapshot)
-static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.ClickHouse.ClickHouseMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.ClickHouse.ClickHouseMigrationHistory.Generate(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateBucketInitial(NextORM.Core.DataSessionBuilder! options, int bucketId, string! migrationDirectory, string! snapshotDirectory, System.Type! model) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateForVariant(NextORM.Core.DataSessionBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateMixedBucketUpgrade(NextORM.Core.DataSessionBuilder! options, int bucketId, long previousVersion, string! previousSnapshotPath, System.Type! globalModel, System.Type! bucketModel) -> (long Version, string! GlobalSql, string! BucketSql, string! Snapshot)
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateSnapshotOnly(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, long version, params System.Type![]! models) -> (string! FileName, string! Snapshot)
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateSnapshotOnly(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateSnapshotOnlyForVariant(NextORM.Core.DataSessionBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateSnapshotOnlyWithForeignKey(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.ClickHouse.ClickHouseMigrationForeignKey! foreignKey, params System.Type![]! models) -> (string! FileName, string! Snapshot)
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.ClickHouse.ClickHouseMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
 static readonly NextORM.ClickHouse.ClickHouseDialect.Instance -> NextORM.ClickHouse.ClickHouseDialect!

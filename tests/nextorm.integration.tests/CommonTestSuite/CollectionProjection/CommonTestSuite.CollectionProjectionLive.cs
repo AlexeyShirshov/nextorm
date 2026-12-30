@@ -49,7 +49,7 @@ public abstract partial class CommonTestSuite
     /// </summary>
     internal static void EnsureCollectionProjectionLiveSeeded(TestDataRepository sut)
     {
-        var ctx = sut.DataProvider;
+        var ctx = sut.DataSession;
 
         RegisterCollectionProjectionLive(ctx);
 
@@ -125,7 +125,7 @@ public abstract partial class CommonTestSuite
     }
 
     /// <summary>Declares the projection graph on one context. Registration is process-wide and idempotent.</summary>
-    internal static void RegisterCollectionProjectionLive(IDataContext ctx)
+    internal static void RegisterCollectionProjectionLive(IDataSession ctx)
     {
         _ = ctx.From<CollectionProjectionLiveItem>(cfg => cfg
             .HasMany(i => i.Notes, n => n.ItemId)
@@ -140,21 +140,21 @@ public abstract partial class CommonTestSuite
             .HasOneToOne(p => p.Profile, p => p.Id, pr => pr.OwnerKey));
     }
 
-    private static JoinIntoQueryCountingInterceptor CollectionProjectionLiveCounter(IDataContext ctx)
+    private static JoinIntoQueryCountingInterceptor CollectionProjectionLiveCounter(IDataSession ctx)
     {
         var counter = new JoinIntoQueryCountingInterceptor();
-        ((DataContext)ctx).AddInterceptor(counter);
+        ((DataSession)ctx).AddInterceptor(counter);
         return counter;
     }
 
-    private static EntityBuilder<CollectionProjectionLiveParent> LiveParents(IDataContext ctx)
+    private static EntityBuilder<CollectionProjectionLiveParent> LiveParents(IDataSession ctx)
         => ctx.From<CollectionProjectionLiveParent>();
 
     // ================================================================================================
     // Depth 1 — direct and adapter slots, split and single, counted statements.
     // ================================================================================================
 
-    internal static void Depth1DirectSplit(IDataContext ctx)
+    internal static void Depth1DirectSplit(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -172,7 +172,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(2, "split: one parent statement plus one child statement, never per parent");
     }
 
-    internal static void Depth1DirectSingle(IDataContext ctx)
+    internal static void Depth1DirectSingle(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -187,7 +187,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(1, "single: the inherited mode flattens the slot in one statement");
     }
 
-    internal static void Depth1AdapterSplit(IDataContext ctx)
+    internal static void Depth1AdapterSplit(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -213,7 +213,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(2);
     }
 
-    internal static void Depth1AdapterShapes(IDataContext ctx)
+    internal static void Depth1AdapterShapes(IDataSession ctx)
     {
         // Live witness for two of the seven CLR shapes: an array through ToArray() and an
         // IReadOnlyCollection destination written directly from the navigation.
@@ -242,7 +242,7 @@ public abstract partial class CommonTestSuite
     // Depth 2 — direct nested slot and adapter nested slot with per-level filter/order/page.
     // ================================================================================================
 
-    internal static void Depth2DirectSplit(IDataContext ctx)
+    internal static void Depth2DirectSplit(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -267,7 +267,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(3, "split: parent + items + notes, one statement per level");
     }
 
-    internal static void Depth2AdapterSingle(IDataContext ctx)
+    internal static void Depth2AdapterSingle(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -309,7 +309,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(2);
     }
 
-    internal static void Depth3Split(IDataContext ctx)
+    internal static void Depth3Split(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -350,7 +350,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(4, "split: one statement per level of the depth-three graph");
     }
 
-    internal static void Depth3Single(IDataContext ctx)
+    internal static void Depth3Single(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -392,7 +392,7 @@ public abstract partial class CommonTestSuite
     // Many-to-many — flat, nested and the C8 nested-single witness.
     // ================================================================================================
 
-    internal static void FlatManyToManyDirectSplit(IDataContext ctx)
+    internal static void FlatManyToManyDirectSplit(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -409,7 +409,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(3, "split many-to-many: parent + junction + tag statements");
     }
 
-    internal static void FlatManyToManyAdapterSingle(IDataContext ctx)
+    internal static void FlatManyToManyAdapterSingle(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -430,7 +430,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(1, "single many-to-many: one statement for the whole graph");
     }
 
-    internal static void NestedManyToManySplit(IDataContext ctx)
+    internal static void NestedManyToManySplit(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -457,7 +457,7 @@ public abstract partial class CommonTestSuite
     /// C8's live witness: the depth-two many-to-many slot in single-query mode must return the real rows
     /// in one statement. The pre-D1 defect was an empty success — no exception, no rows.
     /// </summary>
-    internal static void NestedManyToManySingle(IDataContext ctx)
+    internal static void NestedManyToManySingle(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -490,7 +490,7 @@ public abstract partial class CommonTestSuite
     // Many-to-many per-parent paging — the page counts surviving junction occurrences.
     // ================================================================================================
 
-    internal static void ManyToManyWithLimit_Split(IDataContext ctx)
+    internal static void ManyToManyWithLimit_Split(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -514,7 +514,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(3, "split many-to-many: parent + junction + tag statements");
     }
 
-    internal static void ManyToManyWithLimit_Single(IDataContext ctx)
+    internal static void ManyToManyWithLimit_Single(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -537,7 +537,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(1, "single many-to-many: one statement for the whole graph");
     }
 
-    internal static void LoadWithManyToManyPage_Split(IDataContext ctx)
+    internal static void LoadWithManyToManyPage_Split(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -555,7 +555,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(3, "split many-to-many: parent + junction + tag statements");
     }
 
-    internal static void LoadWithManyToManyPage_Single(IDataContext ctx)
+    internal static void LoadWithManyToManyPage_Single(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -572,7 +572,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(1, "single many-to-many: one statement for the whole graph");
     }
 
-    internal static void NestedManyToManyWithLimit_Split(IDataContext ctx)
+    internal static void NestedManyToManyWithLimit_Split(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -608,7 +608,7 @@ public abstract partial class CommonTestSuite
     // Refusals — all raised while the projection is bound, before any SQL exists.
     // ================================================================================================
 
-    internal static void AdapterRefusals(IDataContext ctx)
+    internal static void AdapterRefusals(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
         var all = ctx.From<CollectionProjectionLiveItem>().Select(i => new { i.Id });
@@ -635,7 +635,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(0, "every rejected adapter operation fails before a command exists");
     }
 
-    internal static void CompositionAndShapeRefusals(IDataContext ctx)
+    internal static void CompositionAndShapeRefusals(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
 
@@ -659,7 +659,7 @@ public abstract partial class CommonTestSuite
     // Reference cardinality, empty vs null and captured rebinding.
     // ================================================================================================
 
-    internal static void BrokenReferenceCardinalityThrows(IDataContext split, IDataContext single)
+    internal static void BrokenReferenceCardinalityThrows(IDataSession split, IDataSession single)
     {
         // The guard is projection-scoped to a projection that carries a per-parent collection; a
         // reference-only projection stays on the ordinary implicit-navigation path and is not a carrier.
@@ -687,7 +687,7 @@ public abstract partial class CommonTestSuite
         singleObserved.Should().BeNull("the single-query stitcher rejects before the projector runs");
     }
 
-    internal static void RepeatedIdentityAndMissingReference(IDataContext split, IDataContext single)
+    internal static void RepeatedIdentityAndMissingReference(IDataSession split, IDataSession single)
     {
         // 9707 owns one profile and two items: the single-query join repeats the profile's physical row,
         // and it must collapse to one instance without throwing.
@@ -716,7 +716,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(1);
     }
 
-    internal static void EmptyAtEveryLevel(IDataContext ctx)
+    internal static void EmptyAtEveryLevel(IDataSession ctx)
     {
         var rows = LiveParents(ctx)
             .Where(p => p.Id == LiveEmpty || p.Id == LiveNoNotes)
@@ -766,7 +766,7 @@ public abstract partial class CommonTestSuite
         richNote.Tips.Should().NotBeNull("level three: no rows is an empty collection").And.BeEmpty();
     }
 
-    internal static void CapturedFilterRebinds(IDataContext ctx)
+    internal static void CapturedFilterRebinds(IDataSession ctx)
     {
         var counter = CollectionProjectionLiveCounter(ctx);
         var minimum = 9711;
@@ -795,7 +795,7 @@ public abstract partial class CommonTestSuite
         counter.Executing.Should().Be(4);
     }
 
-    internal static void CompositeJunctionSlotAndPage(IDataContext ctx)
+    internal static void CompositeJunctionSlotAndPage(IDataSession ctx)
     {
         var (first, second) = JoinIntoCompositeJunctionFixtures.Seed(ctx);
         var counter = CollectionProjectionLiveCounter(ctx);
@@ -860,14 +860,14 @@ public abstract partial class CommonTestSuite
     public void CollectionProjectionLive_Depth1_Direct_Split()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        Depth1DirectSplit(_sut.DataProvider);
+        Depth1DirectSplit(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_Depth1_Direct_Single()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        using var ctx = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var ctx = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterCollectionProjectionLive(ctx);
         Depth1DirectSingle(ctx);
     }
@@ -876,28 +876,28 @@ public abstract partial class CommonTestSuite
     public void CollectionProjectionLive_Depth1_Adapter_Split()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        Depth1AdapterSplit(_sut.DataProvider);
+        Depth1AdapterSplit(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_Depth1_Adapter_Shapes()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        Depth1AdapterShapes(_sut.DataProvider);
+        Depth1AdapterShapes(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_Depth2_Direct_Split()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        Depth2DirectSplit(_sut.DataProvider);
+        Depth2DirectSplit(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_Depth2_Adapter_Single()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        using var ctx = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var ctx = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterCollectionProjectionLive(ctx);
         Depth2AdapterSingle(ctx);
     }
@@ -906,14 +906,14 @@ public abstract partial class CommonTestSuite
     public void CollectionProjectionLive_Depth3_Split()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        Depth3Split(_sut.DataProvider);
+        Depth3Split(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_Depth3_Single()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        using var ctx = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var ctx = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterCollectionProjectionLive(ctx);
         Depth3Single(ctx);
     }
@@ -922,14 +922,14 @@ public abstract partial class CommonTestSuite
     public void CollectionProjectionLive_FlatManyToMany_Direct_Split()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        FlatManyToManyDirectSplit(_sut.DataProvider);
+        FlatManyToManyDirectSplit(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_FlatManyToMany_Adapter_Single()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        using var ctx = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var ctx = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterCollectionProjectionLive(ctx);
         FlatManyToManyAdapterSingle(ctx);
     }
@@ -938,14 +938,14 @@ public abstract partial class CommonTestSuite
     public void CollectionProjectionLive_NestedManyToMany_Split()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        NestedManyToManySplit(_sut.DataProvider);
+        NestedManyToManySplit(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_NestedManyToMany_Single()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        using var ctx = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var ctx = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterCollectionProjectionLive(ctx);
         NestedManyToManySingle(ctx);
     }
@@ -954,16 +954,16 @@ public abstract partial class CommonTestSuite
     public void CollectionProjectionLive_ManyToManyWithLimit_Split()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        ManyToManyWithLimit_Split(_sut.DataProvider);
-        NestedManyToManyWithLimit_Split(_sut.DataProvider);
-        LoadWithManyToManyPage_Split(_sut.DataProvider);
+        ManyToManyWithLimit_Split(_sut.DataSession);
+        NestedManyToManyWithLimit_Split(_sut.DataSession);
+        LoadWithManyToManyPage_Split(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_ManyToManyWithLimit_Single()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        using var ctx = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var ctx = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterCollectionProjectionLive(ctx);
         ManyToManyWithLimit_Single(ctx);
         LoadWithManyToManyPage_Single(ctx);
@@ -973,53 +973,53 @@ public abstract partial class CommonTestSuite
     public void CollectionProjectionLive_AdapterRefusals()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        AdapterRefusals(_sut.DataProvider);
+        AdapterRefusals(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_CompositionAndShapeRefusals()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        CompositionAndShapeRefusals(_sut.DataProvider);
+        CompositionAndShapeRefusals(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_BrokenReferenceCardinality()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        using var single = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var single = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterCollectionProjectionLive(single);
-        BrokenReferenceCardinalityThrows(_sut.DataProvider, single);
+        BrokenReferenceCardinalityThrows(_sut.DataSession, single);
     }
 
     [Fact]
     public void CollectionProjectionLive_RepeatedIdentityAndMissingReference()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        using var single = Provider.CreateContext(new DataContextBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
+        using var single = Provider.CreateContext(new DataSessionBuilder().UseEagerLoadMode(EagerLoadMode.SingleQuery));
         RegisterCollectionProjectionLive(single);
-        RepeatedIdentityAndMissingReference(_sut.DataProvider, single);
+        RepeatedIdentityAndMissingReference(_sut.DataSession, single);
     }
 
     [Fact]
     public void CollectionProjectionLive_EmptyAtEveryLevel()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        EmptyAtEveryLevel(_sut.DataProvider);
+        EmptyAtEveryLevel(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_CapturedFilterRebinds()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        CapturedFilterRebinds(_sut.DataProvider);
+        CapturedFilterRebinds(_sut.DataSession);
     }
 
     [Fact]
     public void CollectionProjectionLive_CompositeJunctionSlotAndPage()
     {
         EnsureCollectionProjectionLiveSeeded(_sut);
-        CompositeJunctionSlotAndPage(_sut.DataProvider);
+        CompositeJunctionSlotAndPage(_sut.DataSession);
     }
 }
 

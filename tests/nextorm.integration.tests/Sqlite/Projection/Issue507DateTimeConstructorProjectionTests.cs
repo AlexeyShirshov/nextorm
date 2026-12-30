@@ -14,7 +14,7 @@ public sealed class Issue507DateTimeConstructorProjectionTests : ProviderTestSui
 {
     protected override ITestProvider Provider => SqliteTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     [Fact]
     public void DateTimeConstructor_RowDependentDay_ShouldReturnTheConstructedDatePerRow()

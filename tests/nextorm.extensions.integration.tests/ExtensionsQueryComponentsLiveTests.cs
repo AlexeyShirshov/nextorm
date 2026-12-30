@@ -26,7 +26,7 @@ namespace NextORM.Integration.Tests;
 /// </summary>
 public abstract class ExtensionsQueryComponentsLiveTests : ProviderTestSuite
 {
-    private EntityBuilder<ExtremaEntity> Extrema => _sut.DataProvider.From<ExtremaEntity>();
+    private EntityBuilder<ExtremaEntity> Extrema => _sut.DataSession.From<ExtremaEntity>();
 
     private static int[] Ids(IEnumerable<ExtremaEntity> rows) => rows.Select(e => e.Id).OrderBy(id => id).ToArray();
 

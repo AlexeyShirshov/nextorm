@@ -37,11 +37,11 @@ public class Issue500OrdinalOrderingTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText);
 
-    private static string SqlOfCached<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOfCached<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None))
             .DbCommand.CommandText);
 
@@ -352,12 +352,12 @@ public class Issue500OrdinalOrderingTests
         }
     }
 
-    private sealed class ProbeRepositories(IDataContext dataContext) : RepositoryContext(dataContext)
+    private sealed class ProbeRepositories(IDataSession dataSession) : RepositoryContext(dataSession)
     {
         public IRepository<II500OrdinalProbe> Rows => Repository<II500OrdinalProbe>();
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateLiveDb()
+    private static (SqliteDataSession Ctx, string Path) CreateLiveDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-i500-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -370,6 +370,6 @@ public class Issue500OrdinalOrderingTests
             cmd.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), path);
     }
 }

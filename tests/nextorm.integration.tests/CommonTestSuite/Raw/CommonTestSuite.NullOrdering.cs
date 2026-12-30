@@ -40,39 +40,39 @@ public abstract partial class CommonTestSuite
 {
     [Fact]
     public void T287NullOrdering_LiveMatrix_ShouldMatchThePortableOracle()
-        => T287NullOrderingFixture.AssertLiveMatrix(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertLiveMatrix(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveNullableStringParity_ShouldMatchTheIntegerShape()
-        => T287NullOrderingFixture.AssertNullableStringParity(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertNullableStringParity(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveAllNullKeys_ShouldFallBackToTheSecondaryOrder()
-        => T287NullOrderingFixture.AssertAllNullKeys(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertAllNullKeys(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveNoNullKeys_ShouldOrderValuesByDirection()
-        => T287NullOrderingFixture.AssertNoNullKeys(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertNoNullKeys(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveEmptyTable_ShouldReturnNoRows()
-        => T287NullOrderingFixture.AssertEmptyTable(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertEmptyTable(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveDuplicateKeys_ShouldBreakTiesByTheSecondaryKey()
-        => T287NullOrderingFixture.AssertDuplicateKeys(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertDuplicateKeys(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveParameterizedKey_ShouldBindTheRepeatedCaseOccurrence()
-        => T287NullOrderingFixture.AssertParameterizedKey(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertParameterizedKey(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LivePerParentRank_ShouldPlaceEachPartitionsNullsAsRequested()
-        => T287NullOrderingFixture.AssertPerParentRankPlacement(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertPerParentRankPlacement(_sut.DataSession, Provider.Name);
 
     [Fact]
     public void T287NullOrdering_LiveExtremeRow_ShouldPlaceTheSurvivorsNullsAsRequested()
-        => T287NullOrderingFixture.AssertExtremeRowPlacement(_sut.DataProvider, Provider.Name);
+        => T287NullOrderingFixture.AssertExtremeRowPlacement(_sut.DataSession, Provider.Name);
 }
 
 /// <summary>
@@ -106,7 +106,7 @@ internal static class T287NullOrderingFixture
 
     /// <summary>The whole live matrix: four direction/placement cells, the Default control and the
     /// per-cell proof that the placement actually moved the rows relative to that provider's default.</summary>
-    internal static void AssertLiveMatrix(IDataContext ctx, string provider)
+    internal static void AssertLiveMatrix(IDataSession ctx, string provider)
     {
         EnsureTable(ctx, provider);
         Reset(ctx, provider, MainRows);
@@ -137,7 +137,7 @@ internal static class T287NullOrderingFixture
     }
 
     /// <summary>Nullable-reference parity: the string keys produce the same four shapes as the integers.</summary>
-    internal static void AssertNullableStringParity(IDataContext ctx, string provider)
+    internal static void AssertNullableStringParity(IDataSession ctx, string provider)
     {
         EnsureTable(ctx, provider);
         Reset(ctx, provider, MainRows);
@@ -153,7 +153,7 @@ internal static class T287NullOrderingFixture
     }
 
     /// <summary>All-null keys collapse into one NULL group, so the secondary <c>id</c> key decides.</summary>
-    internal static void AssertAllNullKeys(IDataContext ctx, string provider)
+    internal static void AssertAllNullKeys(IDataSession ctx, string provider)
     {
         EnsureTable(ctx, provider);
         Reset(ctx, provider, "(3, null, null), (1, null, null), (2, null, null)");
@@ -165,7 +165,7 @@ internal static class T287NullOrderingFixture
     }
 
     /// <summary>With no NULLs both placements must degrade to the plain direction ordering.</summary>
-    internal static void AssertNoNullKeys(IDataContext ctx, string provider)
+    internal static void AssertNoNullKeys(IDataSession ctx, string provider)
     {
         EnsureTable(ctx, provider);
         Reset(ctx, provider, "(1, 2, null), (2, -1, null), (3, 1, null)");
@@ -177,7 +177,7 @@ internal static class T287NullOrderingFixture
     }
 
     /// <summary>An empty fixture returns no rows for every explicit cell.</summary>
-    internal static void AssertEmptyTable(IDataContext ctx, string provider)
+    internal static void AssertEmptyTable(IDataSession ctx, string provider)
     {
         EnsureTable(ctx, provider);
         Reset(ctx, provider, string.Empty);
@@ -189,7 +189,7 @@ internal static class T287NullOrderingFixture
     }
 
     /// <summary>Duplicate keys keep the secondary <c>id</c> order inside each tie group.</summary>
-    internal static void AssertDuplicateKeys(IDataContext ctx, string provider)
+    internal static void AssertDuplicateKeys(IDataSession ctx, string provider)
     {
         EnsureTable(ctx, provider);
         Reset(ctx, provider, "(1, 1, null), (2, null, null), (3, 1, null), (4, null, null)");
@@ -207,7 +207,7 @@ internal static class T287NullOrderingFixture
     /// text. A negative factor reverses the value order, so a dropped or mis-bound parameter cannot
     /// accidentally produce the expected sequence.
     /// </summary>
-    internal static void AssertParameterizedKey(IDataContext ctx, string provider)
+    internal static void AssertParameterizedKey(IDataSession ctx, string provider)
     {
         EnsureTable(ctx, provider);
         Reset(ctx, provider, MainRows);
@@ -274,7 +274,7 @@ internal static class T287NullOrderingFixture
         }
     }
 
-    private static List<int?> ReadKeys(IDataContext ctx, OrderDirection direction, NullsPosition nullsPosition)
+    private static List<int?> ReadKeys(IDataSession ctx, OrderDirection direction, NullsPosition nullsPosition)
         => ctx.From<IT287NullOrderRow>()
             .OrderBy(x => x.Key, direction, nullsPosition)
             .ThenBy(x => x.Id)
@@ -283,7 +283,7 @@ internal static class T287NullOrderingFixture
             .Select(x => x.Key)
             .ToList();
 
-    private static List<string?> ReadTexts(IDataContext ctx, OrderDirection direction, NullsPosition nullsPosition)
+    private static List<string?> ReadTexts(IDataSession ctx, OrderDirection direction, NullsPosition nullsPosition)
         => ctx.From<IT287NullOrderRow>()
             .OrderBy(x => x.Text, direction, nullsPosition)
             .ThenBy(x => x.Id)
@@ -292,7 +292,7 @@ internal static class T287NullOrderingFixture
             .Select(x => x.Text)
             .ToList();
 
-    private static List<int> ReadIds(IDataContext ctx, OrderDirection direction, NullsPosition nullsPosition)
+    private static List<int> ReadIds(IDataSession ctx, OrderDirection direction, NullsPosition nullsPosition)
         => ctx.From<IT287NullOrderRow>()
             .OrderBy(x => x.Key, direction, nullsPosition)
             .ThenBy(x => x.Id)
@@ -306,7 +306,7 @@ internal static class T287NullOrderingFixture
     /// ordering key so the key is a bound parameter (and, on the CASE dialects, a repeated one).
     /// </summary>
     private static List<int> ReadParameterizedIds(
-        IDataContext ctx,
+        IDataSession ctx,
         int factor,
         OrderDirection direction,
         NullsPosition nullsPosition)
@@ -342,7 +342,7 @@ internal static class T287NullOrderingFixture
     /// each partition's page - and proven against the provider's own Default order, so a placement that
     /// coincides with the default must reproduce it and one that differs must move the NULLs.
     /// </summary>
-    internal static void AssertPerParentRankPlacement(IDataContext ctx, string provider)
+    internal static void AssertPerParentRankPlacement(IDataSession ctx, string provider)
     {
         EnsureRankTables(ctx, provider);
         ResetRankRows(ctx, provider);
@@ -372,7 +372,7 @@ internal static class T287NullOrderingFixture
     }
 
     /// <summary>Loads the two-parent fixture with each parent's children ranked by (k placement, id), page 3.</summary>
-    private static List<T287RankParentRow> LoadRankPage(IDataContext ctx, OrderDirection direction, NullsPosition placement)
+    private static List<T287RankParentRow> LoadRankPage(IDataSession ctx, OrderDirection direction, NullsPosition placement)
         => ctx.From<T287RankParentRow>()
             .LoadWith(
                 p => p.Children,
@@ -398,7 +398,7 @@ internal static class T287NullOrderingFixture
     /// placement there must place the NULL keys of the outer key on the requested side; the assertion is
     /// made on the returned rows, and the Default cell is the provider's own order.
     /// </summary>
-    internal static void AssertExtremeRowPlacement(IDataContext ctx, string provider)
+    internal static void AssertExtremeRowPlacement(IDataSession ctx, string provider)
     {
         EnsureRankTables(ctx, provider);
         ResetRankRows(ctx, provider);
@@ -426,7 +426,7 @@ internal static class T287NullOrderingFixture
         AssertMoved(provider, OrderDirection.Desc, NullsPosition.Last, descLast, defaultDesc);
     }
 
-    private static List<int?> ReadExtremeKeys(IDataContext ctx, OrderDirection direction, NullsPosition placement)
+    private static List<int?> ReadExtremeKeys(IDataSession ctx, OrderDirection direction, NullsPosition placement)
         => NextORM.QueryComponents.ExternalSelectWhereExtensions
             .ExternalSelectWhereMax(ctx.From<T287ExtremeRow>(), x => x.Score, ExtremeRowTies.All)
             .OrderBy(x => x.Key, direction, placement)
@@ -439,7 +439,7 @@ internal static class T287NullOrderingFixture
     // --- V30/V31 fixture tables ---------------------------------------------------------------------
 
     /// <summary>The live per-parent ranking and extreme-row fixture tables, one per provider database.</summary>
-    private static void EnsureRankTables(IDataContext ctx, string provider)
+    private static void EnsureRankTables(IDataSession ctx, string provider)
     {
         lock (Gate)
         {
@@ -465,7 +465,7 @@ internal static class T287NullOrderingFixture
     }
 
     /// <summary>Reseeds the V30/V31 fixture rows.</summary>
-    private static void ResetRankRows(IDataContext ctx, string provider)
+    private static void ResetRankRows(IDataSession ctx, string provider)
     {
         var truncate = provider == "clickhouse";
         foreach (var table in new[] { "t287_null_rank_child", "t287_null_rank_parent", "t287_null_extreme" })
@@ -481,7 +481,7 @@ internal static class T287NullOrderingFixture
     }
 
     /// <summary>Creates the fixture table once per provider (the whole test class runs sequentially).</summary>
-    private static void EnsureTable(IDataContext ctx, string provider)
+    private static void EnsureTable(IDataSession ctx, string provider)
     {
         lock (Gate)
         {
@@ -502,7 +502,7 @@ internal static class T287NullOrderingFixture
     /// no plain <c>DELETE FROM</c> (its lightweight delete requires a condition), so the Memory table is
     /// reset with <c>TRUNCATE</c>; every other provider uses the portable <c>DELETE FROM</c>.
     /// </summary>
-    private static void Reset(IDataContext ctx, string provider, string rows)
+    private static void Reset(IDataSession ctx, string provider, string rows)
     {
         Exec(ctx, provider == "clickhouse" ? $"truncate table {Table}" : $"delete from {Table}");
 
@@ -510,7 +510,7 @@ internal static class T287NullOrderingFixture
             Exec(ctx, $"insert into {Table} (id, k, txt) values {rows}");
     }
 
-    private static void Exec(IDataContext ctx, string sql)
+    private static void Exec(IDataSession ctx, string sql)
     {
         using var _ = ctx.ExecuteRaw(sql);
     }

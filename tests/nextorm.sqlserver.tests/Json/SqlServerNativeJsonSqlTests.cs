@@ -13,10 +13,10 @@ namespace NextORM.SqlServer.Tests;
 /// </summary>
 public class SqlServerNativeJsonSqlTests
 {
-    internal static DbPreparedQueryCommand<T> PrepareNative<T>(IDataContext ctx, QueryCommand<T> command, bool includeNullValues = false)
+    internal static DbPreparedQueryCommand<T> PrepareNative<T>(IDataSession ctx, QueryCommand<T> command, bool includeNullValues = false)
         => PrepareNative(ctx, command, out _, includeNullValues);
 
-    private static DbPreparedQueryCommand<T> PrepareNative<T>(IDataContext ctx, QueryCommand<T> command, out QueryCommand<T> clone, bool includeNullValues = false)
+    private static DbPreparedQueryCommand<T> PrepareNative<T>(IDataSession ctx, QueryCommand<T> command, out QueryCommand<T> clone, bool includeNullValues = false)
     {
         clone = (QueryCommand<T>)command.Clone();
         clone.DocumentMode = true;
@@ -178,7 +178,7 @@ public class SqlServerNativeJsonSqlTests
         sql.Should().NotContain("for json");
     }
 
-    private static string PrepareOrdinary<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string PrepareOrdinary<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: false, CancellationToken.None)).DbCommand.CommandText;
 
     // T208 (PDCA=T208): the alias flag is projection-scoped (a fresh visitor per select item). A parameter
@@ -211,7 +211,7 @@ public class SqlServerNativeJsonSqlTests
             .Select(x => new { x.Id, x.Int })
             .WithForJson(ForJsonMode.Path, root: "existing", includeNullValues: true);
 
-        var (prepared, rowWriter, _, native) = PrepareJsonStream((DataContext)ctx, command, new JsonStreamOptions());
+        var (prepared, rowWriter, _, native) = PrepareJsonStream((DataSession)ctx, command, new JsonStreamOptions());
 
         native.Should().BeFalse("an already-attached ForJsonClause must prevent the native rewrite");
         rowWriter.Should().NotBeNull("the managed row writer is used when native is not selected");
@@ -225,13 +225,13 @@ public class SqlServerNativeJsonSqlTests
         command.ForJsonClause.GetValueOrDefault().IncludeNullValues.Should().BeTrue();
     }
 
-    // Invokes the private DataContext.PrepareJsonStream (the guard-bearing selection seam) so the test can
+    // Invokes the private DataSession.PrepareJsonStream (the guard-bearing selection seam) so the test can
     // assert native-vs-managed selection and the prepared SQL without opening a connection. The named tuple
     // surfaces as ValueTuple fields Item1..Item4.
     private static (DbPreparedQueryCommand<TResult> Prepared, JsonRowWriter? RowWriter, JsonShapePlan Plan, bool Native) PrepareJsonStream<TResult>(
-        DataContext ctx, QueryCommand<TResult> command, JsonStreamOptions options)
+        DataSession ctx, QueryCommand<TResult> command, JsonStreamOptions options)
     {
-        var method = typeof(DataContext)
+        var method = typeof(DataSession)
             .GetMethod("PrepareJsonStream", BindingFlags.Instance | BindingFlags.NonPublic)!
             .MakeGenericMethod(typeof(TResult));
         var result = method.Invoke(ctx, [command, options, CancellationToken.None])!;

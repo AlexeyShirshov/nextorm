@@ -125,7 +125,7 @@ public class PreparePolicyCacheSeparationTests
         });
     }
 
-    private static void AssertPlanCacheStillHits(SqliteDataContext ctx)
+    private static void AssertPlanCacheStillHits(SqliteDataSession ctx)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var firstCommand = ctx.From<PreparedCommandHarness.PreparedProbeRow>().OrderBy(x => x.Id).Select(x => x.Id);
@@ -136,13 +136,13 @@ public class PreparePolicyCacheSeparationTests
         second.Should().BeSameAs(first, "the plan cache still serves a repeated normal query");
     }
 
-    private static void WithContext(Action<SqliteDataContext, ProbeSqliteConnection> body)
+    private static void WithContext(Action<SqliteDataSession, ProbeSqliteConnection> body)
     {
         var path = PreparedCommandHarness.CreateSeededFile();
         try
         {
             using var connection = PreparedCommandHarness.OpenProbe(path);
-            using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+            using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
             body(ctx, connection);
         }
         finally

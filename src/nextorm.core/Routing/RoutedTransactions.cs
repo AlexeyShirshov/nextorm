@@ -9,7 +9,7 @@ namespace NextORM.Core;
 /// transaction ends: every command routed there keeps running inside it.
 /// </summary>
 /// <remarks>
-/// Implemented by <see cref="DataContext"/> and kept out of <see cref="ITransactionManager"/> so that
+/// Implemented by <see cref="DataSession"/> and kept out of <see cref="ITransactionManager"/> so that
 /// the existing connection-scoped role does not grow members a context may not support.
 /// </remarks>
 public interface IRoutedTransactionManager
@@ -49,7 +49,7 @@ public static class RoutedTransactionExtensions
 {
     /// <inheritdoc cref="IRoutedTransactionManager.BeginTransaction(RouteTarget, MappingVariant, IsolationLevel)"/>
     public static DbTransaction BeginTransaction(
-        this DataContext context,
+        this DataSession context,
         RouteTarget target,
         MappingVariant variant = default,
         IsolationLevel isolationLevel = IsolationLevel.Unspecified)
@@ -60,7 +60,7 @@ public static class RoutedTransactionExtensions
 
     /// <inheritdoc cref="IRoutedTransactionManager.BeginTransactionAsync(RouteTarget, MappingVariant, IsolationLevel, CancellationToken)"/>
     public static Task<DbTransaction> BeginTransactionAsync(
-        this DataContext context,
+        this DataSession context,
         RouteTarget target,
         MappingVariant variant = default,
         IsolationLevel isolationLevel = IsolationLevel.Unspecified,
@@ -71,7 +71,7 @@ public static class RoutedTransactionExtensions
     }
 
     /// <inheritdoc cref="IRoutedTransactionManager.CurrentTransaction(RouteTarget)"/>
-    public static DbTransaction? GetCurrentTransaction(this DataContext context, RouteTarget target)
+    public static DbTransaction? GetCurrentTransaction(this DataSession context, RouteTarget target)
     {
         ArgumentNullException.ThrowIfNull(context);
         return ((IRoutedTransactionManager)context).CurrentTransaction(target);

@@ -15,7 +15,7 @@ public sealed class ConfigurationTests
     [InlineData("Data Source=http://localhost;ReplicaPath=replica.db")]
     public void RejectsInvalidModeConfiguration(string connectionString)
     {
-        var act = () => new DataContextBuilder().UseLibSql(connectionString).CreateDataContext();
+        var act = () => new DataSessionBuilder().UseLibSql(connectionString).CreateDataSession();
         act.Should().Throw<ArgumentException>();
     }
 
@@ -24,8 +24,8 @@ public sealed class ConfigurationTests
     [InlineData("Data Source=http://localhost:1;Replica Path=replica.db;Sync Interval=0")]
     public void RegistrationIsLazyAndUsesIndependentDialect(string connectionString)
     {
-        using var context = new DataContextBuilder().UseLibSql(connectionString).CreateDataContext();
-        var libSql = context.Should().BeOfType<LibSqlDataContext>().Subject;
+        using var context = new DataSessionBuilder().UseLibSql(connectionString).CreateDataSession();
+        var libSql = context.Should().BeOfType<LibSqlDataSession>().Subject;
         libSql.GetConnection().State.Should().Be(ConnectionState.Closed);
         libSql.Dialect.MakeParam("name").Should().Be("$name");
         libSql.Dialect.ConcatStringOperator.Should().Be("||");
@@ -37,9 +37,9 @@ public sealed class ConfigurationTests
     [Fact]
     public async Task PushOnClosedReplicaDoesNotBootstrap()
     {
-        await using var context = (LibSqlDataContext)new DataContextBuilder()
+        await using var context = (LibSqlDataSession)new DataSessionBuilder()
             .UseLibSql("Data Source=http://localhost:1;Replica Path=replica.db")
-            .CreateDataContext();
+            .CreateDataSession();
 
         await FluentActions.Awaiting(() => context.Push()).Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("Open the local replica before calling Push.");
@@ -49,9 +49,9 @@ public sealed class ConfigurationTests
     [Fact]
     public async Task SyncOnDisposedReplicaDoesNotReopenIt()
     {
-        var context = (LibSqlDataContext)new DataContextBuilder()
+        var context = (LibSqlDataSession)new DataSessionBuilder()
             .UseLibSql("Data Source=http://localhost:1;Replica Path=replica.db")
-            .CreateDataContext();
+            .CreateDataSession();
         await context.DisposeAsync();
 
         await FluentActions.Awaiting(() => context.Sync()).Should().ThrowAsync<ObjectDisposedException>();

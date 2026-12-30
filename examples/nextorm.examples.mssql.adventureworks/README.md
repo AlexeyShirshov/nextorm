@@ -67,12 +67,12 @@ arm's `DemoUdf`). The `PIVOT` query is expressed as the equivalent conditional a
 ## SQL → nextorm: general rules
 
 Start a table query with `.Query()` on a repository from `AdventureWorksRepositoryContext`. The
-following examples use `ctx` for that context and `ctx.DataContext` for its underlying data context.
+following examples use `ctx` for that context and `ctx.DataSession` for its underlying data context.
 
 | SQL (T-SQL) | nextorm |
 |---|---|
 | `FROM Sales.SalesOrderHeader` | `ctx.SalesOrderHeader.Query()` |
-| `WITH x AS (SELECT …)` | `query.AsCte("x")` declares a typed CTE; `ctx.DataContext.From(cte)` reads it |
+| `WITH x AS (SELECT …)` | `query.AsCte("x")` declares a typed CTE; `ctx.DataSession.From(cte)` reads it |
 | `SELECT a AS x` | `.Select(t => new { x = t.A })` (anonymous type = result row) |
 | `JOIN u ON a = b` / `LEFT JOIN` | `.Join(ctx.Customer, (t, u) => …, Alias.Customer)` or `.LeftJoin(ctx.Person, (t, u) => …, Alias.Manager)` |
 | `WHERE c` | `.Where(t => c)` |
@@ -106,10 +106,10 @@ Two nextorm-specific rules that trip people up:
   it takes the projection alone and infers the same keys, which is why most demo queries use it (the
   `CustomerMetrics` CTE keeps `GroupBy` + `Select` because the join-alias generator does not recognise
   `SelectGroup` when it recovers a consumed chain's element type).
-* **Derived queries as a `FROM` source and as a join side** — `ctx.DataContext.From(derived).Join(...)` works, and a
+* **Derived queries as a `FROM` source and as a join side** — `ctx.DataSession.From(derived).Join(...)` works, and a
   `QueryCommand<T>` can be joined directly; a `Where` may precede the join (it is pushed onto the derived
   query), while other modifiers must stay inside the derived query. The reference queries declare their
-  subqueries as CTEs, all through the typed `query.AsCte(name)` / `ctx.DataContext.From(cte)` API:
+  subqueries as CTEs, all through the typed `query.AsCte(name)` / `ctx.DataSession.From(cte)` API:
   queries 1, 3 and 4 chain typed descriptors. Two of them name every slot of every chain they own:
   query 1 — the CTE-producing one (`WithAlias(Alias.Order)`, `Alias.Customer`, `Alias.Person`) and the
   one that consumes it (`Alias.Metrics`, `Alias.SalesPerson`, `Alias.Manager`) — and query 3

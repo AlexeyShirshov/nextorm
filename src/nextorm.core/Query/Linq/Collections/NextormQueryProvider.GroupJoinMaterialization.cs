@@ -22,7 +22,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     }
 
     private MethodCallExpression? FindBufferedGroupJoin(Expression expression) =>
-        _source.DataProvider is not InMemoryDataContext
+        _source.DataSession is not InMemoryDataSession
         && expression is MethodCallExpression call
         && MoveBufferedGroupJoinOperators(call) is { } groupJoin
         && groupJoin.Arguments[4] is UnaryExpression { Operand: LambdaExpression selector }
@@ -152,7 +152,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         MethodCallExpression groupJoin, LambdaExpression result, Expression predicate)
     {
         var inner = TranslateGroupJoinInner<TInner>(groupJoin.Arguments[1], out var isEmpty);
-        var context = _source.DataProvider;
+        var context = _source.DataSession;
 
         var outerKey = GetCollectionLambda<Func<TOuter, TKey>>(groupJoin.Arguments[2]);
         var innerKey = GetCollectionLambda<Func<TInner, TKey>>(groupJoin.Arguments[3]);
@@ -264,7 +264,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             var scalar = left.Select(static value => new GroupJoinScalar<TOuter> { Value = value });
             var key = BindGroupJoinScalarKey(outerKey, out var valueColumn);
             var sorting = leftSorting?.Select(sort => BindJoinSort(sort, key.Parameters[0], valueColumn)).ToArray();
-            return TranslateMaterializedGroupJoin(left.DataProvider.From(scalar), sorting, scalar.ProjectionExpression,
+            return TranslateMaterializedGroupJoin(left.DataSession.From(scalar), sorting, scalar.ProjectionExpression,
                 right, key, innerKey, (row, matches) => result(row.Value, matches));
         }
 
@@ -283,7 +283,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         var match = Expression.Lambda<Func<TOuter, TInner, bool>>(
             MatchJoinKey(outerKey.Body, innerKey.Body), outerKey.Parameters[0], innerKey.Parameters[0]);
-        var context = left.DataProvider;
+        var context = left.DataSession;
         var numberedLeft = outerShape is null ? left.ToCommand() : left.Select(outerShape);
         var leftKeys = leftSorting is { Length: > 0 } ? leftSorting : [GroupJoinDefaultOrder(outerKey.Parameters[0], outerShape)];
         var ordinal = BuildGroupJoinOrdinal(leftKeys, outerKey.Parameters[0]);
@@ -355,7 +355,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             }))
             return Reproject<T>(shape);
 
-        if (!typeof(T).IsValueType && DataContextCache.Metadata.TryGetValue(typeof(T), out var metadata)
+        if (!typeof(T).IsValueType && DataSessionCache.Metadata.TryGetValue(typeof(T), out var metadata)
             && metadata.Properties.Count > 0
             && (projection?.Body is null or ParameterExpression || IsWholeMappedJoinItem<T>(projection)))
             return null;
@@ -374,7 +374,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         }
         else
         {
-            var properties = DataContextCache.Metadata[typeof(T)].Properties;
+            var properties = DataSessionCache.Metadata[typeof(T)].Properties;
             var property = properties.FirstOrDefault(static column => column.IsKey
                     && RawMapperFactory.IsScalarType(column.PropertyInfo.PropertyType))
                 ?? properties.FirstOrDefault(static column => RawMapperFactory.IsScalarType(column.PropertyInfo.PropertyType))

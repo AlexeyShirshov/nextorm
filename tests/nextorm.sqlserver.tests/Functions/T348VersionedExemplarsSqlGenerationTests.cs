@@ -18,36 +18,36 @@ public class T348VersionedExemplarsSqlGenerationTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     // A context type has one immutable declaration (the plan cache is keyed by it), so each declared
     // state gets its own type, exactly as the live T326 gate tests do.
     private sealed class V15Context(string connectionString)
-        : SqlServerDataContext(new Version(15, 0), connectionString);
+        : SqlServerDataSession(new Version(15, 0), connectionString);
 
     private sealed class V14Context(string connectionString)
-        : SqlServerDataContext(new Version(14, 0), connectionString);
+        : SqlServerDataSession(new Version(14, 0), connectionString);
 
     private sealed class V16Context(string connectionString)
-        : SqlServerDataContext(new Version(16, 0), connectionString);
+        : SqlServerDataSession(new Version(16, 0), connectionString);
 
     private sealed class V17Context(string connectionString)
-        : SqlServerDataContext(new Version(17, 0), connectionString);
+        : SqlServerDataSession(new Version(17, 0), connectionString);
 
     private sealed class V18Context(string connectionString)
-        : SqlServerDataContext(new Version(18, 0), connectionString);
+        : SqlServerDataSession(new Version(18, 0), connectionString);
 
     private sealed class V12AzureContext(string connectionString)
-        : SqlServerDataContext(new Version(12, 0), SqlServerEngineEdition.SqlDatabase, connectionString);
+        : SqlServerDataSession(new Version(12, 0), SqlServerEngineEdition.SqlDatabase, connectionString);
 
     private sealed class AzureOnlyContext(string connectionString)
-        : SqlServerDataContext(SqlServerEngineEdition.SqlDatabase, connectionString);
+        : SqlServerDataSession(SqlServerEngineEdition.SqlDatabase, connectionString);
 
     private sealed class UnversionedContext(string connectionString)
-        : SqlServerDataContext(connectionString, new DataContextBuilder());
+        : SqlServerDataSession(connectionString, new DataSessionBuilder());
 
-    private static SqlServerDataContext Declared(int major) => major switch
+    private static SqlServerDataSession Declared(int major) => major switch
     {
         14 => new V14Context(ConnectionString),
         15 => new V15Context(ConnectionString),
@@ -57,17 +57,17 @@ public class T348VersionedExemplarsSqlGenerationTests
         _ => throw new ArgumentOutOfRangeException(nameof(major), major, "No declared test context.")
     };
 
-    private static SqlServerDataContext Declared(int major, SqlServerEngineEdition edition) =>
+    private static SqlServerDataSession Declared(int major, SqlServerEngineEdition edition) =>
         major == 12 && edition == SqlServerEngineEdition.SqlDatabase
             ? new V12AzureContext(ConnectionString)
             : throw new ArgumentOutOfRangeException(nameof(major), major, "No declared test context.");
 
-    private static SqlServerDataContext EditionOnly(SqlServerEngineEdition edition) =>
+    private static SqlServerDataSession EditionOnly(SqlServerEngineEdition edition) =>
         edition == SqlServerEngineEdition.SqlDatabase
             ? new AzureOnlyContext(ConnectionString)
             : throw new ArgumentOutOfRangeException(nameof(edition), edition, "No edition-only test context.");
 
-    private static SqlServerDataContext Unversioned() => new UnversionedContext(ConnectionString);
+    private static SqlServerDataSession Unversioned() => new UnversionedContext(ConnectionString);
 
     [Theory]
     [InlineData(15, false, false, false)]
@@ -931,7 +931,7 @@ public class T348VersionedExemplarsSqlGenerationTests
             .Should().Contain("regexp_matches(N'a1', N'[0-9]', cast(N'i' as varchar(4000)))");
     }
 
-    private static void AssertRegexAndFuzzyRefused(SqlServerDataContext ctx, string declared)
+    private static void AssertRegexAndFuzzyRefused(SqlServerDataSession ctx, string declared)
     {
         var e = ctx.From<IComplexEntity>();
 
@@ -1320,12 +1320,12 @@ public class T348VersionedExemplarsSqlGenerationTests
         })).Should().Contain("checksum_agg(nullableint)").And.Contain("grouping_id(nullableint)");
     }
 
-    private static void AssertGroupingRefused<T>(IDataContext ctx, QueryCommand<T> command, string message)
+    private static void AssertGroupingRefused<T>(IDataSession ctx, QueryCommand<T> command, string message)
         => FluentActions.Invoking(() => SqlOf(ctx, command))
             .Should().Throw<BuildSqlCommandException>()
             .WithMessage(message);
 
-    private static void AssertRefused<T>(IDataContext ctx, QueryCommand<T> command, string message)
+    private static void AssertRefused<T>(IDataSession ctx, QueryCommand<T> command, string message)
         => FluentActions.Invoking(() => SqlOf(ctx, command))
             .Should().Throw<NotSupportedException>()
             .WithMessage(message);
@@ -1461,7 +1461,7 @@ public class T348VersionedExemplarsSqlGenerationTests
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, "No such refused SQL Server function.")
     };
 
-    private static Action ExpressionInvocation(SqlServerDataContext ctx, string name) => name switch
+    private static Action ExpressionInvocation(SqlServerDataSession ctx, string name) => name switch
     {
         "session_context" => () => SqlOf(ctx, ctx.From<IComplexEntity>()
             .Select(x => new { V = SqlFunctions.SqlServer.session_context(RefusalSentinel.TouchText()) })),

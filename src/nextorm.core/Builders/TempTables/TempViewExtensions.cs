@@ -31,23 +31,23 @@ public static class TempViewExtensions
     /// <see cref="TableAlias"/> accessors to select the view's projected columns by name.
     /// </summary>
     /// <typeparam name="TResult">The view's projected row type.</typeparam>
-    /// <param name="dataContext">The context that owns the defining query.</param>
+    /// <param name="dataSession">The context that owns the defining query.</param>
     /// <param name="tempView">The deferred view to create and read.</param>
     /// <returns>A builder for composing a query over the view.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="dataContext"/> or <paramref name="tempView"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">The defining query is not bound to <paramref name="dataContext"/>.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="dataSession"/> or <paramref name="tempView"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The defining query is not bound to <paramref name="dataSession"/>.</exception>
     /// <exception cref="NotSupportedException">The context cannot execute a batch.</exception>
-    public static EntityBuilder<TableAlias> From<TResult>(this IDataContext dataContext, TempViewSource<TResult> tempView)
+    public static EntityBuilder<TableAlias> From<TResult>(this IDataSession dataSession, TempViewSource<TResult> tempView)
     {
-        ArgumentNullException.ThrowIfNull(dataContext);
+        ArgumentNullException.ThrowIfNull(dataSession);
         ArgumentNullException.ThrowIfNull(tempView);
 
-        if (dataContext is not IBatchExecutor)
+        if (dataSession is not IBatchExecutor)
             throw new NotSupportedException("Temporary views are supported only by SQLite and PostgreSQL.");
-        if (!ReferenceEquals(tempView.Source.DataContext, dataContext))
+        if (!ReferenceEquals(tempView.Source.DataSession, dataSession))
             throw new ArgumentException("The temporary view must be defined on this data context.", nameof(tempView));
 
-        return new EntityBuilder<TableAlias>(dataContext) { Logger = dataContext.CommandLogger, SourceFrom = new FromExpression(tempView) };
+        return new EntityBuilder<TableAlias>(dataSession) { Logger = dataSession.CommandLogger, SourceFrom = new FromExpression(tempView) };
     }
 
     /// <summary>Creates a temporary view containing all columns of the builder's query.</summary>
@@ -91,7 +91,7 @@ public static class TempViewExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (name.Contains('\0'))
             throw new ArgumentException("A view name cannot contain a NUL character.", nameof(name));
-        if (query.DataContext is not IMutationExecutor executor)
+        if (query.DataSession is not IMutationExecutor executor)
             throw new NotSupportedException("Temporary views require a query bound to a SQLite or PostgreSQL context.");
 
         return executor.Execute(new CreateTempViewCommand(typeof(TResult), name, query), cancellationToken);

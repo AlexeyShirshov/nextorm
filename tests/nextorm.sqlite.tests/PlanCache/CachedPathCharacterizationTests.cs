@@ -13,18 +13,18 @@ namespace NextORM.Sqlite.Tests;
 /// placeholder context (they never open a connection) unless execution is explicitly required.
 /// </summary>
 /// <remarks>
-/// Pinned to the same collection as <c>DataContextCacheClearTests</c>, which clears the process-wide
-/// <see cref="DataContextCache"/>: the identity-based "same instance on cache hit" assertions here must
+/// Pinned to the same collection as <c>DataSessionCacheClearTests</c>, which clears the process-wide
+/// <see cref="DataSessionCache"/>: the identity-based "same instance on cache hit" assertions here must
 /// never observe a concurrent clear. The assembly already sets <c>ParallelMode.None</c>; this makes the
 /// serialization explicit/local as well (W4, checkpoint 1/3).
 /// </remarks>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public class CachedPathCharacterizationTests
 {
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd, bool cache = false)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd, bool cache = false)
         => Prepare(ctx, cmd, out _, cache);
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd, out object?[]? values, bool cache = true)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd, out object?[]? values, bool cache = true)
     {
         var prepared = ctx.GetPreparedQueryCommand(cmd, false, cache, CancellationToken.None);
         values = (prepared as BoundQueryInvocation<T>)?.Values;

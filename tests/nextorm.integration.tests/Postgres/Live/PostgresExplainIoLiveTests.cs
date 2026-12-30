@@ -16,7 +16,7 @@ public sealed class PostgresExplainIoLiveTests
         using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
         connection.Open();
         Assert.SkipUnless(connection.PostgreSqlVersion.Major == 19, "Requires PostgreSQL 19.");
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
         using var result = context.ExecuteRaw("EXPLAIN (ANALYZE, IO, FORMAT JSON) SELECT 42");
         var rows = result.Read<string>();
         rows.Should().ContainSingle();

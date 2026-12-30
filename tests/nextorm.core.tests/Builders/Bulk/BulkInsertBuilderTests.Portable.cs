@@ -64,7 +64,7 @@ public partial class BulkInsertBuilderTests
     [InlineData(-1)]
     public void Timeout_NonPositive_ShouldBeRejectedAtValidation(int milliseconds)
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkPortableRow>(o => o.Timeout(TimeSpan.FromMilliseconds(milliseconds)));
 
@@ -132,7 +132,7 @@ public partial class BulkInsertBuilderTests
     [Fact]
     public void Portable_ConflictingSchemaAliases_ShouldThrowBeforeTheSourceIsRead()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var pulled = false;
 
         var act = () => ctx.CreateBulkInsertBuilder<BulkPortableRow>(new BulkInsertOptions { TableName = "bulk_target", TableSchema = "staging", SchemaName = "archive" })
@@ -274,10 +274,10 @@ public partial class BulkInsertBuilderTests
 
     // ---------------------------------------------------------------- helpers
 
-    private static BulkInsertCommand BuildPortableCommand(DataContext ctx, BulkInsertOptions options, IEnumerable<object?[]> rows)
+    private static BulkInsertCommand BuildPortableCommand(DataSession ctx, BulkInsertOptions options, IEnumerable<object?[]> rows)
         => BuildContext(ctx, options).BuildCommand(rows, null);
 
-    private static BulkInsertBuilder<BulkPortableRow> BuildContext(DataContext ctx, BulkInsertOptions options)
+    private static BulkInsertBuilder<BulkPortableRow> BuildContext(DataSession ctx, BulkInsertOptions options)
         => ctx.CreateBulkInsertBuilder<BulkPortableRow>(options);
 
     private static IEnumerable<object?[]> Rows(int count, CancellationToken cancellationToken = default)
@@ -403,9 +403,9 @@ public partial class BulkInsertBuilderTests
     /// A context whose dialect is SQLite, used to prove a dialect-level destination refusal happens before
     /// any connection or source access (the connection factory therefore throws).
     /// </summary>
-    private sealed class SqlitePortableContext : DataContext
+    private sealed class SqlitePortableContext : DataSession
     {
-        public SqlitePortableContext() : base(new DataContextBuilder())
+        public SqlitePortableContext() : base(new DataSessionBuilder())
         {
         }
 

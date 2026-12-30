@@ -11,8 +11,8 @@ public sealed class OuterReferenceTests
     [Fact]
     public void Create_ShouldRegisterOuterExpressionsAndPreserveTheirTypes()
     {
-        using var context = new PostgresDataContext(
-            "Host=localhost;Database=nextorm;Username=nextorm", new DataContextBuilder());
+        using var context = new PostgresDataSession(
+            "Host=localhost;Database=nextorm;Username=nextorm", new DataSessionBuilder());
         IQueryRegistry registry = context.From<Row>().Select(row => row.Id);
         Expression<Func<Row, int>> outerId = row => row.Id;
         Expression<Func<Row, int?>> outerParentId = row => row.ParentId;

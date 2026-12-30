@@ -20,7 +20,7 @@ namespace NextORM.Integration.Tests;
 public sealed class CorePreparerAndBuilderSqliteTests : IDisposable
 {
     private readonly string _databasePath;
-    private readonly SqliteDataContext _db;
+    private readonly SqliteDataSession _db;
 
     public CorePreparerAndBuilderSqliteTests()
     {
@@ -28,14 +28,14 @@ public sealed class CorePreparerAndBuilderSqliteTests : IDisposable
             Path.GetTempPath(),
             $"nextorm.c12.core.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
 
-        _db = new SqliteDataContext($"Data Source='{_databasePath}'", new DataContextBuilder());
+        _db = new SqliteDataSession($"Data Source='{_databasePath}'", new DataSessionBuilder());
         ((IConnectionManager)_db).EnsureConnectionOpen();
         Seed();
     }
 
     private void Seed()
     {
-        using var command = ((DataContext)_db).GetConnection().CreateCommand();
+        using var command = ((DataSession)_db).GetConnection().CreateCommand();
         command.CommandText = """
             create table c12_order (
                 id integer primary key,

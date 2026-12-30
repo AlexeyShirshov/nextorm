@@ -21,7 +21,7 @@
 каждый элемент:
 
 ```csharp
-var rows = dataContext.From<IArrayEntity>()
+var rows = dataSession.From<IArrayEntity>()
     .LeftArrayJoin(e => e.Tags)
     .Where(e => e.Id > 0)
     .Select(e => new { e.Id })
@@ -47,7 +47,7 @@ select id
 ключа**. В SQL она добавляется после `ORDER BY` и до финального `LIMIT`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .OrderBy(x => x.Id)
     .LimitBy(2, x => x.Int)
     .Select(x => new { x.Id, x.Int })
@@ -69,7 +69,7 @@ select id, nullableint
 `GROUPING SETS`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .GroupBy(x => x.Int)
     .Select(x => new { x.Int, Count = SqlFunctions.Sql.count() })
     .WithTotals()
@@ -92,7 +92,7 @@ select nullableint, count(*)
 `PreWhere(predicate)` и `Settings(("key", "value"), ...)`:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Final()
     .PreWhere(c => c.Int > 0)
     .Settings(("max_threads", "2"))
@@ -114,7 +114,7 @@ select id
 `limit 2`); построитель ставит `SETTINGS` после него.
 
 ```csharp
-var count = dataContext.From<IComplexEntity>()
+var count = dataSession.From<IComplexEntity>()
     .Settings(("max_threads", "2"))
     .Select(c => SqlFunctions.Sql.count())
     .First();
@@ -137,7 +137,7 @@ limit 1
 `j => j.WithStrictness(JoinStrictness.Any | All | Asof)` и `j => j.Global()`:
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .LeftJoin<IComplexEntity>((s, c) => s.Id == c.Id,
         j => j.Global().WithStrictness(JoinStrictness.Any))
     .Select(p => new { p.Item1.Id, p.Item2.String })
@@ -168,7 +168,7 @@ select t1.id, t2.somestring
 
 ```csharp
 var values = new int[] { 1, 3 };
-var ids = dataContext.From<ISimpleEntity>()
+var ids = dataSession.From<ISimpleEntity>()
     .Where(x => SqlFunctions.ClickHouse.global_in(x.Id, values))
     .Select(x => new { x.Id })
     .ToList();
@@ -352,7 +352,7 @@ CLR. Общая проверка возможностей `IScalarFunctions` о�
 `map_contains_*`.
 
 ```csharp
-var rows = dataContext.From<Event>()
+var rows = dataSession.From<Event>()
     .Select(e => new
     {
         HasMatch = SqlFunctions.ClickHouse.match(e.Name, "error"),
@@ -463,7 +463,7 @@ cast(arrayMap((k, v) -> k,
 
 ## Табличные функции
 
-Используйте перегрузку [`From`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})),
+Используйте перегрузку [`From`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})),
 принимающую фабричную лямбду, чтобы запросить `numbers`/`numbers_mt`, генераторы строк `zeros`/`zeros_mt`,
 `generate_random`, `values` или серверные и кластерные источники `url`, `s3`, `file`, `remote`,
 `remote_secure`, `cluster`, `cluster_all_replicas`. Проверка `ISqlDialect.SupportsTableFunction` принимает ровно эти
@@ -471,7 +471,7 @@ cast(arrayMap((k, v) -> k,
 чтобы результат имел CLR-тип `long`. `zeros` сразу даёт `byte`:
 
 ```csharp
-var rows = dataContext.From(() => SqlFunctions.ClickHouse.zeros(3))
+var rows = dataSession.From(() => SqlFunctions.ClickHouse.zeros(3))
     .Select(r => new { r.Value })
     .ToList();
 ```

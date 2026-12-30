@@ -17,7 +17,7 @@ namespace NextORM.Core.Tests;
 [Collection("Query cache controls")]
 public class Iteration14NavigationCountTests
 {
-    public Iteration14NavigationCountTests() => DataContextCache.Clear();
+    public Iteration14NavigationCountTests() => DataSessionCache.Clear();
 
     private static readonly Type StateType =
         typeof(NavigationExpansion).GetNestedType("ExpansionState", BindingFlags.NonPublic)!;
@@ -38,16 +38,16 @@ public class Iteration14NavigationCountTests
     private static readonly PropertyInfo NavigationPathsPI =
         StateType.GetProperty("NavigationPaths", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<D4Parent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         ctx.From<D4Owner>();
         ctx.From<D4Child>(b => b.HasOne(c => c.Parent, c => c.ParentId).HasOne(c => c.Owner, c => c.OwnerId));
         return ctx;
     }
 
-    private static void Submit<T>(InMemoryDataContext ctx, QueryCommand<T> command)
+    private static void Submit<T>(InMemoryDataSession ctx, QueryCommand<T> command)
         => ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None);
 
     // ---------------------------------------------------------------------------------------------

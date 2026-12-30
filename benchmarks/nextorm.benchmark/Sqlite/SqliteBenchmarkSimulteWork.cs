@@ -20,21 +20,21 @@ public class SqliteBenchmarkSimulateWork
     const int WorkIterations = 1000;
     const int SmallIterations = 10;
     const int LargeListSize = 500;
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly TestDataRepository _ctx;
     private readonly IPreparedStreamingQueryCommand<LargeEntity> _cmd;
     private readonly IPreparedBufferedQueryCommand<LargeEntity> _cmdToList;
-    private readonly EFDataContext _efCtx;
+    private readonly EFDataSession _efCtx;
     private readonly SqliteConnection _conn;
     private readonly IPreparedBufferedQueryCommand<SimpleEntity?> _cmdInner;
-    private readonly Func<EFDataContext, IAsyncEnumerable<LargeEntity>> _efCompiled = EF.CompileAsyncQuery((EFDataContext ctx) => ctx.LargeEntities.Where(it => it.Id < LargeListSize));
-    private readonly Func<EFDataContext, long, int, Task<SimpleEntity?>> _efInnerCompiled = EF.CompileAsyncQuery((EFDataContext ctx, long id, int i) => ctx.SimpleEntities.Where(it => (it.Id - i) == id).FirstOrDefault());
+    private readonly Func<EFDataSession, IAsyncEnumerable<LargeEntity>> _efCompiled = EF.CompileAsyncQuery((EFDataSession ctx) => ctx.LargeEntities.Where(it => it.Id < LargeListSize));
+    private readonly Func<EFDataSession, long, int, Task<SimpleEntity?>> _efInnerCompiled = EF.CompileAsyncQuery((EFDataSession ctx, long id, int i) => ctx.SimpleEntities.Where(it => (it.Id - i) == id).FirstOrDefault());
     private readonly Linq2DbDataRepository _linq2Db;
     private readonly ILoggerFactory? _logFactory;
     public SqliteBenchmarkSimulateWork() : this(false) { }
     public SqliteBenchmarkSimulateWork(bool withLogging = false)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         var filepath = BenchDb.FilePath;
         _conn = new SqliteConnection($"Data Source='{filepath}'");
         _conn.Open();
@@ -46,9 +46,9 @@ public class SqliteBenchmarkSimulateWork
             builder.UseLoggerFactory(_logFactory);
             builder.LogSensitiveData(true);
         }
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         _ctx = new TestDataRepository(_db);
-        ((IConnectionManager)_ctx.DataContext).EnsureConnectionOpen();
+        ((IConnectionManager)_ctx.DataSession).EnsureConnectionOpen();
 
         _cmd = _ctx.LargeEntity.Where(it => it.Id < LargeListSize).Select(entity => new LargeEntity { Id = entity.Id, Str = entity.Str, Dt = entity.Dt }).PrepareStreaming();
 
@@ -56,7 +56,7 @@ public class SqliteBenchmarkSimulateWork
 
         _cmdInner = _ctx.SimpleEntity.Where(it => it.Id == SqlFunctions.Parameter<int>(0) + SqlFunctions.Parameter<int>(1)).FirstOrFirstOrDefaultCommand().PrepareBuffered();
 
-        var efBuilder = new DbContextOptionsBuilder<EFDataContext>();
+        var efBuilder = new DbContextOptionsBuilder<EFDataSession>();
         efBuilder.UseSqlite(_conn);
         efBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
         if (withLogging)
@@ -65,7 +65,7 @@ public class SqliteBenchmarkSimulateWork
             efBuilder.EnableSensitiveDataLogging(true);
         }
 
-        _efCtx = new EFDataContext(efBuilder.Options);
+        _efCtx = new EFDataSession(efBuilder.Options);
 
         _linq2Db = new Linq2DbDataRepository();
     }

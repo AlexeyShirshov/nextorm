@@ -16,16 +16,16 @@ public sealed class ClickHouseImplicitNavigationTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, TestContext.Current.CancellationToken))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
     [Fact]
     public void Reference_query_should_inject_join_use_nulls_query_locally()
     {
-        NavConScenarios.Seed(_sut.DataProvider);
+        NavConScenarios.Seed(_sut.DataSession);
 
-        var sql = SqlOf(_sut.DataProvider, _sut.DataProvider.From<JoinIntoChild>()
+        var sql = SqlOf(_sut.DataSession, _sut.DataSession.From<JoinIntoChild>()
             .Select(c => new { c.Id, Name = c.Parent!.Name }));
 
         sql.Should().Contain("settings join_use_nulls = 1");
@@ -35,9 +35,9 @@ public sealed class ClickHouseImplicitNavigationTests : ProviderTestSuite
     [Fact]
     public void Plain_query_should_not_inject_join_use_nulls()
     {
-        NavConScenarios.Seed(_sut.DataProvider);
+        NavConScenarios.Seed(_sut.DataSession);
 
-        var sql = SqlOf(_sut.DataProvider, _sut.DataProvider.From<JoinIntoChild>()
+        var sql = SqlOf(_sut.DataSession, _sut.DataSession.From<JoinIntoChild>()
             .Select(c => new { c.Id, c.Name }));
 
         sql.Should().NotContain("join_use_nulls");
@@ -46,13 +46,13 @@ public sealed class ClickHouseImplicitNavigationTests : ProviderTestSuite
     [Fact]
     public void Conflicting_join_use_nulls_zero_should_be_rejected_before_execution()
     {
-        NavConScenarios.Seed(_sut.DataProvider);
+        NavConScenarios.Seed(_sut.DataSession);
 
-        var cmd = _sut.DataProvider.From<JoinIntoChild>()
+        var cmd = _sut.DataSession.From<JoinIntoChild>()
             .Settings(("join_use_nulls", "0"))
             .Select(c => new { c.Id, Parent = c.Parent });
 
-        Action act = () => SqlOf(_sut.DataProvider, cmd);
+        Action act = () => SqlOf(_sut.DataSession, cmd);
 
         act.Should().Throw<QueryPreparationException>()
             .WithMessage("*join_use_nulls = 0*join_use_nulls = 1*");
@@ -61,9 +61,9 @@ public sealed class ClickHouseImplicitNavigationTests : ProviderTestSuite
     [Fact]
     public void Dangling_fk_should_yield_null_reference_and_scalar()
     {
-        var f = NavConScenarios.Seed(_sut.DataProvider);
+        var f = NavConScenarios.Seed(_sut.DataSession);
 
-        var rows = _sut.DataProvider.From<JoinIntoChild>()
+        var rows = _sut.DataSession.From<JoinIntoChild>()
             .Where(c => c.Id == f + 100 || c.Id == f + 103)
             .Select(c => new { c.Id, Parent = c.Parent, Name = c.Parent!.Name })
             .ToList();
@@ -80,33 +80,33 @@ public sealed class ClickHouseImplicitNavigationTests : ProviderTestSuite
 
     [Fact]
     public void ReferenceScalarChain_ShouldReturnThePrincipalValueForPresentAndDanglingFk()
-        => NavConScenarios.ReferenceScalarChainAndPresence(_sut.DataProvider);
+        => NavConScenarios.ReferenceScalarChainAndPresence(_sut.DataSession);
 
     [Fact]
     public void ReferenceWholeProjection_ShouldBeNullForADanglingFk()
-        => NavConScenarios.ReferenceWholeProjectionAndDangling(_sut.DataProvider);
+        => NavConScenarios.ReferenceWholeProjectionAndDangling(_sut.DataSession);
 
     [Fact]
     public void ReferenceLiftedCoalescedAndUnliftedGuard_ShouldFollowTheNullContract()
-        => NavConScenarios.ReferenceLiftedCoalescedAndUnliftedGuard(_sut.DataProvider);
+        => NavConScenarios.ReferenceLiftedCoalescedAndUnliftedGuard(_sut.DataSession);
 
     [Fact]
     public void RejectList_ShouldFailClosed()
-        => NavConScenarios.RejectList(_sut.DataProvider);
+        => NavConScenarios.RejectList(_sut.DataSession);
 
     [Fact]
     public void MultiHop_reference_presence_should_propagate_absence()
-        => NavConScenarios.MultiHopReferencePresence(_sut.DataProvider);
+        => NavConScenarios.MultiHopReferencePresence(_sut.DataSession);
 
     [Fact]
     public void Reference_to_collection_is_rejected_with_a_precise_diagnostic()
     {
-        NavConScenarios.Seed(_sut.DataProvider);
+        NavConScenarios.Seed(_sut.DataSession);
 
         // ClickHouse cannot correlate a subquery on a joined source alias (the engine reports
         // NOT_IMPLEMENTED: can't find correlated column), so the shape is gated explicitly by the
         // dialect capability rather than surfaced as an engine error.
-        Action act = () => SqlOf(_sut.DataProvider, _sut.DataProvider.From<JoinIntoChild>()
+        Action act = () => SqlOf(_sut.DataSession, _sut.DataSession.From<JoinIntoChild>()
             .Select(c => new { c.Id, C = c.Parent!.Children.Count() }));
 
         act.Should().Throw<NotSupportedException>()
@@ -116,9 +116,9 @@ public sealed class ClickHouseImplicitNavigationTests : ProviderTestSuite
 
     [Fact]
     public void Reference_adapter_should_match_explicit_reference_semantics()
-        => NavConScenarios.ReferenceAdapterEquivalentToExplicit(_sut.DataProvider);
+        => NavConScenarios.ReferenceAdapterEquivalentToExplicit(_sut.DataSession);
 
     [Fact]
     public void Wide_count_boundary_should_stay_in_range_and_wide()
-        => NavConScenarios.WideCountInRangeBoundary(_sut.DataProvider);
+        => NavConScenarios.WideCountInRangeBoundary(_sut.DataSession);
 }

@@ -27,7 +27,7 @@ public sealed class SqliteMigrationDiscoveryTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             var discovered = SqliteMigrationHistory.Generate(options, sql, snapshots, false, models)!.Value;
             var original = SqliteMigrationHistory.Generate(options, sql, snapshots, false, table, sqlTable, explicitModel)!.Value;
             discovered.Should().Be(original);

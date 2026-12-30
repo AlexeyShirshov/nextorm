@@ -168,7 +168,7 @@ internal static class JoinIntoStitcher
         // last item of its slice, and the link is the first; the offsets locate that slice in the
         // flattened projection. The many-to-many slice is path-dependent: SQL projects the derived
         // JoinIntoLink, in memory the junction entity.
-        var isSql = builder.DataProvider.NeedMapping;
+        var isSql = builder.DataSession.NeedMapping;
         var itemTypesByDeclaration = new IReadOnlyList<Type>[specs.Count];
         for (var i = 0; i < specs.Count; i++)
             itemTypesByDeclaration[i] = specs[i] is IJoinIntoManyToManySpec manyToMany
@@ -251,7 +251,7 @@ internal static class JoinIntoStitcher
                 // A nested declaration assembles every level of its subtree from the one result set: the
                 // top-level parents are Item1, the declaration's own child is the first item of its slice.
                 if (properties is not null)
-                    nested.StitchSingleQuery(parents, rows, properties, parentColumn: 0, childColumn: sliceStarts[i], builder.DataProvider);
+                    nested.StitchSingleQuery(parents, rows, properties, parentColumn: 0, childColumn: sliceStarts[i], builder.DataSession);
             }
             else if (specs[i] is IJoinIntoManyToManySpec manyToMany)
             {

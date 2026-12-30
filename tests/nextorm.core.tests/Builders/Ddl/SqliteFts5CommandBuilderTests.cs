@@ -7,7 +7,7 @@ namespace NextORM.Core.Tests;
 
 /// <summary>
 /// Builder-level contract of the SQLite FTS5 maintenance/control command surface
-/// (<see cref="DataContextExtensions.CreateSqliteFts5CommandBuilder"/>): factory guards, the immutable
+/// (<see cref="DataSessionExtensions.CreateSqliteFts5CommandBuilder"/>): factory guards, the immutable
 /// operation-carrying builder, the unselected-terminal error and the exact rendered SQL. SQL rendering
 /// uses a provider-free dialect that opts into FTS5, so the assertions run without a database; the
 /// in-memory context pins the non-executing-context rejection.
@@ -78,7 +78,7 @@ public class SqliteFts5CommandBuilderTests
     /// <summary>Uppercase + quoted so the asserted SQL matches the frozen canonical shape. The optional
     /// constructor switches keyword case (upper by default) and identifier quoting (on by default) to pin
     /// that the FTS5 identifier shape is independent of both.</summary>
-    private sealed class Fts5Context : DataContext
+    private sealed class Fts5Context : DataSession
     {
         public Fts5Context() : this(upper: true, quoted: true)
         {
@@ -95,9 +95,9 @@ public class SqliteFts5CommandBuilderTests
 
         protected override DbConnection CreateDbConnection(string? connectionString) => throw new NotSupportedException();
 
-        private static DataContextBuilder Configure(bool upper, bool quoted)
+        private static DataSessionBuilder Configure(bool upper, bool quoted)
         {
-            var builder = new DataContextBuilder();
+            var builder = new DataSessionBuilder();
             if (upper)
                 builder = builder.UseKeywordCase();
             if (quoted)
@@ -108,9 +108,9 @@ public class SqliteFts5CommandBuilderTests
     }
 
     /// <summary>A context over a dialect that has SQLite functions but rejects the FTS5 table function.</summary>
-    private sealed class Fts5FunctionsOnlyContext : DataContext
+    private sealed class Fts5FunctionsOnlyContext : DataSession
     {
-        public Fts5FunctionsOnlyContext() : base(new DataContextBuilder())
+        public Fts5FunctionsOnlyContext() : base(new DataSessionBuilder())
         {
         }
 
@@ -122,9 +122,9 @@ public class SqliteFts5CommandBuilderTests
     }
 
     /// <summary>A context over a dialect that advertises FTS5 but exposes no SQLite functions.</summary>
-    private sealed class Fts5TableFunctionOnlyContext : DataContext
+    private sealed class Fts5TableFunctionOnlyContext : DataSession
     {
-        public Fts5TableFunctionOnlyContext() : base(new DataContextBuilder())
+        public Fts5TableFunctionOnlyContext() : base(new DataSessionBuilder())
         {
         }
 
@@ -140,25 +140,25 @@ public class SqliteFts5CommandBuilderTests
     [Fact]
     public void Factory_ShouldReturnTheFts5Builder()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         ctx.CreateSqliteFts5CommandBuilder(Table).Should().BeOfType<SqliteFts5CommandBuilder>();
     }
 
     [Fact]
-    public void Factory_NullDataContext_ShouldThrowArgumentNull()
+    public void Factory_NullDataSession_ShouldThrowArgumentNull()
     {
-        IDataContext? nullContext = null;
+        IDataSession? nullContext = null;
 
         var act = () => nullContext!.CreateSqliteFts5CommandBuilder(Table);
 
-        act.Should().Throw<ArgumentNullException>().WithParameterName("dataContext");
+        act.Should().Throw<ArgumentNullException>().WithParameterName("dataSession");
     }
 
     [Fact]
     public void Factory_NullTableName_ShouldThrowArgumentNull()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateSqliteFts5CommandBuilder(null!);
 
@@ -172,7 +172,7 @@ public class SqliteFts5CommandBuilderTests
     [InlineData("a\0b")]
     public void Factory_EmptyWhitespaceOrNulTableName_ShouldThrowArgument(string tableName)
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateSqliteFts5CommandBuilder(tableName);
 
@@ -415,7 +415,7 @@ public class SqliteFts5CommandBuilderTests
     [InlineData(true, true, "INSERT INTO", "VALUES")]   // upper + quoted
     [InlineData(true, false, "INSERT INTO", "VALUES")]  // upper + unquoted (Fts5Context default was quoted)
     [InlineData(false, true, "insert into", "values")]  // lower + quoted
-    [InlineData(false, false, "insert into", "values")] // lower + unquoted (DataContextBuilder default)
+    [InlineData(false, false, "insert into", "values")] // lower + unquoted (DataSessionBuilder default)
     public void KeywordCaseAndQuoting_ShouldNotChangeTheQuotedIdentifierShape(bool upper, bool quoted, string into, string values)
     {
         using var ctx = new Fts5Context(upper, quoted);
@@ -442,7 +442,7 @@ public class SqliteFts5CommandBuilderTests
         await AssertAllTerminalsReject(ctx, nameof(Fts5TableFunctionOnlyDialect));
     }
 
-    private static async Task AssertAllTerminalsReject(DataContext ctx, string dialectName)
+    private static async Task AssertAllTerminalsReject(DataSession ctx, string dialectName)
     {
         // `||` (never `&&`): a dialect that has only one of the two FTS5 signals must be rejected, not
         // rendered. The message carries the dialect name so the failing half is identifiable.
@@ -461,7 +461,7 @@ public class SqliteFts5CommandBuilderTests
     [Fact]
     public void InMemory_ToSql_ShouldThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateSqliteFts5CommandBuilder(Table).Optimize().ToSql();
 
@@ -471,7 +471,7 @@ public class SqliteFts5CommandBuilderTests
     [Fact]
     public void InMemory_Execute_ShouldThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateSqliteFts5CommandBuilder(Table).Optimize().Execute();
 
@@ -481,7 +481,7 @@ public class SqliteFts5CommandBuilderTests
     [Fact]
     public async Task InMemory_ExecuteAsync_ShouldThrowNotSupported()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var act = () => ctx.CreateSqliteFts5CommandBuilder(Table).Optimize().ExecuteAsync();
 

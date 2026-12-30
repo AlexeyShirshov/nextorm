@@ -52,7 +52,7 @@ public sealed class MetadataLoadWithBindingTests
         public bool Active { get; set; }
     }
 
-    private static InMemoryDataContext CreateContext() => new();
+    private static InMemoryDataSession CreateContext() => new();
 
     private static void AssertBindsTo(string expectedForm, Action call)
     {
@@ -150,7 +150,7 @@ public sealed class MetadataLoadWithBindingTests
 
         Action act = () => context.From<ProbeOrder>().LoadWith(
             o => o.Customer,
-            (Func<IDataContext, EntityBuilder<ProbeCustomer>>)null!);
+            (Func<IDataSession, EntityBuilder<ProbeCustomer>>)null!);
 
         act.Should().Throw<ArgumentNullException>()
             .WithParameterName("childQuery", "only the factory overload reads a supplied child query");
@@ -244,7 +244,7 @@ public sealed class MetadataLoadWithBindingTests
 
         Action act = () => context.From<ProbeOrder>().LoadWith(
             o => o.Items,
-            (Func<IDataContext, EntityBuilder<ProbeItem>>)null!);
+            (Func<IDataSession, EntityBuilder<ProbeItem>>)null!);
 
         act.Should().Throw<ArgumentNullException>()
             .WithParameterName("childQuery", "only the factory overload reads a supplied child query");

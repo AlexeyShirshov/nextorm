@@ -12,12 +12,12 @@ public class ExpressionCacheShapeTests
     [Fact]
     public void ValueAccessor_DoesNotInvokeAnIncompatibleCachedDelegate()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var registry = context.From<SimpleEntity>().Select(row => row.Id);
         Expression<Func<int>> expression = () => SharedAccessorValue;
         var key = new ExpressionKey(expression.Body, registry);
         Func<object> incompatible = static () => 99;
-        var cache = DataContextCache.ExpressionsCache;
+        var cache = DataSessionCache.ExpressionsCache;
         cache[key] = incompatible;
         try
         {
@@ -46,7 +46,7 @@ public class ExpressionCacheShapeTests
         GC.Collect();
 
         registry.IsAlive.Should().BeFalse("the constant in a cached expression key does not need the command registry");
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var equivalentKey = new ExpressionKey(Expression.Constant(42), context.From<SimpleEntity>().Select(row => row.Id));
         cache[equivalentKey]().Should().Be(42);
     }
@@ -54,11 +54,11 @@ public class ExpressionCacheShapeTests
     [Fact]
     public void InValuesAccessor_ReusesShapeWithoutRetainingTheFirstOwner()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var registry = context.From<SimpleEntity>().Select(row => row.Id);
-        var originalAccessors = DataContextCache.InValuesCache.Values.ToArray();
+        var originalAccessors = DataSessionCache.InValuesCache.Values.ToArray();
         var firstOwner = WarmCollectionAccessor(registry);
-        var cachedAccessor = DataContextCache.InValuesCache.Values.Except(originalAccessors).Should().ContainSingle().Which;
+        var cachedAccessor = DataSessionCache.InValuesCache.Values.Except(originalAccessors).Should().ContainSingle().Which;
 
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -68,13 +68,13 @@ public class ExpressionCacheShapeTests
         var currentOwner = new CollectionOwner([99]);
         var read = Expression.Property(Expression.Constant(currentOwner), nameof(CollectionOwner.Values));
         InValuesEvaluator.Evaluate(read, registry).Should().BeSameAs(currentOwner.Values);
-        DataContextCache.InValuesCache.Values.Except(originalAccessors).Should().ContainSingle().Which.Should().BeSameAs(cachedAccessor);
+        DataSessionCache.InValuesCache.Values.Except(originalAccessors).Should().ContainSingle().Which.Should().BeSameAs(cachedAccessor);
     }
 
     [Fact]
     public void InValuesAccessor_UsesTheExactMemberWhenAPropertyIsHidden()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var registry = context.From<SimpleEntity>().Select(row => row.Id);
         var owner = Expression.Constant(new DerivedCollection());
         var baseMember = Expression.Property(owner, typeof(BaseCollection).GetProperty(nameof(BaseCollection.Values))!);
@@ -87,14 +87,14 @@ public class ExpressionCacheShapeTests
     [Fact]
     public void InValuesAccessor_UsesCurrentConstantsInTheirOriginalOrder()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var registry = context.From<SimpleEntity>().Select(row => row.Id);
-        var originalAccessors = DataContextCache.InValuesCache.Values.ToArray();
+        var originalAccessors = DataSessionCache.InValuesCache.Values.ToArray();
 
         Read(41, 42).Should().Equal(41, 42);
-        var accessor = DataContextCache.InValuesCache.Values.Except(originalAccessors).Should().ContainSingle().Which;
+        var accessor = DataSessionCache.InValuesCache.Values.Except(originalAccessors).Should().ContainSingle().Which;
         Read(99, 98).Should().Equal(99, 98);
-        DataContextCache.InValuesCache.Values.Except(originalAccessors).Should().ContainSingle().Which.Should().BeSameAs(accessor);
+        DataSessionCache.InValuesCache.Values.Except(originalAccessors).Should().ContainSingle().Which.Should().BeSameAs(accessor);
 
         int[] Read(int first, int second)
         {
@@ -106,9 +106,9 @@ public class ExpressionCacheShapeTests
     [Fact]
     public void InValuesAccessor_EvaluatesUnsupportedScopesWithoutPublishingThem()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var registry = context.From<SimpleEntity>().Select(row => row.Id);
-        var originalCount = DataContextCache.InValuesCache.Count;
+        var originalCount = DataSessionCache.InValuesCache.Count;
         int[] values = [1, 2, 3];
         var threshold = 1;
         Expression<Func<int[]>> expression = () => values.Where(value => value > threshold).ToArray();
@@ -116,7 +116,7 @@ public class ExpressionCacheShapeTests
         ((int[])InValuesEvaluator.Evaluate(expression.Body, registry)!).Should().Equal(2, 3);
         threshold = 2;
         ((int[])InValuesEvaluator.Evaluate(expression.Body, registry)!).Should().Equal(3);
-        DataContextCache.InValuesCache.Count.Should().Be(originalCount);
+        DataSessionCache.InValuesCache.Count.Should().Be(originalCount);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -143,7 +143,7 @@ public class ExpressionCacheShapeTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (ExpressionKey Key, WeakReference Registry) BuildKey()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         var registry = context.From<SimpleEntity>().Select(row => row.Id);
         return (new ExpressionKey(Expression.Constant(42), registry), new WeakReference(registry));
     }

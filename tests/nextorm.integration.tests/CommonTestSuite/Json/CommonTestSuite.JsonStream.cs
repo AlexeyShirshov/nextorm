@@ -240,7 +240,7 @@ public abstract partial class CommonTestSuite
         });
 
         var actual = WriteJsonBytes(
-            sut.DataProvider.From<IStreamEnumEntity>().OrderBy(x => x.Id).Select(x => new { x.State }));
+            sut.DataSession.From<IStreamEnumEntity>().OrderBy(x => x.Id).Select(x => new { x.State }));
 
         actual.Should().Equal(Utf8(expected));
     }
@@ -272,7 +272,7 @@ public abstract partial class CommonTestSuite
         });
 
         var actual = WriteJsonBytes(
-            sut.DataProvider.From<IGenericStreamEnumEntity>().OrderBy(x => x.Id).Select(x => new { x.State }));
+            sut.DataSession.From<IGenericStreamEnumEntity>().OrderBy(x => x.Id).Select(x => new { x.State }));
 
         actual.Should().Equal(Utf8(expected));
     }
@@ -291,7 +291,7 @@ public abstract partial class CommonTestSuite
         });
 
         var actual = WriteJsonBytes(
-            sut.DataProvider.From<IStringStreamEnumEntity>().OrderBy(x => x.Id).Select(x => new { x.State }));
+            sut.DataSession.From<IStringStreamEnumEntity>().OrderBy(x => x.Id).Select(x => new { x.State }));
 
         actual.Should().Equal(Utf8(expected));
     }
@@ -314,7 +314,7 @@ public abstract partial class CommonTestSuite
         });
 
         var actual = WriteJsonBytes(
-            sut.DataProvider.From<IStreamEnumEntity>()
+            sut.DataSession.From<IStreamEnumEntity>()
                 .OrderBy(x => x.Id)
                 .Select(x => new { x.Id, x.State, x.NullableState }));
 
@@ -335,7 +335,7 @@ public abstract partial class CommonTestSuite
     /// </summary>
     internal static void RecordEnumStorageFieldType(TestDataRepository sut, string provider)
     {
-        var context = (DataContext)sut.DataProvider;
+        var context = (DataSession)sut.DataSession;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand("select state from enum_entity where id = 1");
         using var reader = command.ExecuteReader();

@@ -18,9 +18,9 @@ public sealed class MergeAssignmentTests : IDisposable
     private const int TargetId = 7401;
     private const int MissingId = 7402;
 
-    private readonly MariaDbDataContext? _sharedContext;
+    private readonly MariaDbDataSession? _sharedContext;
 
-    private MariaDbDataContext _ctx => _sharedContext
+    private MariaDbDataSession _ctx => _sharedContext
         ?? throw new InvalidOperationException("The owned serial worker must select only the MariaDB endpoint fact.");
 
     public MergeAssignmentTests()
@@ -29,13 +29,13 @@ public sealed class MergeAssignmentTests : IDisposable
             return;
 
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
-        _sharedContext = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _sharedContext = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed(_sharedContext);
     }
 
     public void Dispose() => _sharedContext?.Dispose();
 
-    private static void Seed(MariaDbDataContext context)
+    private static void Seed(MariaDbDataSession context)
     {
         Execute(context, "drop table if exists t301a_mariadb");
         Execute(context, "create table t301a_mariadb (id int not null primary key, a int not null, b int not null, total int not null default 500) engine=InnoDB");
@@ -44,7 +44,7 @@ public sealed class MergeAssignmentTests : IDisposable
 
     private int Execute(string sql) => Execute(_ctx, sql);
 
-    private static int Execute(DataContext context, string sql)
+    private static int Execute(DataSession context, string sql)
     {
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
@@ -59,7 +59,7 @@ public sealed class MergeAssignmentTests : IDisposable
     private MergeCommandRecorder Record()
     {
         var recorder = new MergeCommandRecorder();
-        ((DataContext)_ctx).AddInterceptor(recorder);
+        ((DataSession)_ctx).AddInterceptor(recorder);
         return recorder;
     }
 
@@ -100,20 +100,20 @@ public sealed class MergeAssignmentTests : IDisposable
         var mysqlIdentity = stoppedMySqlIdentity ?? throw new InvalidOperationException("The owned MySQL endpoint was not captured.");
         await OwnedProviderPhase.RunEndpoint("mariadb", MariaDbContainer.CreateOwned, MariaDbContainer.GetConnectionString, connectionString =>
         {
-            using var context = new MariaDbDataContext(connectionString, new DataContextBuilder());
+            using var context = new MariaDbDataSession(connectionString, new DataSessionBuilder());
             Seed(context);
             CheckOwnEngine(context, connectionString, () => mysqlIdentity);
         }, cancellationToken);
     }
 
-    private static void CheckOwnEngine(MariaDbDataContext context, string mariaDbIdentity, Func<string> mysqlIdentity)
+    private static void CheckOwnEngine(MariaDbDataSession context, string mariaDbIdentity, Func<string> mysqlIdentity)
     {
-        ((DataContext)context).Dialect.Should().BeOfType<MariaDbDialect>();
+        ((DataSession)context).Dialect.Should().BeOfType<MariaDbDialect>();
         string.Equals(mariaDbIdentity, mysqlIdentity(), StringComparison.Ordinal).Should().BeFalse(
             "the MariaDB fixture never connects to the MySQL container");
 
-        ((DataContext)context).EnsureConnectionOpen();
-        using var version = ((DataContext)context).CreateCommand("select version()");
+        ((DataSession)context).EnsureConnectionOpen();
+        using var version = ((DataSession)context).CreateCommand("select version()");
         var server = (string?)version.ExecuteScalar();
 
         server.Should().NotBeNull();
@@ -125,7 +125,7 @@ public sealed class MergeAssignmentTests : IDisposable
             .WhenNotMatchedInsert()
             .ToSql()
             .Should().ContainEquivalentOf("on duplicate key update");
-        Log($"[T301:MariaDbDialect] engine | info | server={server} | dialect={((DataContext)context).Dialect.GetType().Name}");
+        Log($"[T301:MariaDbDialect] engine | info | server={server} | dialect={((DataSession)context).Dialect.GetType().Name}");
     }
 
     /// <summary>R04: the right-hand side <c>s.A + s.B</c> reads the source row; the destination is the target row.</summary>

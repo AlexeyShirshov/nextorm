@@ -88,7 +88,7 @@ public class ClickHouseJsonObjectMappingTests
             .WithMessage("*bare top-level scalar*JsonObject*");
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(
                 command, createEnumerator: false, storeInCache: false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");

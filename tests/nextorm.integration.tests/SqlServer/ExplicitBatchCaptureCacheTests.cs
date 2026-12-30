@@ -485,21 +485,21 @@ public sealed class ExplicitBatchCaptureCacheTests
         context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(110, 220);
     }
 
-    private static DataContext OpenDatabase()
+    private static DataSession OpenDatabase()
         => OpenDatabase("CREATE TABLE #nextorm_batch_cache_419 (id int PRIMARY KEY, score int NOT NULL)");
 
-    private static DataContext OpenFlaggedDatabase() => OpenDatabase("""
+    private static DataSession OpenFlaggedDatabase() => OpenDatabase("""
         CREATE TABLE #nextorm_batch_cache_419 (id int PRIMARY KEY, score int NOT NULL, active bit NOT NULL);
         INSERT INTO #nextorm_batch_cache_419 (id, score, active) VALUES (1, 10, 1), (2, 20, 0);
         """);
 
-    private static DataContext OpenWideDatabase()
+    private static DataSession OpenWideDatabase()
         => OpenDatabase("CREATE TABLE #nextorm_batch_cache_419_wide (id int PRIMARY KEY, total bigint NOT NULL)");
 
-    private static DataContext OpenDatabase(string sql)
+    private static DataSession OpenDatabase(string sql)
     {
         Assert.SkipUnless(SqlServerContainer.IsAvailable, SqlServerContainer.Failure ?? "SQL Server is unavailable.");
-        var context = new SqlServerDataContext(SqlServerContainer.ConnectionString, new DataContextBuilder());
+        var context = new SqlServerDataSession(SqlServerContainer.ConnectionString, new DataSessionBuilder());
         try
         {
             context.EnsureConnectionOpen();
@@ -514,12 +514,12 @@ public sealed class ExplicitBatchCaptureCacheTests
         }
     }
 
-    private static BatchBuilder Capture(DataContext context, int id, int score, string definition)
+    private static BatchBuilder Capture(DataSession context, int id, int score, string definition)
         => context.CreateBatchBuilder().OutputIntoTableVariable(context.CreateInsertBuilder<Row>()
             .Value(row => row.Id, id).Value(row => row.Score, score)
             .Returning(row => new { row.Id, row.Score }), CaptureName, definition);
 
-    private static BatchBuilder CaptureRows(DataContext context, int firstId, int rowCount, int firstScore)
+    private static BatchBuilder CaptureRows(DataSession context, int firstId, int rowCount, int firstScore)
         => context.CreateBatchBuilder().OutputIntoTableVariable(context.CreateInsertBuilder<Row>()
             .Values(row => row.Id, Enumerable.Range(firstId, rowCount)).Values(row => row.Score, Enumerable.Range(firstScore, rowCount))
             .Returning(row => new { row.Id, row.Score }), CaptureName, PlainDefinition);
@@ -528,7 +528,7 @@ public sealed class ExplicitBatchCaptureCacheTests
         => batch.FromOutputTable(name).Where(row => row.GetInt32("id") == id)
             .Select(row => new CapturedRow(row.GetInt32("id"), row.GetInt32("score")));
 
-    private static List<CapturedWideRow> RunWideCapture(DataContext context, int firstId, long firstTotal, string definition)
+    private static List<CapturedWideRow> RunWideCapture(DataSession context, int firstId, long firstTotal, string definition)
     {
         var batch = context.CreateBatchBuilder().OutputIntoTableVariable(context.CreateInsertBuilder<WideRow>()
             .Values(row => row.Id, new[] { firstId, firstId + 1 })

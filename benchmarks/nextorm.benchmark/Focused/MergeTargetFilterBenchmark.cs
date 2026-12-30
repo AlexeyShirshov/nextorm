@@ -37,9 +37,9 @@ public class MergeTargetFilterBenchmark
     private const string PlaceholderConnectionString =
         "Server=localhost,1433;Database=nextorm;User Id=sa;Password=nextorm!Passw0rd;TrustServerCertificate=True";
 
-    private readonly IDataContext _sqlServer;
-    private readonly IDataContext _inMemory;
-    private readonly IDataContext _inMemoryFiltered;
+    private readonly IDataSession _sqlServer;
+    private readonly IDataSession _inMemory;
+    private readonly IDataSession _inMemoryFiltered;
     private readonly MergeFilterBenchEntity _filteredRow = new() { Id = 1, TenantId = 1, Name = "a" };
     private readonly MergeNoFilterBenchEntity _plainRow = new() { Id = 1, Name = "a" };
 
@@ -48,7 +48,7 @@ public class MergeTargetFilterBenchmark
 
     public MergeTargetFilterBenchmark()
     {
-        _sqlServer = new SqlServerDataSession(PlaceholderConnectionString, new DataContextBuilder());
+        _sqlServer = new SqlServerDataSession(PlaceholderConnectionString, new DataSessionBuilder());
         _sqlServer.Properties[TenantKey] = 1;
         // Filters are registered in the process-wide metadata cache, so this single registration also
         // applies to the in-memory context below (same entity type).

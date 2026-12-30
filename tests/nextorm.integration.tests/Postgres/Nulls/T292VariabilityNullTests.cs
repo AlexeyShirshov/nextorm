@@ -85,13 +85,13 @@ public sealed class PostgresT292VariabilityNullTests : ProviderTestSuite
 
     public PostgresT292VariabilityNullTests()
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(Ddl);
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private EntityBuilder<T292Child> Children(int parentId)
         => Context.From<T292Child>().Where(c => c.ParentId == parentId);

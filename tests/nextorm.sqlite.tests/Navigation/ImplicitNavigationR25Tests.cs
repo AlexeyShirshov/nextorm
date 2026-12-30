@@ -19,10 +19,10 @@ public class ImplicitNavigationR25Tests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb(string schema)
+    private static (SqliteDataSession Ctx, string Path) CreateDb(string schema)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-r25-nav-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -33,12 +33,12 @@ public class ImplicitNavigationR25Tests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
 
-    private static (SqliteDataContext Ctx, string Path) Create()
+    private static (SqliteDataSession Ctx, string Path) Create()
     {
         var (ctx, path) = CreateDb(Schema);
         ctx.From<R25SqlChild>(b => b.HasOne(c => c.Parent, c => c.ParentId));

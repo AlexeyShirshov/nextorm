@@ -52,18 +52,18 @@ public abstract partial class CommonTestSuite
         """;
 
     /// <summary>Re-creates the class-owned live fixture and proves the connection is open.</summary>
-    internal static void T324LiveCreateFixture(IDataContext ctx)
+    internal static void T324LiveCreateFixture(IDataSession ctx)
     {
         T324LiveExecute(ctx, T324LiveDdl);
         T324LiveExecute(ctx, T324LiveCreate);
         T324LiveExecute(ctx, T324LiveSeed);
     }
 
-    private static void T324LiveExecute(IDataContext ctx, string sql)
+    private static void T324LiveExecute(IDataSession ctx, string sql)
     {
-        var dataContext = (DataContext)ctx;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)ctx;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         command.ExecuteNonQuery();
     }
 
@@ -72,7 +72,7 @@ public abstract partial class CommonTestSuite
     /// refused by the dialect capability gate while it is prepared, before it reaches the database, and the
     /// reason must be the missing lateral source — never the removed "join projection" refusal.
     /// </summary>
-    internal static void T324LiveAssertLateralRefusal(IDataContext ctx, bool outer)
+    internal static void T324LiveAssertLateralRefusal(IDataSession ctx, bool outer)
     {
         var joined = ctx.From<T324lParent>().Join(ctx.From<T324lOwner>(), (p, o) => p.OwnerId == o.OId);
 
@@ -101,7 +101,7 @@ public abstract partial class CommonTestSuite
     /// query returns the four matched rows and drops it; the outer query returns five, keeping it with NULL
     /// child columns. Row counts and rows are asserted, not SQL text.
     /// </summary>
-    internal static void T324LiveOrphanParent(IDataContext ctx, bool supportsApply)
+    internal static void T324LiveOrphanParent(IDataSession ctx, bool supportsApply)
     {
         if (!supportsApply)
         {
@@ -141,7 +141,7 @@ public abstract partial class CommonTestSuite
     /// (<c>Item2.MinScore</c>). A wrong slot assignment yields a different row set, so the exact triples are
     /// asserted.
     /// </summary>
-    internal static void T324LiveBothLeftSides(IDataContext ctx, bool supportsApply)
+    internal static void T324LiveBothLeftSides(IDataSession ctx, bool supportsApply)
     {
         if (!supportsApply)
         {
@@ -167,7 +167,7 @@ public abstract partial class CommonTestSuite
     /// An ordered correlated subquery limited to one row: each parent keeps exactly its highest-scored child.
     /// Parent 1 owns both 101 (score 10) and 102 (score 30), so an unordered or uncorrelated read is visible.
     /// </summary>
-    internal static void T324LiveOrderedTop1(IDataContext ctx, bool supportsApply)
+    internal static void T324LiveOrderedTop1(IDataSession ctx, bool supportsApply)
     {
         if (!supportsApply)
         {
@@ -198,7 +198,7 @@ public abstract partial class CommonTestSuite
     /// Two sources of the same CLR type in the preceding join. The applied item must belong to the second
     /// occurrence (<c>Item2</c>): resolving the first occurrence instead returns items 1 and 3, not 2 and 4.
     /// </summary>
-    internal static void T324LiveRepeatedClrTypes(IDataContext ctx, bool supportsApply)
+    internal static void T324LiveRepeatedClrTypes(IDataSession ctx, bool supportsApply)
     {
         if (!supportsApply)
         {
@@ -229,7 +229,7 @@ public abstract partial class CommonTestSuite
     /// A second APPLY after the first: the tag lookup correlates with the first APPLY's slot
     /// (<c>Item3.CId</c>), so a slot pointing anywhere else returns no tag rows.
     /// </summary>
-    internal static void T324LiveApplyAfterApply(IDataContext ctx, bool supportsApply)
+    internal static void T324LiveApplyAfterApply(IDataSession ctx, bool supportsApply)
     {
         if (!supportsApply)
         {
@@ -263,7 +263,7 @@ public abstract partial class CommonTestSuite
     /// OUTER APPLY on the orphan parent projects SQL NULL, not a default: the materialized values of the
     /// preserved row are <see langword="null"/> for the child id, its score and its tag.
     /// </summary>
-    internal static void T324LiveOuterNulls(IDataContext ctx, bool supportsApply)
+    internal static void T324LiveOuterNulls(IDataSession ctx, bool supportsApply)
     {
         if (!supportsApply)
         {
@@ -297,27 +297,27 @@ public abstract partial class CommonTestSuite
 
     [Fact]
     public void T324_Live_CrossApply_AfterJoin_DropsUnmatchedParent_OuterApply_PreservesIt()
-        => T324LiveOrphanParent(_sut.DataProvider, Provider.SupportsApply);
+        => T324LiveOrphanParent(_sut.DataSession, Provider.SupportsApply);
 
     [Fact]
     public void T324_Live_AfterJoin_Correlates_Both_Left_Sides()
-        => T324LiveBothLeftSides(_sut.DataProvider, Provider.SupportsApply);
+        => T324LiveBothLeftSides(_sut.DataSession, Provider.SupportsApply);
 
     [Fact]
     public void T324_Live_AfterJoin_OrderedTop1_PerParentRow()
-        => T324LiveOrderedTop1(_sut.DataProvider, Provider.SupportsApply);
+        => T324LiveOrderedTop1(_sut.DataSession, Provider.SupportsApply);
 
     [Fact]
     public void T324_Live_AfterJoin_RepeatedClrTypes_ResolveTheCorrectOccurrence()
-        => T324LiveRepeatedClrTypes(_sut.DataProvider, Provider.SupportsApply);
+        => T324LiveRepeatedClrTypes(_sut.DataSession, Provider.SupportsApply);
 
     [Fact]
     public void T324_Live_ApplyAfterApply_SecondSeesTheFirstSlot()
-        => T324LiveApplyAfterApply(_sut.DataProvider, Provider.SupportsApply);
+        => T324LiveApplyAfterApply(_sut.DataSession, Provider.SupportsApply);
 
     [Fact]
     public void T324_Live_OuterApply_PreservedParent_YieldsNulls_NotDefaults()
-        => T324LiveOuterNulls(_sut.DataProvider, Provider.SupportsApply);
+        => T324LiveOuterNulls(_sut.DataSession, Provider.SupportsApply);
 }
 
 [SqlTable("t324l_parent")]

@@ -58,11 +58,11 @@ public sealed class ClickHousePreparationDifferentialBranchCoverage4Tests : Prov
 {
     protected override ITestProvider Provider => ClickHouseTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     private void Execute(string sql)
     {
-        var context = (DataContext)Context;
+        var context = (DataSession)Context;
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         command.ExecuteNonQuery();
@@ -83,7 +83,7 @@ public sealed class ClickHousePreparationDifferentialBranchCoverage4Tests : Prov
 
     /// <summary>Prepares through the cached path and executes against the live server.</summary>
     private List<TResult> Run<TResult>(QueryCommand<TResult> command)
-        => Context.ToList(((DataContext)Context).GetPreparedQueryCommand(
+        => Context.ToList(((DataSession)Context).GetPreparedQueryCommand(
             command,
             createEnumerator: false,
             storeInCache: true,

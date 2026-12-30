@@ -23,15 +23,15 @@ public class SqliteBenchmarkQueryFilterFunc
     private const int Iterations = 100;
     private const string TenantKey = "bench_filter_func_tenant";
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly IPreparedBufferedQueryCommand<int> _prepared;
     private readonly EntityBuilder<FilterFuncBenchEntity> _filtered;
 
     public SqliteBenchmarkQueryFilterFunc()
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
         _db.Properties[TenantKey] = 0;
 

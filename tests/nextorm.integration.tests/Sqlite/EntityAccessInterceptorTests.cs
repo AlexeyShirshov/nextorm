@@ -17,13 +17,13 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         QueryCommand<int> Query() => context.From<AccessRow>()
             .WithTag("entity access implicit cache verification").Select(x => x.Value);
 
         var first = Query();
         first.ToList().Should().Equal(10);
-        QueryPlanStore.TryGet(typeof(SqliteDataContext), first.GetOrCreatePlanKey(null), out var stored, out _)
+        QueryPlanStore.TryGet(typeof(SqliteDataSession), first.GetOrCreatePlanKey(null), out var stored, out _)
             .Should().BeTrue();
         stored.Should().NotBeNull();
 
@@ -31,7 +31,7 @@ public sealed class EntityAccessInterceptorTests
         var second = Query();
         FluentActions.Invoking(() => second.ToList()).Should().Throw<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Select on '*{nameof(AccessRow)}'*");
-        QueryPlanStore.TryGet(typeof(SqliteDataContext), second.GetOrCreatePlanKey(null), out var reused, out _)
+        QueryPlanStore.TryGet(typeof(SqliteDataSession), second.GetOrCreatePlanKey(null), out var reused, out _)
             .Should().BeTrue();
         reused.Should().BeSameAs(stored);
         interceptor.CommandsExecuted.Should().Be(1);
@@ -50,7 +50,7 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var stream = context.From<AccessRow>().Select(x => x.Value)
             .ToAsyncEnumerable(TestContext.Current.CancellationToken);
         interceptor.Requests.Should().BeEmpty();
@@ -86,7 +86,7 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor { DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var batch = context.CreateBatchBuilder()
             .Insert<AccessRow>(insert => insert.Values(new AccessRow { Id = 2, Value = 20 }))
             .Insert<AccessRow>(insert => insert.Values(new AccessRow { Id = 3, Value = 30 }))
@@ -103,7 +103,7 @@ public sealed class EntityAccessInterceptorTests
         interceptor.Requests.Clear();
         batch.ToList().Should().Equal(10, 20, 30);
         interceptor.Requests.Should().BeEquivalentTo(
-            new (Type, EntityOperation, IDataContext)[]
+            new (Type, EntityOperation, IDataSession)[]
             {
                 (typeof(AccessRow), EntityOperation.Insert, context),
                 (typeof(AccessRow), EntityOperation.Select, context),
@@ -116,7 +116,7 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor { DeniedOperation = EntityOperation.Update };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         int Upsert() => context.CreateMergeBuilder<AccessRow>()
             .Using(new AccessRow { Id = 1, Value = 20 }).OnKeys()
             .WhenMatchedUpdate((_, source) => new { source.Value }).WhenNotMatchedInsert().Merge();
@@ -130,7 +130,7 @@ public sealed class EntityAccessInterceptorTests
         interceptor.Requests.Clear();
         Upsert().Should().Be(1);
         interceptor.Requests.Should().BeEquivalentTo(
-            new (Type, EntityOperation, IDataContext)[]
+            new (Type, EntityOperation, IDataSession)[]
             {
                 (typeof(AccessRow), EntityOperation.Insert, context),
                 (typeof(AccessRow), EntityOperation.Update, context),
@@ -143,7 +143,7 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor { DeniedEntity = typeof(AccessChild) };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var cte = context.From<AccessRow>().Select(row => new { row.Id }).AsCte("access_rows_cte");
         var query = context.From<AccessRow>().Join(cte, (left, right) => left.Id == right.Id)
             .Join<AccessChild>((left, child) => left.Item1.Id == child.ParentId)
@@ -159,7 +159,7 @@ public sealed class EntityAccessInterceptorTests
         row.ParentId.Should().Be(1);
         row.ChildId.Should().Be(11);
         interceptor.Requests.Should().BeEquivalentTo(
-            new (Type, EntityOperation, IDataContext)[]
+            new (Type, EntityOperation, IDataSession)[]
             {
                 (typeof(AccessRow), EntityOperation.Select, context),
                 (typeof(AccessChild), EntityOperation.Select, context),
@@ -171,7 +171,7 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor { DeniedEntity = typeof(AccessLink) };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var parent = context.From<AccessGroup>(mapping => mapping.HasManyThrough<AccessChild, AccessLink>(
             row => row.Children, link => link.ParentId, link => link.ChildId));
         var query = parent.LoadWith(row => row.Children, EagerLoadMode.SplitQuery);
@@ -186,7 +186,7 @@ public sealed class EntityAccessInterceptorTests
         var rows = await query.ToListAsync(cancellationToken);
         rows.Should().ContainSingle().Which.Children.Select(child => child.Id).Should().Equal(11);
         interceptor.Requests.Should().BeEquivalentTo(
-            new (Type, EntityOperation, IDataContext)[]
+            new (Type, EntityOperation, IDataSession)[]
             {
                 (typeof(AccessGroup), EntityOperation.Select, context),
                 (typeof(AccessChild), EntityOperation.Select, context),
@@ -201,9 +201,9 @@ public sealed class EntityAccessInterceptorTests
         using var connection = OpenDatabase();
         // The preparing context carries an interceptor so the plan stores its access requirements;
         // a plan prepared with audit off has none and cannot execute under an interceptor (below).
-        using var preparationContext = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(new AccessInterceptor()));
+        using var preparationContext = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(new AccessInterceptor()));
         var interceptor = new AccessInterceptor();
-        using var executionContext = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var executionContext = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var query = preparationContext.From<AccessRow>().Select(x => x.Value);
         var plan = preparationContext.GetPreparedQueryCommand(query, false, true, TestContext.Current.CancellationToken);
 
@@ -229,9 +229,9 @@ public sealed class EntityAccessInterceptorTests
     public void PreparedWithoutAudit_CannotExecuteUnderAnInterceptor()
     {
         using var connection = OpenDatabase();
-        using var preparationContext = new SqliteDataContext(connection, new DataContextBuilder());
+        using var preparationContext = new SqliteDataSession(connection, new DataSessionBuilder());
         var interceptor = new AccessInterceptor();
-        using var executionContext = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var executionContext = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var query = preparationContext.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value + 1);
         var plan = preparationContext.GetPreparedQueryCommand(query, false, true, TestContext.Current.CancellationToken);
 
@@ -248,7 +248,7 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var policy = new PlainPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddEntityAccessPolicy(policy));
 
         context.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value).ToList().Should().Equal(10);
         context.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value).ToList().Should().Equal(10);
@@ -263,12 +263,12 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         var query = context.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value);
 
         query.IsAllowed().Should().BeTrue();
         interceptor.CommandsExecuted.Should().Be(0);
-        QueryPlanStore.TryGet(typeof(SqliteDataContext), query.GetOrCreatePlanKey(null), out _, out _)
+        QueryPlanStore.TryGet(typeof(SqliteDataSession), query.GetOrCreatePlanKey(null), out _, out _)
             .Should().BeTrue("the miss path of IsAllowed publishes the plan like an execution");
 
         interceptor.DeniedOperation = EntityOperation.Select;
@@ -280,16 +280,16 @@ public sealed class EntityAccessInterceptorTests
         query.IsAllowed().Should().BeTrue();
         query.ToList().Should().Equal(10);
 
-        using var unguarded = new SqliteDataContext(connection, new DataContextBuilder());
+        using var unguarded = new SqliteDataSession(connection, new DataSessionBuilder());
         unguarded.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value).IsAllowed().Should().BeTrue();
     }
 
     [Fact]
-    public void DataContextIsAllowed_AnswersPerPairAndForQuery()
+    public void DataSessionIsAllowed_AnswersPerPairAndForQuery()
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
 
         context.IsAllowed(typeof(AccessRow), EntityOperation.Select).Should().BeTrue();
         context.IsAllowed(typeof(AccessRow), EntityOperation.Delete).Should().BeTrue();
@@ -315,7 +315,7 @@ public sealed class EntityAccessInterceptorTests
     {
         public List<(Type, EntityOperation)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
             Requests.Add((entityType, operation));
             return false;
@@ -330,7 +330,7 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor { DeniedOperation = operation };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         int Mutate() => operation switch
         {
             EntityOperation.Insert => context.CreateInsertBuilder<AccessRow>()
@@ -363,7 +363,7 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor { DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         int Copy() => context.CreateInsertBuilder<AccessRow>()
             .Values(context.From<AccessRow>().Where(x => x.Id == 1),
                 x => new AccessRow { Id = x.Id + 1, Value = x.Value })
@@ -386,7 +386,7 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor { DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         using var output = new MemoryStream();
         var query = context.From<AccessRow>().Select(x => x.Value);
 
@@ -405,7 +405,7 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor { DeniedEntity = typeof(AccessChild) };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder().AddInterceptor(interceptor));
         context.From<AccessChild>();
         var parent = context.From<AccessParent>(mapping => mapping.HasMany(p => p.Children, c => c.ParentId));
         var query = parent.LoadWith(p => p.Children, c => c.From<AccessChild>(),
@@ -506,12 +506,12 @@ public sealed class EntityAccessInterceptorTests
     {
         public EntityOperation? DeniedOperation { get; set; }
         public Type? DeniedEntity { get; set; }
-        public List<(Type EntityType, EntityOperation Operation, IDataContext Context)> Requests { get; } = [];
+        public List<(Type EntityType, EntityOperation Operation, IDataSession Context)> Requests { get; } = [];
         public int CommandsExecuted { get; private set; }
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
-            Requests.Add((entityType, operation, dataContext));
+            Requests.Add((entityType, operation, dataSession));
             return operation == DeniedOperation || entityType == DeniedEntity;
         }
 

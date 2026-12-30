@@ -129,7 +129,7 @@ public sealed class WindowFunctionSweepTests : ProviderTestSuite
     [InlineData(false)]
     public void CapturedFrame_ShouldUseCurrentBoundaries(bool useQueryCache)
     {
-        using var context = Provider.CreateContext(new DataContextBuilder().UseQueryCache(useQueryCache));
+        using var context = Provider.CreateContext(new DataSessionBuilder().UseQueryCache(useQueryCache));
         var source = context.From<IComplexEntity>();
 
         var frame = WindowFrame.Rows(1, 0);
@@ -160,7 +160,7 @@ public sealed class WindowFunctionSweepTests : ProviderTestSuite
     [InlineData(false)]
     public void CapturedWindowName_ShouldSelectTheCurrentWindow(bool useQueryCache)
     {
-        using var context = Provider.CreateContext(new DataContextBuilder().UseQueryCache(useQueryCache));
+        using var context = Provider.CreateContext(new DataSessionBuilder().UseQueryCache(useQueryCache));
         var source = context.From<IComplexEntity>();
         var windows = source
             .Window("ascending", orderBy: [source.Asc(row => row.Id)])

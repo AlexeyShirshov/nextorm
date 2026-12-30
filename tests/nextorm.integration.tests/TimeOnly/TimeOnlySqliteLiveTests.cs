@@ -21,14 +21,14 @@ public sealed class TimeOnlySqliteLiveTests : IDisposable
         "TimeOnly projection refused for SQLite: there is no native time-of-day type; use an explicit value converter.";
 
     private readonly string _path;
-    private readonly SqliteDataContext _ctx;
+    private readonly SqliteDataSession _ctx;
     private readonly ITestOutputHelper _output;
 
     public TimeOnlySqliteLiveTests(ITestOutputHelper output)
     {
         _output = output;
         _path = Path.Combine(Path.GetTempPath(), $"nextorm.t340.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
-        _ctx = new SqliteDataContext($"Data Source='{_path}';Pooling=False", new DataContextBuilder());
+        _ctx = new SqliteDataSession($"Data Source='{_path}';Pooling=False", new DataSessionBuilder());
     }
 
     public void Dispose()

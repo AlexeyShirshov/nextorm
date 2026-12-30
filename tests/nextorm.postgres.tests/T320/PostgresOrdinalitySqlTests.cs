@@ -39,7 +39,7 @@ public sealed class PostgresOrdinalitySqlTests
 
     private static TvfEntityBuilder<ISimpleEntity> Echo(int id) => new("echo_rows", "public");
 
-    private static string Sql<T>(IDataContext context, QueryCommand<T> query, bool cache = false)
+    private static string Sql<T>(IDataSession context, QueryCommand<T> query, bool cache = false)
         => ((DbPreparedQueryCommand<T>)context.GetPreparedQueryCommand(query, false, cache, CancellationToken.None))
             .DbCommand.CommandText;
 
@@ -101,7 +101,7 @@ public sealed class PostgresOrdinalitySqlTests
     [Fact]
     public void Sqlite_RejectsOrdinalityOnAnOtherwiseAdmittedCustomSource()
     {
-        using var context = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var context = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var query = context.From(() => Echo(42).WithOrdinality<IEcho>()).Select(r => r.Position);
 
         FluentActions.Invoking(() => Sql(context, query)).Should().Throw<NotSupportedException>()

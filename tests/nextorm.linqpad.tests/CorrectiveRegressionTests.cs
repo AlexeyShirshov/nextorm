@@ -203,7 +203,7 @@ public sealed class CorrectiveRegressionTests : IDisposable
 
         async Task<(string Tab, string Log)> RunWithShow(bool show)
         {
-            using var db = (DataContext)NextormSqliteContextFactory.Create($"Data Source={_dbPath}");
+            using var db = (DataSession)NextormSqliteContextFactory.Create($"Data Source={_dbPath}");
             var tab = new StringWriter();
             var log = new List<string>();
             db.AddInterceptor(new SqlTranslationInterceptor(tab, log.Add, show));
@@ -336,8 +336,8 @@ public sealed class CorrectiveRegressionTests : IDisposable
         var trusted = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty;
         foreach (var path in trusted.Split(Path.PathSeparator))
             references.Add(Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(path));
-        references.Add(Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(IDataContext).Assembly.Location));
-        references.Add(Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(NextORM.Sqlite.SqliteDataContext).Assembly.Location));
+        references.Add(Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(IDataSession).Assembly.Location));
+        references.Add(Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(NextORM.Sqlite.SqliteDataSession).Assembly.Location));
         references.Add(Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(NextormSqliteContextFactory).Assembly.Location));
 
         var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(

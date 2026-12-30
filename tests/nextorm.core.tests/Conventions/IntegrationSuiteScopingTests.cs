@@ -18,7 +18,7 @@ namespace NextORM.Core.Tests;
 /// a container, an ADO.NET connection, EF Core, or a connection-open call.
 /// </para>
 /// <para>
-/// The scanner parses the sources instead of grepping them, so a mention of <c>InMemoryDataContext</c>
+/// The scanner parses the sources instead of grepping them, so a mention of <c>InMemoryDataSession</c>
 /// in a doc-comment or a string literal is not a violation.
 /// </para>
 /// </summary>
@@ -48,11 +48,14 @@ public sealed class IntegrationSuiteScopingTests
         "SqliteConnection",
         // Core-level tests are allowed in the integration project on a single provider; SQLite is the
         // in-process one, so an explicit SQLite context is database evidence by itself.
-        "SqliteDataContext",
-        "SqliteDataContextOptionsBuilderExtensions",
+        "SqliteDataSession",
+        "SqliteDataSessionOptionsBuilderExtensions",
         // Likewise an explicit libSQL context: the libSQL classes own a sqld fixture
         // (NEXTORM_LIBSQL_DIRECT) with no ITestProvider container suite, so the context is evidence.
-        "LibSqlDataContext",
+        "LibSqlDataSession",
+        // The embedded PgInline context is likewise a real (in-process) PostgreSQL database.
+        "PgInlineDataSession",
+        "PgInlineDataSessionOptionsBuilderExtensions",
     };
 
     private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Latest);
@@ -67,20 +70,20 @@ public sealed class IntegrationSuiteScopingTests
         {
             var text = File.ReadAllText(file);
             // Cheap pre-filter before parsing: the only banned construct names this type.
-            if (!text.Contains("InMemoryDataContext", StringComparison.Ordinal))
+            if (!text.Contains("InMemoryDataSession", StringComparison.Ordinal))
                 continue;
 
             var root = Parse(file, text);
 
             foreach (var usage in root.DescendantNodes())
             {
-                // IdentifierName covers `new InMemoryDataContext()`, `using var ctx = new ...` and
-                // `: InMemoryDataContext`; comments and string literals are trivia and never appear here.
-                if (usage is not IdentifierNameSyntax { Identifier.Text: "InMemoryDataContext" })
+                // IdentifierName covers `new InMemoryDataSession()`, `using var ctx = new ...` and
+                // `: InMemoryDataSession`; comments and string literals are trivia and never appear here.
+                if (usage is not IdentifierNameSyntax { Identifier.Text: "InMemoryDataSession" })
                     continue;
 
                 offenders.Add(
-                    $"{Location(file, usage)}: InMemoryDataContext is not a database - "
+                    $"{Location(file, usage)}: InMemoryDataSession is not a database - "
                     + "move this test to tests/nextorm.core.tests");
             }
         }

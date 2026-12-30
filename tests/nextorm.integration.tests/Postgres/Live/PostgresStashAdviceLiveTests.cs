@@ -21,7 +21,7 @@ public sealed class PostgresStashAdviceLiveTests(ITestOutputHelper output)
         using var connection = new NpgsqlConnection(options.ConnectionString);
         connection.Open();
         connection.PostgreSqlVersion.Major.Should().Be(19);
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
 
         Execute("CREATE TEMP TABLE c05_stash_probe (id integer PRIMARY KEY)");
         Execute("INSERT INTO c05_stash_probe SELECT generate_series(1, 10000)");

@@ -22,7 +22,7 @@ internal static class T460SqlRenderShareProbe
 {
     public static int Run(string outputPath)
     {
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.AddPreparationInterceptor(new CollectingInterceptor());
         using var db = new SqliteDataSession("Data Source=:memory:", builder);
         var repo = new TestDataRepository(db);
@@ -51,7 +51,7 @@ internal static class T460SqlRenderShareProbe
     }
 
     private static Row Measure<T>(
-        IDataContext db,
+        IDataSession db,
         TestDataRepository repo,
         string arm,
         int samples,

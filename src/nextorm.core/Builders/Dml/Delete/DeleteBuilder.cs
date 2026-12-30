@@ -5,14 +5,14 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Fluent builder for a <c>DELETE</c> statement, started with
-/// <see cref="DataContextExtensions.CreateDeleteBuilder{TEntity}(IDataContext, MappingVariant)"/>. Select rows with
+/// <see cref="DataSessionExtensions.CreateDeleteBuilder{TEntity}(IDataSession, MappingVariant)"/>. Select rows with
 /// <see cref="Where"/>, <see cref="Limit"/>, or both. To delete the entire table in one statement, use
 /// <see cref="All"/>. The terminal issues exactly one explicit command without change tracking.
 /// </summary>
 /// <typeparam name="TEntity">The mapped entity type whose rows are deleted.</typeparam>
 public sealed class DeleteBuilder<TEntity>
 {
-    private readonly IDataContext _dataContext;
+    private readonly IDataSession _dataSession;
     private readonly IEntityMetadata _metadata;
     private readonly IEntityMetadata _targetMetadata;
     private readonly MappingVariant _mappingVariant;
@@ -72,19 +72,28 @@ public sealed class DeleteBuilder<TEntity>
             throw new InvalidOperationException("Ordering cannot be combined with All().");
 
         _ordered = true;
-        return _filter ?? _dataContext.From<TEntity>(_mappingVariant);
+        return _filter ?? _dataSession.From<TEntity>(_mappingVariant);
     }
 
-    internal DeleteBuilder(IDataContext dataContext, IEntityMetadata metadata, MappingVariant mappingVariant = default, IEntityMetadata? targetMetadata = null)
+    internal DeleteBuilder(IDataSession dataSession, IEntityMetadata metadata, MappingVariant mappingVariant = default, IEntityMetadata? targetMetadata = null)
     {
-        _dataContext = dataContext;
+        _dataSession = dataSession;
         _metadata = metadata;
         _mappingVariant = mappingVariant;
         _targetMetadata = targetMetadata ?? metadata;
     }
 
     /// <summary>The context the delete executes on; used by <see cref="DeleteReturningBuilder{TEntity, TResult}"/>.</summary>
-    internal IDataContext DataContext => _dataContext;
+    internal IDataSession DataSession => _dataSession;
+
+    /// <summary>Whether the caller supplied an explicit <c>Where(...)</c> predicate; used by out-of-ADO.NET executors (for example PgInline) that refuse an unbounded delete in their slice.</summary>
+    internal bool HasExplicitPredicate => _hasPredicate;
+
+    /// <summary>Whether the caller asked for a full-table delete with <c>All()</c>; used by out-of-ADO.NET executors that refuse it in their slice.</summary>
+    internal bool IsAll => _all;
+
+    /// <summary>Whether the delete is bounded by <c>Limit(...)</c> or ordering; used by out-of-ADO.NET executors that refuse a bounded delete in their slice.</summary>
+    internal bool HasBoundedDelete => _limit is not null || _ordered;
 
     /// <summary>
     /// Restricts the delete to the rows satisfying <paramref name="predicate"/>. The predicate is
@@ -101,7 +110,7 @@ public sealed class DeleteBuilder<TEntity>
         if (_all)
             throw new InvalidOperationException("Where(...) cannot be combined with All(); a delete is either filtered or full-table.");
 
-        _filter = (_filter ?? _dataContext.From<TEntity>(_mappingVariant)).Where(predicate);
+        _filter = (_filter ?? _dataSession.From<TEntity>(_mappingVariant)).Where(predicate);
         _hasPredicate = true;
         return this;
     }
@@ -194,10 +203,10 @@ public sealed class DeleteBuilder<TEntity>
     /// <exception cref="NotSupportedException">The context is not database-backed (for example the in-memory provider).</exception>
     public string ToSql()
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Render(BuildCommand());
 
-        throw new NotSupportedException($"{_dataContext.GetType().Name} cannot render SQL: it is not a database-backed context.");
+        throw new NotSupportedException($"{_dataSession.GetType().Name} cannot render SQL: it is not a database-backed context.");
     }
 
     /// <summary>
@@ -263,7 +272,7 @@ public sealed class DeleteBuilder<TEntity>
         return ExecuteAsync(command, cancellationToken);
     }
 
-    private DeleteCommand BuildCommand()
+    private DeleteCommand BuildCommand(bool forBatch = false)
     {
         if (_ordered && _limit is null)
             throw new InvalidOperationException("DELETE ordering requires a positive limit.");
@@ -271,8 +280,8 @@ public sealed class DeleteBuilder<TEntity>
         {
             if (_all)
                 throw new NotSupportedException("A bounded DELETE cannot be combined with All().");
-            var source = _filter ?? _dataContext.From<TEntity>(_mappingVariant);
-            return BuildQueryCommand(ApplyFilterScope(source).Limit(limit));
+            var source = _filter ?? _dataSession.From<TEntity>(_mappingVariant);
+            return BuildQueryCommand(ApplyFilterScope(source).Limit(limit), forBatch);
         }
 
         if (!_hasPredicate && !_all)
@@ -281,9 +290,10 @@ public sealed class DeleteBuilder<TEntity>
         // The predicate reuses the SELECT pipeline: the command's prepared condition (user predicate
         // plus the injected target filter) is rendered as a standalone WHERE by the planner. All()
         // deletes the whole table (no condition, no keys).
-        var condition = _filter is null ? null : ApplyFilterScope(_filter).ToCommand();
+        var filter = _filter is null ? null : ApplyFilterScope(_filter);
+        var condition = forBatch ? filter?.ToBatchMutationSource() : filter?.ToCommand();
 
-        return CreateCommand(condition, null);
+        return CreateCommand(condition, null, forBatch: forBatch);
     }
 
     internal int DeleteQuery(EntityBuilder<TEntity> filter) => Execute(BuildQueryCommand(filter));
@@ -291,13 +301,13 @@ public sealed class DeleteBuilder<TEntity>
     internal Task<int> DeleteQueryAsync(EntityBuilder<TEntity> filter, CancellationToken cancellationToken) =>
         ExecuteAsync(BuildQueryCommand(filter), cancellationToken);
 
-    private DeleteCommand BuildQueryCommand(EntityBuilder<TEntity> filter)
+    private DeleteCommand BuildQueryCommand(EntityBuilder<TEntity> filter, bool forBatch = false)
     {
-        var condition = filter.ToCommand();
+        var condition = forBatch ? filter.ToBatchMutationSource() : filter.ToCommand();
         if (filter.Paging.Limit == 0)
-            return CreateCommand(condition, null);
+            return CreateCommand(condition, null, forBatch: forBatch);
 
-        var metadata = condition.MappingVariant != MappingVariant.Default && _dataContext is DataContext scoped
+        var metadata = condition.MappingVariant != MappingVariant.Default && _dataSession is DataSession scoped
             ? scoped.EntityMetadataProvider.GetMetadata(typeof(TEntity), condition.MappingVariant)
             : _metadata;
         var keys = metadata.Properties.Where(static property => property.IsKey).ToArray();
@@ -312,7 +322,7 @@ public sealed class DeleteBuilder<TEntity>
                 throw new InvalidOperationException("A bounded DELETE requires a declared unique non-null key.");
         }
 
-        return CreateCommand(condition, null, boundedKeys: keys);
+        return CreateCommand(condition, null, boundedKeys: keys, forBatch: forBatch);
     }
 
     internal DeleteCommand BuildKeyCommand(TEntity entity)
@@ -333,13 +343,13 @@ public sealed class DeleteBuilder<TEntity>
         // The key form carries the target entity's global filter through a no-predicate source command:
         // preparing it injects the filter (minus the IgnoreFilters scope) into the condition, which the
         // planner ANDs to the key equalities.
-        var condition = ApplyFilterScope(_filter ?? _dataContext.From<TEntity>(_mappingVariant)).ToCommand();
+        var condition = ApplyFilterScope(_filter ?? _dataSession.From<TEntity>(_mappingVariant)).ToCommand();
         return CreateCommand(condition, keys);
     }
 
     /// <summary>Builds the delete command for use as a side-effecting step of a batch.</summary>
     /// <returns>The delete command.</returns>
-    internal MutationCommand BuildBatchCommand() => BuildCommand();
+    internal MutationCommand BuildBatchCommand() => BuildCommand(forBatch: true);
 
     /// <summary>Builds the delete command carrying the columns to return through <c>RETURNING</c>/<c>OUTPUT</c>.</summary>
     /// <param name="returningColumns">The mapped columns to return.</param>
@@ -370,7 +380,7 @@ public sealed class DeleteBuilder<TEntity>
         return CreateCommand(condition, null, null, outputInto);
     }
 
-    private DeleteCommand CreateCommand(QueryCommand? condition, IReadOnlyList<KeyValue>? keys, IReadOnlyList<IPropertyMetadata>? returningColumns = null, OutputIntoClause? outputInto = null, IPropertyMetadata[]? boundedKeys = null)
+    private DeleteCommand CreateCommand(QueryCommand? condition, IReadOnlyList<KeyValue>? keys, IReadOnlyList<IPropertyMetadata>? returningColumns = null, OutputIntoClause? outputInto = null, IPropertyMetadata[]? boundedKeys = null, bool forBatch = false)
     {
         // The condition command resolves the shard scope from the predicate when the builder carries no
         // explicit scope; the DELETE target has to follow it, because the renderer reads the command's
@@ -379,10 +389,11 @@ public sealed class DeleteBuilder<TEntity>
             ? condition.MappingVariant
             : _mappingVariant;
 
-        EnsureShardScopeResolved(scope);
+        if (!forBatch)
+            EnsureShardScopeResolved(scope);
 
         var useTargetSchema = scope != MappingVariant.Default || boundedKeys is not null ||
-            _dataContext is DataContext { Dialect: SqlDialectBase { UsesMappedSchemaForDefaultDelete: true } };
+            _dataSession is DataSession { Dialect: SqlDialectBase { UsesMappedSchemaForDefaultDelete: true } };
         return new(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, condition, keys, returningColumns, outputInto,
             useTargetSchema ? _targetMetadata.Schema : null, scope)
         {
@@ -401,7 +412,7 @@ public sealed class DeleteBuilder<TEntity>
         if (scope != MappingVariant.Default)
             return;
 
-        if (_dataContext is not DataContext dataContext || dataContext.EntityVariantResolver is not IShardRouter router)
+        if (_dataSession is not DataSession dataSession || dataSession.EntityVariantResolver is not IShardRouter router)
             return;
 
         if (!router.IsSharded(typeof(TEntity)))
@@ -432,7 +443,7 @@ public sealed class DeleteBuilder<TEntity>
 
     private int Execute(DeleteCommand command)
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Execute(command);
 
         throw Unsupported();
@@ -440,7 +451,7 @@ public sealed class DeleteBuilder<TEntity>
 
     private Task<int> ExecuteAsync(DeleteCommand command, CancellationToken cancellationToken)
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Execute(command, cancellationToken);
 
         throw Unsupported();
@@ -448,5 +459,5 @@ public sealed class DeleteBuilder<TEntity>
 
     private NotSupportedException Unsupported()
         => new(
-            $"{_dataContext.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL or MariaDB).");
+            $"{_dataSession.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL or MariaDB).");
 }

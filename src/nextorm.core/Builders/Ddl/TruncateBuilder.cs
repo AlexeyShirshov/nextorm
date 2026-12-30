@@ -4,36 +4,36 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Fluent terminal for a <c>TRUNCATE TABLE</c>, started with
-/// <see cref="DataContextExtensions.CreateTruncateBuilder{TEntity}(IDataContext, MappingVariant)"/>. Renders the provider's native form and
+/// <see cref="DataSessionExtensions.CreateTruncateBuilder{TEntity}(IDataSession, MappingVariant)"/>. Renders the provider's native form and
 /// executes it on the context; providers without <c>TRUNCATE</c> (SQLite) reject it with
 /// <see cref="NotSupportedException"/>.
 /// </summary>
 /// <typeparam name="TEntity">The mapped entity type whose table is truncated.</typeparam>
 public sealed class TruncateBuilder<TEntity>
 {
-    private readonly IDataContext _dataContext;
+    private readonly IDataSession _dataSession;
     private readonly IEntityMetadata _metadata;
     private readonly MappingVariant _mappingVariant;
 
-    internal TruncateBuilder(IDataContext dataContext, IEntityMetadata metadata, MappingVariant mappingVariant = default)
+    internal TruncateBuilder(IDataSession dataSession, IEntityMetadata metadata, MappingVariant mappingVariant = default)
     {
-        _dataContext = dataContext;
+        _dataSession = dataSession;
         _metadata = metadata;
         _mappingVariant = mappingVariant;
     }
 
     /// <summary>The context the truncate executes on.</summary>
-    internal IDataContext DataContext => _dataContext;
+    internal IDataSession DataSession => _dataSession;
 
     /// <summary>Renders the parameterised SQL this builder would execute, without executing it.</summary>
     /// <returns>The rendered SQL text.</returns>
     /// <exception cref="NotSupportedException">The context is not database-backed, or the provider has no <c>TRUNCATE</c>.</exception>
     public string ToSql()
     {
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Render(BuildCommand());
 
-        throw new NotSupportedException($"{_dataContext.GetType().Name} cannot render SQL: it is not a database-backed context.");
+        throw new NotSupportedException($"{_dataSession.GetType().Name} cannot render SQL: it is not a database-backed context.");
     }
 
     /// <summary>Executes the truncate.</summary>
@@ -43,7 +43,7 @@ public sealed class TruncateBuilder<TEntity>
     {
         var command = BuildCommand();
 
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Execute(command);
 
         throw Unsupported();
@@ -57,7 +57,7 @@ public sealed class TruncateBuilder<TEntity>
     {
         var command = BuildCommand();
 
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Execute(command, cancellationToken);
 
         throw Unsupported();
@@ -65,11 +65,12 @@ public sealed class TruncateBuilder<TEntity>
 
     /// <summary>Builds the truncate command for use as a side-effecting step of a batch.</summary>
     /// <returns>The truncate command.</returns>
-    internal MutationCommand BuildBatchCommand() => BuildCommand();
+    internal MutationCommand BuildBatchCommand() => BuildCommand(forBatch: true);
 
-    private TruncateCommand BuildCommand()
+    private TruncateCommand BuildCommand(bool forBatch = false)
     {
-        EnsureShardScopeResolved();
+        if (!forBatch)
+            EnsureShardScopeResolved();
         return new(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, _mappingVariant);
     }
 
@@ -82,7 +83,7 @@ public sealed class TruncateBuilder<TEntity>
         if (_mappingVariant != MappingVariant.Default)
             return;
 
-        if (_dataContext is not DataContext dataContext || dataContext.EntityVariantResolver is not IShardRouter router)
+        if (_dataSession is not DataSession dataSession || dataSession.EntityVariantResolver is not IShardRouter router)
             return;
 
         if (!router.IsSharded(typeof(TEntity)))
@@ -94,5 +95,5 @@ public sealed class TruncateBuilder<TEntity>
 
     private NotSupportedException Unsupported()
         => new(
-            $"{_dataContext.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL or MariaDB).");
+            $"{_dataSession.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL or MariaDB).");
 }

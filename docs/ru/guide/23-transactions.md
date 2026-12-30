@@ -12,7 +12,7 @@
 ## Обзор
 
 [`ITransactionManager`](xref:NextORM.Core.ITransactionManager) — роль транзакций
-в [`DataContext`](xref:NextORM.Core.DataContext), наряду с
+в [`DataSession`](xref:NextORM.Core.DataSession), наряду с
 [`IConnectionManager`](xref:NextORM.Core.IConnectionManager). Приведите контекст к этой роли, чтобы
 начать транзакцию или встроиться в существующую. После этого контекст привязывает каждую свою команду на
 соединении к активной транзакции.
@@ -22,12 +22,12 @@
 Приведите контекст к роли и используйте методы `BeginTransaction*` в стиле ADO.NET; фиксируйте или откатывайте полученной [`DbTransaction`](https://learn.microsoft.com/dotnet/api/system.data.common.dbtransaction):
 
 ```csharp
-using var ctx = new PostgresDataContext(connectionString, new DataContextBuilder());
-var transactions = (ITransactionManager)ctx;
+using var session = new PostgresDataSession(connectionString, new DataSessionBuilder());
+var transactions = (ITransactionManager)session;
 
 await using var tx = await transactions.BeginTransactionAsync();
-ctx.CreateInsertBuilder<IOrder>().Values(new Order { Id = 42, Total = 10m }).Insert();
-ctx.From<IOrder>().Where(x => x.Id == 42).ToList(); // видит незакоммиченную строку
+session.CreateInsertBuilder<IOrder>().Values(new Order { Id = 42, Total = 10m }).Insert();
+session.From<IOrder>().Where(x => x.Id == 42).ToList(); // видит незакоммиченную строку
 await tx.CommitAsync();
 ```
 
@@ -41,7 +41,7 @@ await using var efTx = await db.Database.BeginTransactionAsync();
 db.Orders.Add(new Order { Id = 42, Total = 10m });
 await db.SaveChangesAsync();                                   // EF пишет (не закоммичено)
 
-using var next = new PostgresDataContext(db.Database.GetDbConnection(), new DataContextBuilder());
+using var next = new PostgresDataSession(db.Database.GetDbConnection(), new DataSessionBuilder());
 ((ITransactionManager)next).UseTransaction(efTx.GetDbTransaction());
 
 var row = next.From<IOrder>().Where(x => x.Id == 42).FirstOrDefault(); // видит незакоммиченную строку EF
@@ -55,12 +55,12 @@ await efTx.RollbackAsync();                                    // nextorm сбр
 Переиспользуемый метод не должен предполагать, что транзакция принадлежит ему. [`TryBeginTransaction`](xref:NextORM.Core.ITransactionManager.TryBeginTransaction(System.Data.Common.DbTransaction@)) начинает её, только если активной нет, и никогда не падает, если она уже есть:
 
 ```csharp
-var transactions = (ITransactionManager)ctx;
+var transactions = (ITransactionManager)session;
 
 var started = transactions.TryBeginTransaction(out var tx);   // при started == false в tx — активная транзакция
 try
 {
-    // ... запись через ctx ...
+    // ... запись через session ...
     if (started) tx!.Commit();
 }
 catch
@@ -112,7 +112,7 @@ await payment.ChargeAsync(order, cancellationToken);
 транзакцию. Роль предоставляет все три операции ADO.NET, каждую с асинхронным близнецом:
 
 ```csharp
-var transactions = (ITransactionManager)ctx;
+var transactions = (ITransactionManager)session;
 
 await using var tx = await transactions.BeginTransactionAsync();
 await transactions.CreateSavepointAsync("before_batch");

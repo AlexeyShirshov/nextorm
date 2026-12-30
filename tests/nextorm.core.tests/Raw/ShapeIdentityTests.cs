@@ -112,7 +112,7 @@ public class ShapeIdentityTests
     [Fact]
     public void NestedCommand_ShouldFailClosed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var nested = ctx.From<ShapeEntity>().ToCommand();
         Expression<Func<ShapeEntity, bool>> expression = x => x.Id > nested.GetHashCode();
 

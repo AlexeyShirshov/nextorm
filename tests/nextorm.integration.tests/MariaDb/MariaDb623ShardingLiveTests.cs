@@ -59,9 +59,9 @@ public sealed class MariaDb623ShardingLiveTests
         }
     }
 
-    private static MariaDbDataContext CreateContext(ShardTopology topology)
+    private static MariaDbDataSession CreateContext(ShardTopology topology)
     {
-        var context = new MariaDbDataContext(new DataContextBuilder()
+        var context = new MariaDbDataSession(new DataSessionBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", MariaDbContainer.ConnectionString)));
         context.EnsureConnectionOpen();
@@ -147,8 +147,8 @@ public sealed class MariaDb623ShardingLiveTests
     {
         foreach (var database in new[] { ShardADatabase, ShardBDatabase })
         {
-            using var context = new MariaDbDataContext(
-                WithDatabase(database), new DataContextBuilder());
+            using var context = new MariaDbDataSession(
+                WithDatabase(database), new DataSessionBuilder());
             context.EnsureConnectionOpen();
 
             for (var bucket = 0; bucket < BucketCount; bucket++)
@@ -165,7 +165,7 @@ public sealed class MariaDb623ShardingLiveTests
 
     private static long CountIn(string database, int bucket)
     {
-        using var context = new MariaDbDataContext(WithDatabase(database), new DataContextBuilder());
+        using var context = new MariaDbDataSession(WithDatabase(database), new DataSessionBuilder());
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand($"SELECT COUNT(*) FROM ShardedRow_{bucket}");
         return Convert.ToInt64(command.ExecuteScalar());

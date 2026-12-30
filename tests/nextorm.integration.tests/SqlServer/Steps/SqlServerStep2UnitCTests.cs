@@ -263,4 +263,4 @@ public sealed class SqlServerStep2UnitCTests : ProviderTestSuite
 }
 
 internal sealed class SqlServerStep2UnitCVersionedContext(string connectionString)
-    : SqlServerDataContext(new Version(17, 0), connectionString);
+    : SqlServerDataSession(new Version(17, 0), connectionString);

@@ -12,13 +12,13 @@
 * [`Distinct`](xref:NextORM.Core.EntityBuilder`1.Distinct) — устанавливает флаг в построителе, до [`Select`](xref:NextORM.Core.EntityBuilder`1.Select``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})):
 
   ```csharp
-  dataContext.From<IComplexEntity>().Distinct().Select(x => new { x.Int })
+  dataSession.From<IComplexEntity>().Distinct().Select(x => new { x.Int })
   ```
 
 * [`Distinct`](xref:NextORM.Core.QueryCommand`1.Distinct) — устанавливает флаг в уже спроецированном запросе:
 
   ```csharp
-  dataContext.From<IComplexEntity>().Select(x => new { x.Int }).Distinct()
+  dataSession.From<IComplexEntity>().Select(x => new { x.Int }).Distinct()
   ```
 
 Оба способа дают один и тот же SQL. Выберите любой: `Distinct` можно вызвать до или после `Select`.
@@ -29,12 +29,12 @@
 
 ```csharp
 // complex_entity stores nullableint values null, 1, 1 so DISTINCT must collapse the two 1s.
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new { e.Int })
     .Distinct()
     .ToList();
 
-var same = dataContext.From<IComplexEntity>()
+var same = dataSession.From<IComplexEntity>()
     .Distinct()
     .Select(e => new { e.Int })
     .ToList();
@@ -60,7 +60,7 @@ select distinct nullableint as 'Int'
 
 ```csharp
 // complex_entity booleans are true, false, false, so the projected join has duplicate rows.
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Join<IComplexEntity>((s, c) => s.Id == c.Id)
     .Select(p => new { p.Item2.Boolean })
     .Distinct()
@@ -77,13 +77,13 @@ select distinct t2.b as 'Boolean'
 различным значениям проецируемого столбца:
 
 ```csharp
-var all = dataContext.From<ISimpleEntity>()
-    .CrossJoin(dataContext.From<IComplexEntity>())
+var all = dataSession.From<ISimpleEntity>()
+    .CrossJoin(dataSession.From<IComplexEntity>())
     .Select(p => new { p.Item2.Id })
     .ToList(); // 30 rows
 
-var distinct = dataContext.From<ISimpleEntity>()
-    .CrossJoin(dataContext.From<IComplexEntity>())
+var distinct = dataSession.From<ISimpleEntity>()
+    .CrossJoin(dataSession.From<IComplexEntity>())
     .Select(p => new { p.Item2.Id })
     .Distinct()
     .ToList(); // 3 rows
@@ -104,12 +104,12 @@ select distinct t2.id
 Порядок ключевых слов в SQL зависит от провайдера:
 
 ```csharp
-var distinct = dataContext.From<IComplexEntity>()
+var distinct = dataSession.From<IComplexEntity>()
     .Select(e => new { e.Boolean })
     .Distinct()
     .ToList(); // 2 rows
 
-var firstPage = dataContext.From<IComplexEntity>()
+var firstPage = dataSession.From<IComplexEntity>()
     .Limit(1)
     .Select(e => new { e.Boolean })
     .Distinct()
@@ -138,11 +138,11 @@ select distinct top(1) b as 'Boolean'
 всей цепочке операций над множествами. Он удаляет дубликаты только в той ветви, где его вызвали:
 
 ```csharp
-var cmd = dataContext.From<IComplexEntity>().Select(it => it.Int)
+var cmd = dataSession.From<IComplexEntity>().Select(it => it.Int)
     .Distinct()
-    .Union(dataContext.From<IComplexEntity>().Select(it => it.Int));
+    .Union(dataSession.From<IComplexEntity>().Select(it => it.Int));
 
-var count = dataContext.From(cmd).Count(); // 2
+var count = dataSession.From(cmd).Count(); // 2
 ```
 
 ```sql
@@ -158,11 +158,11 @@ select nullableint
 соединяются без дополнительного удаления дубликатов. Левая ветвь уже distinct, а правая — нет:
 
 ```csharp
-var cmd = dataContext.From<IComplexEntity>().Select(it => it.Int)
+var cmd = dataSession.From<IComplexEntity>().Select(it => it.Int)
     .Distinct()
-    .UnionAll(dataContext.From<IComplexEntity>().Select(it => it.Int));
+    .UnionAll(dataSession.From<IComplexEntity>().Select(it => it.Int));
 
-var count = dataContext.From(cmd).Count();
+var count = dataSession.From(cmd).Count();
 // Left branch is distinct ({null, 1}); UNION ALL keeps the right branch ({null, 1, 1}) => 5 rows.
 ```
 
@@ -183,7 +183,7 @@ PostgreSQL также поддерживает `DISTINCT ON (expr, ...)`: эта
 исключение.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .DistinctOn(e => e.String)
     .OrderBy(e => e.String)
     .Select(e => new { e.Id, e.String })
@@ -203,6 +203,7 @@ select distinct on (somestring) id, somestring
 | Провайдер | `DISTINCT` + limit | `DISTINCT` поверх соединения |
 |---|---|---|
 | SQLite | `select distinct ... limit N` | поддерживается |
+| libSQL | `select distinct ... limit N` | поддерживается |
 | SQL Server | `select distinct top(N) ...` (DISTINCT до TOP) | поддерживается |
 | PostgreSQL | `select distinct ... limit N` | поддерживается |
 | MySQL | `select distinct ... limit N` | поддерживается |

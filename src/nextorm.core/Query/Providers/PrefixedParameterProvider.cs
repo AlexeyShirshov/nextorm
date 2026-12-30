@@ -22,4 +22,7 @@ public sealed class PrefixedParameterProvider : IParameterProvider
 
     /// <inheritdoc />
     public string GetParamName() => string.Concat(_prefix, _inner.GetParamName());
+
+    internal int RuntimeVariantCount { get; init; }
+    internal int RuntimeVariantIndex { get; init; }
 }

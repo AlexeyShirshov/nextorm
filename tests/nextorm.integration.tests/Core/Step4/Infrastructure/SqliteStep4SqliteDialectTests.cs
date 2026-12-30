@@ -29,14 +29,14 @@ public sealed class SqliteStep4SqliteDialectTests : ProviderTestSuite
 
     public SqliteStep4SqliteDialectTests()
     {
-        var dataContext = (DataContext)Context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.GetConnection().CreateCommand();
+        var dataSession = (DataSession)Context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.GetConnection().CreateCommand();
         command.CommandText = Ddl;
         command.ExecuteNonQuery();
     }
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>The sub-day and calendar date_add fields shift the anchor deterministically.</summary>
     [Fact]

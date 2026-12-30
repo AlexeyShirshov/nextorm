@@ -6,7 +6,7 @@ namespace NextORM.AotScenarios;
 
 public static partial class AotScenarioCatalog
 {
-    private static object? InterfaceEntityMaterialization(IDataContext context)
+    private static object? InterfaceEntityMaterialization(IDataSession context)
     {
         var expected = context.From<AotSimpleEntity>().OrderBy(x => x.Id).ToList().Select(x => x.Id).ToArray();
         var rows = context.From<IAotMaterializedEntity>().OrderBy(x => x.Id).ToList();

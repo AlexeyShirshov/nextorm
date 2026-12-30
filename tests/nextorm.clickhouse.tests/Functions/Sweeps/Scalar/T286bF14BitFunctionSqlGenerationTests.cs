@@ -22,10 +22,10 @@ public class T286bF14BitFunctionSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
 
     [SqlTable("t286b_f14_entity")]
@@ -323,7 +323,7 @@ public class T286bF14BitFunctionSqlGenerationTests
                 postgres.Supports(name).Should().BeFalse("'{0}' is ClickHouse-only", name);
         }
 
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         SqlOf(ctx, ctx.From<IT286bBitEntity>().Select(x => new { V = SqlFunctions.ClickHouse.bit_count(x.U8) }))
             .Should().Contain("bit_count(toUInt64(u8))",
                 "the measured Postgres spelling keeps the ClickHouse toUInt64 widening");
@@ -332,10 +332,10 @@ public class T286bF14BitFunctionSqlGenerationTests
     [Fact]
     public void PostgresAndSqlServer_ShouldRejectEveryNameOutsideTheSharedSet()
     {
-        using var postgres = new PostgresDataContext("Host=localhost", new DataContextBuilder());
-        using var sqlServer = new SqlServerDataContext(
+        using var postgres = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
+        using var sqlServer = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         using (new AssertionScope())
         {
@@ -345,7 +345,7 @@ public class T286bF14BitFunctionSqlGenerationTests
                 AssertRejected(sqlServer, name);
         }
 
-        static void AssertRejected(IDataContext ctx, string name)
+        static void AssertRejected(IDataSession ctx, string name)
         {
             Func<string> query = name switch
             {

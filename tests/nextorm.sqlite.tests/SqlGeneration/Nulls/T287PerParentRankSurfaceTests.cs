@@ -58,7 +58,7 @@ public sealed class T287PerParentRankSurfaceTests
     /// owns <c>NULL, 1</c>. A page of three cuts into parent 1's sequence, so a placement dropped anywhere
     /// between the rank window and the result changes the surviving ids.
     /// </summary>
-    private static (SqliteDataContext Ctx, string Path) CreateDb()
+    private static (SqliteDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-t287-rank-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -75,7 +75,7 @@ public sealed class T287PerParentRankSurfaceTests
             cmd.ExecuteNonQuery();
         }
 
-        return (new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), path);
+        return (new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder()), path);
     }
 
     private static readonly

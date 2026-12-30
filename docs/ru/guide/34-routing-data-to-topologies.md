@@ -22,7 +22,7 @@
 Топологии и правила регистрируются на построителе контекста:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseDataRouting(routing => routing
         .UseDefaultTopology("main", "Host=app-1;Database=app")
         .AddTopology(new RoundRobinTopology(
@@ -31,14 +31,14 @@ var builder = new DataContextBuilder()
             "Host=reports-2;Database=warehouse"))
         .RouteNamespace("MyApp.Reports", "reports"));
 
-using var context = new PostgresDataContext(builder);
+using var context = new PostgresDataSession(builder);
 ```
 
 Маршрутизированный контекст создаётся только из билдера. Его собственное соединение — то, которым
 пользуются немаппированные на правило сущности, raw SQL и транзакция контекста, — это хост
 **дефолтной топологии**, а простейшая топология и есть одна строка подключения. Передать в конструктор
 контекста ещё и строку подключения нельзя: тогда на вопрос «куда идут команды без правила» было бы два
-ответа. Цепочка `DataContextBuilder` подчиняется тому же правилу: `UsePostgres(connectionString)` (или
+ответа. Цепочка `DataSessionBuilder` подчиняется тому же правилу: `UsePostgres(connectionString)` (или
 `UseSqlite(filepath)`, …) — форма без роутинга, а `UsePostgres()` без параметров создаёт контекст только
 из билдера.
 
@@ -166,7 +166,7 @@ var rows = context.From(source, variant)      // тот же бакет: оди�
 ### Начать транзакцию на маршрутизируемом хосте
 
 Чтобы выполнить транзакцию на маршрутизированном хосте, начните её через `IRoutedTransactionManager`
-(методы-расширения объявлены на `DataContext`, поэтому в обычном случае приведение не нужно):
+(методы-расширения объявлены на `DataSession`, поэтому в обычном случае приведение не нужно):
 
 ```csharp
 using var transaction = context.BeginTransaction(new RouteTarget("reports"));

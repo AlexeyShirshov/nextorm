@@ -16,10 +16,10 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <summary>
     /// Initializes a command of type <typeparamref name="TResult"/> from a query shape.
     /// </summary>
-    /// <param name="dataProvider">The context that executes the command, or <c>null</c> when the command is an unbound clone.</param>
+    /// <param name="dataSession">The context that executes the command, or <c>null</c> when the command is an unbound clone.</param>
     /// <param name="definition">The shape (projection, filtering, joins, grouping, sorting and provider clauses) to copy from.</param>
-    public QueryCommand(IDataContext? dataProvider, QueryDefinition definition)
-        : base(dataProvider, definition)
+    public QueryCommand(IDataSession? dataSession, QueryDefinition definition)
+        : base(dataSession, definition)
     {
         ResultType = typeof(TResult);
     }
@@ -27,8 +27,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// Initializes a command of type <typeparamref name="TResult"/>, optionally taking ownership of the
     /// shape's joins; see <see cref="QueryCommand"/>'s ownership-aware constructor.
     /// </summary>
-    internal QueryCommand(IDataContext? dataProvider, QueryDefinition definition, bool ownJoins)
-        : base(dataProvider, definition, ownJoins)
+    internal QueryCommand(IDataSession? dataSession, QueryDefinition definition, bool ownJoins)
+        : base(dataSession, definition, ownJoins)
     {
         ResultType = typeof(TResult);
     }
@@ -37,8 +37,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// existing command, without materialising a <see cref="QueryDefinition"/>; see
     /// <see cref="QueryCommand"/>'s copy constructor.
     /// </summary>
-    internal QueryCommand(IDataContext? dataProvider, QueryCommand source, bool forCache)
-        : base(dataProvider, source, forCache)
+    internal QueryCommand(IDataSession? dataSession, QueryCommand source, bool forCache)
+        : base(dataSession, source, forCache)
     {
         ResultType = typeof(TResult);
     }
@@ -46,8 +46,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// Initializes a command of type <typeparamref name="TResult"/> from a stack-only
     /// <see cref="QueryShape"/>; see <see cref="QueryCommand"/>'s shape constructor.
     /// </summary>
-    internal QueryCommand(IDataContext? dataProvider, QueryShape shape, bool ownJoins)
-        : base(dataProvider, shape, ownJoins)
+    internal QueryCommand(IDataSession? dataSession, QueryShape shape, bool ownJoins)
+        : base(dataSession, shape, ownJoins)
     {
         ResultType = typeof(TResult);
     }
@@ -95,7 +95,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     private IPreparedQueryCommand<TResult> PrepareCore(PrepareOptions options, bool streaming, CancellationToken cancellationToken)
     {
         PrepareOptions.Validate(options);
-        return _dataContext!.GetPreparedQueryCommand(this, streaming, false, options.Cache, cancellationToken);
+        return _dataSession!.GetPreparedQueryCommand(this, streaming, false, options.Cache, cancellationToken);
     }
     /// <summary>
     /// Prepares the command and returns an async enumerator over its rows.
@@ -112,9 +112,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>An async enumerator over the result rows.</returns>
     public IAsyncEnumerator<TResult> CreateAsyncEnumerator(CancellationToken cancellationToken, params object[]? @params)
     {
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, true, true, cancellationToken);
+        var preparedCommand = _dataSession!.GetPreparedQueryCommand(this, true, true, cancellationToken);
 
-        return _dataContext.CreateAsyncEnumerator<TResult>(preparedCommand, @params, cancellationToken);
+        return _dataSession.CreateAsyncEnumerator<TResult>(preparedCommand, @params, cancellationToken);
     }
     /// <summary>
     /// Prepares the command and returns a task producing a synchronous row enumerator.
@@ -131,9 +131,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing an enumerator over the result rows.</returns>
     public Task<IEnumerator<TResult>> CreateEnumeratorAsync(CancellationToken cancellationToken, params object[]? @params)
     {
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, true, true, cancellationToken);
+        var preparedCommand = _dataSession!.GetPreparedQueryCommand(this, true, true, cancellationToken);
 
-        return _dataContext.CreateEnumeratorAsync<TResult>(preparedCommand, @params, cancellationToken);
+        return _dataSession.CreateEnumeratorAsync<TResult>(preparedCommand, @params, cancellationToken);
     }
     /// <summary>Streams the result set asynchronously using the default cancellation token.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -157,9 +157,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
             yield break;
         }
 
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, true, true, cancellationToken);
+        var preparedCommand = _dataSession!.GetPreparedQueryCommand(this, true, true, cancellationToken);
 
-        await using var enumerator = _dataContext.CreateAsyncEnumerator<TResult>(preparedCommand, @params, cancellationToken);
+        await using var enumerator = _dataSession.CreateAsyncEnumerator<TResult>(preparedCommand, @params, cancellationToken);
         while (await enumerator.MoveNextAsync().ConfigureAwait(false))
             yield return enumerator.Current;
     }
@@ -178,7 +178,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     // The command is prepared lazily, on the first MoveNextAsync of the returned sequence, so an
     // enumerable that is never enumerated never creates the transient streaming DbCommand. This
     // iterator is also the only terminal that promotes a projection with a live Stream/TextReader
-    // member to sequential access (see DataContext.GetStreamingRowsQueryCommand).
+    // member to sequential access (see DataSession.GetStreamingRowsQueryCommand).
     private async IAsyncEnumerable<TResult> ToAsyncEnumerableCore([EnumeratorCancellation] CancellationToken cancellationToken, object[] @params)
     {
         if (CollectionSlotCarrier is IAsyncCollectionSlotCarrier<TResult> carrier)
@@ -189,12 +189,12 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
             yield break;
         }
 
-        var dataContext = _dataContext!;
-        var preparedCommand = dataContext is DataContext db
+        var dataSession = _dataSession!;
+        var preparedCommand = dataSession is DataSession db
             ? db.GetStreamingRowsQueryCommand(this, cancellationToken)
-            : dataContext.GetPreparedQueryCommand(this, true, true, cancellationToken);
+            : dataSession.GetPreparedQueryCommand(this, true, true, cancellationToken);
 
-        await foreach (var row in dataContext.GetAsyncEnumerable<TResult>(preparedCommand, cancellationToken, @params).ConfigureAwait(false))
+        await foreach (var row in dataSession.GetAsyncEnumerable<TResult>(preparedCommand, cancellationToken, @params).ConfigureAwait(false))
             yield return row;
     }
 
@@ -321,17 +321,17 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
     // JSON streaming has no in-memory fallback: the in-memory provider has no DbDataReader and no
     // managed JsonSerializer path. Fail before the destination is touched, mirroring the LOB guard.
-    private DataContext RequireJsonContext()
+    private DataSession RequireJsonContext()
     {
-        var disposed = _dataContext switch
+        var disposed = _dataSession switch
         {
-            DataContext db => db.IsDisposed,
-            InMemoryDataContext memory => memory.IsDisposed,
+            DataSession db => db.IsDisposed,
+            InMemoryDataSession memory => memory.IsDisposed,
             _ => false,
         };
-        ObjectDisposedException.ThrowIf(disposed, nameof(DataContext));
+        ObjectDisposedException.ThrowIf(disposed, nameof(DataSession));
 
-        return _dataContext as DataContext
+        return _dataSession as DataSession
             ?? throw new NotSupportedException(
                 "JSON streaming validation [in-memory]: WriteJson requires a database provider; the in-memory provider has no DbDataReader and does not support JSON streaming.");
     }
@@ -342,7 +342,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public IEnumerable<TResult> ToEnumerable(params object[] @params)
         => CollectionSlotCarrier is CollectionSlotCarrier<TResult> carrier and IBufferedGroupJoinCarrier
             ? EnumerateBufferedGroups(carrier, @params)
-            : _dataContext!.GetEnumerable(_dataContext.GetPreparedQueryCommand(this, true, true, CancellationToken.None), @params);
+            : _dataSession!.GetEnumerable(_dataSession.GetPreparedQueryCommand(this, true, true, CancellationToken.None), @params);
 
     private static IEnumerable<TResult> EnumerateBufferedGroups(CollectionSlotCarrier<TResult> carrier, object[] args)
     {
@@ -359,7 +359,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns><see langword="true"/> when every policy allows the query; otherwise <see langword="false"/>. Queries without an SQL context or without any registered policy always return <see langword="true"/>.</returns>
     public bool IsAllowed()
     {
-        if (DataContext is not DataContext context)
+        if (DataSession is not DataSession context)
             return true;
 
         return context.IsAllowed(this);
@@ -389,7 +389,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         // published and the current closure values bound into it. Nothing is fingerprinted, staged,
         // keyed or looked up on a hit; an ineligible command keeps the legacy path below.
         var preparedCommand = PrepareListInvocation(@params, CancellationToken.None);
-        return _dataContext!.ToList<TResult>(preparedCommand, @params);
+        return _dataSession!.ToList<TResult>(preparedCommand, @params);
     }
     /// <summary>Executes the command asynchronously and materializes every row into a list, using the default cancellation token.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -410,13 +410,13 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
         // I7/M3 native route; see ToList.
         var preparedCommand = PrepareListInvocation(@params, cancellationToken);
-        return _dataContext!.ToListAsync(preparedCommand, @params, cancellationToken);
+        return _dataSession!.ToListAsync(preparedCommand, @params, cancellationToken);
     }
 
     private IPreparedQueryCommand<TResult> PrepareListInvocation(ReadOnlySpan<object?> args, CancellationToken token)
     {
-        if (_dataContext is not DataContext context || context is SourceDataContext)
-            return _dataContext!.GetPreparedQueryCommand(this, false, true, token);
+        if (_dataSession is not DataSession context || context is SourceDataSession)
+            return _dataSession!.GetPreparedQueryCommand(this, false, true, token);
 
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
         using var metrics = context.BeginPreparationMetrics();
@@ -573,7 +573,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         if (IncompatibleCastFailure() is { } failure)
             throw failure;
 
-        if (_dataContext is SourceDataContext source)
+        if (_dataSession is SourceDataSession source)
             return source.ExecuteScalar(source.PrepareSource<bool>(this, false, CancellationToken.None, exists: true), @params, true);
 
         if (this is not QueryCommand<bool> queryCommand || !queryCommand.SingleRow)
@@ -586,11 +586,11 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
                 PrepareCommand(false, CancellationToken.None);
             }
 
-            queryCommand = EntityBuilderExtensions.GetAnyCommand(_dataContext!, this);
+            queryCommand = EntityBuilderExtensions.GetAnyCommand(_dataSession!, this);
         }
 
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(queryCommand, false, true, CancellationToken.None);
-        return _dataContext.ExecuteScalar<bool>(preparedCommand, @params, true);
+        var preparedCommand = _dataSession!.GetPreparedQueryCommand(queryCommand, false, true, CancellationToken.None);
+        return _dataSession.ExecuteScalar<bool>(preparedCommand, @params, true);
     }
     /// <summary>Asynchronously returns <c>true</c> when the query produces at least one row, using the default cancellation token.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -606,7 +606,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         if (IncompatibleCastFailure() is { } failure)
             throw failure;
 
-        if (_dataContext is SourceDataContext source)
+        if (_dataSession is SourceDataSession source)
             return await source.ExecuteScalar(source.PrepareSource<bool>(this, false, cancellationToken, exists: true),
                 @params, true, cancellationToken).ConfigureAwait(false);
 
@@ -618,19 +618,19 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
                 PrepareCommand(false, cancellationToken);
             }
 
-            queryCommand = EntityBuilderExtensions.GetAnyCommand(_dataContext!, this);
+            queryCommand = EntityBuilderExtensions.GetAnyCommand(_dataSession!, this);
         }
 
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(queryCommand, false, true, cancellationToken);
-        return await _dataContext.ExecuteScalar<bool>(preparedCommand, @params, true, cancellationToken).ConfigureAwait(false);
+        var preparedCommand = _dataSession!.GetPreparedQueryCommand(queryCommand, false, true, cancellationToken);
+        return await _dataSession.ExecuteScalar<bool>(preparedCommand, @params, true, cancellationToken).ConfigureAwait(false);
     }
     /// <summary>Executes the command and returns the first column of the first row as a scalar.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
     /// <returns>The scalar value, or <c>null</c> when the query returns no rows.</returns>
     public TResult? ExecuteScalar(params ReadOnlySpan<object?> @params)
     {
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
-        return _dataContext.ExecuteScalar<TResult>(preparedCommand, @params, false);
+        var preparedCommand = _dataSession!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
+        return _dataSession.ExecuteScalar<TResult>(preparedCommand, @params, false);
     }
     /// <summary>Asynchronously executes the command and returns the first column of the first row as a scalar.</summary>
     /// <param name="cancellationToken">A token to cancel the query.</param>
@@ -638,8 +638,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing the scalar value, or <c>null</c> when the query returns no rows.</returns>
     public Task<TResult?> ExecuteScalarAsync(CancellationToken cancellationToken, params object[] @params)
     {
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, cancellationToken);
-        return _dataContext.ExecuteScalar<TResult>(preparedCommand, @params, false, cancellationToken);
+        var preparedCommand = _dataSession!.GetPreparedQueryCommand(this, false, true, cancellationToken);
+        return _dataSession.ExecuteScalar<TResult>(preparedCommand, @params, false, cancellationToken);
     }
 
     /// <summary>Returns the first row of the query and throws when it produces none.</summary>
@@ -651,7 +651,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public TResult First(params ReadOnlySpan<object?> @params)
     {
         var preparedCommand = PrepareCardinalityCommand(1, CancellationToken.None);
-        return _dataContext!.First(preparedCommand, @params);
+        return _dataSession!.First(preparedCommand, @params);
     }
     /// <summary>Asynchronously returns the first row of the query, using the default cancellation token, and throws when it produces none.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -665,7 +665,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public Task<TResult> FirstAsync(CancellationToken cancellationToken, params object[] @params)
     {
         var preparedCommand = PrepareCardinalityCommand(1, cancellationToken);
-        return _dataContext!.FirstAsync(preparedCommand, @params, cancellationToken);
+        return _dataSession!.FirstAsync(preparedCommand, @params, cancellationToken);
     }
     /// <summary>Returns the first row of the query, or the default value when it produces none.</summary>
     /// <returns>The first result row, or the default value for the element type.</returns>
@@ -676,7 +676,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public TResult? FirstOrDefault(params ReadOnlySpan<object?> @params)
     {
         var preparedCommand = PrepareCardinalityCommand(1, CancellationToken.None);
-        return _dataContext!.FirstOrDefault(preparedCommand, @params);
+        return _dataSession!.FirstOrDefault(preparedCommand, @params);
     }
     /// <summary>Asynchronously returns the first row of the query using the default cancellation token, or the default value when it produces none.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -690,7 +690,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public Task<TResult?> FirstOrDefaultAsync(CancellationToken cancellationToken, params object[] @params)
     {
         var preparedCommand = PrepareCardinalityCommand(1, cancellationToken);
-        return _dataContext!.FirstOrDefaultAsync(preparedCommand, @params, cancellationToken);
+        return _dataSession!.FirstOrDefaultAsync(preparedCommand, @params, cancellationToken);
     }
     /// <summary>Returns the only row of the query and throws when it produces zero or more than one row.</summary>
     /// <returns>The single result row.</returns>
@@ -701,7 +701,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public TResult Single(params ReadOnlySpan<object?> @params)
     {
         var preparedCommand = PrepareCardinalityCommand(2, CancellationToken.None);
-        return _dataContext!.Single(preparedCommand, @params);
+        return _dataSession!.Single(preparedCommand, @params);
     }
     /// <summary>Asynchronously returns the only row of the query using the default cancellation token, and throws when it produces zero or more than one row.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -715,7 +715,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public Task<TResult> SingleAsync(CancellationToken cancellationToken, params object[] @params)
     {
         var preparedCommand = PrepareCardinalityCommand(2, cancellationToken);
-        return _dataContext!.SingleAsync(preparedCommand, @params, cancellationToken);
+        return _dataSession!.SingleAsync(preparedCommand, @params, cancellationToken);
     }
     /// <summary>Returns the only row of the query, or the default value when it produces no rows; throws when it produces more than one.</summary>
     /// <returns>The single result row, or the default value for the element type when there is none.</returns>
@@ -726,7 +726,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public TResult? SingleOrDefault(params ReadOnlySpan<object?> @params)
     {
         var preparedCommand = PrepareCardinalityCommand(2, CancellationToken.None);
-        return _dataContext!.SingleOrDefault(preparedCommand, @params);
+        return _dataSession!.SingleOrDefault(preparedCommand, @params);
     }
     /// <summary>Asynchronously returns the only row of the query using the default cancellation token, or the default value when it produces no rows; throws when it produces more than one.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -740,12 +740,12 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public Task<TResult?> SingleOrDefaultAsync(CancellationToken cancellationToken, params object[] @params)
     {
         var preparedCommand = PrepareCardinalityCommand(2, cancellationToken);
-        return _dataContext!.SingleOrDefaultAsync(preparedCommand, @params, cancellationToken);
+        return _dataSession!.SingleOrDefaultAsync(preparedCommand, @params, cancellationToken);
     }
 
     private IPreparedQueryCommand<TResult> PrepareCardinalityCommand(int limit, CancellationToken token)
     {
-        if (_dataContext is SourceDataContext source)
+        if (_dataSession is SourceDataSession source)
         {
             var command = Clone();
             command.Paging.Limit = Paging.Limit > 0 ? Math.Min(Paging.Limit, limit) : limit;
@@ -760,14 +760,14 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
             Paging.Limit = limit;
             PrepareCommand(false, token);
         }
-        return _dataContext!.GetPreparedQueryCommand(this, false, true, token);
+        return _dataSession!.GetPreparedQueryCommand(this, false, true, token);
     }
     /// <summary>Creates an empty command of the same concrete type, bound to this command's context.</summary>
     /// <returns>A new command used as the clone destination.</returns>
     protected override QueryCommand CreateSelf()
     {
         // Copy-constructor path: no QueryDefinition record per fluent step.
-        return new QueryCommand<TResult>(_dataContext, this, forCache: false);
+        return new QueryCommand<TResult>(_dataSession, this, forCache: false);
     }
     /// <summary>Creates an empty command of the same concrete type with the cache-safe parts of the shape, used to build a cached clone.</summary>
     /// <returns>A new command with projections, conditions and grouping stripped for the plan cache.</returns>
@@ -807,7 +807,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
             reversed[i] = flipped;
         }
 
-        var cmd = new QueryCommand<TResult>(_dataContext, this, forCache: false);
+        var cmd = new QueryCommand<TResult>(_dataSession, this, forCache: false);
         cmd._sorting = reversed;
         CopyTo(cmd, true);
         cmd.ResetPreparationPreservingFrom();
@@ -855,7 +855,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     {
         if (columnIndex < 1) throw new ArgumentException("Column index must be greater than zero", nameof(columnIndex));
 
-        var cmd = new QueryCommand<TResult>(_dataContext, this, forCache: false);
+        var cmd = new QueryCommand<TResult>(_dataSession, this, forCache: false);
         cmd._sorting = _sorting is null
             ? [new Sorting(columnIndex) { Direction = direction }]
             : [.. _sorting, new Sorting(columnIndex) { Direction = direction }];
@@ -887,7 +887,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         ArgumentNullException.ThrowIfNull(orderExp);
 
         var sorting = new Sorting(orderExp) { Direction = direction };
-        var cmd = new QueryCommand<TResult>(_dataContext, this, forCache: false);
+        var cmd = new QueryCommand<TResult>(_dataSession, this, forCache: false);
         cmd._sorting = _sorting is null ? [sorting] : [.. _sorting, sorting];
         CopyTo(cmd, true);
         cmd.ResetPreparationPreservingFrom();
@@ -1321,9 +1321,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
         var keys = ExtremeBySupport.BuildExtremeSortKeys(keySelector, isMax);
         var sourceOrdering = ExtremeBySupport.RemoveSortKeysAlreadyPresent(_sorting, keys);
-        var fallback = ExtremeBySupport.BuildFallbackSortKeys<TResult>(_dataContext is InMemoryDataContext);
+        var fallback = ExtremeBySupport.BuildFallbackSortKeys<TResult>(_dataSession is InMemoryDataSession);
         fallback = ExtremeBySupport.RemoveFallbackSortKeysAlreadyPresent(fallback, keys, sourceOrdering);
-        var cmd = new QueryCommand<TResult>(_dataContext, this, forCache: false);
+        var cmd = new QueryCommand<TResult>(_dataSession, this, forCache: false);
         cmd._sorting = [.. keys, .. sourceOrdering, .. fallback];
         CopyTo(cmd, true);
         cmd.ResetPreparationPreservingFrom();
@@ -1343,7 +1343,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         var sorting = expression is not null
             ? new Sorting(expression, nullsPosition, comparison) { Direction = direction }
             : new Sorting(columnIndex!.Value, nullsPosition, comparison) { Direction = direction };
-        var cmd = new QueryCommand<TResult>(_dataContext, this, forCache: false);
+        var cmd = new QueryCommand<TResult>(_dataSession, this, forCache: false);
         cmd._sorting = _sorting is null ? [sorting] : [.. _sorting, sorting];
         CopyTo(cmd, true);
         cmd.ResetPreparationPreservingFrom();
@@ -1384,7 +1384,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     }
     private QueryCommand<TResult> WithPaging(Paging paging)
     {
-        var cmd = new QueryCommand<TResult>(_dataContext, this, forCache: false);
+        var cmd = new QueryCommand<TResult>(_dataSession, this, forCache: false);
         CopyTo(cmd, true);
         cmd.Paging = paging;
         cmd.ResetPreparationPreservingFrom();
@@ -1440,7 +1440,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         var targetType = typeof(TSelect);
         var operation = kind == TypeSelectionKind.OfType ? "OfType" : "Cast";
 
-        if (_dataContext is not global::NextORM.Core.DataContext)
+        if (_dataSession is not global::NextORM.Core.DataSession)
         {
             throw new NotSupportedException(
                 $"NextORM {operation} type selection from '{sourceType}' to '{targetType}' is backed by SQL providers only: " +
@@ -1504,13 +1504,13 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         // selection needs no filter; the materializer conversion alone carries its semantics.
         if (kind == TypeSelectionKind.OfType && (incompatible || CanCarryNullElements(sourceType)))
         {
-            var derived = _dataContext.From(this);
+            var derived = _dataSession.From(this);
             shapeSource = incompatible
                 ? derived.Where(static _ => false).ToCommand()
                 : derived.Where(static (TResult element) => element != null).ToCommand();
         }
 
-        var cmd = new QueryCommand<TSelect>(_dataContext, shapeSource, forCache: false);
+        var cmd = new QueryCommand<TSelect>(_dataSession, shapeSource, forCache: false);
         shapeSource.CopyTo(cmd, copyAll: true);
         cmd.ResetPreparationPreservingFrom();
         cmd.ResultType = targetType;
@@ -1557,7 +1557,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
             EnsureSelectionExpressible(kind, existingSource, targetType, operation);
             var shapeSource = targetType.IsAssignableFrom(existingSource)
                 ? this
-                : _dataContext!.From(this).Where(static _ => false).ToCommand();
+                : _dataSession!.From(this).Where(static _ => false).ToCommand();
             return FoldSelection<TSelect>(TypeSelectionKind.OfType, existingSource, shapeSource);
         }
 
@@ -1617,7 +1617,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     private QueryCommand<TSelect> FoldSelection<TSelect>(
         TypeSelectionKind foldedKind, Type foldedSource, QueryCommand<TResult> shapeSource)
     {
-        var cmd = new QueryCommand<TSelect>(_dataContext, shapeSource, forCache: false);
+        var cmd = new QueryCommand<TSelect>(_dataSession, shapeSource, forCache: false);
         shapeSource.CopyTo(cmd, copyAll: true);
         cmd.ResetPreparationPreservingFrom();
         cmd.ResultType = typeof(TSelect);
@@ -1646,7 +1646,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
     private QueryCommand<TConcrete> RetypeCommandAs<TConcrete>()
     {
-        var cmd = new QueryCommand<TConcrete>(_dataContext, this, forCache: false);
+        var cmd = new QueryCommand<TConcrete>(_dataSession, this, forCache: false);
         CopyTo(cmd, copyAll: true);
         cmd.ResetPreparationPreservingFrom();
         cmd.ResultType = typeof(TConcrete);
@@ -1672,7 +1672,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     // test order. A mapped entity is a non-scalar type with registered mapped properties.
     private static bool IsMappedEntityType(Type type)
         => !RawMapperFactory.IsScalarType(type)
-           && DataContextCache.Metadata.TryGetValue(type, out var metadata)
+           && DataSessionCache.Metadata.TryGetValue(type, out var metadata)
            && metadata.Properties.Count > 0;
 
     private static bool CanCarryNullElements(Type elementType)
@@ -1721,7 +1721,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// physical table and column names are quoted with the provider's delimiter (<c>"id"</c> on
     /// PostgreSQL/SQLite, <c>[id]</c> on SQL Server, `` `id` `` on MySQL/MariaDB/ClickHouse); when
     /// <c>false</c>, names are emitted verbatim. Without a call the command inherits the context
-    /// default set with <c>DataContextBuilder.UseQuotedIdentifiers</c>.
+    /// default set with <c>DataSessionBuilder.UseQuotedIdentifiers</c>.
     /// </summary>
     public QueryCommand<TResult> WithQuotedIdentifiers(bool value = true)
     {
@@ -1737,7 +1737,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// translated through <paramref name="convention"/> (for example
     /// <see cref="SnakeCaseNamingConvention.Instance"/>), while names declared with
     /// <c>[SqlTable]</c>/<c>[Column]</c> or a fluent mapping stay verbatim. Without a call the command
-    /// inherits the context default set with <c>DataContextBuilder.UseNamingConvention</c>.
+    /// inherits the context default set with <c>DataSessionBuilder.UseNamingConvention</c>.
     /// </summary>
     public QueryCommand<TResult> WithNamingConvention(INamingConvention? convention)
     {
@@ -1751,7 +1751,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <summary>
     /// Overrides the letter case in which this command's SQL keywords are emitted: <c>Upper</c> renders
     /// <c>SELECT ... FROM ...</c>, <c>Lower</c> renders <c>select ... from ...</c>. Without a call the
-    /// command inherits the context default set with <c>DataContextBuilder.UseKeywordCase</c>.
+    /// command inherits the context default set with <c>DataSessionBuilder.UseKeywordCase</c>.
     /// Identifiers, string literals, function names, type names and raw SQL are never affected.
     /// </summary>
     public QueryCommand<TResult> WithKeywordCase(KeywordCase keywordCase = global::NextORM.Core.KeywordCase.Upper)
@@ -1766,7 +1766,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <summary>
     /// Overrides the command timeout in seconds for this command: the value is applied to the
     /// underlying database command and takes precedence over the context default set with
-    /// <c>DataContextBuilder.UseCommandTimeout</c>. A value of zero or less means the provider default.
+    /// <c>DataSessionBuilder.UseCommandTimeout</c>. A value of zero or less means the provider default.
     /// The override participates in the plan-cache key, so two otherwise identical commands with
     /// different timeouts do not share a cached command and the value never leaks to another command.
     /// </summary>
@@ -1887,10 +1887,10 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
     private QueryCommand<string> CreateDocumentCommand(QueryCommand<TResult> configured)
     {
-        if (_dataContext is not NextORM.Core.DataContext)
+        if (_dataSession is not NextORM.Core.DataSession)
             throw new NotSupportedException("FOR JSON / FOR XML requires a relational database provider.");
 
-        var cmd = new QueryCommand<string>(_dataContext, configured, forCache: false);
+        var cmd = new QueryCommand<string>(_dataSession, configured, forCache: false);
         configured.CopyTo(cmd, true);
         cmd.ForJsonClause = configured.ForJsonClause;
         cmd.ForXmlClause = configured.ForXmlClause;
@@ -2030,9 +2030,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> Union<TEntity>(Expression<Func<TEntity, TResult>> selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
-        if (_dataContext is null)
+        if (_dataSession is null)
             throw new InvalidOperationException("This query command is not bound to a data context.");
-        return Union(_dataContext.From<TEntity>().Select(selector));
+        return Union(_dataSession.From<TEntity>().Select(selector));
     }
 
     /// <summary>Returns a clone of this command combined with the rows projected from <typeparamref name="TEntity"/> by <paramref name="selector"/> through <c>UNION ALL</c> (duplicates preserved).</summary>
@@ -2052,9 +2052,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> UnionAll<TEntity>(Expression<Func<TEntity, TResult>> selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
-        if (_dataContext is null)
+        if (_dataSession is null)
             throw new InvalidOperationException("This query command is not bound to a data context.");
-        return UnionAll(_dataContext.From<TEntity>().Select(selector));
+        return UnionAll(_dataSession.From<TEntity>().Select(selector));
     }
 
     /// <summary>Returns a clone of this command combined with the rows projected from <typeparamref name="TEntity"/> by <paramref name="selector"/> through <c>INTERSECT</c> (distinct rows present in both operands).</summary>
@@ -2074,9 +2074,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> Intersect<TEntity>(Expression<Func<TEntity, TResult>> selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
-        if (_dataContext is null)
+        if (_dataSession is null)
             throw new InvalidOperationException("This query command is not bound to a data context.");
-        return Intersect(_dataContext.From<TEntity>().Select(selector));
+        return Intersect(_dataSession.From<TEntity>().Select(selector));
     }
 
     /// <summary>Returns a clone of this command combined with the rows projected from <typeparamref name="TEntity"/> by <paramref name="selector"/> through <c>INTERSECT ALL</c> (duplicates preserved).</summary>
@@ -2096,9 +2096,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> IntersectAll<TEntity>(Expression<Func<TEntity, TResult>> selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
-        if (_dataContext is null)
+        if (_dataSession is null)
             throw new InvalidOperationException("This query command is not bound to a data context.");
-        return IntersectAll(_dataContext.From<TEntity>().Select(selector));
+        return IntersectAll(_dataSession.From<TEntity>().Select(selector));
     }
 
     /// <summary>Returns a clone of this command combined with the rows projected from <typeparamref name="TEntity"/> by <paramref name="selector"/> through <c>EXCEPT</c> (distinct rows of this command not present in the other).</summary>
@@ -2118,9 +2118,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> Except<TEntity>(Expression<Func<TEntity, TResult>> selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
-        if (_dataContext is null)
+        if (_dataSession is null)
             throw new InvalidOperationException("This query command is not bound to a data context.");
-        return Except(_dataContext.From<TEntity>().Select(selector));
+        return Except(_dataSession.From<TEntity>().Select(selector));
     }
 
     /// <summary>Returns a clone of this command combined with the rows projected from <typeparamref name="TEntity"/> by <paramref name="selector"/> through <c>EXCEPT ALL</c> (duplicates preserved).</summary>
@@ -2140,9 +2140,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> ExceptAll<TEntity>(Expression<Func<TEntity, TResult>> selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
-        if (_dataContext is null)
+        if (_dataSession is null)
             throw new InvalidOperationException("This query command is not bound to a data context.");
-        return ExceptAll(_dataContext.From<TEntity>().Select(selector));
+        return ExceptAll(_dataSession.From<TEntity>().Select(selector));
     }
 
     /// <summary>
@@ -2167,10 +2167,10 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
     private QueryCommand<TResult> WrapCombinedForKeyedOperation()
     {
-        if (_dataContext is null)
+        if (_dataSession is null)
             throw new InvalidOperationException(
                 "A keyed set operation applied to a combined command requires a data context to wrap it; wrap the combined command with From(...) first.");
-        return _dataContext.From(this).ToCommand();
+        return _dataSession.From(this).ToCommand();
     }
 
     /// <summary>
@@ -2249,7 +2249,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <summary>
     /// Wraps this command as an ordinary (non-recursive) common table expression declared under
     /// <paramref name="name"/>. The returned descriptor is read with
-    /// <see cref="DataContextExtensions.From{T}(IDataContext, Cte{T})"/>; the CTE keeps this command as
+    /// <see cref="DataSessionExtensions.From{T}(IDataSession, Cte{T})"/>; the CTE keeps this command as
     /// its body and the projection shape <typeparamref name="TResult"/> as its readable columns, so
     /// member access on the typed source resolves to this command's output columns. The descriptor is a
     /// typed projection source, not a mapped entity. Recursion is not part of this API: use the legacy
@@ -2270,7 +2270,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <paramref name="name"/>. <paramref name="step"/> is invoked <b>exactly once</b>, during this
     /// call, with a typed self-reference bound to the anchor's shape; the returned step query is
     /// combined with the anchor as <c>anchor UNION ALL step</c>. The descriptor is read with
-    /// <see cref="DataContextExtensions.From{T}(IDataContext, Cte{T})"/>. No recursion-depth hint is
+    /// <see cref="DataSessionExtensions.From{T}(IDataSession, Cte{T})"/>. No recursion-depth hint is
     /// emitted by this overload. Legacy <c>WithRecursive</c> behavior is unchanged.
     /// </summary>
     /// <param name="name">The name the CTE is declared under and referenced by in <c>from</c>.</param>

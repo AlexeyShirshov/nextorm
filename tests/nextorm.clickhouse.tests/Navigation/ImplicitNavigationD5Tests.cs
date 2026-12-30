@@ -16,10 +16,10 @@ public class ImplicitNavigationD5Tests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
-    private static EntityBuilder<D5ChChild> Children(IDataContext ctx)
+    private static EntityBuilder<D5ChChild> Children(IDataSession ctx)
     {
         ctx.From<D5ChParent>();
         return ctx.From<D5ChChild>(b => b.HasOne(c => c.Parent, c => c.ParentId));

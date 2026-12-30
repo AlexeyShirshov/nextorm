@@ -7,7 +7,7 @@ namespace NextORM.Core;
 public static partial class RepositoryExtensions
 {
     /// <summary>Starts a query against the repository's mapped table.</summary>
-    public static EntityBuilder<TEntity> From<TEntity>(this IDataContext context, IRepository<TEntity> repository)
+    public static EntityBuilder<TEntity> From<TEntity>(this IDataSession context, IRepository<TEntity> repository)
     {
         RequireSameContext(context, repository);
         return context.From<TEntity>();
@@ -15,7 +15,7 @@ public static partial class RepositoryExtensions
 
     /// <summary>Starts a query against the repository's mapped table.</summary>
     public static EntityBuilder<TEntity> From<TEntity>(this RepositoryContext context, IRepository<TEntity> repository) =>
-        context.DataContext.From(repository);
+        context.DataSession.From(repository);
 
     /// <summary>Starts a query with the specified predicate.</summary>
     /// <remarks>
@@ -78,21 +78,21 @@ public static partial class RepositoryExtensions
 
     /// <summary>Starts an independent insert.</summary>
     public static InsertBuilder<TEntity> MakeInsert<TEntity>(this IRepository<TEntity> repository) =>
-        repository.DataContext.CreateInsertBuilder<TEntity>();
+        repository.DataSession.CreateInsertBuilder<TEntity>();
 
     /// <summary>Starts an independent update.</summary>
     public static UpdateBuilder<TEntity> MakeUpdate<TEntity>(this IRepository<TEntity> repository) =>
-        repository.DataContext.CreateUpdateBuilder<TEntity>();
+        repository.DataSession.CreateUpdateBuilder<TEntity>();
 
     /// <summary>Starts an independent delete.</summary>
     public static DeleteBuilder<TEntity> MakeDelete<TEntity>(this IRepository<TEntity> repository) =>
-        repository.DataContext.CreateDeleteBuilder<TEntity>();
+        repository.DataSession.CreateDeleteBuilder<TEntity>();
 
     /// <summary>Executes the provider's native <c>TRUNCATE TABLE</c> for the repository's mapped table.</summary>
     /// <returns>The driver's non-query result, which may not indicate how many rows were removed.</returns>
     /// <exception cref="NotSupportedException">The provider does not support <c>TRUNCATE</c>.</exception>
     public static int Truncate<TEntity>(this IRepository<TEntity> repository) =>
-        repository.DataContext.CreateTruncateBuilder<TEntity>().Execute();
+        repository.DataSession.CreateTruncateBuilder<TEntity>().Execute();
 
     /// <summary>Asynchronously executes the provider's native <c>TRUNCATE TABLE</c> for the repository's mapped table.</summary>
     /// <param name="repository">The repository whose mapped table is truncated.</param>
@@ -100,7 +100,7 @@ public static partial class RepositoryExtensions
     /// <returns>A task producing the driver's non-query result, which may not indicate how many rows were removed.</returns>
     /// <exception cref="NotSupportedException">The provider does not support <c>TRUNCATE</c>.</exception>
     public static Task<int> TruncateAsync<TEntity>(this IRepository<TEntity> repository, CancellationToken cancellationToken = default) =>
-        repository.DataContext.CreateTruncateBuilder<TEntity>().ExecuteAsync(cancellationToken);
+        repository.DataSession.CreateTruncateBuilder<TEntity>().ExecuteAsync(cancellationToken);
 
     /// <summary>Joins the repository's mapped table to the query.</summary>
     public static JoinedEntityBuilder<TEntity, TJoinEntity> Join<TEntity, TJoinEntity>(
@@ -112,10 +112,10 @@ public static partial class RepositoryExtensions
         this EntityBuilder<TEntity> builder, IRepository<TJoinEntity> source, Expression<Func<TEntity, TJoinEntity, bool>> predicate) =>
         builder.JoinRepository(source, predicate);
 
-    internal static void RequireSameContext<TEntity>(IDataContext context, IRepository<TEntity> repository)
+    internal static void RequireSameContext<TEntity>(IDataSession context, IRepository<TEntity> repository)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        if (!ReferenceEquals(context, repository.DataContext))
+        if (!ReferenceEquals(context, repository.DataSession))
             throw new ArgumentException("The repository belongs to a different data context.", nameof(repository));
     }
 }

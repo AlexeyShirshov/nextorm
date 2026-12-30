@@ -5,8 +5,8 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Thread-safe dictionary with optional sliding expiration, used to back the process-wide
-/// <see cref="DataContextCache"/> caches. While
-/// <see cref="DataContextCache.CacheSlidingExpiration"/> is greater than zero, every read refreshes the
+/// <see cref="DataSessionCache"/> caches. While
+/// <see cref="DataSessionCache.CacheSlidingExpiration"/> is greater than zero, every read refreshes the
 /// entry's timestamp and an entry that has not been read within the window is evicted lazily on the
 /// next access or enumeration. <see cref="TimeSpan.Zero"/> (the default) disables expiration and skips
 /// the timestamp path entirely.
@@ -36,7 +36,7 @@ internal sealed class TimedDictionary<TKey, TValue>(Func<TValue, bool>? retain =
 
     private Entry MakeEntry(TValue value)
     {
-        var timed = DataContextCache.CacheSlidingExpiration > TimeSpan.Zero && retain?.Invoke(value) != true;
+        var timed = DataSessionCache.CacheSlidingExpiration > TimeSpan.Zero && retain?.Invoke(value) != true;
         return new Entry(value, timed ? UtcNowTicks : 0, timed);
     }
 
@@ -48,7 +48,7 @@ internal sealed class TimedDictionary<TKey, TValue>(Func<TValue, bool>? retain =
         if (!entry.Timed)
             return true;
 
-        var ttl = DataContextCache.CacheSlidingExpiration;
+        var ttl = DataSessionCache.CacheSlidingExpiration;
         if (ttl <= TimeSpan.Zero)
             return true;
 
@@ -66,7 +66,7 @@ internal sealed class TimedDictionary<TKey, TValue>(Func<TValue, bool>? retain =
 
     private List<KeyValuePair<TKey, TValue>> Snapshot()
     {
-        var ttl = DataContextCache.CacheSlidingExpiration;
+        var ttl = DataSessionCache.CacheSlidingExpiration;
         var result = new List<KeyValuePair<TKey, TValue>>(_inner.Count);
 
         foreach (var pair in _inner)
@@ -87,11 +87,11 @@ internal sealed class TimedDictionary<TKey, TValue>(Func<TValue, bool>? retain =
     /// Test-only helper that ages every timed entry past the current sliding window without touching the
     /// wall clock, so a test can exercise the real lazy-expiration path deterministically. It only
     /// rewrites the entry timestamp; the next access performs the actual eviction. A non-positive
-    /// <see cref="DataContextCache.CacheSlidingExpiration"/> leaves the store untouched.
+    /// <see cref="DataSessionCache.CacheSlidingExpiration"/> leaves the store untouched.
     /// </summary>
     internal void ExpireEntriesForTesting()
     {
-        var ttl = DataContextCache.CacheSlidingExpiration;
+        var ttl = DataSessionCache.CacheSlidingExpiration;
         if (ttl <= TimeSpan.Zero)
             return;
 

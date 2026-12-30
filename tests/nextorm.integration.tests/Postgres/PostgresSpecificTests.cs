@@ -127,7 +127,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
                 + "and array_length(array_sample(array[1,2,3,4], 2), 1) = 2",
                 TestContext.Current.CancellationToken);
 
-        var ids = await _sut.DataProvider.ToListAsync(cmd);
+        var ids = await _sut.DataSession.ToListAsync(cmd);
 
         ids.Should().NotBeEmpty();
     }
@@ -397,7 +397,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     public void T261_RefreshInlineCapturedElements_ShouldUseCurrentValues(string function)
     {
         byte a = 0x61, b = 0x62, c = 0x63;
-        var ctx = (DataContext)_sut.DataProvider;
+        var ctx = (DataSession)_sut.DataSession;
         var ct = TestContext.Current.CancellationToken;
 
         var command = function switch
@@ -433,7 +433,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     public void T261_RefreshCapturedArrayReassignment_ShouldUseCurrentArray(string function)
     {
         var data = new byte[] { 0x61, 0x62, 0x63 };
-        var ctx = (DataContext)_sut.DataProvider;
+        var ctx = (DataSession)_sut.DataSession;
         var ct = TestContext.Current.CancellationToken;
 
         var command = function switch
@@ -521,7 +521,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
 
     private string T261SqlOf<TResult>(QueryCommand<TResult> command, out DbCommand dbCommand)
     {
-        var prepared = (DbPreparedQueryCommand<TResult>)((DataContext)_sut.DataProvider)
+        var prepared = (DbPreparedQueryCommand<TResult>)((DataSession)_sut.DataSession)
             .GetPreparedQueryCommand(command, false, false, TestContext.Current.CancellationToken);
         dbCommand = prepared.DbCommand;
 
@@ -614,7 +614,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
         var pattern = "\\d";
         var flags = "g";
 
-        var groups = _sut.DataProvider
+        var groups = _sut.DataSession
             .From(() => SqlFunctions.Postgres.regexp_matches(source, pattern, flags))
             .Select(r => new { r.Matches })
             .ToList();
@@ -629,7 +629,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
         var source = "a,b,c";
         var pattern = ",";
 
-        var fragments = _sut.DataProvider
+        var fragments = _sut.DataSession
             .From(() => SqlFunctions.Postgres.regexp_split_to_table(source, pattern))
             .Select(r => r.Value)
             .ToList();
@@ -642,7 +642,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     {
         using var json = JsonDocument.Parse("[1,2,3]");
 
-        var values = _sut.DataProvider
+        var values = _sut.DataSession
             .From(() => SqlFunctions.Postgres.jsonb_array_elements_text(json))
             .Select(r => r.Value)
             .ToList();
@@ -655,7 +655,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     {
         using var json = JsonDocument.Parse("""{"a":1,"b":2}""");
 
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From(() => SqlFunctions.Postgres.jsonb_each_text(json))
             .OrderBy(r => r.Key)
             .Select(r => new { r.Key, r.Value })
@@ -669,7 +669,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     {
         using var json = JsonDocument.Parse("""{"a":1,"b":"x"}""");
 
-        var row = _sut.DataProvider
+        var row = _sut.DataSession
             .From(() => SqlFunctions.Postgres.jsonb_to_record<IDynamicRecordRow>(json))
             .Select(r => new { r.A, r.B })
             .First();
@@ -682,7 +682,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     {
         using var json = JsonDocument.Parse("""[{"a":1,"b":"x"},{"a":2,"b":"y"}]""");
 
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From(() => SqlFunctions.Postgres.jsonb_to_recordset<IDynamicRecordRow>(json))
             .OrderBy(r => r.A)
             .Select(r => new { r.A, r.B })
@@ -696,7 +696,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     {
         using var json = JsonDocument.Parse("""{"a":1,"b":2}""");
 
-        var keys = _sut.DataProvider
+        var keys = _sut.DataSession
             .From(() => SqlFunctions.Postgres.jsonb_object_keys(json))
             .OrderBy(r => r.Key)
             .Select(r => r.Key)
@@ -711,7 +711,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
         using var json = JsonDocument.Parse("""{"a":[1,2]}""");
         var path = "$.a[*]";
 
-        var values = _sut.DataProvider
+        var values = _sut.DataSession
             .From(() => SqlFunctions.Postgres.jsonb_path_query(json, SqlFunctions.Postgres.jsonpath(path)))
             .Select(r => r.Value)
             .ToList();
@@ -724,7 +724,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     {
         var query = "select to_tsvector('cat dog cat')";
 
-        var stats = _sut.DataProvider
+        var stats = _sut.DataSession
             .From(() => SqlFunctions.Postgres.ts_stat(query))
             .OrderBy(r => r.Word)
             .Select(r => new { r.Word, r.Ndoc, r.Nentry })
@@ -786,7 +786,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void DataModifyingCte_ShouldInsertAndReturnRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "dmcte_" + Guid.NewGuid().ToString("N");
 
         var returned = ctx.With("ins", ctx.CreateInsertBuilder<IInsertEntity>()
@@ -811,7 +811,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void DataModifyingCte_InsertSelectBody_ShouldPersistRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "dmcte_src_" + Guid.NewGuid().ToString("N");
 
         ctx.CreateInsertBuilder<IInsertEntity>().Value(x => x.Name, marker).Value(x => x.Age, 31).Insert();
@@ -834,7 +834,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void DataModifyingCte_MutationBodyReferencingReadCte_ShouldPersist()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "dmcte_ref_" + Guid.NewGuid().ToString("N");
 
         ctx.CreateInsertBuilder<IInsertEntity>().Value(x => x.Name, marker).Value(x => x.Age, 41).Insert();
@@ -856,7 +856,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void InsertFromMutationCte_ShouldPersistRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "dmcte_main_" + Guid.NewGuid().ToString("N");
 
         var source = ctx.With("ins", ctx.CreateInsertBuilder<IInsertEntity>()
@@ -877,7 +877,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public async Task BulkInsertCte_ShouldWriteBothDependentRowsOnlyForNewOperations()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "dmcte_bulk_" + Guid.NewGuid().ToString("N");
         var duplicateId = Random.Shared.NextInt64(9_000_000_000L, 9_500_000_000L);
         var newId = duplicateId + 500_000_000L;
@@ -989,19 +989,19 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
         public string? SourceName { get; set; }
     }
 
-    private static void CreateDmCteTable(IDataContext ctx, string table)
+    private static void CreateDmCteTable(IDataSession ctx, string table)
     {
         Execute(ctx, $"drop table if exists {table}");
         Execute(ctx, $"create table {table} (id integer primary key, name varchar(100), age integer)");
     }
 
-    private static void DropDmCteTable(IDataContext ctx, string table)
+    private static void DropDmCteTable(IDataSession ctx, string table)
         => Execute(ctx, $"drop table if exists {table}");
 
     [Fact]
     public void DataModifyingCte_UpdateReturning_ShouldReturnAndPersistUpdatedRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_entity");
 
         try
@@ -1044,7 +1044,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void DataModifyingCte_UpdateReturning_NoMatch_ShouldReturnEmptyAndLeaveRowUnchanged()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_entity");
 
         try
@@ -1083,7 +1083,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void DataModifyingCte_DeleteReturning_ShouldReturnDeletedRowsAndRemoveThem()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_entity");
 
         try
@@ -1118,7 +1118,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void DataModifyingCte_DeleteReturning_NoMatch_ShouldReturnEmptyAndKeepRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_entity");
 
         try
@@ -1150,7 +1150,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void DataModifyingCte_UpdateJoinReturning_ShouldReturnJoinedSourceAndMutateTarget()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1197,7 +1197,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void DataModifyingCte_DeleteJoinReturning_ShouldReturnJoinedSourceAndDeleteTarget()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1243,7 +1243,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void JoinUpdate_ReturningProjection_ShouldReturnUpdatedRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1276,7 +1276,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void JoinDelete_ReturningProjection_ShouldReturnDeletedRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1307,7 +1307,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
         }
     }
 
-    private static void SeedJoinPair(IDataContext ctx, int targetId, string targetName, int age, int sourceId, string sourceName)
+    private static void SeedJoinPair(IDataSession ctx, int targetId, string targetName, int age, int sourceId, string sourceName)
     {
         ctx.CreateInsertBuilder<DmCteTargetRow>()
             .Value(x => x.Id, targetId)
@@ -1324,7 +1324,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void JoinUpdate_ReturningProjection_SingleAndToList_ShouldReturnUpdatedRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1362,7 +1362,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public async Task JoinUpdate_ReturningProjection_SingleAsyncAndToListAsync_ShouldReturnUpdatedRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var ct = TestContext.Current.CancellationToken;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
@@ -1404,7 +1404,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void JoinUpdate_ReturningProjection_ScalarCtorAndMemberInit_ShouldReturnShapes()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1448,7 +1448,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void JoinUpdate_ReturningProjection_SameNamedColumns_ShouldReturnBothExplicitly()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1478,7 +1478,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void JoinUpdate_ReturningProjection_NoMatch_ShouldReturnEmptyAndRejectSingle()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1515,7 +1515,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void JoinUpdate_ReturningProjection_MultipleMatches_SingleShouldThrow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1543,7 +1543,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void JoinDelete_ReturningProjection_Single_ShouldReturnDeletedRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1571,7 +1571,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public async Task JoinDelete_ReturningProjection_SingleAsyncAndToListAsync_ShouldReturnDeletedRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var ct = TestContext.Current.CancellationToken;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
@@ -1612,7 +1612,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void JoinDelete_ReturningProjection_ScalarAndSameNamedColumns_ShouldReturnShapes()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1648,7 +1648,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void JoinDelete_ReturningProjection_NoMatch_ShouldReturnEmptyAndRejectSingle()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1684,7 +1684,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void DataModifyingCte_JoinUpdateScope_RepeatedExecution_ShouldMutateFreshly()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1720,7 +1720,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void DataModifyingCte_JoinDeleteScope_RepeatedExecution_ShouldDeleteFreshly()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         CreateDmCteTable(ctx, "dmcte_target");
         CreateDmCteTable(ctx, "dmcte_source");
 
@@ -1776,7 +1776,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void FullMerge_Returning_ShouldReturnMergedRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeTestKey();
         var marker = "pm_" + Guid.NewGuid().ToString("N");
 
@@ -1796,7 +1796,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void FullMerge_MatchedDelete_ShouldDeleteMatchedRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var deleteId = MergeTestKey();
 
         ctx.CreateInsertBuilder<IMergeEntity>()
@@ -1816,7 +1816,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void Cte_Recursive_WithDistinctUnion_ShouldProduceNumberSeries()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var anchor = _sut.SimpleEntity.Where(s => s.Id == 1).Select(s => new CommonTestSuite.CteNumberRow { n = s.Id });
         var step = ctx.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new CommonTestSuite.CteNumberRow { n = t["n"].AsInt + 1 });
@@ -2213,7 +2213,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void ColumnCollation_ShouldApplyDeclaredBinaryCollation()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists collation_probe");
         Execute(ctx, "create table collation_probe (id bigint, name varchar(50))");
 
@@ -2244,7 +2244,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void Range_RoundTripAndOverlaps_ShouldPreserveBounds()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists pg_range_entity");
         Execute(ctx, "create table pg_range_entity (id integer primary key, during int4range)");
 
@@ -2331,7 +2331,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void Range_AllTypes_RoundTrip()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists pg_range_types");
         Execute(ctx, "create table pg_range_types (id integer primary key, r_i4 int4range, r_i8 int8range, r_num numrange, r_ts tsrange, r_tstz tstzrange, r_date daterange)");
 
@@ -2392,7 +2392,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void Range_InfiniteBounds_SingleColumnRead()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists pg_range_types");
         Execute(ctx, "create table pg_range_types (id integer primary key, r_i4 int4range, r_i8 int8range, r_num numrange, r_ts tsrange, r_tstz tstzrange, r_date daterange)");
         Execute(ctx, "insert into pg_range_types (id, r_i4, r_i8, r_num, r_ts, r_tstz, r_date) values " +
@@ -2459,7 +2459,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void Multirange_RoundTripAndOperators()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists pg_multirange_entity");
         Execute(ctx, "create table pg_multirange_entity (id integer primary key, during int4multirange)");
 
@@ -2522,7 +2522,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void Multirange_AllTypes_RoundTrip()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists pg_multirange_types");
         Execute(ctx, "create table pg_multirange_types (id integer primary key, m_i4 int4multirange, m_i8 int8multirange, m_num nummultirange, m_ts tsmultirange, m_tstz tstzmultirange, m_date datemultirange)");
 
@@ -2566,7 +2566,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void RangeAggregates_ShouldAggregateRanges()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         Execute(ctx, "drop table if exists pg_range_agg_entity");
         Execute(ctx, "create table pg_range_agg_entity (id integer primary key, during int4range)");
 
@@ -2607,9 +2607,9 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteRaw_JsonbParameter_ShouldBindThroughProviderParameter()
     {
-        // A JsonDocument value is bound by PostgresDataContext.CreateParam as jsonb, so the jsonb
+        // A JsonDocument value is bound by PostgresDataSession.CreateParam as jsonb, so the jsonb
         // operators in the raw command accept it without an explicit cast.
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         using var document = JsonDocument.Parse("""{"name":"alice","age":30}""");
 
         using var result = ctx.ExecuteRaw(
@@ -2626,7 +2626,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
         // result as a result-set column named after the parameter; Npgsql's output-parameter support
         // copies that column's first-row value into the parameter when the reader is closed, so
         // ProcedureResult.OutputParameters is populated.
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "p_raw_inout_" + Guid.NewGuid().ToString("N")[..12];
 
         Execute(ctx, $"create procedure {proc}(inout p int, in q int) language plpgsql as $$ begin p := p + q; end; $$");
@@ -2654,7 +2654,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public async Task ExecuteProcedureAsync_InOutParameter_ShouldReturnUpdatedValue()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "p_raw_ainout_" + Guid.NewGuid().ToString("N")[..12];
 
         Execute(ctx, $"create procedure {proc}(inout p int, in q int) language plpgsql as $$ begin p := p + q; end; $$");
@@ -2683,7 +2683,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteProcedure_InsertSideEffect_ShouldPersistRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "p_raw_ins_" + Guid.NewGuid().ToString("N")[..12];
         var id = RawProcedureKey();
 
@@ -2711,7 +2711,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void ExecuteProcedure_Dml_ShouldKeepTheRecordsAffectedSentinel()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var proc = "p_raw_ra_" + Guid.NewGuid().ToString("N")[..12];
         var id = RawProcedureKey();
 
@@ -2748,7 +2748,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     {
         // PostgreSQL functions are not procedures: Npgsql's CommandType.StoredProcedure generates
         // CALL, so a function is invoked through ExecuteRaw instead.
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var fn = "p_raw_fn_" + Guid.NewGuid().ToString("N")[..12];
 
         Execute(ctx, $"create function {fn}(a int) returns int language sql as $$ select a * 2 $$");
@@ -2775,7 +2775,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_Scalar_ShouldUseUnnest()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using (var result = ctx.ExecuteRaw(
             "select count(*) as c from unnest(@ids) as x",
@@ -2796,7 +2796,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_EmptyScalar_ShouldReadNoRows()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using var result = ctx.ExecuteRaw(
             "select count(*) as c from unnest(@ids) as x",
@@ -2809,7 +2809,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_Entity_ShouldUseJsonbToRecordset()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var rows = new[]
         {
@@ -2834,7 +2834,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameterWithTypeName_ShouldThrowArgumentException()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var act = () => ctx.ExecuteRaw(
             "select 1",
@@ -2847,7 +2847,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_DateTime_ShouldRoundTripUnnest()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var dates = new[]
         {
             new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Unspecified),
@@ -2873,7 +2873,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Trait("D162", "Conformance")]
     public void ExecuteRaw_TableParameter_NullableIntArray_ShouldKeepNulls()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var ids = new int?[] { 1, null, 3 };
 
         using (var count = ctx.ExecuteRaw(
@@ -2925,7 +2925,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     {
         // PostgreSQL exposes xmin as xid, a 32-bit unsigned integer; the projection reads it through
         // GetFieldValue<uint>. The seeded complex_entity row 1 always has a live xmin.
-        var revision = _sut.DataProvider
+        var revision = _sut.DataSession
             .From<IPgXminReadEntity>()
             .Where(x => x.Id == 1)
             .Select(x => x.Revision)
@@ -2937,7 +2937,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Fact]
     public void Xmin_GuardedUpdate_ShouldRejectStaleToken()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = RawProcedureKey();
 
         ctx.CreateInsertBuilder<IDeleteEntity>()
@@ -3012,7 +3012,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     {
         // cid is a 32-bit unsigned system type surfaced as System.UInt32 in Npgsql, like oid; the
         // projection reads it through GetFieldValue<uint> even though uint parameters bind as xid.
-        var cid = _sut.DataProvider
+        var cid = _sut.DataSession
             .From<IPgOidEntity>()
             .Where(x => x.Id == 1)
             .Select(x => x.Cid)
@@ -3026,7 +3026,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     {
         // oid is a 32-bit unsigned system type surfaced as System.UInt32 in Npgsql; nextorm reads it
         // into a uint property even though it renders uint as xid for parameters.
-        var oid = _sut.DataProvider
+        var oid = _sut.DataSession
             .From<IPgOidEntity>()
             .Where(x => x.Id == 1)
             .Select(x => x.Oid)
@@ -3041,14 +3041,14 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
         // nextorm binds uint as xid and PostgreSQL has no oid = xid operator, so an oid column is
         // compared through an explicit bigint cast; the right-hand value is widened to long so the
         // parameter binds as bigint too (a uint parameter would be xid and xid has no bigint cast).
-        var oid = _sut.DataProvider
+        var oid = _sut.DataSession
             .From<IPgOidEntity>()
             .Where(x => x.Id == 1)
             .Select(x => x.Oid)
             .First();
         long expected = oid;
 
-        var ids = _sut.DataProvider
+        var ids = _sut.DataSession
             .From<IPgOidEntity>()
             .Where(e => (long)e.Oid == (long)expected)
             .Select(e => e.Id)
@@ -3062,13 +3062,13 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     {
         // A uint parameter is bound as xid and PostgreSQL has no oid = xid operator, so comparing the
         // column to it directly fails with SQLSTATE 42883 (undefined_function).
-        var expected = _sut.DataProvider
+        var expected = _sut.DataSession
             .From<IPgOidEntity>()
             .Where(x => x.Id == 1)
             .Select(x => x.Oid)
             .First();
 
-        var act = () => _sut.DataProvider
+        var act = () => _sut.DataSession
             .From<IPgOidEntity>()
             .Where(e => e.Oid == expected)
             .Select(e => e.Id)
@@ -3138,7 +3138,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Trait("PDCA", "T219")]
     public void SessionIdentity_PostgresFunctions_ShouldExecuteAndMaterialize()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var projected = ctx.From<ISimpleEntity>().Where(x => x.Id == 1)
             .Select(_ => new
@@ -3194,7 +3194,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
     [Trait("PDCA", "T219")]
     public void SessionIdentity_PostgresNetworkFunctions_ShouldMaterializeSqlNull()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var projected = ctx.From<ISimpleEntity>().Where(x => x.Id == 1)
             .Select(x => new
@@ -3232,7 +3232,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
         const int targetId = 7311;
         const int triggerTotal = 777;
         const int defaultTotal = 500;
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // Each DDL step is a separate command, so no batch protocol behaviour is assumed.
         Execute(ctx, "drop table if exists t301b_trigger");
@@ -3251,7 +3251,7 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
         Execute(ctx, $"insert into t301b_trigger (id, a, b, total) values ({targetId}, 7, 3, 1000)");
 
         var recorder = new MergeCommandRecorder();
-        ((DataContext)ctx).AddInterceptor(recorder);
+        ((DataSession)ctx).AddInterceptor(recorder);
 
         // The original source row: marker set, so the insert path rewrites "total".
         var source = new MergeTriggerTarget { Id = targetId, A = 1, B = 10, Total = 0, Marker = 1 };
@@ -3341,10 +3341,10 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
         string? B { get; set; }
     }
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

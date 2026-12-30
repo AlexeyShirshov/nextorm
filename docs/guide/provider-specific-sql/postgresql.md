@@ -19,7 +19,7 @@ the operators `@>`, `<@`, `&&`, `||`, as well as `any`/`all` over an array:
 ```csharp
 var ids = new long[] { 1, 2, 3 };
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.any(e.Id, ids))
     .Select(e => new { e.Id })
     .ToList();
@@ -69,7 +69,7 @@ range type, map a `Range<T>` property to a pair of scalar columns with
 ```csharp
 var window = new Range<int>(15, 25);   // [15,25)
 
-var rows = dataContext.From<IReservation>()
+var rows = dataSession.From<IReservation>()
     .Where(e => SqlFunctions.Postgres.overlaps(e.During, window))
     .Select(e => new { e.Id })
     .ToList();
@@ -102,7 +102,7 @@ overloaded for multiranges (`overlaps`, `range_contains`, `range_contained_by`, 
 ```csharp
 var window = new[] { new Range<int>(15, 25), new Range<int>(40, 50) };
 
-var rows = dataContext.From<IReservation>()
+var rows = dataSession.From<IReservation>()
     .Where(e => SqlFunctions.Postgres.overlaps(e.During, window))
     .Select(e => new
     {
@@ -134,7 +134,7 @@ An ordinary `string` parameter binds as `text`, and
 `JSON_EXISTS`/`jsonpath` and the sibling JSON functions keep their own behavior.
 
 ```csharp
-var json = dataContext.From<IComplexEntity>()
+var json = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.Postgres.jsonb_agg(e.String))
     .First();
 ```
@@ -179,7 +179,7 @@ additionally exposes the native text-search scalar surface, gated by
 on the CLR side.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.ts_match(
         SqlFunctions.Postgres.to_tsvector(e.String!),
         SqlFunctions.Postgres.websearch_to_tsquery("cat & dog")))
@@ -286,7 +286,7 @@ newer. A NULL argument yields NULL for all three. `trim_scale` removes trailing 
 through Npgsql's numeric reader, so the returned decimal keeps the server-side scale.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Scale = SqlFunctions.Postgres.scale(e.Numeric),
@@ -324,7 +324,7 @@ mutually exclusive with `Distinct`. It is an extension method in the `NextORM.Po
 `using NextORM.Postgres;` to use it.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .DistinctOn(e => e.String)
     .OrderBy(e => e.String)
     .Select(e => new { e.Id, e.String })
@@ -341,7 +341,7 @@ See [Distinct](../09-distinct.md).
 ## Set-returning functions
 
 PostgreSQL's set-returning functions—functions that produce rows—are exposed as table-valued functions through
-[`From`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) with a runtime-factory call:
+[`From`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) with a runtime-factory call:
 
 | `SqlFunctions.Postgres.*` | SQL output columns | Row shape |
 | --- | --- | --- |
@@ -377,7 +377,7 @@ PostgreSQL supports both sampling methods and an optional repeatable seed
 `ITableSampleMethods.Render`):
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>(o => o.TableSample(10, TableSampleMethod.System, seed: 42))
+var rows = dataSession.From<ISimpleEntity>(o => o.TableSample(10, TableSampleMethod.System, seed: 42))
     .Select(e => e.Id)
     .ToList();
 ```
@@ -400,7 +400,7 @@ after `WHERE` and `ORDER BY` ([`Lock`](xref:NextORM.Core.ISqlDialect.Lock),
 `ILockRenderer.Render`):
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Where(e => e.Id > 5)
     .ForUpdate()
     .ToList();
@@ -436,8 +436,8 @@ the `With(name, insert)` overload: it returns a [`MutationCteQuery<TResult>`](xr
 typed by the `RETURNING` projection, and `From(name)` reads those rows with the full operator set:
 
 ```csharp
-var rows = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var rows = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.Id, x.Total }))
     .From("ins")
@@ -468,7 +468,7 @@ CLR type. This is the PostgreSQL counterpart of the ClickHouse `tuple(...)` resu
 configuration and the error contract.
 
 ```csharp
-using var result = dataContext.ExecuteRaw(
+using var result = dataSession.ExecuteRaw(
     "select row(id, somestring) as r from complex_entity order by id");
 
 var rows = result.Read<System.Tuple<int, string?>>();
@@ -485,7 +485,7 @@ throws `InvalidOperationException` instead of substituting `default`. See
 
 Composite classification is authoritative: a column is treated as a named composite only when the loaded Npgsql type catalog says so, never from a dotted data type name or an exception shape. On a clean catalog an unmapped non-composite type (for example `hstore` or `ltree`) now yields the ordinary "None of the result-set columns (...) matches a mapped property" error rather than the named-composite diagnostic; a genuine composite whose type is not in the loaded catalog degrades to the same ordinary error until authoritative type metadata is available (a deliberate trade-off — a cold catalog gives no composite verdict instead of a misleading one). A composite registered through `MapComposite<T>` still materialises, and a warm-catalog unregistered composite still reports the composite-specific guard (it must be registered before it can be read). nextorm contexts share a process-wide implicit Npgsql data source keyed by connection string; a type reload must target the source associated with the same connection string used by the context.
 
-Provider authors control composite classification through the protected `DataContext.IsGenuineCompositeColumn(DbDataReader, int)` seam — the single predicate the raw-row mapper consults on both the single- and multi-column paths. The base implementation returns `false` (no authoritative composite verdict), mirroring `SupportsRawRowColumns`; `PostgresDataContext` overrides it with `NpgsqlDataReader.GetPostgresType(ordinal) is PostgresCompositeType`.
+Provider authors control composite classification through the protected `DataSession.IsGenuineCompositeColumn(DbDataReader, int)` seam — the single predicate the raw-row mapper consults on both the single- and multi-column paths. The base implementation returns `false` (no authoritative composite verdict), mirroring `SupportsRawRowColumns`; `PostgresDataSession` overrides it with `NpgsqlDataReader.GetPostgresType(ordinal) is PostgresCompositeType`.
 
 ## Dynamic record schema
 
@@ -565,7 +565,7 @@ never makes the overload ambiguous. `binary_quantize` names its result type expl
 type lives in the provider assembly: `SqlFunctions.Postgres.binary_quantize<PgVector, PgBit>(x.Value)`.
 
 ```csharp
-var nearest = ctx.From<Document>()
+var nearest = session.From<Document>()
     .OrderBy(x => SqlFunctions.Postgres.cosine_distance(x.Embedding, target))
     .Limit(10)
     .Select(x => new { x.Id, Distance = SqlFunctions.Postgres.cosine_distance(x.Embedding, target) });
@@ -585,7 +585,7 @@ the mapped property; the query-vector type must match that property. `PgBit` rem
 PostgreSQL-only bit-distance markers, not this shared metric set. For example:
 
 ```csharp
-var nearest = ctx.From<Document>()
+var nearest = session.From<Document>()
     .VectorSearch(x => x.Embedding, new Vector(new[] { 1f, 2f, 3f }),
         VectorDistanceMetric.Cosine, topK: 10, mode: VectorSearchMode.Approximate)
     .ToList();

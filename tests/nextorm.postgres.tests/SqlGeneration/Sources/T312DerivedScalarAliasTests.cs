@@ -24,7 +24,7 @@ public class T312DerivedScalarAliasTests
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => Normalize(((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None)).DbCommand.CommandText);
 
     private static string Decode(string text)
@@ -139,7 +139,7 @@ public class T312DerivedScalarAliasTests
     /// AC4: the derived source declares exactly one output identifier (provider-quoted) and every
     /// enclosing reference resolves to that same decoded identifier.
     /// </summary>
-    private static void AssertDerivedScalarContract<T>(IDataContext ctx, QueryCommand<T> command, string because)
+    private static void AssertDerivedScalarContract<T>(IDataSession ctx, QueryCommand<T> command, string because)
     {
         var sql = SqlOf(ctx, command);
         var source = SelectListOf(FirstDerivedSource(sql));

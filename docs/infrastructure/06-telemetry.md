@@ -10,7 +10,7 @@ With `Debug` enabled for the context logger, NextORM logs the batch SQL before s
 
 ## Measure SQL commands
 
-Register an [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor) through `DataContextBuilder.AddInterceptor` for contexts created by a builder, or `DataContext.AddInterceptor` for one context. Use the command callbacks to record metrics in your application's `System.Diagnostics.Metrics.Meter`:
+Register an [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor) through `DataSessionBuilder.AddInterceptor` for contexts created by a builder, or `DataSession.AddInterceptor` for one context. Use the command callbacks to record metrics in your application's `System.Diagnostics.Metrics.Meter`:
 
 * In `CommandExecuting`, count execution attempts, including executions that reuse a cached command. `CommandInitialized` tracks command creation and doesn't fire when NextORM reuses the command.
 * In `CommandExecuted`, record the supplied `elapsed` value in a duration histogram.

@@ -15,59 +15,59 @@ public abstract partial class CommonTestSuite
 {
     [Fact]
     public void ImplicitNavigation_ReferenceScalarChain_ShouldReturnThePrincipalValueForPresentAndDanglingFk()
-        => NavConScenarios.ReferenceScalarChainAndPresence(_sut.DataProvider);
+        => NavConScenarios.ReferenceScalarChainAndPresence(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_ReferenceWholeProjection_ShouldBeNullForADanglingFk()
-        => NavConScenarios.ReferenceWholeProjectionAndDangling(_sut.DataProvider);
+        => NavConScenarios.ReferenceWholeProjectionAndDangling(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_ReferenceLiftedCoalescedAndUnliftedGuard_ShouldFollowTheNullContract()
-        => NavConScenarios.ReferenceLiftedCoalescedAndUnliftedGuard(_sut.DataProvider);
+        => NavConScenarios.ReferenceLiftedCoalescedAndUnliftedGuard(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_OneToManyTerminals_ShouldCountEmptyAndNonEmptyWithoutDeduplication()
-        => NavConScenarios.CollectionTerminalsOneToMany(_sut.DataProvider);
+        => NavConScenarios.CollectionTerminalsOneToMany(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_ManyToManyTerminals_ShouldPreserveDuplicateJunctionRowsAndDropTheDanglingOne()
-        => NavConScenarios.CollectionTerminalsManyToMany(_sut.DataProvider);
+        => NavConScenarios.CollectionTerminalsManyToMany(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_CollectionAdapter_ShouldMatchTheDirectTerminals()
-        => NavConScenarios.AdapterEquivalentToDirectTerminals(_sut.DataProvider);
+        => NavConScenarios.AdapterEquivalentToDirectTerminals(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_RejectList_ShouldFailClosed()
-        => NavConScenarios.RejectList(_sut.DataProvider);
+        => NavConScenarios.RejectList(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_CapturedEnumerable_ShouldNotBeTreatedAsNavigation()
-        => NavConScenarios.CapturedReceiverIsNotNavigation(_sut.DataProvider);
+        => NavConScenarios.CapturedReceiverIsNotNavigation(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_SameTypePaths_ShouldKeepDistinctAliases()
-        => NavConScenarios.AliasIdentitySameTypePaths(_sut.DataProvider);
+        => NavConScenarios.AliasIdentitySameTypePaths(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_ColdWarmPreparedAndSharedCommandHygiene_ShouldBeStable()
-        => NavConScenarios.ColdWarmPreparedAndSharedCommandHygiene(_sut.DataProvider);
+        => NavConScenarios.ColdWarmPreparedAndSharedCommandHygiene(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_MultiHopReferencePresence_ShouldPropagateAbsence()
-        => NavConScenarios.MultiHopReferencePresence(_sut.DataProvider);
+        => NavConScenarios.MultiHopReferencePresence(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_CollectionThroughAReference_ShouldBeEmptyWhenTheReferenceIsAbsent()
-        => NavConScenarios.CollectionThroughAReference(_sut.DataProvider);
+        => NavConScenarios.CollectionThroughAReference(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_ReferenceAdapter_ShouldMatchExplicitReferenceSemantics()
-        => NavConScenarios.ReferenceAdapterEquivalentToExplicit(_sut.DataProvider);
+        => NavConScenarios.ReferenceAdapterEquivalentToExplicit(_sut.DataSession);
 
     [Fact]
     public void ImplicitNavigation_WideCountBoundary_ShouldStayInRangeAndWide()
-        => NavConScenarios.WideCountInRangeBoundary(_sut.DataProvider);
+        => NavConScenarios.WideCountInRangeBoundary(_sut.DataSession);
 }
 
 /// <summary>
@@ -81,7 +81,7 @@ internal static class NavConScenarios
 
     private static int NextBase() => Interlocked.Add(ref _seed, -10_000);
 
-    private static void Register(IDataContext ctx)
+    private static void Register(IDataSession ctx)
     {
         // Same registration as CommonTestSuite.JoinInto: children first, so their navigation member is
         // already excluded when the parent-side HasMany resolves.
@@ -101,7 +101,7 @@ internal static class NavConScenarios
     /// two-tag set plus a dangling junction; <c>base + 1</c> has one child and one tag; <c>base + 2</c> is
     /// empty; <c>base + 103</c> is a child whose FK dangles.
     /// </summary>
-    internal static int Seed(IDataContext ctx)
+    internal static int Seed(IDataSession ctx)
     {
         Register(ctx);
 
@@ -140,11 +140,11 @@ internal static class NavConScenarios
         return many;
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText;
 
-    internal static void ReferenceScalarChainAndPresence(IDataContext ctx)
+    internal static void ReferenceScalarChainAndPresence(IDataSession ctx)
     {
         var f = Seed(ctx);
 
@@ -174,7 +174,7 @@ internal static class NavConScenarios
         sql.Should().Contain("left join").And.Contain("eager_parent");
     }
 
-    internal static void ReferenceWholeProjectionAndDangling(IDataContext ctx)
+    internal static void ReferenceWholeProjectionAndDangling(IDataSession ctx)
     {
         var f = Seed(ctx);
 
@@ -191,7 +191,7 @@ internal static class NavConScenarios
         rows.Single(r => r.Id == f + 103).Parent.Should().BeNull("an absent whole reference materializes as null");
     }
 
-    internal static void ReferenceLiftedCoalescedAndUnliftedGuard(IDataContext ctx)
+    internal static void ReferenceLiftedCoalescedAndUnliftedGuard(IDataSession ctx)
     {
         var f = Seed(ctx);
 
@@ -213,7 +213,7 @@ internal static class NavConScenarios
                 "an unlifted non-nullable navigation scalar must fail with the path and result type");
     }
 
-    internal static void CollectionTerminalsOneToMany(IDataContext ctx)
+    internal static void CollectionTerminalsOneToMany(IDataSession ctx)
     {
         var f = Seed(ctx);
 
@@ -235,7 +235,7 @@ internal static class NavConScenarios
         none.P.Should().Be(0);
     }
 
-    internal static void CollectionTerminalsManyToMany(IDataContext ctx)
+    internal static void CollectionTerminalsManyToMany(IDataSession ctx)
     {
         var f = Seed(ctx);
 
@@ -260,7 +260,7 @@ internal static class NavConScenarios
         none.P.Should().Be(0);
     }
 
-    internal static void AdapterEquivalentToDirectTerminals(IDataContext ctx)
+    internal static void AdapterEquivalentToDirectTerminals(IDataSession ctx)
     {
         var f = Seed(ctx);
 
@@ -283,7 +283,7 @@ internal static class NavConScenarios
         rows.Single(r => r.Id == f + 2).C.Should().Be(0);
     }
 
-    internal static void RejectList(IDataContext ctx)
+    internal static void RejectList(IDataSession ctx)
     {
         Seed(ctx);
 
@@ -308,7 +308,7 @@ internal static class NavConScenarios
         contains.Should().Throw<NotSupportedException>();
     }
 
-    internal static void CapturedReceiverIsNotNavigation(IDataContext ctx)
+    internal static void CapturedReceiverIsNotNavigation(IDataSession ctx)
     {
         var f = Seed(ctx);
         var captured = new List<JoinIntoChild> { new() { Id = 1 } };
@@ -322,7 +322,7 @@ internal static class NavConScenarios
         rows[0].Has.Should().BeTrue("a captured enumerable is read as an ordinary in-memory collection");
     }
 
-    internal static void AliasIdentitySameTypePaths(IDataContext ctx)
+    internal static void AliasIdentitySameTypePaths(IDataSession ctx)
     {
         var f = Seed(ctx);
 
@@ -338,10 +338,10 @@ internal static class NavConScenarios
         rows[0].Primary.Should().Be(f + 102, "the reference path resolves the one-to-one alias independently");
     }
 
-    internal static void ColdWarmPreparedAndSharedCommandHygiene(IDataContext ctx)
+    internal static void ColdWarmPreparedAndSharedCommandHygiene(IDataSession ctx)
     {
         var f = Seed(ctx);
-        ((DataContext)ctx).PurgeQueryCache();
+        ((DataSession)ctx).PurgeQueryCache();
 
         // Cold plan, warm cache hit and an uncached preparation of the same reference query render the
         // same SQL and return the same rows.
@@ -368,8 +368,8 @@ internal static class NavConScenarios
         // Cache=false leak). A reference-presence predicate avoids the unrelated outer-Any over a
         // correlated-subquery predicate defect.
         ctx.From<JoinIntoChild>().Where(c => c.Parent != null).Any().Should().BeTrue();
-        ((DataContext)ctx).AnyCommand.Should().NotBeNull();
-        ((DataContext)ctx).AnyCommand!.Value.Cache.Should().BeTrue(
+        ((DataSession)ctx).AnyCommand.Should().NotBeNull();
+        ((DataSession)ctx).AnyCommand!.Value.Cache.Should().BeTrue(
             "a navigation query must not disable the context-shared Any command's plan cache");
     }
 
@@ -380,7 +380,7 @@ internal static class NavConScenarios
     /// Child <c>f+102</c>'s parent (<c>f+1</c>) has exactly one child, so the one-to-one second hop is
     /// unambiguous; child <c>f+103</c>'s parent dangles, so the whole chain is absent.
     /// </summary>
-    internal static void MultiHopReferencePresence(IDataContext ctx)
+    internal static void MultiHopReferencePresence(IDataSession ctx)
     {
         var f = Seed(ctx);
 
@@ -412,7 +412,7 @@ internal static class NavConScenarios
     /// collection and never phantom-matches a default-valued foreign key. Child <c>f+104</c> carries
     /// <c>ParentId = 0</c> against no principal.
     /// </summary>
-    internal static void CollectionThroughAReference(IDataContext ctx)
+    internal static void CollectionThroughAReference(IDataSession ctx)
     {
         var f = Seed(ctx);
 
@@ -463,7 +463,7 @@ internal static class NavConScenarios
     /// <c>Any</c>/<c>Count</c>/<c>LongCount</c> are equivalent to <c>nav != null</c> (1/0, never the
     /// principal's collection cardinality).
     /// </summary>
-    internal static void ReferenceAdapterEquivalentToExplicit(IDataContext ctx)
+    internal static void ReferenceAdapterEquivalentToExplicit(IDataSession ctx)
     {
         var f = Seed(ctx);
 
@@ -499,7 +499,7 @@ internal static class NavConScenarios
     /// Int32 narrowing cast. The <c>&gt;Int32.MaxValue</c> path is not seedable on a real provider and is
     /// deliberately not forced — the unit boundary tests cover the throw.
     /// </summary>
-    internal static void WideCountInRangeBoundary(IDataContext ctx)
+    internal static void WideCountInRangeBoundary(IDataSession ctx)
     {
         var f = Seed(ctx);
 

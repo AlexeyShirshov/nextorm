@@ -94,7 +94,7 @@ public sealed class TupleInValuesSweepTests : ProviderTestSuite
     [Fact]
     public void TupleIn_InsideCteAndUnion_ShouldTranslate()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var cte = ctx.From<IComplexEntity>()
             .Where(x => Pairs.Contains(new ValueTuple<long, int?>(x.Id, x.Int)))

@@ -10,7 +10,7 @@ namespace NextORM.Core;
 /// The compiled aggregate selector is cached in the caller-owned per-instance dictionary (the
 /// context's <c>_aggregateSelectorCache</c>), so this type is stateless. The reflection-addressed
 /// <c>CreateCompiledQuery</c> stays private on the context and is reached through the
-/// <c>GetCompiledQuery</c> internal seam. Bodies are moved verbatim from <see cref="InMemoryDataContext"/>
+/// <c>GetCompiledQuery</c> internal seam. Bodies are moved verbatim from <see cref="InMemoryDataSession"/>
 /// (F13 follow-up).
 /// </para>
 /// </summary>
@@ -119,7 +119,7 @@ internal static class InMemoryGrouping
     /// matching SQL where grouping precedes ordering.
     /// </summary>
     public static IAsyncEnumerator<TResult> CreateGroupedEnumerator<TResult, TEntity>(
-        InMemoryDataContext context,
+        InMemoryDataSession context,
         QueryCommand<TResult> queryCommand,
         InMemoryPreparedQueryCommand<TResult> cacheEntry,
         IEnumerable<TEntity> data,

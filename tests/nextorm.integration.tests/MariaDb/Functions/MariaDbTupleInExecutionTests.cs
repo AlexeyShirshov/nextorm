@@ -9,20 +9,20 @@ namespace NextORM.Integration.Tests;
 /// D193.4 — MariaDB execution of the tuple value-list <c>IN</c>/<c>Contains</c> path (#193). MariaDB has
 /// no <see cref="ProviderTestSuite"/> entry (the shared suite runs on MySQL only), so this standalone
 /// class owns its MariaDB Testcontainers instance (or <c>NEXTORM_MARIADB_CONNECTION</c>) and
-/// <see cref="MariaDbDataContext"/>. It skips explicitly when neither is available; the container is
+/// <see cref="MariaDbDataSession"/>. It skips explicitly when neither is available; the container is
 /// released by the <see cref="DatabaseContainers"/> assembly fixture at the end of the run.
 /// </summary>
 public sealed class MariaDbTupleInExecutionTests : IDisposable
 {
     private const string ProbeTable = "tuple_in_exec_probe";
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public MariaDbTupleInExecutionTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
@@ -105,7 +105,7 @@ public sealed class MariaDbTupleInExecutionTests : IDisposable
 
     private void Execute(string sql)
     {
-        var ctx = (DataContext)_ctx;
+        var ctx = (DataSession)_ctx;
         ctx.EnsureConnectionOpen();
         using var cmd = ctx.CreateCommand(sql);
         cmd.ExecuteNonQuery();

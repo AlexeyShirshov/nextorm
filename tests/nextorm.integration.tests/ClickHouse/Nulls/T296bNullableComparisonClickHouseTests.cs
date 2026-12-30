@@ -17,7 +17,7 @@ namespace NextORM.Integration.Tests;
 [Collection("ClickHouse")]
 public sealed class T296bNullableComparisonClickHouseTests : IDisposable
 {
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
     private readonly ITestOutputHelper _output;
 
     public T296bNullableComparisonClickHouseTests(ITestOutputHelper output)
@@ -25,7 +25,7 @@ public sealed class T296bNullableComparisonClickHouseTests : IDisposable
         _output = output;
         Assert.SkipUnless(ClickHouseContainer.IsAvailable, ClickHouseContainer.Failure ?? "ClickHouse is not available.");
 
-        _ctx = new ClickHouseDataContext(ClickHouseContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new ClickHouseDataSession(ClickHouseContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
@@ -52,16 +52,16 @@ public sealed class T296bNullableComparisonClickHouseTests : IDisposable
         => CommonTestSuite.AssertT296bJoinOnTruthTable(_ctx, "clickhouse", Evidence);
 
     /// <summary>
-    /// Counts the connections the context creates. <c>DataContext.OnConnectionCreated</c> is invoked for
+    /// Counts the connections the context creates. <c>DataSession.OnConnectionCreated</c> is invoked for
     /// every connection the context starts using and the context builds its own lazily, so a zero count
     /// after a refused preparation proves the refusal preceded any connection.
     /// </summary>
-    private sealed class ConnectionCountingContext : ClickHouseDataContext
+    private sealed class ConnectionCountingContext : ClickHouseDataSession
     {
         private int _connectionsCreated;
 
         public ConnectionCountingContext(string connectionString)
-            : base(connectionString, new DataContextBuilder())
+            : base(connectionString, new DataSessionBuilder())
         {
         }
 
@@ -109,7 +109,7 @@ public sealed class T296bNullableComparisonClickHouseTests : IDisposable
 
         Action prepare = () =>
         {
-            var prepared = ((DataContext)probe).GetPreparedQueryCommand(
+            var prepared = ((DataSession)probe).GetPreparedQueryCommand(
                 parents.Join(children, (p, c) => p.Id == c.ParentId && c.Amount == (int?)null)
                     .Select(p => new { Parent = p.Item1.Id, Child = p.Item2.Id }),
                 createEnumerator: false,
@@ -163,8 +163,8 @@ public sealed class T296bNullableComparisonClickHouseTests : IDisposable
 
     private void Execute(string sql)
     {
-        ((DataContext)_ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)_ctx).CreateCommand(sql);
+        ((DataSession)_ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)_ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 

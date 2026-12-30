@@ -6,22 +6,22 @@
 
 ## Регистрация провайдера
 
-На [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder) доступны две перегрузки
-(`src/nextorm.mysql/DI/MySqlDataContextOptionsBuilderExtensions.cs`):
+На [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder) доступны две перегрузки
+(`src/nextorm.mysql/DI/MySqlDataSessionOptionsBuilderExtensions.cs`):
 
 ```csharp
 using NextORM.Core;
 using NextORM.MySql;
 
 // Из строки подключения.
-var builder = new DataContextBuilder()
-    .UseMySql("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
+var builder = new DataSessionBuilder()
+    .UseMySqlSession("Server=localhost;Port=3306;Database=app;User ID=app;Password=secret");
 
 // Из существующего соединения, принадлежащего вызывающему коду.
 using var connection = new MySqlConnector.MySqlConnection("Server=localhost;Database=app");
-var byConnection = new DataContextBuilder().UseMySql(connection);
+var byConnection = new DataSessionBuilder().UseMySqlSession(connection);
 
-using var ctx = builder.CreateDataContext();   // IDataContext
+using var session = builder.CreateDataSession();   // IDataSession
 ```
 
 Также можно создать контекст напрямую (именно так поступают тесты провайдера):
@@ -30,8 +30,8 @@ using var ctx = builder.CreateDataContext();   // IDataContext
 using NextORM.Core;
 using NextORM.MySql;
 
-using IDataContext ctx = new MySqlDataContext(
-    "Server=localhost;Database=app;User ID=app;Password=secret", new DataContextBuilder());
+using IDataSession session = new MySqlDataSession(
+    "Server=localhost;Database=app;User ID=app;Password=secret", new DataSessionBuilder());
 ```
 
 ## Конкатенация строк
@@ -39,7 +39,7 @@ using IDataContext ctx = new MySqlDataContext(
 Диалект преобразует сложение строк в C# в вызов `concat(...)`:
 
 ```csharp
-var query = ctx.From<ISimpleEntity>().Select(x => new { Label = "id:" + x.Id });
+var query = session.From<ISimpleEntity>().Select(x => new { Label = "id:" + x.Id });
 ```
 
 Сгенерированный SQL:
@@ -55,13 +55,13 @@ select concat('id:', id) as `Label`
 ограничения числа строк:
 
 ```csharp
-ctx.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
-ctx.From<ISimpleEntity>().Offset(10).Select(x => x.Id);    // limit 18446744073709551615 offset 10
+session.From<ISimpleEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
+session.From<ISimpleEntity>().Offset(10).Select(x => x.Id);    // limit 18446744073709551615 offset 10
 ```
 
 ## Обзор
 
-[`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext) (`src/nextorm.mysql/MySqlDataContext.cs`) оборачивает `MySqlConnector`. Он создаёт
+[`MySqlDataSession`](xref:NextORM.MySql.MySqlDataSession) (`src/nextorm.mysql/MySqlDataSession.cs`) оборачивает `MySqlConnector`. Он создаёт
 `MySqlConnection` из строки подключения и возвращает [`Instance`](xref:NextORM.MySql.MySqlDialect.Instance) из свойства `Dialect`.
 [`MySqlDialect`](xref:NextORM.MySql.MySqlDialect) (`src/nextorm.mysql/MySqlDialect.cs`) — это диалект:
 
@@ -122,7 +122,7 @@ NUL или другой непечатаемый ASCII-символ раздел
 указан MySQL/MariaDB. При этом не создаётся маркер параметра или некорректный SQL, а значение не выводится.
 
 ```csharp
-var query = ctx.From<IComplexEntity>().Where(e => e.String == "O'Brien").Select(e => e.Id);
+var query = session.From<IComplexEntity>().Where(e => e.String == "O'Brien").Select(e => e.Id);
 ```
 
 ```sql
@@ -135,7 +135,7 @@ select `Id` as `Id`
 Константный `SEPARATOR` сохраняет литеральную форму:
 
 ```csharp
-var names = ctx.From<IComplexEntity>().Select(e => SqlFunctions.Sql.string_agg(e.String, ","));
+var names = session.From<IComplexEntity>().Select(e => SqlFunctions.Sql.string_agg(e.String, ","));
 ```
 
 ```sql
@@ -266,9 +266,9 @@ MySQL 8.0.31 и новее поддерживает `INTERSECT`/`EXCEPT`; диа
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-mysql"></a>[`DCX-001-MYSQL`](#dcx-001-mysql) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-mysql"></a>[`DCX-002-MYSQL`](#dcx-002-mysql) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-mysql"></a>[`DCX-003-MYSQL`](#dcx-003-mysql) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-001-mysql"></a>[`DCX-001-MYSQL`](#dcx-001-mysql) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-mysql"></a>[`DCX-002-MYSQL`](#dcx-002-mysql) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-mysql"></a>[`DCX-003-MYSQL`](#dcx-003-mysql) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 | <a id="dcx-004-mysql"></a>[`DCX-004-MYSQL`](#dcx-004-mysql) | [Переданное приложением соединение `DbConnection`](../features/index.md#dcx-004) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 
 ### Сопоставление данных
@@ -341,7 +341,7 @@ MySQL 8.0.31 и новее поддерживает `INTERSECT`/`EXCEPT`; диа
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-mysql"></a>[`SPE-001-MYSQL`](#spe-001-mysql) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-mysql"></a>[`SPE-001-MYSQL`](#spe-001-mysql) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 | <a id="spe-002-mysql"></a>[`SPE-002-MYSQL`](#spe-002-mysql) | [Провайдерный SQL-диалект `ISqlDialect`](../features/index.md#spe-002) | [Карта публичных хуков](../advanced/extensibility.md#карта-публичных-хуков) |
 | <a id="spe-003-mysql"></a>[`SPE-003-MYSQL`](#spe-003-mysql) | [Структурное построение SQL-запроса (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Кто что реализует и кто это вызывает](../advanced/extensibility.md#кто-что-реализует-и-кто-это-вызывает) |
 
@@ -374,6 +374,6 @@ MySQL 8.0.31 и новее поддерживает `INTERSECT`/`EXCEPT`; диа
 
 ---
 
-Source: `src/nextorm.mysql/MySqlDialect.cs`, `src/nextorm.mysql/MySqlDataContext.cs`,
-`src/nextorm.mysql/DI/MySqlDataContextOptionsBuilderExtensions.cs`,
+Source: `src/nextorm.mysql/MySqlDialect.cs`, `src/nextorm.mysql/MySqlDataSession.cs`,
+`src/nextorm.mysql/DI/MySqlDataSessionOptionsBuilderExtensions.cs`,
 `tests/nextorm.mysql.tests/Dialect/MySqlDialectTests.cs`, `tests/nextorm.mysql.tests/SqlGeneration/SqlGenerationTests.cs`.

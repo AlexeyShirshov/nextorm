@@ -542,7 +542,7 @@ public class BulkInsertSqlGenerationTests
         };
 
         using var client = new ClickHouseClient(settings);
-        using (var ctx = new ClickHouseDataContext(client, new DataContextBuilder()))
+        using (var ctx = new ClickHouseDataSession(client, new DataSessionBuilder()))
         {
             ctx.CreateBulkInsertBuilder<IInsertEntity>()
                 .Values([Row("a", 1)])
@@ -565,7 +565,7 @@ public class BulkInsertSqlGenerationTests
     {
         var handler = new RecordingClickHouseHandler(InsertEntitySchema);
         using var client = new ClickHouseClient(SessionlessSettings(handler));
-        var ctx = new ClickHouseDataContext(client, new DataContextBuilder());
+        var ctx = new ClickHouseDataSession(client, new DataSessionBuilder());
 
         ctx.Dispose();
 
@@ -588,7 +588,7 @@ public class BulkInsertSqlGenerationTests
     {
         var handler = new RecordingClickHouseHandler(InsertEntitySchema);
         using var dataSource = new ClickHouseDataSource(SessionlessSettings(handler));
-        var ctx = new ClickHouseDataContext(dataSource, new DataContextBuilder());
+        var ctx = new ClickHouseDataSession(dataSource, new DataSessionBuilder());
 
         ctx.CreateBulkInsertBuilder<IInsertEntity>()
             .Values([Row("a", 1)])
@@ -608,7 +608,7 @@ public class BulkInsertSqlGenerationTests
         var handler = new RecordingClickHouseHandler(InsertEntitySchema);
         var settings = SessionSettings(handler, "sess-owned");
         var connection = new ClickHouseConnection(settings);
-        var ctx = new ClickHouseDataContext(connection, new DataContextBuilder());
+        var ctx = new ClickHouseDataSession(connection, new DataSessionBuilder());
 
         ctx.CreateBulkInsertBuilder<IInsertEntity>()
             .Values([Row("a", 1)])
@@ -632,9 +632,9 @@ public class BulkInsertSqlGenerationTests
         var handler = new RecordingClickHouseHandler(InsertEntitySchema);
         using var client = new ClickHouseClient(SessionlessSettings(handler));
 
-        using var ctx = new DataContextBuilder().UseClickHouse(client).CreateDataContext();
+        using var ctx = new DataSessionBuilder().UseClickHouse(client).CreateDataSession();
 
-        ctx.Should().BeOfType<ClickHouseDataContext>();
+        ctx.Should().BeOfType<ClickHouseDataSession>();
     }
 
     [Fact]
@@ -643,9 +643,9 @@ public class BulkInsertSqlGenerationTests
         var handler = new RecordingClickHouseHandler(InsertEntitySchema);
         using var dataSource = new ClickHouseDataSource(SessionlessSettings(handler));
 
-        using var ctx = new DataContextBuilder().UseClickHouse(dataSource).CreateDataContext();
+        using var ctx = new DataSessionBuilder().UseClickHouse(dataSource).CreateDataSession();
 
-        ctx.Should().BeOfType<ClickHouseDataContext>();
+        ctx.Should().BeOfType<ClickHouseDataSession>();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1091,10 +1091,10 @@ public class BulkInsertSqlGenerationTests
             SessionId = sessionId,
         };
 
-    private static ClickHouseDataContext ClientContext(ClickHouseClientSettings settings)
-        => new(new ClickHouseClient(settings), new DataContextBuilder());
+    private static ClickHouseDataSession ClientContext(ClickHouseClientSettings settings)
+        => new(new ClickHouseClient(settings), new DataSessionBuilder());
 
-    private static ClickHouseDataContext SchemaFactContext(ClickHouseClientSettings settings)
+    private static ClickHouseDataSession SchemaFactContext(ClickHouseClientSettings settings)
         => new RecordingClickHouseContext(settings);
 }
 
@@ -1105,7 +1105,7 @@ public class BulkInsertSqlGenerationTests
 /// suite.
 /// </summary>
 internal sealed class RecordingClickHouseContext(ClickHouseClientSettings settings)
-    : ClickHouseDataContext(new ClickHouseClient(settings), new DataContextBuilder())
+    : ClickHouseDataSession(new ClickHouseClient(settings), new DataSessionBuilder())
 {
     /// <inheritdoc/>
     internal override IReadOnlyList<string> ReadColumnsWithSqlDefault(string table, string? database) => [];
@@ -1116,7 +1116,7 @@ internal sealed class RecordingClickHouseContext(ClickHouseClientSettings settin
 /// <c>KeepNulls=false</c> equivalence is then not satisfied, so the request must be refused by name.
 /// </summary>
 internal sealed class DefaultedClickHouseContext(ClickHouseClientSettings settings)
-    : ClickHouseDataContext(new ClickHouseClient(settings), new DataContextBuilder())
+    : ClickHouseDataSession(new ClickHouseClient(settings), new DataSessionBuilder())
 {
     /// <inheritdoc/>
     internal override IReadOnlyList<string> ReadColumnsWithSqlDefault(string table, string? database) => ["note"];
@@ -1127,7 +1127,7 @@ internal sealed class DefaultedClickHouseContext(ClickHouseClientSettings settin
 /// preflight must refuse a mapping that writes it, on both the native and the portable path.
 /// </summary>
 internal sealed class AliasClickHouseContext(ClickHouseClientSettings settings)
-    : ClickHouseDataContext(new ClickHouseClient(settings), new DataContextBuilder())
+    : ClickHouseDataSession(new ClickHouseClient(settings), new DataSessionBuilder())
 {
     /// <inheritdoc/>
     internal override IReadOnlyList<string> ReadNonWritableColumns(string table, string? database) => ["alias_name"];

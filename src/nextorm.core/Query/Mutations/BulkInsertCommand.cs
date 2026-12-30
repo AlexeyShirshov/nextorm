@@ -189,7 +189,7 @@ internal sealed class BulkInsertCommand
 
 /// <summary>
 /// Execution role of a database-backed context for bulk inserts. Implemented by
-/// <see cref="DataContext"/>: it runs the provider's native bulk path when one is available and the
+/// <see cref="DataSession"/>: it runs the provider's native bulk path when one is available and the
 /// portable <c>INSERT ... VALUES</c> path otherwise.
 /// </summary>
 internal interface IBulkInsertExecutor

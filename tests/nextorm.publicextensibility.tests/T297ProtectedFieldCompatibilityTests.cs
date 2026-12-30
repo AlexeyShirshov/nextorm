@@ -16,8 +16,8 @@ namespace NextORM.PublicExtensibility.Tests;
 public sealed class T297CommandProbe : QueryCommand
 {
     /// <summary>Creates a probe over the given shape, using the protected external-consumer constructor.</summary>
-    public T297CommandProbe(IDataContext? dataContext, QueryDefinition definition)
-        : base(dataContext, definition)
+    public T297CommandProbe(IDataSession? dataSession, QueryDefinition definition)
+        : base(dataSession, definition)
     {
     }
 

@@ -6,9 +6,9 @@ namespace NextORM.Postgres.Tests.QueryComponents;
 
 public sealed class SelectGroupSqlGenerationTests : SelectGroupSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => PostgresTestContext.Create();
+    protected override IDataSession CreateContext() => PostgresTestContext.Create();
 
-    protected override IDataContext CreateQuotedContext() => PostgresTestContext.CreateQuoted();
+    protected override IDataSession CreateQuotedContext() => PostgresTestContext.CreateQuoted();
 
     protected override SelectGroupSqlExpectations Expected { get; } = new(
         ThreeKeyGroupBy: """

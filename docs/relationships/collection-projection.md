@@ -18,7 +18,7 @@
 A collection-valued slot is an ordinary projection member whose value is a whole collection of one navigation:
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Published)
     .OrderBy(p => p.Id)
     .Select(p => new { p.Id, p.Comments })
@@ -126,12 +126,12 @@ public sealed class Author
 The relationships are declared once, on the side that owns the collection:
 
 ```csharp
-_ = ctx.From<Post>(cfg => cfg
+_ = session.From<Post>(cfg => cfg
     .HasMany(p => p.Comments, c => c.PostId)
     .HasManyThrough<Tag, PostTag, int, int>(
         p => p.Tags, p => p.Id, l => l.PostId, t => t.Id, l => l.TagId));
 
-_ = ctx.From<Comment>(cfg => cfg
+_ = session.From<Comment>(cfg => cfg
     .HasMany(c => c.Reactions, r => r.CommentId)
     .HasOne(c => c.Author, c => c.AuthorId));
 ```
@@ -141,7 +141,7 @@ _ = ctx.From<Comment>(cfg => cfg
 The direct form projects the navigation member itself:
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Published)
     .OrderBy(p => p.Id)
     .Select(p => new { p.Id, p.Comments })
@@ -167,7 +167,7 @@ The same pipeline can be written as plain LINQ directly over the navigation — 
 no terminal `ToList()` on the slot:
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Published)
     .OrderBy(p => p.Id)
     .Select(p => new
@@ -206,7 +206,7 @@ The adapter form starts from the same navigation and applies a pipeline per pare
 var pageSize = 2;
 var authorId = 7;
 
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Published)
     .OrderBy(p => p.Id)
     .Select(p => new
@@ -263,7 +263,7 @@ A slot nests through a chain's `Select(...)`: the nested slot is declared on the
 code path handles any depth.
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Id == 1)
     .Select(p => new
     {
@@ -302,12 +302,12 @@ Slots are materialized by the eager-loading route, so the **whole projected grap
 resolves — split by default, one denormalized statement when the context opts into single-query:
 
 ```csharp
-var builder = new DataContextBuilder()
-    .UseSqlite(connection)
+var builder = new DataSessionBuilder()
+    .UseSqliteSession(connection)
     .UseEagerLoadMode(EagerLoadMode.SingleQuery);
-using var ctx = builder.CreateDataContext();
+using var session = builder.CreateDataSession();
 
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Select(p => new { p.Id, p.Comments })
     .ToList();   // one statement for the parent and its comments
 ```
@@ -426,7 +426,7 @@ statements** and is a `NotSupportedException`:
 | `Distinct`, `Union`, `Except`, `Intersect` or a join inside a slot chain | `p.Comments.Distinct()…` | the slot operator whitelist |
 | explicit grouping composed with the projection | `GroupBy` / `SelectGroup` (NextORM.Extensions) plus a slot | *"cannot be combined with grouping"* |
 | an outer terminal other than `ToList`/`ToArray` | `.ToEnumerable()` on the slot-bearing command | *"supports only ToList() and ToArray()"* |
-| the in-memory provider | any slot over `InMemoryDataContext` | *"requires a SQL provider"* |
+| the in-memory provider | any slot over `InMemoryDataSession` | *"requires a SQL provider"* |
 | an unsupported destination shape | `HashSet<T>`, `object`, a custom collection | the seven-shape list |
 | a collection expression that is not a slot | `p.Comments.ToHashSet()`, an unsupported operator on the navigation | *"not a supported collection slot"* |
 | a nested slot inside an inline child shape | a child `new { … }` in the direct form that carries a slot | *"nested slot must be declared inside an adapter Select(...)"* |

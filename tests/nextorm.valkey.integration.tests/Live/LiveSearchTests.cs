@@ -259,10 +259,10 @@ public sealed class LiveSearchTests
         failing.Should().BeEmpty("every seeded Sequence group has exactly one row");
     }
 
-    // DCX-002-VALKEY (live): the public ValkeyDataContext(GlideClient, ownsClient) ctor registered
-    // as a scoped IDataContext factory resolves one instance per scope, executes against the live
+    // DCX-002-VALKEY (live): the public ValkeyDataSession(GlideClient, ownsClient) ctor registered
+    // as a scoped IDataSession factory resolves one instance per scope, executes against the live
     // server, and is disposed with its scope (the externally owned client survives for the next scope).
-    // The generic core path AddNextOrmContext<ValkeyDataContext>() cannot construct this context:
+    // The generic core path AddNextOrmContext<ValkeyDataSession>() cannot construct this context:
     // its only public ctor additionally requires an unregisterable bool parameter (probe-verified, #626 n3).
     [Fact]
     public async Task Dcx002_DiRegistrationResolvesValkeyContextScoped()
@@ -271,20 +271,20 @@ public sealed class LiveSearchTests
         await using var fixture = await SearchFixture.Create(false, token, sortableSequence: true);
         var services = new ServiceCollection();
         services.AddSingleton(fixture.Client);
-        services.AddScoped<IDataContext>(sp => new ValkeyDataContext(sp.GetRequiredService<GlideClient>(), ownsClient: false));
+        services.AddScoped<IDataSession>(sp => new ValkeyDataSession(sp.GetRequiredService<GlideClient>(), ownsClient: false));
         using var provider = services.BuildServiceProvider();
         var scope = provider.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
         context.Should().NotBeNull();
-        scope.ServiceProvider.GetRequiredService<IDataContext>().Should().BeSameAs(context);
-        fixture.ConfigureSortedDocument((ValkeyDataContext)context);
+        scope.ServiceProvider.GetRequiredService<IDataSession>().Should().BeSameAs(context);
+        fixture.ConfigureSortedDocument((ValkeyDataSession)context);
         context.From<SortedDocument>().Count().Should().Be(3);
         scope.Dispose();
         FluentActions.Invoking(() => context.From<SortedDocument>().Count()).Should().Throw<ObjectDisposedException>();
         using var scope2 = provider.CreateScope();
-        var context2 = scope2.ServiceProvider.GetRequiredService<IDataContext>();
+        var context2 = scope2.ServiceProvider.GetRequiredService<IDataSession>();
         context2.Should().NotBeSameAs(context);
-        fixture.ConfigureSortedDocument((ValkeyDataContext)context2);
+        fixture.ConfigureSortedDocument((ValkeyDataSession)context2);
         context2.From<SortedDocument>().Count().Should().Be(3);
     }
 
@@ -353,11 +353,11 @@ public sealed class LiveSearchTests
         private string VectorPath => json ? "$.embedding" : "embedding";
         private bool _indexCreated;
 
-        public ValkeyDataContext Context { get; } = new(client, ownsClient: false);
+        public ValkeyDataSession Context { get; } = new(client, ownsClient: false);
 
         internal GlideClient Client => client;
 
-        internal void ConfigureSortedDocument(ValkeyDataContext context) =>
+        internal void ConfigureSortedDocument(ValkeyDataSession context) =>
             context.From<SortedDocument>(config =>
             {
                 config.HasValkeyIndex(Index, ValkeyStorageKind.Hash, ValkeyKeyMode.StoredField);

@@ -8,22 +8,22 @@
 
 Выберите перегрузку со строкой подключения, если контекст должен сам создать соединение и владеть
 им. Передайте существующий `DbConnection`, если им владеет приложение. В первом примере используется
-путь к файлу; в сборках `DEBUG` `UseSqlite(string)` также проверяет, что файл существует:
+путь к файлу; в сборках `DEBUG` `UseSqliteSession(string)` также проверяет, что файл существует:
 
 ```csharp
 using NextORM.Core;
 using NextORM.Sqlite;
 
-var builder = new DataContextBuilder().UseSqlite("app.db");
-using var ctx = builder.CreateDataContext();
+var builder = new DataSessionBuilder().UseSqliteSession("app.db");
+using var session = builder.CreateDataSession();
 ```
 
 Чтобы повторно использовать соединение, которым владеет вызывающий код, передайте его явно:
 
 ```csharp
 using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
-var builder = new DataContextBuilder().UseSqlite(connection);
-using var ctx = builder.CreateDataContext();
+var builder = new DataSessionBuilder().UseSqliteSession(connection);
+using var session = builder.CreateDataSession();
 ```
 
 Можно также создать контекст напрямую:
@@ -32,12 +32,12 @@ using var ctx = builder.CreateDataContext();
 using NextORM.Core;
 using NextORM.Sqlite;
 
-using IDataContext ctx = new SqliteDataContext("Data Source=app.db", new DataContextBuilder());
+using IDataSession session = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 ```
 
 ## Обзор
 
-[`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext) (`src/nextorm.sqlite/SqliteDataContext.cs`) оборачивает `Microsoft.Data.Sqlite`. Он создаёт
+[`SqliteDataSession`](xref:NextORM.Sqlite.SqliteDataSession) (`src/nextorm.sqlite/SqliteDataSession.cs`) оборачивает `Microsoft.Data.Sqlite`. Он создаёт
 `SqliteConnection` из строки подключения, регистрирует пользовательские агрегатные функции на каждом
 соединении, которое создаёт, и возвращает [`Instance`](xref:NextORM.Sqlite.SqliteDialect.Instance) из своего свойства `Dialect`.
 
@@ -56,7 +56,7 @@ using IDataContext ctx = new SqliteDataContext("Data Source=app.db", new DataCon
 
 В Microsoft.Data.Sqlite нет авторегистрации на основе атрибутов, поэтому основная библиотека регистрирует свои пользовательские
 агрегаты явно и один раз на соединение
-(`src/nextorm.sqlite/SQLiteFunctions.cs`, вызывается из [`OnConnectionCreated`](xref:NextORM.Sqlite.SqliteDataContext.OnConnectionCreated(System.Data.Common.DbConnection))):
+(`src/nextorm.sqlite/SQLiteFunctions.cs`, вызывается из [`OnConnectionCreated`](xref:NextORM.Sqlite.SqliteDataSession.OnConnectionCreated(System.Data.Common.DbConnection))):
 
 | Функция | Значение |
 |---|---|
@@ -76,7 +76,7 @@ using IDataContext ctx = new SqliteDataContext("Data Source=app.db", new DataCon
 что и обычные формы.
 
 ```csharp
-var stddev = ctx.From<IComplexEntity>()
+var stddev = session.From<IComplexEntity>()
     .Select(x => SqlFunctions.Sql.stdev((double)x.Id))
     .First();
 ```
@@ -89,7 +89,7 @@ select stdev(cast(id as double precision))
 ## Части даты, coalesce и `LIKE`
 
 ```csharp
-var query = ctx.From<IComplexEntity>()
+var query = session.From<IComplexEntity>()
     .Select(x => new
     {
         Year = x.Datetime!.Value.Year,
@@ -109,8 +109,8 @@ select cast(strftime('%Y', dt) as integer) as 'Year', ifnull(somestring, '') as 
 ## Разбиение на страницы
 
 ```csharp
-ctx.From<IComplexEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
-ctx.From<IComplexEntity>().Offset(10).Select(x => x.Id);    // limit -1 offset 10
+session.From<IComplexEntity>().Page(5, 10).Select(x => x.Id);   // limit 5 offset 10
+session.From<IComplexEntity>().Offset(10).Select(x => x.Id);    // limit -1 offset 10
 ```
 
 ```sql
@@ -130,7 +130,7 @@ select id
 с `NotSupportedException`.
 
 ```csharp
-ctx.From<IComplexEntity>()
+session.From<IComplexEntity>()
     .Select(x => new
     {
         Json = SqlFunctions.Sqlite.json_extract<string>(x.String, "$.name"),
@@ -146,7 +146,7 @@ ctx.From<IComplexEntity>()
 ### Полнотекстовый поиск (FTS3/FTS4/FTS5)
 
 Функции FTS выполняют поиск по виртуальной таблице. Отдельный SQLite-построитель
-`IDataContext.CreateSqliteFts5CommandBuilder(tableName)` возвращает `SqliteFts5CommandBuilder` для её
+`IDataSession.CreateSqliteFts5CommandBuilder(tableName)` возвращает `SqliteFts5CommandBuilder` для её
 обслуживания; nextorm не создаёт саму таблицу. Запросы доступны, только если сборка SQLite содержит
 соответствующий модуль; поставляемая сборка включает `fts3`, `fts4` и `fts5`. Функции запросов FTS
 находятся в `SqlFunctions.Sqlite`, а команды обслуживания — в отдельном построителе.
@@ -177,7 +177,7 @@ ctx.From<IComplexEntity>()
 ```csharp
 var query = "hello";
 
-var rows = ctx.From<Article>()
+var rows = session.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", query))
     .OrderBy(x => x.RowId)
     .Select(x => new
@@ -202,7 +202,7 @@ order by rowid
 источник (`From(() => ...)`):
 
 ```csharp
-var rows = ctx
+var rows = session
     .From(() => SqlFunctions.Sqlite.MatchTable<Article>("article_fts", query))
     .OrderBy(x => x.RowId)
     .Select(x => new { x.RowId, x.Title })
@@ -234,7 +234,7 @@ connection.CreateFunction<byte[]?, long>("rank", static matchInfo =>
 ```
 
 ```csharp
-var scores = ctx.From<Article>()
+var scores = session.From<Article>()
     .Where(x => SqlFunctions.Sqlite.Match("article_fts", "hello"))
     .Select(x => new
     {
@@ -245,7 +245,7 @@ var scores = ctx.From<Article>()
 ```
 
 Создайте и заполните виртуальную таблицу FTS сырым SQL: nextorm не выполняет эти шаги. Для обслуживания
-FTS5 используйте SQLite-построитель команд `IDataContext.CreateSqliteFts5CommandBuilder(string tableName)`:
+FTS5 используйте SQLite-построитель команд `IDataSession.CreateSqliteFts5CommandBuilder(string tableName)`:
 
 | Операция | SQL-форма | Примечание |
 |---|---|---|
@@ -265,7 +265,7 @@ FTS5 используйте SQLite-построитель команд `IDataCon
 отклоняется, если оно null, пустое, состоит из пробелов или содержит символ NUL.
 
 ```csharp
-var builder = ctx.CreateSqliteFts5CommandBuilder("article_fts");
+var builder = session.CreateSqliteFts5CommandBuilder("article_fts");
 var sql = builder.AutoMerge(4).ToSql();
 // INSERT INTO "article_fts" ("article_fts", "rank") VALUES ('automerge', 4)
 var affected = builder.Optimize().Execute();
@@ -290,8 +290,8 @@ SQL, и база данных отклоняет их во время выпол
 
 ```csharp
 // Throws Microsoft.Data.Sqlite.SqliteException when executed.
-await ctx.From<ISimpleEntity>()
-    .Where(it => it.Id == SqlFunctions.Sql.any(ctx.From<IComplexEntity>().Select(c => c.Id)))
+await session.From<ISimpleEntity>()
+    .Where(it => it.Id == SqlFunctions.Sql.any(session.From<IComplexEntity>().Select(c => c.Id)))
     .Select(it => it.Id)
     .ToListAsync();
 ```
@@ -443,9 +443,9 @@ FTS5.
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="dcx-001-sqlite"></a>[`DCX-001-SQLITE`](#dcx-001-sqlite) | [Контекст `IDataContext` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
-| <a id="dcx-002-sqlite"></a>[`DCX-002-SQLITE`](#dcx-002-sqlite) | [Регистрация `IDataContext` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
-| <a id="dcx-003-sqlite"></a>[`DCX-003-SQLITE`](#dcx-003-sqlite) | [Настройка источника через `DataContextBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
+| <a id="dcx-001-sqlite"></a>[`DCX-001-SQLITE`](#dcx-001-sqlite) | [Контекст `IDataSession` и освобождение ресурсов](../features/index.md#dcx-001) | [Соединения](../infrastructure/01-connections.md) |
+| <a id="dcx-002-sqlite"></a>[`DCX-002-SQLITE`](#dcx-002-sqlite) | [Регистрация `IDataSession` в DI](../features/index.md#dcx-002) | [Регистрация контекста](../getting-started/04-dependency-injection.md#регистрация-контекста) |
+| <a id="dcx-003-sqlite"></a>[`DCX-003-SQLITE`](#dcx-003-sqlite) | [Настройка источника через `DataSessionBuilder`](../features/index.md#dcx-003) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 | <a id="dcx-004-sqlite"></a>[`DCX-004-SQLITE`](#dcx-004-sqlite) | [Переданное приложением соединение `DbConnection`](../features/index.md#dcx-004) | [Регистрация провайдера](../connecting-providers/overview.md#регистрация-провайдера) |
 
 ### Сопоставление данных
@@ -518,7 +518,7 @@ FTS5.
 
 | Код фичи провайдера | Фича | Гайд |
 | --- | --- | --- |
-| <a id="spe-001-sqlite"></a>[`SPE-001-SQLITE`](#spe-001-sqlite) | [Роли планирования и выполнения `IDataContext`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
+| <a id="spe-001-sqlite"></a>[`SPE-001-SQLITE`](#spe-001-sqlite) | [Роли планирования и выполнения `IDataSession`](../features/index.md#spe-001) | [Контекст и роли](../advanced/api-reference.md#контекст-и-роли) |
 | <a id="spe-002-sqlite"></a>[`SPE-002-SQLITE`](#spe-002-sqlite) | [Провайдерный SQL-диалект `ISqlDialect`](../features/index.md#spe-002) | [Карта публичных хуков](../advanced/extensibility.md#карта-публичных-хуков) |
 | <a id="spe-003-sqlite"></a>[`SPE-003-SQLITE`](#spe-003-sqlite) | [Структурное построение SQL-запроса (`IQueryComponent.BuildQuery`)](../features/index.md#spe-003) | [Кто что реализует и кто это вызывает](../advanced/extensibility.md#кто-что-реализует-и-кто-это-вызывает) |
 
@@ -554,4 +554,4 @@ Source: `tests/nextorm.sqlite.tests/Dialect/SqliteDialectTests.cs:23,29,42,50`,
 `tests/nextorm.sqlite.tests/SqlGeneration/SqlGenerationTests.cs:120,133,142,152,161,173,204,217,892`,
 `tests/nextorm.integration.tests/Sqlite/SqliteSpecificTests.cs:16,30`,
 `src/nextorm.sqlite/SqliteDialect.cs`, `src/nextorm.sqlite/SQLiteFunctions.cs`,
-`src/nextorm.sqlite/SqliteDataContext.cs`, `src/nextorm.sqlite/DI/SqliteDataContextOptionsBuilderExtensions.cs`.
+`src/nextorm.sqlite/SqliteDataSession.cs`, `src/nextorm.sqlite/DI/SqliteDataSessionOptionsBuilderExtensions.cs`.

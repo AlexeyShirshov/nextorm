@@ -14,7 +14,7 @@ namespace NextORM.Sqlite.Tests;
 /// </summary>
 public class Milestone115Issues491To494Tests
 {
-    private static (IDataContext Ctx, string Path) CreateDb()
+    private static (IDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-issues491-494-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -35,7 +35,7 @@ public class Milestone115Issues491To494Tests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
@@ -72,7 +72,7 @@ public class Milestone115Issues491To494Tests
         var (ctx, path) = CreateDb();
         try
         {
-            IDataContext db = ctx;
+            IDataSession db = ctx;
             var column = "id";
 
             var rows = db.From("issue492_t")
@@ -98,7 +98,7 @@ public class Milestone115Issues491To494Tests
         var (ctx, path) = CreateDb();
         try
         {
-            IDataContext db = ctx;
+            IDataSession db = ctx;
             var column = "id";
 
             var values = db.From("issue492_t")
@@ -121,7 +121,7 @@ public class Milestone115Issues491To494Tests
         var (ctx, path) = CreateDb();
         try
         {
-            IDataContext db = ctx;
+            IDataSession db = ctx;
 
             // Declared columns are id (mapped) + value (dynamic), so the bound store count is 1.
             var all = db.From("issue492_t")
@@ -151,7 +151,7 @@ public class Milestone115Issues491To494Tests
         var (ctx, path) = CreateDb();
         try
         {
-            IDataContext db = ctx;
+            IDataSession db = ctx;
 
             var present = db.From("issue492_t")
                 .BindEntity<Issue492DynamicRow>(["id", "value"])
@@ -185,7 +185,7 @@ public class Milestone115Issues491To494Tests
     public void Where_AfterBindEntity_OnDynamicStoreCount_ShouldRenderLiteralCount()
     {
         using var ctx = SqliteTestContext.Create();
-        IDataContext db = ctx;
+        IDataSession db = ctx;
 
         var sql = ((DbPreparedQueryCommand<Issue492DynamicRow>)ctx.GetPreparedQueryCommand(
                 db.From("issue492_t")
@@ -234,7 +234,7 @@ public class Milestone115Issues491To494Tests
         var (ctx, path) = CreateDb();
         try
         {
-            IDataContext db = ctx;
+            IDataSession db = ctx;
 
             db.From("issue494_t").Union(db.From("issue494_t")).Count().Should().Be(2);
             db.From("issue494_t").Union(db.From("issue494_t")).Count().Should().Be(2,

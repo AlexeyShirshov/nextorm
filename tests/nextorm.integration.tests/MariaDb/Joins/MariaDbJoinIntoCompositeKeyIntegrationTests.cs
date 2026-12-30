@@ -11,18 +11,18 @@ namespace NextORM.Integration.Tests;
 /// D07 (r=5) focused MariaDB adapter for a <b>composite relationship key without a composite junction</b>:
 /// MariaDB has no <see cref="CommonTestSuite"/>-based integration class, so the shared composite-key
 /// 1:N/1:1 cases are re-pinned here against a real server with their own tables. The declared relationship
-/// (single-column-only fluent surface) is injected through <see cref="DataContextCache"/>. A skip is never
+/// (single-column-only fluent surface) is injected through <see cref="DataSessionCache"/>. A skip is never
 /// a pass; MySQL is not a substitute.
 /// </summary>
 public sealed class MariaDbJoinIntoCompositeKeyIntegrationTests : IDisposable
 {
-    private readonly MariaDbDataContext _ctx;
+    private readonly MariaDbDataSession _ctx;
 
     public MariaDbJoinIntoCompositeKeyIntegrationTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
@@ -135,7 +135,7 @@ public sealed class MariaDbJoinIntoCompositeKeyIntegrationTests : IDisposable
         static IPropertyMetadata Find(IReadOnlyList<IPropertyMetadata> all, string name)
             => all.Single(p => p.PropertyInfo.Name == name);
 
-        DataContextCache.Metadata[typeof(T)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(T)] = new EntityMetadata(
             built.TableName,
             properties,
             built.IsTableNameAuto,
@@ -162,8 +162,8 @@ public sealed class MariaDbJoinIntoCompositeKeyIntegrationTests : IDisposable
 
     private void Execute(string sql)
     {
-        ((DataContext)_ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)_ctx).CreateCommand(sql);
+        ((DataSession)_ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)_ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 

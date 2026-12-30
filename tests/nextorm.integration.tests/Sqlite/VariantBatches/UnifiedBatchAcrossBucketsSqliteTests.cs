@@ -25,7 +25,7 @@ public sealed class UnifiedBatchAcrossBucketsSqliteTests(ITestOutputHelper outpu
             Seed(slowFile, [3, 5], withAudit: true);
             Seed(fastFile, [third], withAudit: true);
             using var observation = new Observation(slowFile);
-            var builder = new DataContextBuilder().UseSharding(topology)
+            var builder = new DataSessionBuilder().UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
             using var context = new ObservedContext(builder, observation);
             var last = third.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -74,9 +74,9 @@ public sealed class UnifiedBatchAcrossBucketsSqliteTests(ITestOutputHelper outpu
             Seed(slowFile, [3, 5], withAudit: true);
             Seed(fastFile, [third], withAudit: false);
 
-            var builder = new DataContextBuilder().UseSharding(topology)
+            var builder = new DataSessionBuilder().UseSharding(topology)
                 .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
-            using var context = new SqliteDataContext(builder);
+            using var context = new SqliteDataSession(builder);
             var last = third.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var batch = context.CreateBatchBuilder()
                 .CreateTempTable("work", context.From<SeedStream>(new MappingVariant("3")).Select(row => row))
@@ -115,7 +115,7 @@ public sealed class UnifiedBatchAcrossBucketsSqliteTests(ITestOutputHelper outpu
                 """;
             setup.ExecuteNonQuery();
         }
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        using var context = new SqliteDataSession(connection, new DataSessionBuilder());
 
         var batch = context.CreateBatchBuilder()
             .AddQuery(context.From<PlainSeed>().Where(row => row.Value == 10).Select(row => row.Value))
@@ -149,7 +149,7 @@ public sealed class UnifiedBatchAcrossBucketsSqliteTests(ITestOutputHelper outpu
         Directory.CreateDirectory(directory);
         try
         {
-            using var context = new SqliteDataContext(new DataContextBuilder().UseDataRouting(routing =>
+            using var context = new SqliteDataSession(new DataSessionBuilder().UseDataRouting(routing =>
             {
                 routing.UseDefaultTopology("main", $"Data Source={Path.Combine(directory, "main.db")}");
                 routing.AddTopology(new FileTopology("crm", $"Data Source={Path.Combine(directory, "crm.db")}"));
@@ -265,7 +265,7 @@ public sealed class UnifiedBatchAcrossBucketsSqliteTests(ITestOutputHelper outpu
         }
     }
 
-    private sealed class ObservedContext(DataContextBuilder builder, Observation observation) : SqliteDataContext(builder)
+    private sealed class ObservedContext(DataSessionBuilder builder, Observation observation) : SqliteDataSession(builder)
     {
         protected override DbConnection CreateDbConnection(string? connectionString) => observation.Connect(connectionString);
     }

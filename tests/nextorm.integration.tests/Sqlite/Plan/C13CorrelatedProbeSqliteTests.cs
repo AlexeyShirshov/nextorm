@@ -14,7 +14,7 @@ namespace NextORM.Integration.Tests;
 public sealed class C13CorrelatedProbeSqliteTests : IDisposable
 {
     private readonly string _databasePath;
-    private readonly SqliteDataContext _db;
+    private readonly SqliteDataSession _db;
 
     public C13CorrelatedProbeSqliteTests()
     {
@@ -22,10 +22,10 @@ public sealed class C13CorrelatedProbeSqliteTests : IDisposable
             Path.GetTempPath(),
             $"nextorm.c13.probe.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
 
-        _db = new SqliteDataContext($"Data Source='{_databasePath}'", new DataContextBuilder());
+        _db = new SqliteDataSession($"Data Source='{_databasePath}'", new DataSessionBuilder());
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
-        using var command = ((DataContext)_db).GetConnection().CreateCommand();
+        using var command = ((DataSession)_db).GetConnection().CreateCommand();
         command.CommandText = """
             create table c13_parent (id integer primary key, name text null);
             create table c13_child (id integer primary key, parent_id integer not null, amount real null);

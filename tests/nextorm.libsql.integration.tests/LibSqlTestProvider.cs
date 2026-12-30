@@ -36,17 +36,17 @@ internal sealed class LibSqlTestProvider : ITestProvider
     public bool SupportsLobStreaming => false;
     public bool SupportsTupleIn => false;
 
-    public IDataContext CreateContext() => CreateContext(new DataContextBuilder());
-    public IDataContext CreateContext(DataContextBuilder builder)
-        => builder.UseLibSql(Endpoint!).CreateDataContext();
+    public IDataSession CreateContext() => CreateContext(new DataSessionBuilder());
+    public IDataSession CreateContext(DataSessionBuilder builder)
+        => builder.UseLibSql(Endpoint!).CreateDataSession();
 
-    public IDataContext CreateContext(Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory)
-        => CreateContext(loggerFactory is null ? new DataContextBuilder() : new DataContextBuilder().UseLoggerFactory(loggerFactory));
+    public IDataSession CreateContext(Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory)
+        => CreateContext(loggerFactory is null ? new DataSessionBuilder() : new DataSessionBuilder().UseLoggerFactory(loggerFactory));
 
-    internal static LibSqlDataContext OpenContext(string connectionString)
-        => (LibSqlDataContext)new DataContextBuilder().UseLibSql(connectionString).CreateDataContext();
+    internal static LibSqlDataSession OpenContext(string connectionString)
+        => (LibSqlDataSession)new DataSessionBuilder().UseLibSql(connectionString).CreateDataSession();
 
-    private static void Run(LibSqlDataContext db, string sql)
+    private static void Run(LibSqlDataSession db, string sql)
     {
         using var result = db.ExecuteRaw(sql);
     }
@@ -58,7 +58,7 @@ internal sealed class LibSqlTestProvider : ITestProvider
             if (_seeded)
                 return;
 
-            using var db = (LibSqlDataContext)CreateContext();
+            using var db = (LibSqlDataSession)CreateContext();
             Run(db, "create table simple_entity (id integer primary key)");
             Run(db, "insert into simple_entity (id) values (1),(2),(3),(4),(5),(6),(7),(8),(9),(10)");
             // Additive fixtures for the #620 QueryCommand pairs, identical rows to the SQLite seed

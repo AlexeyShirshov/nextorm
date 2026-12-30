@@ -824,6 +824,17 @@ namespace NextORM.Core;
         public TvfEntityBuilder<TRow> cluster_all_replicas<TRow>(string cluster, string database, string table) => new("clusterAllReplicas");
 
         /// <summary>
+        /// <c>arrayJoin(array)</c> as a FROM source; select
+        /// <see cref="SqlFunctions.IArrayJoinRow{T}.Value"/>. Expands the array into one row per element,
+        /// so a standalone captured array (for example a table-valued parameter's scalar set) can be the
+        /// source of a query without a table. Requires a provider that supports it as a table-function
+        /// source (see <see cref="ISqlDialect.SupportsTableFunction(string)"/>; ClickHouse). Use through
+        /// <c>ctx.From(() =&gt; ...)</c> or the typed <c>FromArrayJoin</c> shortcut. This is the source
+        /// form; <see cref="array_join{T}(T[])"/> is the scalar form projected over an array column.
+        /// </summary>
+        public TvfEntityBuilder<SqlFunctions.IArrayJoinRow<T>> array_join_source<T>(T[] array) => new("arrayJoin");
+
+        /// <summary>
         /// <c>arrayJoin(array)</c>: expands the array into one row per element. Requires a provider that
         /// supports it (see <see cref="ISqlDialect.SupportsArrayJoin"/>; ClickHouse). The expanded value
         /// can be projected and filtered like a scalar column.

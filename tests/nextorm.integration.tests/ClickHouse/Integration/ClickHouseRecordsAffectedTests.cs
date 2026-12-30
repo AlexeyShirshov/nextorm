@@ -29,7 +29,7 @@ public sealed class ClickHouseRecordsAffectedTests : ProviderTestSuite
             if (_seeded)
                 return;
 
-            var ctx = _sut.DataProvider;
+            var ctx = _sut.DataSession;
             Execute(ctx, $"drop table if exists {Table}");
             Execute(ctx, $"create table {Table} (id Int32) engine = Memory");
             Execute(ctx, $"insert into {Table} (id) values (1), (2), (3)");
@@ -37,7 +37,7 @@ public sealed class ClickHouseRecordsAffectedTests : ProviderTestSuite
         }
     }
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
         using (ctx.ExecuteRaw(sql))
         {
@@ -50,7 +50,7 @@ public sealed class ClickHouseRecordsAffectedTests : ProviderTestSuite
     public void ExecuteRaw_Insert_ShouldKeepTheSentinelUntilRelease_ThenTheDriverValue()
     {
         EnsureSeed();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var result = ctx.ExecuteRaw($"insert into {Table} (id) values (991)");
 
@@ -67,7 +67,7 @@ public sealed class ClickHouseRecordsAffectedTests : ProviderTestSuite
     public async Task ExecuteRawAsync_Insert_ShouldKeepTheSentinelUntilRelease_ThenTheDriverValue()
     {
         EnsureSeed();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         await using var result = await ctx.ExecuteRawAsync(
             $"insert into {Table} (id) values (992)",
@@ -85,7 +85,7 @@ public sealed class ClickHouseRecordsAffectedTests : ProviderTestSuite
     public void ExecuteRaw_Query_ShouldKeepTheSentinelUntilRelease_ThenTheDriverValue()
     {
         EnsureSeed();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var result = ctx.ExecuteRaw($"select count(*) as c from {Table}");
 
@@ -105,7 +105,7 @@ public sealed class ClickHouseRecordsAffectedTests : ProviderTestSuite
     public void Batch_ShouldFailClosedWhenTheBatchRenders()
     {
         EnsureSeed();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // The ClickHouse context exposes the batch role, but its dialect has no single-round-trip
         // multi-statement form, so rendering fails closed: no BatchResult — and therefore no
@@ -123,7 +123,7 @@ public sealed class ClickHouseRecordsAffectedTests : ProviderTestSuite
     public void ExecuteProcedure_ShouldThrowNotSupported()
     {
         EnsureSeed();
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var act = () => ctx.ExecuteProcedure("my_proc");
 

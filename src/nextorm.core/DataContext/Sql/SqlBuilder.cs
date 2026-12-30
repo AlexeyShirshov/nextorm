@@ -44,14 +44,30 @@ internal readonly struct SqlBuilder
     /// duplicates of the same implicit name suffixed uniquely (<c>&lt;name&gt;_&lt;slot+1&gt;</c>),
     /// mirroring the de-duplication the derived-body render applies to its select list.
     /// </summary>
-    private static string DerivedOutputName(SelectExpression[] items, SelectExpression target)
+    internal static string DerivedOutputName(SelectExpression[] items, SelectExpression target)
+        => DeclaredName(items, target, forcePropertyAliases: false);
+
+    /// <summary>
+    /// The output name <paramref name="command"/>'s derived-body render actually declares for
+    /// <paramref name="target"/>: when the body forces projection aliases (a named derived
+    /// projection), the property name is the declared identifier even where it differs from the
+    /// physical column only by case; otherwise the implicit physical name applies. Duplicates are
+    /// suffixed uniquely by slot, mirroring the body render.
+    /// </summary>
+    internal static string DerivedDeclaredName(QueryCommand command, SelectExpression target)
+        => DeclaredName(command.SelectList!, target,
+            SqlSourceRenderer.HasNamedDerivedProjection(command));
+
+    private static string DeclaredName(SelectExpression[] items, SelectExpression target, bool forcePropertyAliases)
     {
         string Implicit(SelectExpression item)
-            => item.PropertyName is not null
-                && item.PhysicalColumnName is not null
-                && !string.Equals(item.PropertyName, item.PhysicalColumnName, StringComparison.OrdinalIgnoreCase)
-                ? item.PropertyName
-                : (item.PhysicalColumnName ?? item.PropertyName ?? item.OutputName)!;
+            => forcePropertyAliases
+                ? (item.PropertyName ?? item.PhysicalColumnName ?? item.OutputName)!
+                : item.PropertyName is not null
+                    && item.PhysicalColumnName is not null
+                    && !string.Equals(item.PropertyName, item.PhysicalColumnName, StringComparison.OrdinalIgnoreCase)
+                    ? item.PropertyName
+                    : (item.PhysicalColumnName ?? item.PropertyName ?? item.OutputName)!;
 
         if (target.ProjectionItem is null)
             return Implicit(target);
@@ -891,13 +907,44 @@ internal readonly struct SqlBuilder
                     if (cmd.From?.SubQuery?.SelectList is { } subList
                         && item.Expression is MemberExpression { Expression: MemberExpression itemAccess, Member: var leafMember })
                     {
-                        var subColumn = subList.FirstOrDefault(
+                        // Both sides of a same-typed join share the slot entity type and the leaf
+                        // property name, so the shaped member (engine ItemN or transparent-identifier
+                        // field) must select its own slot item instead of the first match.
+                        SelectExpression? subColumn = null;
+                        if (itemAccess.Member is { } shapedMember
+                            && shapedMember.DeclaringType is { } shapedOwner
+                            && (shapedOwner.IsAssignableTo(typeof(IProjection))
+                                || RelationshipKeySelectorParser.IsAnonymousType(shapedOwner)))
+                        {
+                            subColumn = subList.FirstOrDefault(
+                                c => c.ProjectionItem is not null
+                                    && c.ProjectionItem.EntityType == itemAccess.Type
+                                    && c.PropertyName == leafMember.Name
+                                    && c.ProjectionItem.Member is { } taggedMember
+                                    && taggedMember.Name == shapedMember.Name
+                                    && taggedMember.DeclaringType == shapedMember.DeclaringType);
+
+                            if (subColumn is null)
+                            {
+                                var shapedSlot = ProjectionAliasCache.GetShapedMemberPosition(shapedMember);
+                                if (shapedSlot >= 0)
+                                {
+                                    subColumn = subList.FirstOrDefault(
+                                        c => c.ProjectionItem is not null
+                                            && c.ProjectionItem.Slot == shapedSlot
+                                            && c.ProjectionItem.EntityType == itemAccess.Type
+                                            && c.PropertyName == leafMember.Name);
+                                }
+                            }
+                        }
+
+                        subColumn ??= subList.FirstOrDefault(
                             c => c.ProjectionItem is not null
                                 && c.ProjectionItem.EntityType == itemAccess.Type
                                 && c.PropertyName == leafMember.Name);
                         if (subColumn is not null)
                         {
-                            var derivedName = DerivedOutputName(subList, subColumn);
+                            var derivedName = DerivedDeclaredName(cmd.From!.SubQuery!, subColumn);
                             var dot = column.LastIndexOf('.');
                             column = (dot >= 0 ? column[..(dot + 1)] : string.Empty)
                                 + _ctx.Dialect.MakeColumnReference(derivedName);
@@ -1994,7 +2041,7 @@ internal readonly struct SqlBuilder
     /// </summary>
     private static SelectExpression[] BuildPerParentEntitySelectList(Type entityType)
     {
-        if (!DataContextCache.Metadata.TryGetValue(entityType, out var entityMeta))
+        if (!DataSessionCache.Metadata.TryGetValue(entityType, out var entityMeta))
             throw new BuildSqlCommandException("Per-parent paging requires a mapped entity source.");
 
         var (columns, _) = EntitySelectListBuilder.Build(entityType, entityMeta, CancellationToken.None);
@@ -2004,7 +2051,7 @@ internal readonly struct SqlBuilder
     private static string MakePerParentRankName(Type entityType)
     {
         const string seed = "__nextorm_rn";
-        if (!DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+        if (!DataSessionCache.Metadata.TryGetValue(entityType, out var metadata))
             return seed;
 
         var properties = metadata.Properties;
@@ -2753,7 +2800,7 @@ internal readonly struct SqlBuilder
             // side). Keeping the two in lockstep is what lets the parse-accepted slot render instead of
             // throwing only at ToSql()/Single().
             IReadOnlyList<IPropertyMetadata> slotProperties;
-            if (DataContextCache.Metadata.TryGetValue(entityTypes[slot], out var metadata) && metadata.Properties.Count > 0)
+            if (DataSessionCache.Metadata.TryGetValue(entityTypes[slot], out var metadata) && metadata.Properties.Count > 0)
             {
                 slotProperties = metadata.Properties;
             }

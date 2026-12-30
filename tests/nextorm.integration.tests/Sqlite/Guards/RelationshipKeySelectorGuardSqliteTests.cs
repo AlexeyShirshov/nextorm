@@ -19,7 +19,7 @@ public sealed class RelationshipKeySelectorGuardSqliteTests : IDisposable
 
     private readonly string _file;
     private readonly SqliteConnection _connection;
-    private readonly SqliteDataContext _context;
+    private readonly SqliteDataSession _context;
 
     public RelationshipKeySelectorGuardSqliteTests()
     {
@@ -27,7 +27,7 @@ public sealed class RelationshipKeySelectorGuardSqliteTests : IDisposable
         // cache; without evicting this type's entry, another test's valid registration would
         // silently swallow the invalid selectors below instead of running the builder callback.
         // Evict only this type: a full Clear() would race parallel test classes sharing the cache.
-        DataContextCache.Metadata.Remove(typeof(SelectorRow));
+        DataSessionCache.Metadata.Remove(typeof(SelectorRow));
         _file = Path.Combine(Path.GetTempPath(), $"nextorm-selector-guard-{Guid.NewGuid():N}.db");
         using (var setup = new SqliteConnection($"Data Source={_file};Pooling=False"))
         {
@@ -42,7 +42,7 @@ public sealed class RelationshipKeySelectorGuardSqliteTests : IDisposable
 
         _connection = new SqliteConnection($"Data Source={_file};Pooling=False");
         _connection.Open();
-        _context = new SqliteDataContext(_connection, new DataContextBuilder());
+        _context = new SqliteDataSession(_connection, new DataSessionBuilder());
     }
 
     [Fact]

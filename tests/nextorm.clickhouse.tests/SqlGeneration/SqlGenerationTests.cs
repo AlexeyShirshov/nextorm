@@ -14,15 +14,15 @@ public class SqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
     {
         return (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None);
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd) => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd) => Normalize(Prepare(ctx, cmd).DbCommand.CommandText);
     // Original, un-normalised CommandText: the selector-vs-explicit parity assertions compare the raw
     // generated SQL byte for byte (AC2-5). Normalize/SqlOf stay for expectations that embed multi-line SQL.
-    private static string RawSqlOf<T>(IDataContext ctx, QueryCommand<T> cmd) => Prepare(ctx, cmd).DbCommand.CommandText;
+    private static string RawSqlOf<T>(IDataSession ctx, QueryCommand<T> cmd) => Prepare(ctx, cmd).DbCommand.CommandText;
 
     [Fact]
     public void T292_VariabilityAggregateNames_ShouldRenderProviderSpelling()
@@ -1784,6 +1784,24 @@ public class SqlGenerationTests
             .Select(r => new { r.Value }));
 
         Normalize(command.DbCommand.CommandText).Should().Contain("from numbers_mt(@count)");
+    }
+
+    [Fact]
+    public void TableFunction_ArrayJoinSource_ShouldEmitWrappedCall()
+    {
+        using var ctx = ClickHouseTestContext.Create();
+        var ids = new[] { 3, 1, 2 };
+
+        var command = Prepare(ctx, ctx
+            .FromArrayJoin(() => ids)
+            .OrderBy(r => r.Value)
+            .Select(r => r.Value));
+
+        Normalize(command.DbCommand.CommandText)
+            .Should().Contain("from (select arrayJoin(@ids) as value) as `t1`");
+        command.DbCommand.Parameters
+            .Cast<System.Data.Common.DbParameter>()
+            .Should().ContainSingle(p => p.Value is System.Array);
     }
 
     [Fact]

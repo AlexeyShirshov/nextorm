@@ -13,7 +13,7 @@ namespace NextORM.Sqlite.Tests;
 /// </summary>
 public class JoinIntoCartesianDedupTests
 {
-    private static (SqliteDataContext Ctx, string Path) CreateDb(string schema)
+    private static (SqliteDataSession Ctx, string Path) CreateDb(string schema)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-joininto-dedup-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -24,7 +24,7 @@ public class JoinIntoCartesianDedupTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }

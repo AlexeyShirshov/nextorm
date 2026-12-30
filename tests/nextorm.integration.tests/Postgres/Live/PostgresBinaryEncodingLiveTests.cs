@@ -26,7 +26,7 @@ public sealed class PostgresBinaryEncodingLiveTests
             setup.ExecuteNonQuery();
         }
 
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
         var result = context.From<EncodingRow>().Select(row => new
         {
             Encoded = SqlFunctions.Postgres.encode(row.Payload, format),

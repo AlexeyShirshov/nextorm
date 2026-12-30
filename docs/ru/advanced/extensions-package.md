@@ -97,7 +97,7 @@ public static class ExtremeRowExtensions
 
 ```csharp
 // По одной строке на (TeamId, Season) с наибольшим (Score, Assists).
-var best = dataContext.From<Player>()
+var best = dataSession.From<Player>()
     .SelectWhereMax(p => new { p.Score, p.Assists }, ExtremeRowTies.One, p => new { p.TeamId, p.Season })
     .ToList();
 ```
@@ -247,7 +247,7 @@ public sealed class Player
     public int? Assists { get; set; }
 }
 
-using var db = new SqliteDataContext("Data Source=app.db", new DataContextBuilder());
+using var db = new SqliteDataSession("Data Source=app.db", new DataSessionBuilder());
 
 // Строки сущности: глобальный лучший по очкам (одна строка; при равенстве выбирает провайдер).
 var top = db.From<Player>()

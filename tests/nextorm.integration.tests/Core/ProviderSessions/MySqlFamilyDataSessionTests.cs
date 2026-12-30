@@ -39,9 +39,9 @@ public sealed class MySqlFamilyDataSessionTests
     private static async Task Exercise(
         string configured,
         bool mariaDb,
-        Func<string, DataContextBuilder, Version, DataContext> createOwned,
-        Func<MySqlConnection, DataContextBuilder, Version, DataContext> createBorrowed,
-        Func<DataContextBuilder, DataContext> createRouted)
+        Func<string, DataSessionBuilder, Version, DataSession> createOwned,
+        Func<MySqlConnection, DataSessionBuilder, Version, DataSession> createBorrowed,
+        Func<DataSessionBuilder, DataSession> createRouted)
     {
         var settings = new MySqlConnectionStringBuilder(configured) { Pooling = false };
         var connectionString = settings.ConnectionString;
@@ -61,7 +61,7 @@ public sealed class MySqlFamilyDataSessionTests
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"authenticated worker: engine={(mariaDb ? "MariaDB" : "MySQL")}; version={serverVersion}; expected fixture=true");
 
-        using (var routed = createRouted(new DataContextBuilder().UseDataRouting(
+        using (var routed = createRouted(new DataSessionBuilder().UseDataRouting(
             b => b.UseDefaultTopology("main", connectionString))))
         {
             routed.EnsureConnectionOpen();
@@ -71,14 +71,14 @@ public sealed class MySqlFamilyDataSessionTests
 
         foreach (var asynchronous in new[] { false, true })
         {
-            var provider = createOwned(connectionString, new DataContextBuilder(), serverVersion);
-            IDataSession session = provider;
-            var owned = provider.GetConnection();
+            var context = createOwned(connectionString, new DataSessionBuilder(), serverVersion);
+            IDataSession session = context;
+            var owned = context.GetConnection();
             try
             {
-                provider.EnsureConnectionOpen();
-                provider.GetConnection().Should().BeSameAs(owned);
-                using (var command = provider.CreateCommand("select version()"))
+                context.EnsureConnectionOpen();
+                context.GetConnection().Should().BeSameAs(owned);
+                using (var command = context.CreateCommand("select version()"))
                 {
                     var version = command.ExecuteScalar().Should().BeOfType<string>().Which;
                     version.Should().StartWith(serverVersion.ToString());
@@ -89,37 +89,37 @@ public sealed class MySqlFamilyDataSessionTests
                 }
                 if (!mariaDb)
                 {
-                    using var comment = provider.CreateCommand("select @@version_comment");
+                    using var comment = context.CreateCommand("select @@version_comment");
                     comment.ExecuteScalar().Should().BeOfType<string>().Which.Should().Contain("MySQL");
                 }
 
                 if (mariaDb)
                 {
-                    provider.Dialect.Should().BeOfType<MariaDbDialect>();
-                    typeof(DataContext).GetProperty("ServerVersion", BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .GetValue(provider).Should().Be(serverVersion);
-                    provider.Dialect.Should().NotBeSameAs(MariaDbDialect.Instance);
+                    context.Dialect.Should().BeOfType<MariaDbDialect>();
+                    typeof(DataSession).GetProperty("ServerVersion", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .GetValue(context).Should().Be(serverVersion);
+                    context.Dialect.Should().NotBeSameAs(MariaDbDialect.Instance);
                 }
                 else
                 {
-                    provider.Dialect.Should().BeSameAs(MySqlDialect.Instance);
+                    context.Dialect.Should().BeSameAs(MySqlDialect.Instance);
                 }
 
-                using (var command = provider.CreateCommand(
+                using (var command = context.CreateCommand(
                     "create temporary table nextorm_s4_row (Id int not null primary key, Label varchar(40) not null) engine=InnoDB"))
                     command.ExecuteNonQuery();
 
                 var facade = new ApplicationContext(session);
                 facade.Session.Should().BeSameAs(session);
                 facade.Rows.Session.Should().BeSameAs(session);
-                facade.Rows.DataContext.Should().BeSameAs(provider);
+                facade.Rows.DataSession.Should().BeSameAs(context);
                 Insert(facade, 1).Should().Be(1);
 
                 var loaded = facade.Rows.ToList().Should().ContainSingle().Which;
                 loaded.Label = "untracked";
                 session.From<Row>().Single().Label.Should().Be("stored");
 
-                using (var transaction = ((ITransactionManager)provider).BeginTransaction())
+                using (var transaction = ((ITransactionManager)context).BeginTransaction())
                 {
                     Insert(facade, 2).Should().Be(1);
                     session.From<Row>().ToList().Should().HaveCount(2);
@@ -139,7 +139,7 @@ public sealed class MySqlFamilyDataSessionTests
                 create.CommandText = "create temporary table if not exists nextorm_s4_row (Id int not null primary key, Label varchar(40) not null) engine=InnoDB";
                 create.ExecuteNonQuery();
             }
-            var borrowed = createBorrowed(connection, new DataContextBuilder(), serverVersion);
+            var borrowed = createBorrowed(connection, new DataSessionBuilder(), serverVersion);
             try
             {
                 borrowed.GetConnection().Should().BeSameAs(connection);

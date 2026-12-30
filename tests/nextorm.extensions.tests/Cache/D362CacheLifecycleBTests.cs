@@ -25,7 +25,7 @@ public class D362CacheLifecycleBTests
         public decimal Amount { get; set; }
     }
 
-    private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static DbPreparedQueryCommand<T> Prepare<T>(IDataSession ctx, QueryCommand<T> cmd)
         => NextORM.Tests.PreparedPlanObservation.GetPlan(ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None));
 
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
@@ -34,7 +34,7 @@ public class D362CacheLifecycleBTests
     [Fact]
     public void Clone_PreservesEffectiveState()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, (Expression<Func<E, long>>)(x => x.Id));
         var sql1 = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -107,7 +107,7 @@ public class D362CacheLifecycleBTests
     [Fact]
     public void Operator_DoesNotTouchCacheFlag()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = e.Select(x => x.Id);
         var before = cmd.Cache;
@@ -119,7 +119,7 @@ public class D362CacheLifecycleBTests
     [Fact]
     public void RawCacheHit_IdenticalSql()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, (Expression<Func<E, long>>)(x => x.Id));
         var sql1 = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
@@ -145,14 +145,14 @@ public class D362CacheLifecycleBTests
         "CREATE TABLE Grp (Id INTEGER PRIMARY KEY, Category TEXT NULL, Amount INTEGER NOT NULL);" +
         "INSERT INTO Grp (Id, Category, Amount) VALUES (1,'a',10),(2,'a',20),(3,'b',5),(4,NULL,7);";
 
-    private static (SqliteConnection Connection, SqliteDataContext Context) CreateGrpContext()
+    private static (SqliteConnection Connection, SqliteDataSession Context) CreateGrpContext()
     {
         var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
         using var seed = connection.CreateCommand();
         seed.CommandText = GrpSeed;
         seed.ExecuteNonQuery();
-        var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+        var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
         ctx.PurgeQueryCache();
         return (connection, ctx);
     }

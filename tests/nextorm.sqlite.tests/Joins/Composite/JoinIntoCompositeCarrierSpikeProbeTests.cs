@@ -16,7 +16,7 @@ namespace NextORM.Sqlite.Tests;
 /// carries a different last component, so omitting the last component cross-links child 11 to parent 1
 /// (the collision sensitivity oracle).
 /// </summary>
-[Collection("DataContextCache clear")]
+[Collection("DataSessionCache clear")]
 public class JoinIntoCompositeCarrierSpikeProbeTests
 {
     private static IReadOnlyList<IPropertyMetadata> Props<T>()
@@ -36,7 +36,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
         var navigation = typeof(ProbeCjParent).GetProperty(nameof(ProbeCjParent.Children));
         var builtParent = new EntityMetadataBuilder<ProbeCjParent>().Build();
 
-        DataContextCache.Metadata[typeof(ProbeCjParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(ProbeCjParent)] = new EntityMetadata(
             builtParent.TableName,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             builtParent.IsTableNameAuto,
@@ -79,7 +79,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
         var navigation = typeof(ProbeCj3Parent).GetProperty(nameof(ProbeCj3Parent.Children));
         var builtParent = new EntityMetadataBuilder<ProbeCj3Parent>().Build();
 
-        DataContextCache.Metadata[typeof(ProbeCj3Parent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(ProbeCj3Parent)] = new EntityMetadata(
             builtParent.TableName,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             builtParent.IsTableNameAuto,
@@ -111,7 +111,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
             ]);
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb()
+    private static (SqliteDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-composite-carrier-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -130,7 +130,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
@@ -138,7 +138,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
     [Fact]
     public void CompositeJunctionManyToMany_SqlPath_ShouldExecuteAndStitchByFullKey()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterProbeJunction();
         var (ctx, path) = CreateDb();
         try
@@ -163,7 +163,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
     [Fact]
     public void CompositeJunctionManyToMany_ThreeParentComponents_ShouldCarryEveryComponent()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterThreeComponentJunction();
 
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-composite-carrier3-{Guid.NewGuid():N}.db");
@@ -181,7 +181,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
             cmd.ExecuteNonQuery();
         }
 
-        using var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        using var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         try
         {
             ctx.EnsureConnectionOpen();
@@ -223,7 +223,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
         var parentKeys = parentKeyNames.Select(name => Prop(parentProps, name).PropertyInfo).ToArray();
         var childKeys = childKeyNames.Select(name => Prop(childProps, name).PropertyInfo).ToArray();
 
-        DataContextCache.Metadata[typeof(TEntity)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(TEntity)] = new EntityMetadata(
             builtParent.TableName,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             builtParent.IsTableNameAuto,
@@ -250,7 +250,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
             ]);
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateJunctionDb(string ddl)
+    private static (SqliteDataSession Ctx, string Path) CreateJunctionDb(string ddl)
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-composite-matrix-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -261,7 +261,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         return (ctx, path);
     }
@@ -269,7 +269,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
     [Fact]
     public void CompositeJunctionManyToMany_ArityOneTwo_ShouldCarryEveryChildComponent()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterJunction<ProbeC12Parent, ProbeC12Child, ProbeC12Link>(
             nameof(ProbeC12Parent.Children),
             [nameof(ProbeC12Parent.Id)],
@@ -304,7 +304,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
     [Fact]
     public void CompositeJunctionManyToMany_ArityTwoTwo_ShouldCarryEveryParentAndChildComponent()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterJunction<ProbeC22Parent, ProbeC22Child, ProbeC22Link>(
             nameof(ProbeC22Parent.Children),
             [nameof(ProbeC22Parent.TenantId), nameof(ProbeC22Parent.Id)],
@@ -341,7 +341,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
     [Fact]
     public void CompositeJunctionManyToMany_ArityOneThree_ShouldCarryEveryChildComponent()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterJunction<ProbeC13Parent, ProbeC13Child, ProbeC13Link>(
             nameof(ProbeC13Parent.Children),
             [nameof(ProbeC13Parent.Id)],
@@ -376,7 +376,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
     [Fact]
     public void CompositeJunctionManyToMany_ArityThreeThree_ShouldCarryEveryParentAndChildComponent()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterJunction<ProbeC33Parent, ProbeC33Child, ProbeC33Link>(
             nameof(ProbeC33Parent.Children),
             [nameof(ProbeC33Parent.A), nameof(ProbeC33Parent.B), nameof(ProbeC33Parent.C)],
@@ -413,7 +413,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
     [Fact]
     public void CompositeJunctionManyToMany_StringParentKey_ShouldStitchByReferenceKeyValue()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterJunction<ProbeStrParent, ProbeStrChild, ProbeStrLink>(
             nameof(ProbeStrParent.Children),
             [nameof(ProbeStrParent.Code)],
@@ -449,7 +449,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
     [Fact]
     public void CompositeJunctionManyToMany_NullParentComponent_ShouldNotCrossLink()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterJunction<ProbeNjParent, ProbeNjChild, ProbeNjLink>(
             nameof(ProbeNjParent.Children),
             [nameof(ProbeNjParent.TenantId), nameof(ProbeNjParent.Id)],
@@ -486,7 +486,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
     [Fact]
     public void CompositeJunctionManyToMany_ConvertedParentKey_ShouldStitch()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterJunction<ProbeCvParent, ProbeCvChild, ProbeCvLink>(
             nameof(ProbeCvParent.Children),
             [nameof(ProbeCvParent.Id)],

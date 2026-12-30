@@ -43,7 +43,7 @@ public static class SqlServerEntityBuilderExtensions
         builder.EnsureNoEagerLoadState(nameof(Pivot));
 
         var spec = PivotExpression.ForPivot(ResolvePivotInner(builder), typeof(TEntity), aggregate, aggregateColumn, forColumn, values);
-        return new EntityBuilder<TableAlias>(builder.DataProvider) { Logger = builder.Logger, SourceFrom = new FromExpression(spec) };
+        return new EntityBuilder<TableAlias>(builder.DataSession) { Logger = builder.Logger, SourceFrom = new FromExpression(spec) };
     }
 
     /// <summary>
@@ -71,7 +71,7 @@ public static class SqlServerEntityBuilderExtensions
         builder.EnsureNoEagerLoadState(nameof(Unpivot));
 
         var spec = PivotExpression.ForUnpivot(ResolvePivotInner(builder), typeof(TEntity), valueColumnName, nameColumnName, columns);
-        return new EntityBuilder<TableAlias>(builder.DataProvider) { Logger = builder.Logger, SourceFrom = new FromExpression(spec) };
+        return new EntityBuilder<TableAlias>(builder.DataSession) { Logger = builder.Logger, SourceFrom = new FromExpression(spec) };
     }
 
     /// <summary>
@@ -233,13 +233,13 @@ public static class SqlServerEntityBuilderExtensions
             formatValueName);
 
         var rewritten = Expression.Lambda<Func<TableAlias, TShape>>(body, aliasParameter);
-        var pivotSource = new EntityBuilder<TableAlias>(builder.DataProvider)
+        var pivotSource = new EntityBuilder<TableAlias>(builder.DataSession)
         {
             Logger = builder.Logger,
             SourceFrom = new FromExpression(spec)
         };
 
-        return new EntityBuilder<TShape>(builder.DataProvider, pivotSource.Select(rewritten)) { Logger = builder.Logger };
+        return new EntityBuilder<TShape>(builder.DataSession, pivotSource.Select(rewritten)) { Logger = builder.Logger };
     }
 
     /// <summary>
@@ -293,7 +293,7 @@ public static class SqlServerEntityBuilderExtensions
 
     /// <summary>The effective naming convention of the query (the per-query override, otherwise the context default).</summary>
     private static INamingConvention? EffectiveNamingConvention<TEntity>(EntityBuilder<TEntity> builder)
-        => builder.NamingConvention ?? (builder.DataProvider as DataContext)?.NamingConvention;
+        => builder.NamingConvention ?? (builder.DataSession as DataSession)?.NamingConvention;
 
     /// <summary>
     /// Resolves the source a <c>PIVOT</c>/<c>UNPIVOT</c> wraps. A plain table/entity mapping, a
@@ -323,7 +323,7 @@ public static class SqlServerEntityBuilderExtensions
         if (!string.IsNullOrEmpty(builder.Table))
             return new FromExpression(builder.Table);
 
-        return builder.DataProvider.GetFrom(typeof(TEntity), null)
+        return builder.DataSession.GetFrom(typeof(TEntity), null)
             ?? throw new BuildSqlCommandException($"A PIVOT/UNPIVOT source could not be resolved for type {typeof(TEntity)}.");
     }
 }

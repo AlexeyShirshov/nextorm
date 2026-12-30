@@ -23,7 +23,7 @@ public sealed class PostgresMergeRowImagesLiveTests
             INSERT INTO pg18_merge_images VALUES (1, 10), (3, 30), (4, 40), (5, 99);
             """;
         command.ExecuteNonQuery();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder());
 
         using (var result = context.ExecuteRaw(
             """

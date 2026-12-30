@@ -5,7 +5,7 @@ parameter. `.Year`, `.Month`, `.Day`, `.DayOfYear` and `.Hour` (as well as `.Min
 become the provider's date-part extraction:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => e.Id == 1)
     .Select(e => new { e.Datetime!.Value.Year, e.Datetime!.Value.Month, e.Datetime!.Value.Day })
     .First();
@@ -185,7 +185,7 @@ PostgreSQL `make_date`), `date_add`, `date_diff`, `date_trunc` and the `DateTime
 
 MariaDB's Oracle-compatible conversions are **version-gated**, not part of the portable surface:
 `months_between` (12.2.1), `to_date` (12.3) and `to_number` (12.2 family, enforced minimum 12.2.1) are refused
-with `NotSupportedException` by an unversioned `MariaDbDataContext`; `add_months`/`to_char` are available from
+with `NotSupportedException` by an unversioned `MariaDbDataSession`; `add_months`/`to_char` are available from
 MariaDB 10.6. See [MySQL and MariaDB-specific SQL](../guide/provider-specific-sql/mysql.md#mariadb).
 
 MariaDB date/time function support and behaviour qualifications are listed in the
@@ -210,7 +210,7 @@ a documented portable subset and rejects anything else instead of emitting SQL t
   `CultureInfo.InvariantCulture`. Any other `IFormatProvider` throws.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         e.Id,
@@ -258,7 +258,7 @@ plural ANSI parts to the singular T-SQL spellings (`milliseconds` → `milliseco
 singular mapping and the same rejection of the three large parts:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new { Month = SqlFunctions.Sql.date_trunc("month", e.Datetime) })
     .ToList();
 ```
@@ -297,7 +297,7 @@ A sub-day `date_add`/`DateTime.Add*` promotes a `date`-only operand to a fractio
 projection or predicate go through the same hook:
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         NextDay = SqlFunctions.Sql.date_add("day", 1, e.Datetime),
@@ -351,7 +351,7 @@ clocks, so they must not be treated as a fixed value; `switchoffset`/`todatetime
 offset either as a constant string (`"-08:00"`) or as signed minutes.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Now = SqlFunctions.SqlServer.sysdatetime(),
@@ -430,7 +430,7 @@ wrapped in `toInt32`/`toInt64` so the row reader can materialise them. On any ot
 surface throws `NotSupportedException`.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Year = SqlFunctions.ClickHouse.to_year(e.Datetime),

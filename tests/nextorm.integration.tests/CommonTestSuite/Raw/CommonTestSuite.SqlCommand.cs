@@ -725,7 +725,7 @@ public abstract partial class CommonTestSuite
         // Given
         var cmd = _sut.SimpleEntity.Select(it => it.Id).PrepareFromSql("select id from simple_entity -- this is custom sql", TestContext.Current.CancellationToken);
         // When
-        var r = await _sut.DataProvider.ToListAsync(cmd);
+        var r = await _sut.DataSession.ToListAsync(cmd);
 
         // Then
 
@@ -737,7 +737,7 @@ public abstract partial class CommonTestSuite
 
         cmd = _sut.SimpleEntity.Select(it => it.Id).PrepareFromSql("select id from simple_entity where id=-1", TestContext.Current.CancellationToken);
         // When
-        r = await _sut.DataProvider.ToListAsync(cmd);
+        r = await _sut.DataSession.ToListAsync(cmd);
 
         r.Should().BeEmpty();
 
@@ -752,7 +752,7 @@ public abstract partial class CommonTestSuite
         // Given
         var cmd = _sut.SimpleEntity.Select(it => new SimpleEntity { Id = it.Id }).PrepareFromSql("select id from simple_entity where id = @id", new { id = 1 }, TestContext.Current.CancellationToken);
         // When
-        var r = await _sut.DataProvider.FirstAsync(cmd);
+        var r = await _sut.DataSession.FirstAsync(cmd);
 
         // Then
 
@@ -767,7 +767,7 @@ public abstract partial class CommonTestSuite
         // Given
         var cmd = _sut.SimpleEntity.Select(it => new SimpleEntity { Id = it.Id }).PrepareFromSql("select id from simple_entity where id = @id+@norm_p0", new { id = 1 }, TestContext.Current.CancellationToken);
         // When
-        var r = await _sut.DataProvider.FirstAsync(cmd, 1);
+        var r = await _sut.DataSession.FirstAsync(cmd, 1);
 
         // Then
 

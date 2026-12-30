@@ -68,7 +68,7 @@ public class T286bF02NumericFunctionSqlGenerationTests
         string? String { get; set; }
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
@@ -350,7 +350,7 @@ public class T286bF02NumericFunctionSqlGenerationTests
                 postgres.Supports(name).Should().BeFalse("'{0}' is ClickHouse-only", name);
         }
 
-        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        using var ctx = new PostgresDataSession("Host=localhost", new DataSessionBuilder());
         var e = ctx.From<IT286bNumericEntity>();
 
         using (new AssertionScope())
@@ -373,9 +373,9 @@ public class T286bF02NumericFunctionSqlGenerationTests
                 sqlServer.Supports(name).Should().BeFalse("'{0}' is ClickHouse-only", name);
         }
 
-        using var ctx = new SqlServerDataContext(
+        using var ctx = new SqlServerDataSession(
             "Server=localhost;Database=nextorm;User Id=sa;Password=nextorm;TrustServerCertificate=True",
-            new DataContextBuilder());
+            new DataSessionBuilder());
 
         using (new AssertionScope())
         {
@@ -383,7 +383,7 @@ public class T286bF02NumericFunctionSqlGenerationTests
                 AssertRejected(ctx, name);
         }
 
-        static void AssertRejected(IDataContext ctx, string name)
+        static void AssertRejected(IDataSession ctx, string name)
         {
             Func<string> query = name switch
             {

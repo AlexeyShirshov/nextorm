@@ -47,13 +47,13 @@ A relationship is declared on **each side independently and symmetrically**, at 
 The principal side declares the collection navigation and the foreign key on the dependent type:
 
 ```csharp
-ctx.From<Order>(b => b.HasMany(o => o.Items, i => i.OrderId));
+session.From<Order>(b => b.HasMany(o => o.Items, i => i.OrderId));
 ```
 
 The dependent side declares the reference navigation and the foreign key on **its own** type:
 
 ```csharp
-ctx.From<OrderItem>(b => b.HasOne(i => i.Order, i => i.OrderId));
+session.From<OrderItem>(b => b.HasOne(i => i.Order, i => i.OrderId));
 ```
 
 The principal key is taken from the existing key metadata of the principal type (`[Key]`, [`EntityPropertyBuilder<T>.Key()`](xref:NextORM.Core.EntityPropertyBuilder`1), or the `Id`/`<TypeName>Id` convention), so the two sides converge as a one-to-many/many-to-one pair. The default principal key is the **whole** key in entity-metadata order — every key component, never only the first one.
@@ -195,8 +195,8 @@ The same structural validation applies to manually supplied [`IRelationshipMetad
 > **Note.** To load child rows through `JoinInto`, declare a collection property on the parent type. For an arbitrary result shape, use an explicit join and assemble the collections yourself.
 
 ```csharp
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items)
+var orders = session.From<Order>()
+    .JoinInto(session.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items)
     .ToList();
 ```
 
@@ -254,27 +254,27 @@ The same five shapes as calls:
 
 ```csharp
 // 1. collection, LEFT
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto<OrderItem>((o, i) => o.Id == i.OrderId, o => o.Items)
     .ToList();
 
 // 2. collection, explicit kind
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto<OrderItem>((o, i) => o.Id == i.OrderId, o => o.Items, JoinType.Inner)
     .ToList();
 
 // 3. reference, LEFT — TChild : class
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto<Invoice>((o, i) => o.Id == i.OrderId, o => o.Invoice)
     .ToList();
 
 // 4. reference, explicit kind — TChild : class
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto<Invoice>((o, i) => o.Id == i.OrderId, o => o.Invoice, JoinType.Left)
     .ToList();
 
 // 5. explicit keys — always LEFT
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto<OrderItem, int>((o, i) => o.Id == i.OrderId, o => o.Items, o => o.Id, i => i.OrderId)
     .ToList();
 ```
@@ -286,29 +286,29 @@ Spell the child type argument explicitly, as above: inference from the predicate
 The explicit-source family is the same five shapes with the child source as the first argument:
 
 ```csharp
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items)
+var orders = session.From<Order>()
+    .JoinInto(session.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items)
     .ToList();
 
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items, JoinType.Inner)
+var orders = session.From<Order>()
+    .JoinInto(session.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items, JoinType.Inner)
     .ToList();
 
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<Invoice>(), (o, i) => o.Id == i.OrderId, o => o.Invoice)
+var orders = session.From<Order>()
+    .JoinInto(session.From<Invoice>(), (o, i) => o.Id == i.OrderId, o => o.Invoice)
     .ToList();
 
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<Invoice>(), (o, i) => o.Id == i.OrderId, o => o.Invoice, JoinType.Left,
+var orders = session.From<Order>()
+    .JoinInto(session.From<Invoice>(), (o, i) => o.Id == i.OrderId, o => o.Invoice, JoinType.Left,
         j => j.SuppressCartesianWarning())
     .ToList();
 
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items, o => o.Id, i => i.OrderId)
+var orders = session.From<Order>()
+    .JoinInto(session.From<OrderItem>(), (o, i) => o.Id == i.OrderId, o => o.Items, o => o.Id, i => i.OrderId)
     .ToList();
 ```
 
-A source-less call is **exactly** this call with a bare `ctx.From<TChild>()` source: the source-less form resolves that source itself and then delegates, forwarding the predicate, the join kind and the options unchanged. The SQL, the plan and the results are the same, so for a bare source either family can be used interchangeably. Keep the explicit form when the child source is not the plain entity mapping — a raw table or CTE name, for example, exists only on a child builder.
+A source-less call is **exactly** this call with a bare `session.From<TChild>()` source: the source-less form resolves that source itself and then delegates, forwarding the predicate, the join kind and the options unchanged. The SQL, the plan and the results are the same, so for a bare source either family can be used interchangeably. Keep the explicit form when the child source is not the plain entity mapping — a raw table or CTE name, for example, exists only on a child builder.
 
 `JoinInto` is **`LEFT` by default**: a parent with no children is kept with an empty collection. The explicit-kind overloads accept only [`JoinType.Inner`](xref:NextORM.Core.JoinType) and [`JoinType.Left`](xref:NextORM.Core.JoinType); `Inner` drops childless parents.
 
@@ -316,7 +316,7 @@ A source-less call is **exactly** this call with a bare `ctx.From<TChild>()` sou
 
 The child source is resolved once, while the join is declared:
 
-- a **configured mapping** wins over convention — when `From<Child>(…)` has already configured the child mapping (the table name, for instance), the source-less form joins that mapping, exactly as a bare explicit `ctx.From<Child>()` would;
+- a **configured mapping** wins over convention — when `From<Child>(…)` has already configured the child mapping (the table name, for instance), the source-less form joins that mapping, exactly as a bare explicit `session.From<Child>()` would;
 - an **unresolvable** child type fails **at the `JoinInto(...)` call**, with the same exception type and message as `From<TChild>()` itself; no builder is returned, so the failure does not surface later at `ToList()`;
 - a **`null` predicate** throws `ArgumentNullException` with `paramName: "predicate"` **before** the child source is resolved and **before** the options callback runs, so neither a broken child mapping nor a throwing callback can mask the argument error;
 - a **`null` navigation or key selector** behaves exactly as in the explicit-source form: the same guards in the same order, the same exceptions.
@@ -328,7 +328,7 @@ The source-less form adds no second resolution path and no fallback table; every
 Every one of the ten forms takes a trailing `Action<JoinOptions>? options` argument. The callback runs **exactly once** per `JoinInto` call, and an exception thrown inside it propagates unchanged. Omitting the argument or passing `null` means no callback at all. The options object is not retained: its values are copied onto the resulting join.
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto<OrderItem>((o, i) => o.Id == i.OrderId, o => o.Items, JoinType.Left,
         j => j.SuppressCartesianWarning())
     .ToList();
@@ -362,15 +362,15 @@ public EntityBuilder<TEntity> JoinInto<TChild>(
 ```
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto(o => o.Invoice)                     // reference: fills Order.Invoice
     .ToList();
 
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto(o => o.Items)                       // collection: fills Order.Items
     .ToList();
 
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto(o => o.Items, (o, i) => i.Active)   // additional filter, still a LEFT join
     .ToList();
 ```
@@ -388,14 +388,14 @@ var orders = ctx.From<Order>()
 A one-to-one relationship is declared with the principal key on the parent and the unique foreign key on the child; the foreign-key uniqueness is a **declaration-time trust** — the core neither inspects the schema or the data nor imposes a uniqueness constraint, so it is not validated at build time:
 
 ```csharp
-ctx.From<Order>(b => b.HasOneToOne(o => o.Invoice, o => o.Id, i => i.OrderId));
+session.From<Order>(b => b.HasOneToOne(o => o.Invoice, o => o.Id, i => i.OrderId));
 ```
 
 Loading uses the reference-navigation `JoinInto` overloads, which assign the single joined child to the parent's reference member:
 
 ```csharp
-var orders = ctx.From<Order>()
-    .JoinInto(ctx.From<Invoice>(), (o, i) => o.Id == i.OrderId, o => o.Invoice)
+var orders = session.From<Order>()
+    .JoinInto(session.From<Invoice>(), (o, i) => o.Id == i.OrderId, o => o.Invoice)
     .ToList();
 ```
 
@@ -410,9 +410,9 @@ select t1.id, t1.name, t2.id, t2.order_id, t2.total
 `JoinOptions.OneToOne<TParent, TChild, TKey>(parentKey, childForeignKey)` configures the relationship locally through a `JoinInto` options lambda (the same two selectors) when it is not declared, fully replacing the declared metadata for that call:
 
 ```csharp
-var orders = ctx.From<Order>()
+var orders = session.From<Order>()
     .JoinInto(
-        ctx.From<Invoice>(),
+        session.From<Invoice>(),
         (o, i) => o.Id == i.OrderId,
         o => o.Invoice,
         j => j.OneToOne<Order, Invoice, int>(o => o.Id, i => i.OrderId))
@@ -426,7 +426,7 @@ The LEFT/INNER semantics mirror the collection loaders: with `Left` (the default
 A many-to-many relationship is declared with the explicit junction (link) entity — the core never infers it. `HasManyThrough` takes the collection navigation, the keys on both principal sides and the two junction foreign keys that reference them:
 
 ```csharp
-ctx.From<Post>(b => b.HasManyThrough<Tag, TagLink, int, int>(
+session.From<Post>(b => b.HasManyThrough<Tag, TagLink, int, int>(
     p => p.Tags,      // collection navigation on the principal
     p => p.Id,        // parent key
     l => l.PostId,    // junction FK referencing the parent key
@@ -437,9 +437,9 @@ ctx.From<Post>(b => b.HasManyThrough<Tag, TagLink, int, int>(
 Each junction foreign key must match the type of the key it references. Loading uses the collection `JoinInto` overload with a local `JoinOptions.ManyToMany` configuration (the same four selectors), which fully replaces the declared metadata for that call:
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .JoinInto(
-        ctx.From<Tag>(),
+        session.From<Tag>(),
         (p, t) => t.Active,
         p => p.Tags,
         j => j.ManyToMany<Post, Tag, TagLink, int, int>(

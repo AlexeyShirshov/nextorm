@@ -34,7 +34,7 @@ public sealed class UnifiedVectorSearchIntegrationTests(ITestOutputHelper output
     [Fact]
     public void UnifiedVectorSearch_ShouldExecuteExactAndApproximateWithCoreAndPgvectorAdapters()
     {
-        var context = _sut.DataProvider;
+        var context = _sut.DataSession;
         Execute(
             $"drop table if exists {Table}; "
             + $"create table {Table} (id integer primary key, embedding vector(3) not null, pg_embedding vector(3) not null)");

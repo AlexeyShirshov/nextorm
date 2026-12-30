@@ -34,7 +34,7 @@ public static class ShardBucketExtensions
         IReadOnlyList<int> buckets, int? parallelism)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var router = ShardQueryExecution.RequireShardRouter(source.DataContext);
+        var router = ShardQueryExecution.RequireShardRouter(source.DataSession);
         var (resolved, owners) = ShardQueryExecution.ResolveSelectedBuckets(router, buckets);
         return new ShardUpdateBuilder<TEntity>(source, resolved, owners, parallelism);
     }

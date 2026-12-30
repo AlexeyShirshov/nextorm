@@ -17,9 +17,9 @@ namespace NextORM.Core.Tests;
 [Collection("Query cache controls")]
 public class ImplicitNavigationR3CountBoundaryTests
 {
-    // The navigation registration uses the process-wide DataContextCache; other classes in this
+    // The navigation registration uses the process-wide DataSessionCache; other classes in this
     // collection clear it, so this class must be serialized with them and start from a clean cache.
-    public ImplicitNavigationR3CountBoundaryTests() => DataContextCache.Clear();
+    public ImplicitNavigationR3CountBoundaryTests() => DataSessionCache.Clear();
 
     private const long Wide = (long)int.MaxValue + 1;
 
@@ -90,7 +90,7 @@ public class ImplicitNavigationR3CountBoundaryTests
     [Fact]
     public void Wide_count_flag_participates_in_the_plan_identity()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var command = ctx.From<R24Parent>().Select(p => new { p.Id, C = p.Children.Count() });
         var comparer = command.GetSelectExpressionPlanEqualityComparer();
 
@@ -104,7 +104,7 @@ public class ImplicitNavigationR3CountBoundaryTests
     [Fact]
     public void Prepared_wide_count_int_column_is_tagged_and_survives_the_cache_clone()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<R24Child>();
         ctx.From<R24Parent>(b => b.HasMany(p => p.Children, c => c.ParentId));
 

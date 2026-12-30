@@ -455,7 +455,7 @@ public class InMemoryScalarFunctionsTests
     [Fact]
     public void MultirangeColumn_ShouldReadInMemory()
     {
-        var repo = _sut.DataProvider.From<RangeAggEntity>();
+        var repo = _sut.DataSession.From<RangeAggEntity>();
         repo.WithData(new[]
         {
             new RangeAggEntity { Id = 1, Spans = new[] { new Range<int>(1, 3), new Range<int>(7, 9) } }
@@ -471,7 +471,7 @@ public class InMemoryScalarFunctionsTests
     [Fact]
     public void RangeAggregates_ShouldAggregateRangesInMemory()
     {
-        var repo = _sut.DataProvider.From<RangeAggEntity>();
+        var repo = _sut.DataSession.From<RangeAggEntity>();
         repo.WithData(new[]
         {
             new RangeAggEntity { Id = 1, Span = new Range<int>(1, 5) },
@@ -504,7 +504,7 @@ public class InMemoryScalarFunctionsTests
 
     private EntityBuilder<StringAggRow634> StringAggRows(params StringAggRow634[] rows)
     {
-        var repo = _sut.DataProvider.From<StringAggRow634>();
+        var repo = _sut.DataSession.From<StringAggRow634>();
         repo.WithData(rows);
         return repo;
     }

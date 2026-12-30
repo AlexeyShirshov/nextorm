@@ -1,6 +1,6 @@
 # Изменение данных (INSERT)
 
-> Используйте [`CreateInsertBuilder<TEntity>()`](xref:NextORM.Core.DataContextExtensions.CreateInsertBuilder``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})), чтобы вставить одну строку, набор строк или результат запроса. Выберите терминал по нужному результату: число затронутых строк, сгенерированный ключ или вставленные строки.
+> Используйте [`CreateInsertBuilder<TEntity>()`](xref:NextORM.Core.DataSessionExtensions.CreateInsertBuilder``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}})), чтобы вставить одну строку, набор строк или результат запроса. Выберите терминал по нужному результату: число затронутых строк, сгенерированный ключ или вставленные строки.
 
 **Что нужно знать:** [Запросы и проекции](../engine/index.md) · [Сущности и метаданные](../getting-started/03-entities-and-metadata.md) · [Обзор провайдеров](../connecting-providers/overview.md)
 
@@ -19,9 +19,9 @@
 и в запросе:
 
 ```csharp
-using var ctx = new DataContextBuilder().UsePostgres(connectionString).CreateDataContext();
+using var session = new DataSessionBuilder().UsePostgresSession(connectionString).CreateDataSession();
 
-var affected = ctx.CreateInsertBuilder<ISimpleEntity>()
+var affected = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Id, 1)
     .Value(x => x.Name, "a")
     .Insert();
@@ -68,7 +68,7 @@ public class Order            // без атрибутов
     public decimal TotalWithVat { get; set; }
 }
 
-ctx.CreateInsertBuilder<Order>(cfg =>
+session.CreateInsertBuilder<Order>(cfg =>
 {
     cfg.Table("orders");
     cfg.Property(x => x.Id).HasColumnName("id").Key().Identity();
@@ -88,7 +88,7 @@ ctx.CreateInsertBuilder<Order>(cfg =>
 **По колонкам** (одна строка). Значение — CLR-значение:
 
 ```csharp
-ctx.CreateInsertBuilder<ISimpleEntity>()
+session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Id, 1)
     .Value(x => x.Name, "a")
     .Insert();
@@ -103,7 +103,7 @@ insert into simple_entity (id, name) values (@p0, @p1)
 а не параметр:
 
 ```csharp
-ctx.CreateInsertBuilder<ISimpleEntity>()
+session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, x => x.OtherName)
     .Insert();
 ```
@@ -120,7 +120,7 @@ insert into simple_entity (name) values (other_name)
 исключаются автоматически:
 
 ```csharp
-ctx.CreateInsertBuilder<ISimpleEntity>().Values(entity).Insert();
+session.CreateInsertBuilder<ISimpleEntity>().Values(entity).Insert();
 ```
 
 ```sql
@@ -131,7 +131,7 @@ insert into simple_entity (name) values (@p0)
 **Батчем сущностей.** То же самое, повторённое для последовательности:
 
 ```csharp
-ctx.CreateInsertBuilder<ISimpleEntity>().Values(new[] { e1, e2, e3 }).Insert();
+session.CreateInsertBuilder<ISimpleEntity>().Values(new[] { e1, e2, e3 }).Insert();
 ```
 
 ```sql
@@ -144,11 +144,11 @@ insert into simple_entity (name) values (@p0), (@p1), (@p2)
 должно совпадать со свойством сущности:
 
 ```csharp
-ctx.CreateInsertBuilder<Order>()
+session.CreateInsertBuilder<Order>()
     .Values(dtos, d => new Order { Total = d.Total })
     .Insert();
 
-ctx.CreateInsertBuilder<ISimpleEntity>()
+session.CreateInsertBuilder<ISimpleEntity>()
     .Values(dtos, d => new { Name = d.Name })
     .Insert();
 ```
@@ -167,8 +167,8 @@ insert into simple_entity (name) values (@p0), (@p1)
 примере:
 
 ```csharp
-ctx.CreateInsertBuilder<IOrder>()
-    .Values(ctx.From<OrderDto>().Where(d => d.Active), d => new { d.Id, d.Amount })
+session.CreateInsertBuilder<IOrder>()
+    .Values(session.From<OrderDto>().Where(d => d.Active), d => new { d.Id, d.Amount })
     .Insert();
 ```
 
@@ -195,13 +195,13 @@ insert into orders (id, amount) select id, amount
 должен использовать выходные алиасы тела CTE:
 
 ```csharp
-var source = ctx
-    .With("recent", ctx.From<ISimpleEntity>()
+var source = session
+    .With("recent", session.From<ISimpleEntity>()
         .Where(s => s.Id > 1)
         .Select(s => new { s.Id }))
     .From("recent");
 
-ctx.CreateInsertBuilder<IOrder>()
+session.CreateInsertBuilder<IOrder>()
     .Values(source, t => new { CustomerId = t.GetInt32("id") })
     .Insert();
 // with recent as (select id
@@ -210,7 +210,7 @@ ctx.CreateInsertBuilder<IOrder>()
 // from recent as "t1"
 ```
 
-В PostgreSQL источником может быть даже модифицирующий CTE (`ctx.With(имя, insert.Returning(...))`); см.
+В PostgreSQL источником может быть даже модифицирующий CTE (`session.With(имя, insert.Returning(...))`); см.
 [Модифицирующий CTE (PostgreSQL)](#модифицирующий-cte-postgresql).
 
 **Табличная функция** тоже годится как источник: фабрика источника, вызываемая во время выполнения, даёт `EntityBuilder<TSource>`,
@@ -221,8 +221,8 @@ ctx.CreateInsertBuilder<IOrder>()
 ```csharp
 var ids = new long[] { 1, 2, 3 };
 
-ctx.CreateInsertBuilder<IdRow>()
-    .Values(ctx.From(() => SqlFunctions.Postgres.unnest(ids)), r => new { r.Value })
+session.CreateInsertBuilder<IdRow>()
+    .Values(session.From(() => SqlFunctions.Postgres.unnest(ids)), r => new { r.Value })
     .Insert();
 // insert into id_row (value) select unnest as "Value"
 // from (select unnest
@@ -235,8 +235,8 @@ ctx.CreateInsertBuilder<IdRow>()
 `Computed`), значение или значения передаются напрямую, без селектора и проекции:
 
 ```csharp
-ctx.CreateInsertBuilder<ISimpleEntity>().Value("a").Insert();                      // одна строка
-ctx.CreateInsertBuilder<ISimpleEntity>().Values(new[] { "a", "b", "c" }).Insert(); // три строки
+session.CreateInsertBuilder<ISimpleEntity>().Value("a").Insert();                      // одна строка
+session.CreateInsertBuilder<ISimpleEntity>().Values(new[] { "a", "b", "c" }).Insert(); // три строки
 ```
 
 ```sql
@@ -249,13 +249,13 @@ insert into simple_entity (name) values (@p0), (@p1), (@p2)
 Скалярной форме нужна **ровно одна** записываемая колонка: если их несколько — используйте проекцию или
 укажите колонку явно (скалярный вызов в обоих случаях бросает `InvalidOperationException`). Если
 записываемых колонок нет (все `Identity`/`Computed`) — передавать нечего: строка целиком из дефолтов
-вставляется через `ctx.CreateInsertBuilder<T>().Insert()` (см. [Дефолты](#запись-значений)).
+вставляется через `session.CreateInsertBuilder<T>().Insert()` (см. [Дефолты](#запись-значений)).
 
 **Батч по колонкам.** Для колоночно-ориентированных данных — по одному вызову на колонку; все колонки
 обязаны дать одинаковое число значений:
 
 ```csharp
-ctx.CreateInsertBuilder<Product>()
+session.CreateInsertBuilder<Product>()
     .Values(x => x.Name, new[] { "a", "b" })
     .Values(x => x.Price, new[] { 1m, 2m })
     .Insert();
@@ -291,7 +291,7 @@ insert into product (name, price) values (@p0, @p1), (@p2, @p3)
 рендера. Внутри батча серверное выражение вычисляется сервером в сессии батча, между его шагами:
 
 ```csharp
-ctx.CreateInsertBuilder<AuditRow>()
+session.CreateInsertBuilder<AuditRow>()
     .Value(x => x.SessionId, x => SqlFunctions.SqlServer.spid())
     .Insert();
 ```
@@ -306,10 +306,10 @@ insert into audit_row (session_id) values (@@SPID)
 из дефолтов:
 
 ```csharp
-ctx.CreateInsertBuilder<ISimpleEntity>().Value(x => x.Name, SqlDefault.Value).Insert();
+session.CreateInsertBuilder<ISimpleEntity>().Value(x => x.Name, SqlDefault.Value).Insert();
 
 // все колонки — Identity/Computed:
-ctx.CreateInsertBuilder<AuditRow>().Insert();
+session.CreateInsertBuilder<AuditRow>().Insert();
 ```
 
 ```sql
@@ -344,11 +344,11 @@ SQL Server и SQLite; `() VALUES ()` у MySQL/MariaDB). Запись `DEFAULT` �
 бакета — строки разных бакетов отклоняются до SQL. Сгруппируйте их заранее или передайте ключ явно:
 
 ```csharp
-foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
-    ctx.CreateInsertBuilder<Order>().Values(entitiesPerBucket.Rows).Insert();
+foreach (var entitiesPerBucket in session.GroupByBucket(orders))
+    session.CreateInsertBuilder<Order>().Values(entitiesPerBucket.Rows).Insert();
 
 // экземпляра нет — ключ передаётся напрямую
-ctx.CreateInsertBuilder<Order>().WithShardKey(tenant).Value(x => x.Id, 1).Insert();
+session.CreateInsertBuilder<Order>().WithShardKey(tenant).Value(x => x.Id, 1).Insert();
 ```
 
 Чтобы вставить смешанный список одним вызовом, `ValuesAcrossBuckets(rows)` сам группирует строки по
@@ -357,7 +357,7 @@ ctx.CreateInsertBuilder<Order>().WithShardKey(tenant).Value(x => x.Id, 1).Insert
 возвращает общее число вставленных строк:
 
 ```csharp
-var inserted = await ctx.CreateInsertBuilder<Order>()
+var inserted = await session.CreateInsertBuilder<Order>()
     .ValuesAcrossBuckets(orders)
     .InsertAcrossBucketsAsync(parallelism: 4, cancellationToken);  // синхронный близнец: InsertAcrossBuckets(...)
 ```
@@ -382,8 +382,8 @@ PostgreSQL — единственный поддерживаемый прова�
 `RETURNING`. Возвращённые строки читаются через `From(имя)` (типизированно):
 
 ```csharp
-var rows = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var rows = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.Id, x.Total }))
     .From("ins")
@@ -405,11 +405,11 @@ with ins as (insert into orders (customer_id) values (@p0) returning id, total) 
 соседний read-CTE как обычный источник [`TableAlias`](xref:NextORM.Core.TableAlias):
 
 ```csharp
-var rows = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var rows = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.Id }))
-    .With("src", dataContext.From<IOrder>().Select(x => new { x.Total }))
+    .With("src", dataSession.From<IOrder>().Select(x => new { x.Total }))
     .FromTable("src")
     .Select(t => new { total = t["Total"].AsInt })
     .ToList();
@@ -432,11 +432,11 @@ read-CTE первыми, чтобы мутация могла на них ссы
 модифицирующий CTE **после** уже собранных read-CTE, поэтому его тело может их читать:
 
 ```csharp
-var scope = dataContext.With("src",
-    dataContext.From<ICustomer>().Where(c => c.Active).Select(c => new { c.Id }));
+var scope = dataSession.With("src",
+    dataSession.From<ICustomer>().Where(c => c.Active).Select(c => new { c.Id }));
 
 var rows = scope
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Values(scope.From("src"), a => new { CustomerId = a.GetInt32("Id") })
         .Returning(x => new { x.Id }))
     .From("ins")
@@ -457,13 +457,13 @@ with src as (select id
 (PostgreSQL требует модифицирующую инструкцию на верхнем уровне):
 
 ```csharp
-var source = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var source = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.CustomerId }))
     .From("ins");
 
-dataContext.CreateInsertBuilder<IOrder>()
+dataSession.CreateInsertBuilder<IOrder>()
     .Values(source, r => new { r.CustomerId })
     .Insert();
 ```
@@ -499,6 +499,7 @@ with ins as (insert into orders (customer_id) values (@p0) returning customer_id
 | Провайдер | Селектор колонки / ключ | Identity-функция |
 |---|---|---|
 | SQLite | `INSERT ... RETURNING id` | `SELECT last_insert_rowid()` |
+| libSQL | `INSERT ... RETURNING id` | `SELECT last_insert_rowid()` |
 | PostgreSQL | `INSERT ... RETURNING id` | `SELECT lastval()` |
 | SQL Server | `OUTPUT inserted.id` | `SELECT SCOPE_IDENTITY()` (тот же батч, что и вставка) |
 | MySQL / MariaDB | фолбэк `SELECT LAST_INSERT_ID()` | `SELECT LAST_INSERT_ID()` |
@@ -506,17 +507,17 @@ with ins as (insert into orders (customer_id) values (@p0) returning customer_id
 | In-memory | невыразимо | невыразимо (только чтение) |
 
 ```csharp
-long fromColumn = ctx.CreateInsertBuilder<ISimpleEntity>()
+long fromColumn = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, "a")
     .ReturningIdentity(x => x.Id)
     .Single();
 
-long fromFunction = ctx.CreateInsertBuilder<ISimpleEntity>()
+long fromFunction = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, "a")
     .ReturningIdentity<long>()
     .Single();
 
-long fromMetadata = ctx.CreateInsertBuilder<ISimpleEntity>()
+long fromMetadata = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, "a")
     .ReturningKey<long>()
     .Single();
@@ -547,17 +548,17 @@ insert into simple_entity (name) values (@p0); select lastval()
 второго `SELECT`:
 
 ```csharp
-var row = ctx.CreateInsertBuilder<Order>()
+var row = session.CreateInsertBuilder<Order>()
     .Value(x => x.Name, "a")
     .Returning()
     .Single();                        // Order с сгенерированным Id
 
-var projected = ctx.CreateInsertBuilder<Order>()
+var projected = session.CreateInsertBuilder<Order>()
     .Value(x => x.Name, "a")
     .Returning(x => new { x.Id, x.Name })
     .Single();                        // анонимный { Id, Name }
 
-var rows = ctx.CreateInsertBuilder<Order>()
+var rows = session.CreateInsertBuilder<Order>()
     .Values([o1, o2])
     .Returning()
     .ToList();                        // IReadOnlyList<Order>, по элементу на строку
@@ -576,6 +577,7 @@ var rows = ctx.CreateInsertBuilder<Order>()
 | Провайдер | Форма | Поддержка |
 |---|---|---|
 | SQLite | `INSERT ... RETURNING <cols>` (3.35.0+) | да |
+| libSQL | `INSERT ... RETURNING <cols>` | да |
 | PostgreSQL | `INSERT ... RETURNING <cols>` | да |
 | SQL Server | `INSERT ... OUTPUT inserted.<cols>` (между списком колонок и `VALUES`) | да |
 | MySQL | — | `NotSupportedException` |
@@ -599,7 +601,7 @@ var rows = ctx.CreateInsertBuilder<Order>()
 источником `INSERT ... SELECT`:
 
 ```csharp
-var inserted = ctx.CreateInsertBuilder<Order>()
+var inserted = session.CreateInsertBuilder<Order>()
     .Values([o1, o2])
     .OnConflictDoNothing()
     .Returning(x => new { x.Id, x.Name })
@@ -642,14 +644,14 @@ SQL Server умеет записывать изменённые строки в 
 
 ```csharp
 // записать вставленные строки в audit_log; клиенту ничего не возвращается
-var written = ctx.CreateInsertBuilder<ISimpleEntity>()
+var written = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, "a")
     .Returning(x => new { x.Id, x.Name })
     .OutputInto("audit_log")
     .Execute();                       // int: число затронутых строк
 
 // записать в audit_log и вернуть те же строки клиенту (второй OUTPUT)
-var rows = ctx.CreateInsertBuilder<ISimpleEntity>()
+var rows = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, "a")
     .Returning(x => new { x.Id, x.Name })
     .OutputIntoThenOutput("audit_log")
@@ -683,7 +685,7 @@ insert into simple_entity (name) output inserted.id, inserted.name into audit_lo
 читаются:
 
 ```csharp
-var sql = ctx.CreateInsertBuilder<ISimpleEntity>()
+var sql = session.CreateInsertBuilder<ISimpleEntity>()
     .Value(x => x.Name, "a")
     .Returning(x => new { x.Id, x.Name })
     .OutputIntoTableVariable("@t", "id bigint, name nvarchar(100)")
@@ -743,10 +745,10 @@ public sealed class CapturedRow
     public string? Name { get; set; }
 }
 
-var batch = ctx.CreateBatchBuilder();
+var batch = session.CreateBatchBuilder();
 
 batch.OutputIntoTableVariable(
-    ctx.CreateInsertBuilder<ISimpleEntity>()
+    session.CreateInsertBuilder<ISimpleEntity>()
         .Value(x => x.Name, name)
         .Returning(x => new CapturedRow { Id = x.Id, Name = x.Name }),
     "@t",
@@ -816,7 +818,7 @@ declare @t table (id bigint, name nvarchar(100)); insert into simple_entity (nam
 
 ## Upsert и MERGE
 
-Тот же билдер пишет строки и через `MERGE`: переносимый **key upsert** (`OnKeys()` + `WhenMatchedUpdate()` + `WhenNotMatchedInsert()`, рендерится как `INSERT ... ON CONFLICT` / `ON DUPLICATE KEY` / `MERGE`) и общий **полный `MERGE`** с ветками `WHEN MATCHED`/`WHEN NOT MATCHED`, произвольными условиями, `THEN DELETE`/`THEN DO NOTHING` и `RETURNING`/`OUTPUT`. Оба стартуют с `ctx.CreateMergeBuilder<TEntity>()` и описаны в отдельном гайде:
+Тот же билдер пишет строки и через `MERGE`: переносимый **key upsert** (`OnKeys()` + `WhenMatchedUpdate()` + `WhenNotMatchedInsert()`, рендерится как `INSERT ... ON CONFLICT` / `ON DUPLICATE KEY` / `MERGE`) и общий **полный `MERGE`** с ветками `WHEN MATCHED`/`WHEN NOT MATCHED`, произвольными условиями, `THEN DELETE`/`THEN DO NOTHING` и `RETURNING`/`OUTPUT`. Оба стартуют с `session.CreateMergeBuilder<TEntity>()` и описаны в отдельном гайде:
 
 - [Слияние данных (MERGE / upsert)](21-merge-statement.md)
 
@@ -828,7 +830,7 @@ declare @t table (id bigint, name nvarchar(100)); insert into simple_entity (nam
 бы обычный `Insert()`, не открывая соединение. Полезно для диагностики и SQL-generation тестов.
 
 ```csharp
-var sql = ctx.CreateInsertBuilder<ISimpleEntity>().Value(x => x.Name, "a").ToSql();
+var sql = session.CreateInsertBuilder<ISimpleEntity>().Value(x => x.Name, "a").ToSql();
 // insert into simple_entity (name) values (@p0)
 ```
 
@@ -837,6 +839,7 @@ var sql = ctx.CreateInsertBuilder<ISimpleEntity>().Value(x => x.Name, "a").ToSql
 | Провайдер | `INSERT ... VALUES` | Сгенерированный ключ | Возврат строк | Примечание |
 |---|---|---|---|---|
 | SQLite | да | `RETURNING` (а также `last_insert_rowid()`) | да | |
+| libSQL | да | `RETURNING` (а также `last_insert_rowid()`) | да | |
 | PostgreSQL | да | `RETURNING` | да | |
 | SQL Server | да | `OUTPUT inserted.<col>` | да | |
 | MySQL | да | `LAST_INSERT_ID()` | — | общего `RETURNING` нет |

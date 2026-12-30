@@ -20,7 +20,7 @@ public sealed class TypeSelectionLiveTests : IDisposable
 {
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"ts514-{Guid.NewGuid():N}.db");
     private readonly SqliteConnection _connection;
-    private readonly SqliteDataContext _ctx;
+    private readonly SqliteDataSession _ctx;
 
     public TypeSelectionLiveTests()
     {
@@ -30,7 +30,7 @@ public sealed class TypeSelectionLiveTests : IDisposable
             + "insert into ts514_person values (1,'Alice',10),(2,NULL,NULL),(3,'Bob',30);"
             + "create table ts514_employee (Id integer primary key, Name text, Score integer, Salary integer);"
             + "insert into ts514_employee values (1,'Alice',10,100),(2,'Carol',20,200);");
-        _ctx = new SqliteDataContext(_connection, new DataContextBuilder());
+        _ctx = new SqliteDataSession(_connection, new DataSessionBuilder());
     }
 
     public void Dispose()

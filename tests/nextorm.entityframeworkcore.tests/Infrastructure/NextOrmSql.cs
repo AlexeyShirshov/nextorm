@@ -8,7 +8,7 @@ namespace NextORM.EntityFrameworkCore.Tests;
 /// </summary>
 internal static class NextOrmSql
 {
-    public static string Of<TResult>(IDataContext context, QueryCommand<TResult> command)
+    public static string Of<TResult>(IDataSession context, QueryCommand<TResult> command)
     {
         var prepared = (DbPreparedQueryCommand<TResult>)
             context.GetPreparedQueryCommand(command, false, false, CancellationToken.None);

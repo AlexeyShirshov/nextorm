@@ -18,7 +18,7 @@ public class InMemoryBenchmarkSetOperations
     private readonly InMemoryDataRepository _ctx;
     private readonly List<int> _ids;
     private readonly List<int> _half;
-    private EFInMemoryDataContext? _efCtx;
+    private EFInMemoryDataSession? _efCtx;
 
     // Consumed by every benchmark to keep the JIT from eliminating the (otherwise unused) work.
     private long _sink;
@@ -29,15 +29,15 @@ public class InMemoryBenchmarkSetOperations
         for (var i = 0; i < Rows; i++)
             data.Add(new SimpleEntity { Id = i });
 
-        var provider = new InMemoryDataSession();
-        _ctx = new InMemoryDataRepository(provider);
+        var session = new InMemoryDataSession();
+        _ctx = new InMemoryDataRepository(session);
         _ctx.SimpleEntity.WithData(data);
 
         _ids = Enumerable.Range(0, Rows).ToList();
         _half = Enumerable.Range(0, Rows / 2).ToList();
     }
 
-    private EFInMemoryDataContext EfContext => _efCtx ??= EfInMemory.Create(Rows);
+    private EFInMemoryDataSession EfContext => _efCtx ??= EfInMemory.Create(Rows);
 
     [Benchmark(Baseline = true)]
     public void Nextorm_Except()

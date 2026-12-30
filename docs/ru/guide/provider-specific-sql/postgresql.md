@@ -19,7 +19,7 @@
 ```csharp
 var ids = new long[] { 1, 2, 3 };
 
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.any(e.Id, ids))
     .Select(e => new { e.Id })
     .ToList();
@@ -70,7 +70,7 @@ PostgreSQL передаёт его через Npgsql, сохраняя отсу�
 ```csharp
 var window = new Range<int>(15, 25);   // [15,25)
 
-var rows = dataContext.From<IReservation>()
+var rows = dataSession.From<IReservation>()
     .Where(e => SqlFunctions.Postgres.overlaps(e.During, window))
     .Select(e => new { e.Id })
     .ToList();
@@ -103,7 +103,7 @@ select id
 ```csharp
 var window = new[] { new Range<int>(15, 25), new Range<int>(40, 50) };
 
-var rows = dataContext.From<IReservation>()
+var rows = dataSession.From<IReservation>()
     .Where(e => SqlFunctions.Postgres.overlaps(e.During, window))
     .Select(e => new
     {
@@ -136,7 +136,7 @@ PostgreSQL — единственный провайдер со встроенн
 собственное поведение.
 
 ```csharp
-var json = dataContext.From<IComplexEntity>()
+var json = dataSession.From<IComplexEntity>()
     .Select(e => SqlFunctions.Postgres.jsonb_agg(e.String))
     .First();
 ```
@@ -181,7 +181,7 @@ select jsonb_agg(somestring)
 `string`.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Where(e => SqlFunctions.Postgres.ts_match(
         SqlFunctions.Postgres.to_tsvector(e.String!),
         SqlFunctions.Postgres.websearch_to_tsquery("cat & dog")))
@@ -291,7 +291,7 @@ PostgreSQL не попадает на сервер, который его не �
 Значение проходит через numeric-ридер Npgsql, поэтому возвращённый decimal сохраняет серверный масштаб.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .Select(e => new
     {
         Scale = SqlFunctions.Postgres.scale(e.Numeric),
@@ -329,7 +329,7 @@ PostgreSQL имеет операторы ANSI нативно, поэтому о�
 `using NextORM.Postgres;`, чтобы его использовать.
 
 ```csharp
-var rows = dataContext.From<IComplexEntity>()
+var rows = dataSession.From<IComplexEntity>()
     .DistinctOn(e => e.String)
     .OrderBy(e => e.String)
     .Select(e => new { e.Id, e.String })
@@ -346,7 +346,7 @@ select distinct on (somestring) id, somestring
 ## Функции, возвращающие наборы
 
 Функции PostgreSQL, возвращающие строки, можно использовать как источники табличного запроса через
-[`From`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) и вызов фабрики при построении запроса:
+[`From`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Linq.Expressions.Expression{System.Func{NextORM.Core.EntityBuilder{``0}}})) и вызов фабрики при построении запроса:
 
 | `SqlFunctions.Postgres.*` | Колонки SQL | Интерфейс строки |
 | --- | --- | --- |
@@ -383,7 +383,7 @@ PostgreSQL поддерживает оба метода сэмплировани
 `ITableSampleMethods.Render`):
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>(o => o.TableSample(10, TableSampleMethod.System, seed: 42))
+var rows = dataSession.From<ISimpleEntity>(o => o.TableSample(10, TableSampleMethod.System, seed: 42))
     .Select(e => e.Id)
     .ToList();
 ```
@@ -407,7 +407,7 @@ select id
 `ILockRenderer.Render`):
 
 ```csharp
-var rows = dataContext.From<ISimpleEntity>()
+var rows = dataSession.From<ISimpleEntity>()
     .Where(e => e.Id > 5)
     .ForUpdate()
     .ToList();
@@ -444,8 +444,8 @@ PostgreSQL — единственный провайдер, принимающи
 типизированный по проекции `RETURNING`, а `From(имя)` читает эти строки полным набором операторов:
 
 ```csharp
-var rows = dataContext
-    .With("ins", dataContext.CreateInsertBuilder<IOrder>()
+var rows = dataSession
+    .With("ins", dataSession.CreateInsertBuilder<IOrder>()
         .Value(x => x.CustomerId, 7)
         .Returning(x => new { x.Id, x.Total }))
     .From("ins")
@@ -476,7 +476,7 @@ with ins as (insert into orders (customer_id) values (@p0) returning id, total) 
 [Сыром SQL](../14-raw-sql.md#сырые-postgresql-строки-и-composite-типы).
 
 ```csharp
-using var result = dataContext.ExecuteRaw(
+using var result = dataSession.ExecuteRaw(
     "select row(id, somestring) as r from complex_entity order by id");
 
 var rows = result.Read<System.Tuple<int, string?>>();
@@ -494,7 +494,7 @@ var rows = result.Read<System.Tuple<int, string?>>();
 
 Классификация composite авторитетна: колонка считается именованным composite только тогда, когда это подтверждает загруженный каталог типов Npgsql, — никогда по dotted-имени типа данных или форме исключения. На чистом каталоге неотображённый некомпозитный тип (например `hstore` или `ltree`) даёт обычную ошибку "None of the result-set columns (...) matches a mapped property", а не диагностику named-composite; настоящий composite, чей тип отсутствует в загруженном каталоге, деградирует до той же обычной ошибки, пока нет авторитетных метаданных типа (осознанный компромисс — холодный каталог не даёт вердикт о composite вместо вводящего в заблуждение). Composite, зарегистрированный через `MapComposite<T>`, по-прежнему материализуется, а незарегистрированный composite на прогретом каталоге по-прежнему сообщает специфичный для composite guard (его нужно зарегистрировать, прежде чем читать). Контексты nextorm используют общий на уровне процесса неявный источник данных Npgsql, ключом которого служит строка подключения; перезагрузка типов должна выполняться для источника, связанного с той же строкой подключения, что используется контекстом.
 
-Авторы провайдеров управляют классификацией composite через protected-шов `DataContext.IsGenuineCompositeColumn(DbDataReader, int)` — единственный предикат, к которому обращается маппер сырых строк на обоих путях, одноколоночном и многоколоночном. Базовая реализация возвращает `false` (авторитетного вердикта о composite нет) и зеркалит `SupportsRawRowColumns`; `PostgresDataContext` переопределяет его через `NpgsqlDataReader.GetPostgresType(ordinal) is PostgresCompositeType`.
+Авторы провайдеров управляют классификацией composite через protected-шов `DataSession.IsGenuineCompositeColumn(DbDataReader, int)` — единственный предикат, к которому обращается маппер сырых строк на обоих путях, одноколоночном и многоколоночном. Базовая реализация возвращает `false` (авторитетного вердикта о composite нет) и зеркалит `SupportsRawRowColumns`; `PostgresDataSession` переопределяет его через `NpgsqlDataReader.GetPostgresType(ordinal) is PostgresCompositeType`.
 
 ## Динамическая схема записи
 
@@ -575,7 +575,7 @@ CLR не может его представить. Столбец `bit` в Postg
 `SqlFunctions.Postgres.binary_quantize<PgVector, PgBit>(x.Value)`.
 
 ```csharp
-var nearest = ctx.From<Document>()
+var nearest = session.From<Document>()
     .OrderBy(x => SqlFunctions.Postgres.cosine_distance(x.Embedding, target))
     .Limit(10)
     .Select(x => new { x.Id, Distance = SqlFunctions.Postgres.cosine_distance(x.Embedding, target) });
@@ -596,7 +596,7 @@ Server: `VectorSearchResult<TEntity>` содержит найденную `Entit
 строками, но не для общего набора метрик. Например:
 
 ```csharp
-var nearest = ctx.From<Document>()
+var nearest = session.From<Document>()
     .VectorSearch(x => x.Embedding, new Vector(new[] { 1f, 2f, 3f }),
         VectorDistanceMetric.Cosine, topK: 10, mode: VectorSearchMode.Approximate)
     .ToList();

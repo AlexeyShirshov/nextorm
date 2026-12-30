@@ -27,7 +27,7 @@ public sealed class PostgresDeferredVariantBatchTests(ITestOutputHelper output)
             INSERT INTO "DeferredSeed" VALUES (303), (505);
             """;
         setup.ExecuteNonQuery();
-        using var context = new PostgresDataContext(connection, new DataContextBuilder().UseQuotedIdentifiers(true));
+        using var context = new PostgresDataSession(connection, new DataSessionBuilder().UseQuotedIdentifiers(true));
 
         // Unified form: the deferred source is declared once and read for every variant with
         // the same inputs; each variant materializes its own copy in the one native batch.

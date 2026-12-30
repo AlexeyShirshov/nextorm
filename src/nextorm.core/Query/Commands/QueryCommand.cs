@@ -118,7 +118,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// <summary>The prepared <c>FROM</c> source (physical table, subquery, CTE or set-operation operand), or <c>null</c> before preparation.</summary>
     protected FromExpression? _from;
     /// <summary>The context that executes the command, or <c>null</c> for an unbound cached clone.</summary>
-    protected IDataContext? _dataContext;
+    protected IDataSession? _dataSession;
     /// <summary>The original projection lambda, or <c>null</c> for a command without an explicit projection.</summary>
     protected LambdaExpression? _exp;
     /// <summary>The <c>WHERE</c> predicate lambda before preparation, or <c>null</c> when there is none.</summary>
@@ -395,21 +395,21 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// (the public <c>CreateCommand</c>) and its <see cref="QueryDefinition.Joins"/> array is
     /// caller-owned.
     /// </summary>
-    /// <param name="dataProvider">The context that executes the command, or <c>null</c> for an unbound clone.</param>
+    /// <param name="dataSession">The context that executes the command, or <c>null</c> for an unbound clone.</param>
     /// <param name="definition">The shape to copy from.</param>
-    protected QueryCommand(IDataContext? dataProvider, QueryDefinition definition)
-        : this(dataProvider, definition, ownJoins: false)
+    protected QueryCommand(IDataSession? dataSession, QueryDefinition definition)
+        : this(dataSession, definition, ownJoins: false)
     {
     }
 
     /// <summary>
     /// Initializes a command from a query shape, optionally taking ownership of the shape's joins.
     /// </summary>
-    /// <param name="dataProvider">The context that executes the command, or <c>null</c> for an unbound clone.</param>
+    /// <param name="dataSession">The context that executes the command, or <c>null</c> for an unbound clone.</param>
     /// <param name="definition">The shape to copy from.</param>
     /// <param name="resultType">The runtime result/projection type carried by this untyped command.</param>
-    internal QueryCommand(IDataContext? dataProvider, QueryDefinition definition, Type resultType)
-        : this(dataProvider, definition)
+    internal QueryCommand(IDataSession? dataSession, QueryDefinition definition, Type resultType)
+        : this(dataSession, definition)
     {
         ResultType = resultType;
     }
@@ -417,7 +417,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// <summary>
     /// Initializes a command from a query shape, optionally taking ownership of the shape's joins.
     /// </summary>
-    /// <param name="dataProvider">The context that executes the command, or <c>null</c> for an unbound clone.</param>
+    /// <param name="dataSession">The context that executes the command, or <c>null</c> for an unbound clone.</param>
     /// <param name="definition">The shape to copy from.</param>
     /// <param name="ownJoins">
     /// When <c>true</c>, <see cref="QueryDefinition.Joins"/> was produced by this command's own
@@ -426,9 +426,9 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// from outside — in particular the public <c>CreateCommand</c> — passes <c>false</c>, keeping a
     /// caller-owned array isolated from the command.
     /// </param>
-    internal QueryCommand(IDataContext? dataProvider, QueryDefinition definition, bool ownJoins)
+    internal QueryCommand(IDataSession? dataSession, QueryDefinition definition, bool ownJoins)
     {
-        _dataContext = dataProvider;
+        _dataSession = dataSession;
         _exp = definition.Exp;
         _srcType = definition.SrcType;
         ProjectionType = definition.ProjectionType;
@@ -477,16 +477,16 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// <see cref="QueryDefinition"/> record and copying it field by field: the fields are read straight
     /// from <paramref name="source"/>, so a fluent step allocates one command and no shape record.
     /// </summary>
-    /// <param name="dataProvider">The context that executes the command, or <c>null</c> for an unbound clone.</param>
+    /// <param name="dataSession">The context that executes the command, or <c>null</c> for an unbound clone.</param>
     /// <param name="source">The command whose shape is transferred.</param>
     /// <param name="forCache">
     /// When <c>true</c>, the clone is the plan-cache key: the raw projection, condition and grouping are
     /// cleared and the joins are deep-cloned, exactly as the removed <c>CacheCloneDefinition</c> did.
     /// When <c>false</c>, the raw shape travels and the joins get a private array.
     /// </param>
-    internal QueryCommand(IDataContext? dataProvider, QueryCommand source, bool forCache)
+    internal QueryCommand(IDataSession? dataSession, QueryCommand source, bool forCache)
     {
-        _dataContext = dataProvider;
+        _dataSession = dataSession;
         _exp = forCache ? null : source._exp;
         _srcType = source._srcType;
         ProjectionType = source.ProjectionType;
@@ -543,15 +543,15 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// fields this way so a builder-to-command step allocates the command but no <see cref="QueryDefinition"/>
     /// record; the public <c>CreateCommand</c> definition overload keeps the caller-owned-array defence.
     /// </summary>
-    /// <param name="dataProvider">The context that executes the command, or <c>null</c> for an unbound clone.</param>
+    /// <param name="dataSession">The context that executes the command, or <c>null</c> for an unbound clone.</param>
     /// <param name="shape">The shape transferred from the builder.</param>
     /// <param name="ownJoins">
     /// When <c>true</c>, <see cref="QueryShape.Joins"/> is a fresh array no other command can reach
     /// (the builder's <c>_joins?.ToArray()</c>), so it is installed directly instead of being copied.
     /// </param>
-    internal QueryCommand(IDataContext? dataProvider, QueryShape shape, bool ownJoins)
+    internal QueryCommand(IDataSession? dataSession, QueryShape shape, bool ownJoins)
     {
-        _dataContext = dataProvider;
+        _dataSession = dataSession;
         _exp = shape.Exp;
         _srcType = shape.SrcType;
         _condition = shape.Condition;
@@ -1265,7 +1265,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// <summary>An extension slot for provider- or consumer-specific data; the core engine never reads or writes it.</summary>
     public object? CustomData { get => _customData; set => _customData = value; }
     /// <summary>The context that executes the command, or <c>null</c> for an unbound cached clone.</summary>
-    public IDataContext? DataContext { get => _dataContext; set => _dataContext = value; }
+    public IDataSession? DataSession { get => _dataSession; set => _dataSession = value; }
     /// <summary>
     /// Common table expressions declared for this command, in declaration order, or <c>null</c> when
     /// the command has none. The list renders as a <c>with</c> clause ahead of the outer select and
@@ -1703,7 +1703,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// <summary>
     /// Per-command override of identifier quoting: <c>true</c> quotes physical table/column names with
     /// the provider's delimiter, <c>false</c> emits them verbatim, and <c>null</c> inherits the
-    /// context default (<c>DataContextBuilder.UseQuotedIdentifiers</c>). Set through
+    /// context default (<c>DataSessionBuilder.UseQuotedIdentifiers</c>). Set through
     /// <c>WithQuotedIdentifiers</c>.
     /// </summary>
     public bool? QuoteIdentifiers { get; internal set; }
@@ -1716,7 +1716,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// <summary>
     /// Per-command override of the naming convention applied to auto-derived table/column names:
     /// <see langword="null"/> inherits the context default
-    /// (<c>DataContextBuilder.UseNamingConvention</c>). Set through <c>WithNamingConvention</c>.
+    /// (<c>DataSessionBuilder.UseNamingConvention</c>). Set through <c>WithNamingConvention</c>.
     /// </summary>
     public INamingConvention? NamingConvention { get; internal set; }
     /// <summary>
@@ -1727,7 +1727,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     internal INamingConvention? ResolvedNamingConvention;
     /// <summary>
     /// Per-command override of the letter case in which SQL keywords are emitted: <see langword="null"/>
-    /// inherits the context default (<c>DataContextBuilder.UseKeywordCase</c>). Set through
+    /// inherits the context default (<c>DataSessionBuilder.UseKeywordCase</c>). Set through
     /// <c>WithKeywordCase</c>.
     /// </summary>
     public KeywordCase? KeywordCase { get; internal set; }
@@ -1739,7 +1739,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     internal KeywordCase ResolvedKeywordCase;
     /// <summary>
     /// Per-query override of the command timeout in seconds: <see langword="null"/> inherits the
-    /// context default (<c>DataContextBuilder.UseCommandTimeout</c>), and a value of zero or less means
+    /// context default (<c>DataSessionBuilder.UseCommandTimeout</c>), and a value of zero or less means
     /// the provider default. Set through <c>WithCommandTimeout</c>.
     /// </summary>
     public int? CommandTimeout { get; internal set; }
@@ -1939,13 +1939,13 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         // retain a stale captured descriptor (or remain in JSON shape mode) from a previous JSON stream.
         InvalidatePlanKey();
 
-        _dataContext?.ResetPreparation(this);
+        _dataSession?.ResetPreparation(this);
     }
 
     internal void ReplaceCommand(QueryCommand cmd, int idx)
     {
 #if DEBUG
-        if (_dataContext != cmd._dataContext)
+        if (_dataSession != cmd._dataSession)
             throw new InvalidOperationException("Different data context");
 #endif
 
@@ -2191,11 +2191,11 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         if (ResultType is null)
             throw new NotSupportedException("Only a query command with a result type can be executed for JoinInto stitching.");
 
-        if (_dataContext is InMemoryDataContext inMemoryContext)
+        if (_dataSession is InMemoryDataSession inMemoryContext)
             return inMemoryContext.ToObjectList(this, @params);
 
-        if (_dataContext is DataContext dataContext)
-            return dataContext.ToObjectList(this, @params);
+        if (_dataSession is DataSession dataSession)
+            return dataSession.ToObjectList(this, @params);
 
         throw new NotSupportedException("The untyped (boxed) execution path requires a database context.");
     }
@@ -2209,11 +2209,11 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         if (ResultType is null)
             throw new NotSupportedException("Only a query command with a result type can be executed for JoinInto stitching.");
 
-        if (_dataContext is InMemoryDataContext inMemoryContext)
+        if (_dataSession is InMemoryDataSession inMemoryContext)
             return await inMemoryContext.ToObjectListAsync(this, @params, cancellationToken).ConfigureAwait(false);
 
-        if (_dataContext is DataContext dataContext)
-            return await dataContext.ToObjectListAsync(this, @params, cancellationToken).ConfigureAwait(false);
+        if (_dataSession is DataSession dataSession)
+            return await dataSession.ToObjectListAsync(this, @params, cancellationToken).ConfigureAwait(false);
 
         throw new NotSupportedException("The untyped (boxed) execution path requires a database context.");
     }

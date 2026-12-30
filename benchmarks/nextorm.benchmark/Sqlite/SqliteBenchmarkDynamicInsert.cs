@@ -26,7 +26,7 @@ public class SqliteBenchmarkDynamicInsert
 {
     private const int Iterations = 100;
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly string _path;
     private int _nextId;
 
@@ -45,9 +45,9 @@ public class SqliteBenchmarkDynamicInsert
             create.ExecuteNonQuery();
         }
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(_path);
-        _db = (IDataContext)builder.CreateDataSession();
+        _db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)_db).EnsureConnectionOpen();
     }
 

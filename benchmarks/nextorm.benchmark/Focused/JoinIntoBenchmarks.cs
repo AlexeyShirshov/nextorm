@@ -253,7 +253,7 @@ public class JoinIntoM2MBenchmarks
     private static EntityBuilder<JibCompositeParent> CompositeJoined(M2MDataset ds)
         => CompositeParents(ds).JoinInto(ds.Db.From<JibCompositeChild>(), (p, c) => true, p => p.Children);
 
-    private static object Prepare<TEntity>(EntityBuilder<TEntity> joined, IDataContext db, bool storeInCache)
+    private static object Prepare<TEntity>(EntityBuilder<TEntity> joined, IDataSession db, bool storeInCache)
         => db.GetPreparedQueryCommand((dynamic)joined.CreateJoinIntoPairCommand(), false, storeInCache, CancellationToken.None);
 
     private static void Warm(M2MDataset ds)
@@ -302,11 +302,11 @@ public class JoinIntoM2MBenchmarks
             Seed(conn, parentCount);
         }
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(path);
         var counter = new CountingInterceptor();
         builder.AddInterceptor(counter);
-        var db = (IDataContext)builder.CreateDataSession();
+        var db = (IDataSession)builder.CreateDataSession();
         ((IConnectionManager)db).EnsureConnectionOpen();
 
         return new M2MDataset(db, counter);
@@ -389,7 +389,7 @@ public class JoinIntoM2MBenchmarks
         var navigation = typeof(JibCompositeParent).GetProperty(nameof(JibCompositeParent.Children));
         var built = new EntityMetadataBuilder<JibCompositeParent>().Build();
 
-        DataContextCache.Metadata[typeof(JibCompositeParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(JibCompositeParent)] = new EntityMetadata(
             built.TableName,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             built.IsTableNameAuto,
@@ -428,13 +428,13 @@ public class JoinIntoM2MBenchmarks
 
     private sealed class M2MDataset
     {
-        public M2MDataset(IDataContext db, CountingInterceptor counter)
+        public M2MDataset(IDataSession db, CountingInterceptor counter)
         {
             Db = db;
             Counter = counter;
         }
 
-        public IDataContext Db { get; }
+        public IDataSession Db { get; }
 
         public CountingInterceptor Counter { get; }
     }

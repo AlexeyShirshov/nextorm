@@ -24,10 +24,10 @@ public sealed class MariaDbCorrelatedApplyAfterJoinIntegrationTests : IDisposabl
     private const string NeverOpenedConnectionString =
         "Server=127.0.0.1;Port=1;Database=nextorm;User ID=nextorm;Password=nextorm;Connection Timeout=1";
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public MariaDbCorrelatedApplyAfterJoinIntegrationTests()
-        => _ctx = new MariaDbDataContext(ConnectionString(), new DataContextBuilder());
+        => _ctx = new MariaDbDataSession(ConnectionString(), new DataSessionBuilder());
 
     public void Dispose() => _ctx.Dispose();
 

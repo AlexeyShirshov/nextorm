@@ -7,9 +7,9 @@ namespace NextORM.Sqlite.Tests.QueryComponents;
 [Collection("Query plan cache")]
 public sealed class SelectGroupSqlGenerationTests : SelectGroupSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => SqliteTestContext.Create();
+    protected override IDataSession CreateContext() => SqliteTestContext.Create();
 
-    protected override IDataContext CreateQuotedContext() => SqliteTestContext.CreateQuoted();
+    protected override IDataSession CreateQuotedContext() => SqliteTestContext.CreateQuoted();
 
     protected override SelectGroupSqlExpectations Expected { get; } = new(
         ThreeKeyGroupBy: """

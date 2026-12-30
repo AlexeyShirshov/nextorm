@@ -22,7 +22,7 @@ public sealed class SqlServerStep2UnitC2Tests : ProviderTestSuite
 
     protected override ITestProvider Provider => SqlServerTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>Every delivered row of the unversioned sweep, one test case each.</summary>
     public static TheoryData<string> ScalarNames
@@ -381,7 +381,7 @@ public sealed class SqlServerStep2UnitC2Tests : ProviderTestSuite
     }
 
     /// <summary>Evaluates one scalar projection over the seeded probe row.</summary>
-    private static T? P<T>(IDataContext context, System.Linq.Expressions.Expression<Func<IComplexEntity, T?>> select) =>
+    private static T? P<T>(IDataSession context, System.Linq.Expressions.Expression<Func<IComplexEntity, T?>> select) =>
         context.From<IComplexEntity>().Where(x => x.Id == 1).Select(select).ToList()[0];
 
     /// <summary>
@@ -403,11 +403,11 @@ public sealed class SqlServerStep2UnitC2Tests : ProviderTestSuite
     }
 
     /// <summary>Executes the vendor spelling directly on the same connection.</summary>
-    private static object? Vendor(IDataContext context, string sql)
+    private static object? Vendor(IDataSession context, string sql)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand(sql);
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand(sql);
         var value = command.ExecuteScalar();
         return value is DBNull ? null : value;
     }
@@ -797,7 +797,7 @@ public sealed class SqlServerStep2UnitC2Tests : ProviderTestSuite
     /// <param name="ExpectedType">The declared surface type, or <see langword="null"/> when not pinned.</param>
     private sealed record ScalarCase(
         string Id,
-        Func<IDataContext, object?> Run,
+        Func<IDataSession, object?> Run,
         object? Expected = null,
         string? Sql = null,
         Type? ExpectedType = null);

@@ -9,7 +9,7 @@ namespace NextORM.Integration.Tests;
 /// Executes the flat row-constructor surface (#126) against a real MariaDB server: row comparison in
 /// <c>Where</c>, an AND/OR combination of row comparisons, and inline <c>.ItemN</c> folding in filter
 /// and projection. MariaDB inherits the MySQL dialect, but this suite owns its own MariaDB
-/// Testcontainers instance (or <c>NEXTORM_MARIADB_CONNECTION</c>) and <see cref="MariaDbDataContext"/>,
+/// Testcontainers instance (or <c>NEXTORM_MARIADB_CONNECTION</c>) and <see cref="MariaDbDataSession"/>,
 /// so a MySQL run can never stand in for MariaDB evidence. It skips explicitly when neither the
 /// container nor an external server is available; the container is released by the
 /// <see cref="DatabaseContainers"/> assembly fixture at the end of the run.
@@ -18,13 +18,13 @@ public sealed class MariaDbTupleExecutionTests : IDisposable
 {
     private const string ProbeTable = "tuple_exec_probe";
 
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
     public MariaDbTupleExecutionTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         Seed();
     }
 
@@ -82,7 +82,7 @@ public sealed class MariaDbTupleExecutionTests : IDisposable
 
     private void Execute(string sql)
     {
-        var ctx = (DataContext)_ctx;
+        var ctx = (DataSession)_ctx;
         ctx.EnsureConnectionOpen();
         using var cmd = ctx.CreateCommand(sql);
         cmd.ExecuteNonQuery();

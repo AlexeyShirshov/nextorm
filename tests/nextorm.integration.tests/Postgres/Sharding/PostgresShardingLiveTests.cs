@@ -187,9 +187,9 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
         }
     }
 
-    private static PostgresDataContext CreateContext(ShardTopology topology)
+    private static PostgresDataSession CreateContext(ShardTopology topology)
     {
-        var context = new PostgresDataContext(new DataContextBuilder()
+        var context = new PostgresDataSession(new DataSessionBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", PostgresContainer.ConnectionString)));
         context.EnsureConnectionOpen();
@@ -292,8 +292,8 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
     {
         foreach (var database in new[] { ShardADatabase, ShardBDatabase })
         {
-            using var context = new PostgresDataContext(
-                WithDatabase(database), new DataContextBuilder());
+            using var context = new PostgresDataSession(
+                WithDatabase(database), new DataSessionBuilder());
             context.EnsureConnectionOpen();
 
             for (var bucket = 0; bucket < BucketCount; bucket++)
@@ -310,7 +310,7 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
 
     private static long CountNameIn(string database, int bucket, string name)
     {
-        using var context = new PostgresDataContext(WithDatabase(database), new DataContextBuilder());
+        using var context = new PostgresDataSession(WithDatabase(database), new DataSessionBuilder());
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand($"SELECT COUNT(*) FROM ShardedRow_{bucket} WHERE Name = '{name}'");
         return (long)command.ExecuteScalar()!;
@@ -318,7 +318,7 @@ public sealed class PostgresShardingLiveTests : ProviderTestSuite
 
     private static object? CountIn(string database, int bucket)
     {
-        using var context = new PostgresDataContext(WithDatabase(database), new DataContextBuilder());
+        using var context = new PostgresDataSession(WithDatabase(database), new DataSessionBuilder());
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand($"SELECT COUNT(*) FROM ShardedRow_{bucket}");
         return command.ExecuteScalar();

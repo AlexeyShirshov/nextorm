@@ -18,9 +18,9 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class CsvStreamWriterTests
 {
-    private readonly IDataContext _ctx;
+    private readonly IDataSession _ctx;
 
-    public CsvStreamWriterTests(IDataContext ctx) => _ctx = ctx;
+    public CsvStreamWriterTests(IDataSession ctx) => _ctx = ctx;
 
     private static Func<SelectExpression, System.Linq.Expressions.Expression, System.Linq.Expressions.Expression> Mapper
         => (column, param) => RowMapperFactory.MapColumn(column, param);
@@ -360,7 +360,7 @@ public class CsvStreamWriterTests
     [Fact]
     public void WriteCsv_AfterContextDispose_ShouldThrowObjectDisposed()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         var command = ctx.From<LobTestEntity>().ToParentCommand();
         ctx.Dispose();
         using var destination = new MemoryStream();

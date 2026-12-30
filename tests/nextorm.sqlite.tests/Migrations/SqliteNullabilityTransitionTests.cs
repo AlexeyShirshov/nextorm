@@ -14,7 +14,7 @@ public sealed class SqliteNullabilityTransitionTests
         {
             var sql = root.CreateSubdirectory("sql").FullName;
             var snapshots = root.CreateSubdirectory("snapshots").FullName;
-            var options = new DataContextBuilder();
+            var options = new DataSessionBuilder();
             var initial = SqliteMigrationHistory.Generate(options, sql, snapshots, false, typeof(Before))!.Value;
             var initialPath = Path.Combine(sql, "1_initial.sql");
             var snapshotPath = Path.Combine(snapshots, "1_initial.snapshot.json");

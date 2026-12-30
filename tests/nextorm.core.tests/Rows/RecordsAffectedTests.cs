@@ -164,12 +164,12 @@ public class RecordsAffectedTests
         }
     }
 
-    // A DataContext only needs the abstract provider hooks overridden; nothing here touches a
+    // A DataSession only needs the abstract provider hooks overridden; nothing here touches a
     // connection, so the metadata contract can be exercised without a database.
-    private sealed class FakeContext : DataContext
+    private sealed class FakeContext : DataSession
     {
         public FakeContext()
-            : base(new DataContextBuilder())
+            : base(new DataSessionBuilder())
         {
         }
 

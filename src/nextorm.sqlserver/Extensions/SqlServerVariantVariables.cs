@@ -18,7 +18,7 @@ public sealed class SqlServerVariantVariables
     public static SqlServerVariantVariables For(BatchBuilder batch)
     {
         ArgumentNullException.ThrowIfNull(batch);
-        if (batch.ProviderContext is not SqlServerDataContext)
+        if (batch.ProviderContext is not SqlServerDataSession)
             throw new NotSupportedException("Managed integer variables require a SQL Server data context.");
         return new SqlServerVariantVariables(batch);
     }

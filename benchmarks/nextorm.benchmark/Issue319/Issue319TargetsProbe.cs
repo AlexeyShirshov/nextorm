@@ -40,9 +40,9 @@ internal static class Issue319TargetsProbe
     {
         Directory.CreateDirectory(outDir);
 
-        var builder = new DataContextBuilder();
+        var builder = new DataSessionBuilder();
         builder.UseSqliteSession(BenchDb.FilePath);
-        var context = (IDataContext)builder.CreateDataSession();
+        var context = (IDataSession)builder.CreateDataSession();
         var ctx = new TestDataRepository(context);
         ((IConnectionManager)context).EnsureConnectionOpen();
 
@@ -106,7 +106,7 @@ internal static class Issue319TargetsProbe
         return result;
     }
 
-    private static IEnumerable<Row> ProbeAny(IDataContext context, TestDataRepository ctx, Capture capture)
+    private static IEnumerable<Row> ProbeAny(IDataSession context, TestDataRepository ctx, Capture capture)
     {
         yield return Measure("Any", "A0_builder", i => { capture.I = i; _ = ctx.SimpleEntity.Where(e => e.Id == capture.I); });
         yield return Measure("Any", "A1_command", i =>
@@ -145,7 +145,7 @@ internal static class Issue319TargetsProbe
             _sink += context.ExecuteScalar<bool>(prepared, [], true) ? 1 : 0);
     }
 
-    private static IEnumerable<Row> ProbeWhere(IDataContext context, TestDataRepository ctx, Capture capture)
+    private static IEnumerable<Row> ProbeWhere(IDataSession context, TestDataRepository ctx, Capture capture)
     {
         yield return Measure("Where", "W0_builder", i => { capture.I = i; _ = ctx.SimpleEntity.Where(e => e.Id == capture.I); });
         yield return Measure("Where", "W1_command", i =>
@@ -176,7 +176,7 @@ internal static class Issue319TargetsProbe
         });
     }
 
-    private static IEnumerable<Row> ProbeGroupBy(IDataContext context, TestDataRepository ctx)
+    private static IEnumerable<Row> ProbeGroupBy(IDataSession context, TestDataRepository ctx)
     {
         yield return Measure("GroupByCount", "G0_command", _i => { _ = BuildGroupBy(ctx); });
         yield return Measure("GroupByCount", "G1_plan_hit", _i =>
@@ -196,7 +196,7 @@ internal static class Issue319TargetsProbe
         });
     }
 
-    private static IEnumerable<Row> ProbePage(IDataContext context, TestDataRepository ctx)
+    private static IEnumerable<Row> ProbePage(IDataSession context, TestDataRepository ctx)
     {
         yield return Measure("Page", "P0_command", _i => { _ = BuildPage(ctx); });
         yield return Measure("Page", "P1_plan_hit", _i =>
@@ -217,7 +217,7 @@ internal static class Issue319TargetsProbe
     }
 
     /// <summary>The benchmark-shaped stages: one operation is the arm's whole iteration loop.</summary>
-    private static IEnumerable<Row> ProbeOps(IDataContext context, TestDataRepository ctx)
+    private static IEnumerable<Row> ProbeOps(IDataSession context, TestDataRepository ctx)
     {
         yield return MeasureOp("Ops", "O_any_full", () =>
         {

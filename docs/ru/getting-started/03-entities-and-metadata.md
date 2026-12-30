@@ -33,11 +33,11 @@
 
 NextORM определяет отображение, когда метаданные типа нужны впервые, например при вызове
 `From<T>()`. Результат для варианта по умолчанию хранится в памяти процесса в
-[`DataContextCache.Metadata`](xref:NextORM.Core.DataContextCache.Metadata) с ключом по типу CLR.
+[`DataSessionCache.Metadata`](xref:NextORM.Core.DataSessionCache.Metadata) с ключом по типу CLR.
 SQL-контексты и in-memory-контексты используют общий кэш. Пока в кэше есть отображение для `T`,
 вызовы `From<T>()` и `From<T>(cfg => …)` используют его и не запускают новый делегат настройки.
 
-[`DataContextCache.Clear()`](xref:NextORM.Core.DataContextCache.Clear) удаляет построенные
+[`DataSessionCache.Clear()`](xref:NextORM.Core.DataSessionCache.Clear) удаляет построенные
 отображения. Подробнее см. [Управление кэшем](../engine/03-plan-cache-and-reuse.md#управление-кэшем).
 
 ### Инициализация метаданных без запроса и базы данных
@@ -60,7 +60,7 @@ var metadata = EntityMetadataModels.Initialize(
 открытые generic-типы, абстрактные и неаннотированные типы. Явные типы включаются независимо от
 атрибутов и просканированных сборок, а обнаружение никогда не читает кэш метаданных, поэтому тип,
 ранее разрешённый через `From<T>()`, не становится найденной моделью. `Initialize` принимает список
-типов моделей, `MappingVariant` или ваш `DataContextBuilder` (с необязательным явным вариантом),
+типов моделей, `MappingVariant` или ваш `DataSessionBuilder` (с необязательным явным вариантом),
 чтобы разрешение использовало настройки провайдера и варианта приложения. Уже опубликованные
 отображения (включая fluent-настройки), сгенерированные метаданные и startup-регистрации
 применяются так же, как при обычном разрешении; инициализация не продлевает срок жизни кэша.
@@ -127,11 +127,11 @@ public class SimpleEntity : ISimpleEntity
 }
 ```
 
-`EntityMetadataBuilder` читает отображение из интерфейса: он определяет имя таблицы по реализуемым интерфейсам и для каждого записываемого свойства ищет совпадающее свойство интерфейса, чтобы найти `[Column]`. Тогда и `dataContext.From<ISimpleEntity>()`, и `dataContext.From<SimpleEntity>()` дают один и тот же SQL. Класс с атрибутами непосредственно на нём работает так же, без необходимости в интерфейсе.
+`EntityMetadataBuilder` читает отображение из интерфейса: он определяет имя таблицы по реализуемым интерфейсам и для каждого записываемого свойства ищет совпадающее свойство интерфейса, чтобы найти `[Column]`. Тогда и `dataSession.From<ISimpleEntity>()`, и `dataSession.From<SimpleEntity>()` дают один и тот же SQL. Класс с атрибутами непосредственно на нём работает так же, без необходимости в интерфейсе.
 
 ## Типы без атрибутов
 
-Типу не нужны атрибуты, чтобы быть доступным для запросов: [`From<T>()`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)) строит отображение по форме типа (и кэширует его) при первом использовании типа.
+Типу не нужны атрибуты, чтобы быть доступным для запросов: [`From<T>()`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)) строит отображение по форме типа (и кэширует его) при первом использовании типа.
 
 * **Имя таблицы** - имя типа CLR дословно. `Product` отображается на `Product`; интерфейс сохраняет свой
   префикс, поэтому `IProduct` отображается на `IProduct` (а не на `products`).
@@ -151,7 +151,7 @@ public class Product
     public int Stock { get; private set; }   // непубличный сеттер -> отображается
 }
 
-var rows = await dataContext.From<Product>()
+var rows = await dataSession.From<Product>()
     .Select(p => new { p.Id, p.Name })
     .ToListAsync();
 ```
@@ -181,10 +181,10 @@ public interface ISimpleRow
 }
 ```
 
-Через настроенный `dataContext` прочитайте строки как объекты `ISimpleRow`:
+Через настроенный `dataSession` прочитайте строки как объекты `ISimpleRow`:
 
 ```csharp
-var rows = dataContext.From<ISimpleRow>()
+var rows = dataSession.From<ISimpleRow>()
     .OrderBy(row => row.Id)
     .ToList();
 ```
@@ -212,9 +212,9 @@ var rows = dataContext.From<ISimpleRow>()
 Автоматически построенные имена из раздела [Типы без атрибутов](#типы-без-атрибутов) по умолчанию выводятся дословно. Соглашение об именовании приводит их к написанию базы данных - например, встроенный `SnakeCaseNamingConvention` превращает `SimpleEntity` в `simple_entity`, а `FirstName` в `first_name`. Настройте его на контексте:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseNamingConvention(SnakeCaseNamingConvention.Instance)
-    .UseSqlite(connection);
+    .UseSqliteSession(connection);
 ```
 
 или для отдельной команды через `WithNamingConvention(…)` (доступно на [`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1) и
@@ -227,7 +227,7 @@ public class Product
     public string? Name { get; set; }
 }
 
-var rows = await dataContext.From<Product>()
+var rows = await dataSession.From<Product>()
     .Where(p => p.Id > 1)
     .Select(p => new { p.Id, p.Name })
     .ToListAsync();
@@ -262,10 +262,10 @@ public class ExplicitEntity
 
 ## Fluent-регистрация
 
-Вместо атрибутов передайте делегат конфигурации в [`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)). [`EntityMetadataBuilder<T>`](xref:NextORM.Core.EntityMetadataBuilder`1) предоставляет `Table(string)` и `Property(Expression<Func<T, object>>)`; возвращаемый [`EntityPropertyBuilder<T>`](xref:NextORM.Core.EntityPropertyBuilder`1) предоставляет `HasColumnName(string)`.
+Вместо атрибутов передайте делегат конфигурации в [`From`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)). [`EntityMetadataBuilder<T>`](xref:NextORM.Core.EntityMetadataBuilder`1) предоставляет `Table(string)` и `Property(Expression<Func<T, object>>)`; возвращаемый [`EntityPropertyBuilder<T>`](xref:NextORM.Core.EntityPropertyBuilder`1) предоставляет `HasColumnName(string)`.
 
 ```csharp
-dataContext.From<SimpleEntity>(cfg => cfg
+dataSession.From<SimpleEntity>(cfg => cfg
     .Table("simple_entity")
     .Property(x => x.Id)
     .HasColumnName("id"));
@@ -280,7 +280,7 @@ public class Product
     public string? Name { get; set; }
 }
 
-dataContext.From<Product>(cfg =>
+dataSession.From<Product>(cfg =>
 {
     cfg.Table("products");
     cfg.Property(x => x.Id).HasColumnName("id");
@@ -301,7 +301,7 @@ dataContext.From<Product>(cfg =>
 Чтобы выполнить запрос, не нужны ни сущность, ни метаданные. Начните с имени таблицы через `From("table")` и читайте столбцы через [`TableAlias`](xref:NextORM.Core.TableAlias), передаваемый в [`Select`](xref:NextORM.Core.EntityBuilder`1.Select``1(System.Linq.Expressions.Expression{System.Func{`0,``0}}))/[`Where`](xref:NextORM.Core.EntityBuilder`1.Where(System.Linq.Expressions.Expression{System.Func{`0,System.Boolean}})):
 
 ```csharp
-await foreach (var row in dataContext.From("simple_entity")
+await foreach (var row in dataSession.From("simple_entity")
                                      .Select(tbl => new { Id = tbl.GetInt64("id") })
                                      .ToAsyncEnumerable())
 {
@@ -335,12 +335,12 @@ select id
 [`TableAlias`](xref:NextORM.Core.TableAlias) также имеет индексатор `this[string]`, возвращающий [`TableColumn`](xref:NextORM.Core.TableColumn) с типизированными аксессорами [`AsInt`](xref:NextORM.Core.TableColumn.AsInt), [`AsString`](xref:NextORM.Core.TableColumn.AsString), [`AsNullableString`](xref:NextORM.Core.TableColumn.AsNullableString), [`AsBytes`](xref:NextORM.Core.TableColumn.AsBytes) и [`AsNullableBytes`](xref:NextORM.Core.TableColumn.AsNullableBytes) - это полезно, когда один и тот же псевдоним столбца упоминается в запросе с соединением/CTE:
 
 ```csharp
-var query = dataContext.From("complex_entity")
+var query = dataSession.From("complex_entity")
     .Where(c => c["id"].AsInt > 1)
     .Select(c => new { Id = c["id"].AsInt });
 ```
 
-[`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)) доступен и на конкретном [`DataContext`](xref:NextORM.Core.DataContext) (`dataContext.From("simple_entity")`), и как расширение на [`IDataContext`](xref:NextORM.Core.IDataContext), поэтому работает независимо от того, используется контекст через конкретный тип или через интерфейс. Независимо от сущностей, [`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)) также может обернуть подзапрос (`dataContext.From(innerQuery)`) или другой построитель сущности (`dataContext.From(entity)`).
+[`From`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)) доступен и на конкретном [`DataSession`](xref:NextORM.Core.DataSession) (`dataSession.From("simple_entity")`), и как расширение на [`IDataSession`](xref:NextORM.Core.IDataSession), поэтому работает независимо от того, используется контекст через конкретный тип или через интерфейс. Независимо от сущностей, [`From`](xref:NextORM.Core.DataSessionExtensions.From(NextORM.Core.IDataSession,System.String)) также может обернуть подзапрос (`dataSession.From(innerQuery)`) или другой построитель сущности (`dataSession.From(entity)`).
 
 ## Квотирование идентификаторов
 
@@ -350,9 +350,9 @@ var query = dataContext.From("complex_entity")
 Включите его на контексте:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseQuotedIdentifiers()
-    .UseSqlite(connection);
+    .UseSqliteSession(connection);
 ```
 
 или на отдельном запросе через `WithQuotedIdentifiers()` (есть на [`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1)
@@ -360,7 +360,7 @@ var builder = new DataContextBuilder()
 запроса, даже если на контексте он включён:
 
 ```csharp
-var rows = await dataContext.From<ISimpleEntity>()
+var rows = await dataSession.From<ISimpleEntity>()
     .WithQuotedIdentifiers()
     .Where(e => e.Id > 1)
     .Select(e => new { e.Id })
@@ -397,12 +397,13 @@ public interface IOrder
 | Провайдер | Поведение |
 |---|---|
 | SQLite | Имена используются как заданы. |
+| libSQL | Имена используются как заданы. |
 | SQL Server | Имена используются как заданы. |
 | PostgreSQL | Имена используются как заданы; незаключённый в кавычки идентификатор со смешанным регистром или зарезервированным словом всё равно сворачивается сервером, поэтому объявляйте написание из каталога. |
 | MySQL | Имена используются как заданы; при отрисовке SQL идентификаторы и псевдонимы выделяются обратными кавычками. |
 | MariaDB | Имена используются как заданы; идентификаторы и псевдонимы выделяются обратными кавычками (драйвер и диалект MySQL). |
 | ClickHouse | Имена используются как заданы; при отрисовке SQL идентификаторы и псевдонимы выделяются обратными кавычками. |
-| In-memory | Идентичные метаданные, общие с SQL-контекстами через [`DataContextCache`](xref:NextORM.Core.DataContextCache). |
+| In-memory | Идентичные метаданные, общие с SQL-контекстами через [`DataSessionCache`](xref:NextORM.Core.DataSessionCache). |
 
 ## Вариант сопоставления времени выполнения (одна сущность, несколько таблиц)
 
@@ -412,11 +413,11 @@ public interface IOrder
 вариант для одного запроса, передайте его в `From<T>`:
 
 ```csharp
-var builder = new DataContextBuilder()
+var builder = new DataSessionBuilder()
     .UseVariantResolver(new TenantVariantResolver())
     .UseEntityMetadataProvider(new TenantMetadataProvider());
 
-var rows = new SqliteDataContext(connectionString, builder)
+var rows = new SqliteDataSession(connectionString, builder)
     .From<Order>(new MappingVariant("acme"))
     .ToList();
 ```
@@ -446,7 +447,7 @@ var rows = new SqliteDataContext(connectionString, builder)
 Source: `tests/nextorm.integration.tests/Support/Entities/Entities.cs:7`;
 `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.SqlCommand.cs:37`;
 `tests/nextorm.sqlite.tests/Metadata/MetadataRegistrationTests.cs:18`;
-`src/nextorm.core/DataContext/Meta/Entities/EntityMetadataBuilder.cs:111`;
-`src/nextorm.core/DataContext/Meta/Entities/EntityPropertyBuilder.cs:16`;
-`src/nextorm.core/DataContext/Caches/DataContextCache.cs:20`;
+`src/nextorm.core/DataSession/Meta/Entities/EntityMetadataBuilder.cs:111`;
+`src/nextorm.core/DataSession/Meta/Entities/EntityPropertyBuilder.cs:16`;
+`src/nextorm.core/DataSession/Caches/DataSessionCache.cs:20`;
 `tests/nextorm.sqlite.tests/SqlGeneration/SqlGenerationTests.cs:116`.

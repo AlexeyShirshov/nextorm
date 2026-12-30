@@ -137,7 +137,7 @@ public abstract class RowNumberingLiveSuiteBase : ProviderTestSuite
     }
 
     private string Sql<T>(QueryCommand<T> command)
-        => ((DbPreparedQueryCommand<T>)_sut.DataProvider.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
+        => ((DbPreparedQueryCommand<T>)_sut.DataSession.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText;
 
     [Fact]

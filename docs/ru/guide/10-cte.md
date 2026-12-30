@@ -10,21 +10,21 @@
 Обобщённое табличное выражение (CTE) даёт запросу имя, чтобы другой запрос мог использовать его
 результат как источник. Для обычного CTE вызовите `With(name, query)`, а для рекурсивного —
 `WithRecursive(name, query, maxRecursion)`. Оба метода расширяют
-[`IDataContext`](xref:NextORM.Core.IDataContext) через
-[`DataContextExtensions`](xref:NextORM.Core.DataContextExtensions):
+[`IDataSession`](xref:NextORM.Core.IDataSession) через
+[`DataSessionExtensions`](xref:NextORM.Core.DataSessionExtensions):
 
 ```csharp
-public static CteQuery With(this IDataContext dataContext, string name, QueryCommand query);
+public static CteQuery With(this IDataSession dataSession, string name, QueryCommand query);
 
-public static CteQuery WithRecursive(this IDataContext dataContext, string name, QueryCommand query,
+public static CteQuery WithRecursive(this IDataSession dataSession, string name, QueryCommand query,
     int? maxRecursion = null);
 ```
 
 Каждый метод возвращает область [`CteQuery`](xref:NextORM.Core.CteQuery), которая собирает объявления
 в [`Ctes`](xref:NextORM.Core.CteQuery.Ctes). Объявления неизменяемы: каждый вызов
-[`With`](xref:NextORM.Core.DataContextExtensions.With(NextORM.Core.IDataContext,System.String,NextORM.Core.QueryCommand))
+[`With`](xref:NextORM.Core.DataSessionExtensions.With(NextORM.Core.IDataSession,System.String,NextORM.Core.QueryCommand))
 или
-[`WithRecursive`](xref:NextORM.Core.DataContextExtensions.WithRecursive(NextORM.Core.IDataContext,System.String,NextORM.Core.QueryCommand,System.Nullable{System.Int32}))
+[`WithRecursive`](xref:NextORM.Core.DataSessionExtensions.WithRecursive(NextORM.Core.IDataSession,System.String,NextORM.Core.QueryCommand,System.Nullable{System.Int32}))
 возвращает **новую** область и добавляет в неё
 [`CteDefinition`](xref:NextORM.Core.CteDefinition). Определение хранит имя, создающий его
 [`QueryCommand`](xref:NextORM.Core.QueryCommand) и признак того, может ли тело ссылаться на собственное
@@ -37,7 +37,7 @@ public static CteQuery WithRecursive(this IDataContext dataContext, string name,
 `Having`, `OrderBy`, `Limit` и `Select`.
 
 В строковом API обращайтесь к столбцам CTE по имени (`t["id"].AsInt` или `t.GetInt64("id")`). Тело
-рекурсивного CTE ссылается на себя так же: через `dataContext.From("nums")` в шаговом запросе.
+рекурсивного CTE ссылается на себя так же: через `dataSession.From("nums")` в шаговом запросе.
 
 Синтаксис зависит от диалекта. SQLite и PostgreSQL добавляют `with recursive`, если есть хотя бы одно
 рекурсивное определение. SQL Server использует только `with` и добавляет параметр глубины после
@@ -48,11 +48,11 @@ public static CteQuery WithRecursive(this IDataContext dataContext, string name,
 В примере запрос фильтрует строки, получает имя `recent`, а затем читает их во внешнем запросе:
 
 ```csharp
-var recent = dataContext.From<IComplexEntity>()
+var recent = dataSession.From<IComplexEntity>()
     .Where(c => c.Id > 1)
     .Select(c => new { c.Id });
 
-var rows = dataContext
+var rows = dataSession
     .With("recent", recent)
     .From("recent")
     .Select(t => new { Id = t["id"].AsInt })
@@ -84,12 +84,12 @@ with recent as (select id
 выводит их типы:
 
 ```csharp
-var recent = dataContext.From<IComplexEntity>()
+var recent = dataSession.From<IComplexEntity>()
     .Where(c => c.Id > 1)
     .Select(c => new { c.Id })
     .AsCte("recent");
 
-var rows = dataContext
+var rows = dataSession
     .From(recent)
     .Select(r => new { r.Id })
     .ToList();
@@ -123,21 +123,21 @@ CTE — это **типизированный источник проекции,
 раз; разные `TResult` независимы:
 
 ```csharp
-var recent = dataContext.From<IComplexEntity>()
+var recent = dataSession.From<IComplexEntity>()
     .Select(x => new { x.Id, x.String })
     .AsCte("recent");
-var other = dataContext.From<ISimpleEntity>()
+var other = dataSession.From<ISimpleEntity>()
     .Select(y => new { y.Id })
     .AsCte("other");
 
-var joined = dataContext.From(recent)
-    .Join(dataContext.From(other), (r, o) => r.Id == o.Id)
+var joined = dataSession.From(recent)
+    .Join(dataSession.From(other), (r, o) => r.Id == o.Id)
     .Select(p => new { Id = p.Item1.Id, Name = p.Item1.String, Other = p.Item2.Id })
     .ToList();
 
 // self-join: одно объявление, два внешних алиаса
-var pairs = dataContext.From(recent)
-    .Join(dataContext.From(recent), (a, b) => a.Id == b.Id)
+var pairs = dataSession.From(recent)
+    .Join(dataSession.From(recent), (a, b) => a.Id == b.Id)
     .Select(p => new { Left = p.Item1.Id, Right = p.Item2.Id })
     .ToList();
 ```
@@ -167,7 +167,7 @@ with recent as (select id as 'Id', somestring as 'String'
 с одинаковым именем по-прежнему отклоняются, как и в строковом API.
 
 Если принимающий билдер уже содержит контекст, передайте дескриптор прямо в метод соединения и не
-преобразуйте его предварительно через `dataContext.From(cte)`. См.
+преобразуйте его предварительно через `dataSession.From(cte)`. См.
 [Прямое соединение типизированного CTE](#прямое-соединение-типизированного-cte). Такой вызов работает
 со всеми операторами соединения, включая дескрипторы `AsCte` с анонимной проекцией.
 
@@ -190,7 +190,7 @@ public Cte<TResult> AsRecursiveCte(string name,
 
 Колбэк вызывается **ровно один раз** при вызове `AsRecursiveCte`. Подготовка, генерация SQL и
 выполнение не вызывают его повторно. Внутри колбэка
-[`dataContext.From(reference)`](xref:NextORM.Core.CteReference`1) возвращает обычный
+[`dataSession.From(reference)`](xref:NextORM.Core.CteReference`1) возвращает обычный
 [`EntityBuilder<TResult>`](xref:NextORM.Core.EntityBuilder`1) для чтения CTE. Доступ к членам
 определяется формой проекции якоря.
 
@@ -207,14 +207,14 @@ nextorm **автоматически** объединяет запросы як�
 
 ```csharp
 // Якорь: id 1. Шаг: прибавляем 1, пока значение меньше 5 -> 1, 2, 3, 4, 5.
-var numbers = dataContext.From<ISimpleEntity>()
+var numbers = dataSession.From<ISimpleEntity>()
     .Where(s => s.Id == 1)
     .Select(s => s.Id)
-    .AsRecursiveCte("nums", self => dataContext.From(self)
+    .AsRecursiveCte("nums", self => dataSession.From(self)
         .Where(n => n < 5)
         .Select(n => n + 1));
 
-var rows = dataContext.From(numbers).ToList();
+var rows = dataSession.From(numbers).ToList();
 ```
 
 ```sql
@@ -232,14 +232,14 @@ with recursive nums as (select id as 'Id'
 Та же поверхность покрывает анонимную проекцию с несколькими слотами:
 
 ```csharp
-var numbers = dataContext.From<ISimpleEntity>()
+var numbers = dataSession.From<ISimpleEntity>()
     .Where(s => s.Id == 1)
     .Select(s => new { s.Id, Next = s.Id + 1 })
-    .AsRecursiveCte("nums", self => dataContext.From(self)
+    .AsRecursiveCte("nums", self => dataSession.From(self)
         .Where(n => n.Id < 4)
         .Select(n => new { Id = n.Id + 1, Next = n.Next + 1 }));
 
-var rows = dataContext.From(numbers)
+var rows = dataSession.From(numbers)
     .Select(n => new { n.Id, n.Next })
     .ToList();
 ```
@@ -264,14 +264,14 @@ public sealed class CteNumberRow
     public int n { get; set; }
 }
 
-var numbers = dataContext.From<ISimpleEntity>()
+var numbers = dataSession.From<ISimpleEntity>()
     .Where(s => s.Id == 1)
     .Select(s => new CteNumberRow { n = s.Id })
-    .AsRecursiveCte("nums", self => dataContext.From(self)
+    .AsRecursiveCte("nums", self => dataSession.From(self)
         .Where(n => n.n < 5)
         .Select(n => new CteNumberRow { n = n.n + 1 }));
 
-var rows = dataContext.From(numbers)
+var rows = dataSession.From(numbers)
     .Select(n => new CteNumberRow { n = n.n })
     .ToList();
 ```
@@ -327,14 +327,14 @@ nextorm выполняет проверку при каждой подготов
 такой опции не затронуты и выдают побайтно тот же SQL.
 
 ```csharp
-var numbers = dataContext.From<ISimpleEntity>()
+var numbers = dataSession.From<ISimpleEntity>()
     .Where(s => s.Id == 1)
     .Select(s => s.Id)
-    .AsRecursiveCte("nums", self => dataContext.From(self)
+    .AsRecursiveCte("nums", self => dataSession.From(self)
         .Where(n => n < 5)
         .Select(n => n + 1), 100);
 
-var rows = dataContext.From(numbers).ToList();
+var rows = dataSession.From(numbers).ToList();
 ```
 
 ```sql
@@ -389,19 +389,19 @@ PostgreSQL, SQLite, MySQL и MariaDB принимают `UNION` без сохр�
 
 ## Цепочка объявлений
 
-Каждый вызов [`With`](xref:NextORM.Core.DataContextExtensions.With(NextORM.Core.IDataContext,System.String,NextORM.Core.QueryCommand))
+Каждый вызов [`With`](xref:NextORM.Core.DataSessionExtensions.With(NextORM.Core.IDataSession,System.String,NextORM.Core.QueryCommand))
 добавляет CTE в предыдущую область. Поэтому более поздний CTE может использовать более ранний.
 Объявления выводятся в порядке их добавления:
 
 ```csharp
-var first = dataContext.From<IComplexEntity>()
+var first = dataSession.From<IComplexEntity>()
     .Where(x => x.Id > 1)
     .Select(x => new { x.Id });
 
-var second = dataContext.From("first")
+var second = dataSession.From("first")
     .Select(t => new { id = t["id"].AsInt });
 
-var rows = dataContext
+var rows = dataSession
     .With("first", first)
     .With("second", second)
     .From("second")
@@ -417,7 +417,7 @@ with first as (select id
 ```
 
 > **Вложенные CTE переносятся автоматически.** Если тело CTE уже содержит `WITH` — например, это
-> запрос, построенный через `dataContext.With(...).From(...)` и переданный в другой `With`, — nextorm
+> запрос, построенный через `dataSession.With(...).From(...)` и переданный в другой `With`, — nextorm
 > объединяет их в один `with` верхнего уровня.
 >
 > Каждая зависимость выводится раньше использующего её CTE, даже если она объявлена позже как соседняя.
@@ -437,7 +437,7 @@ with first as (select id
 а не имя:
 
 ```csharp
-var cte = dataContext.With("recent", recent);
+var cte = dataSession.With("recent", recent);
 var rows = cte.From(cte.Ctes[0])
     .Select(t => new { id = t["id"].AsInt })
     .ToList();
@@ -450,14 +450,14 @@ var rows = cte.From(cte.Ctes[0])
 может агрегировать более ранний по имени:
 
 ```csharp
-var first = dataContext.From<IComplexEntity>()
+var first = dataSession.From<IComplexEntity>()
     .Select(x => new { x.Id, name = x.String });
 
-var second = dataContext.From("first")
+var second = dataSession.From("first")
     .GroupBy(t => new { name = t.GetString("name") })
     .Select(t => new { name = t.GetString("name"), count = SqlFunctions.Sql.count() });
 
-var rows = dataContext
+var rows = dataSession
     .With("first", first)
     .With("second", second)
     .From("second")
@@ -481,14 +481,14 @@ nextorm уточняет, к какой таблице относится сто
 становятся неоднозначными:
 
 ```csharp
-var left = dataContext.From<IComplexEntity>().Select(x => new { x.Id });
-var right = dataContext.From<ISimpleEntity>().Select(x => new { x.Id });
+var left = dataSession.From<IComplexEntity>().Select(x => new { x.Id });
+var right = dataSession.From<ISimpleEntity>().Select(x => new { x.Id });
 
-var rows = dataContext
+var rows = dataSession
     .With("l", left)
     .With("r", right)
     .From("l")
-    .Join(dataContext.From("r"), (l, r) => l.GetInt64("id") == r.GetInt64("id"))
+    .Join(dataSession.From("r"), (l, r) => l.GetInt64("id") == r.GetInt64("id"))
     .Select(p => new { Id = p.Item1.GetInt64("id"), Other = p.Item2.GetInt64("id") })
     .ToList();
 ```
@@ -515,23 +515,23 @@ with l as (select id
 даёт тот же SQL, параметры и материализованный результат, что и предварительное преобразование:
 
 ```csharp
-var left = dataContext.From<IComplexEntity>()
+var left = dataSession.From<IComplexEntity>()
     .Where(c => c.Id > 1)
     .Select(c => new { c.Id })
     .AsCte("l");
-var right = dataContext.From<ISimpleEntity>()
+var right = dataSession.From<ISimpleEntity>()
     .Select(s => new { s.Id })
     .AsCte("r");
 
 // прямо: дескриптор преобразуется этим контекстом
-var rows = dataContext.From(left)
+var rows = dataSession.From(left)
     .Join(right, (l, r) => l.Id == r.Id)
     .Select(p => new { Id = p.Item1.Id, Other = p.Item2.Id })
     .ToList();
 
 // эквивалентная явная форма
-var converted = dataContext.From(left)
-    .Join(dataContext.From(right), (l, r) => l.Id == r.Id)
+var converted = dataSession.From(left)
+    .Join(dataSession.From(right), (l, r) => l.Id == r.Id)
     .Select(p => new { Id = p.Item1.Id, Other = p.Item2.Id })
     .ToList();
 ```
@@ -553,7 +553,7 @@ with l as (select id as 'Id'
 аргумент опций:
 
 ```csharp
-var rows = dataContext.From(left)
+var rows = dataSession.From(left)
     .Join(right, (l, r) => l.Id == r.Id, o => o.SuppressCartesianWarning());
 ```
 
@@ -575,10 +575,10 @@ var rows = dataContext.From(left)
 изменяющей инструкцией:
 
 ```csharp
-var recent = dataContext
-    .With("recent", dataContext.From<IOrder>().Where(o => o.Id > 1000).Select(o => new { o.Id }));
+var recent = dataSession
+    .With("recent", dataSession.From<IOrder>().Where(o => o.Id > 1000).Select(o => new { o.Id }));
 
-dataContext.From<IOrder>()
+dataSession.From<IOrder>()
     .Join(recent.From("recent"), (o, r) => o.Id == r.GetInt64("id"))
     .CreateUpdateJoinBuilder()
     .Set(p => p.Item1.Status, "archived")
@@ -599,7 +599,7 @@ with recent as (select id
 
 Рекурсивный CTE строит результат, объединяя **якорь** (нерекурсивный запрос) и **шаг**. Шаг читает
 CTE по имени и повторяется, пока выполняется предикат. Объедините запросы через `UnionAll` и передайте
-результат в [`WithRecursive`](xref:NextORM.Core.DataContextExtensions.WithRecursive(NextORM.Core.IDataContext,System.String,NextORM.Core.QueryCommand,System.Nullable{System.Int32})):
+результат в [`WithRecursive`](xref:NextORM.Core.DataSessionExtensions.WithRecursive(NextORM.Core.IDataSession,System.String,NextORM.Core.QueryCommand,System.Nullable{System.Int32})):
 
 ```csharp
 public sealed class CteNumberRow
@@ -607,17 +607,17 @@ public sealed class CteNumberRow
     public int n { get; set; }
 }
 
-var anchor = dataContext.From<ISimpleEntity>()
+var anchor = dataSession.From<ISimpleEntity>()
     .Where(s => s.Id == 1)
     .Select(s => new CteNumberRow { n = s.Id });
 
-var step = dataContext.From("nums")
+var step = dataSession.From("nums")
     .Where(t => t["n"].AsInt < 5)
     .Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });
 
 var body = anchor.UnionAll(step);
 
-var numbers = dataContext
+var numbers = dataSession
     .WithRecursive("nums", body)
     .From("nums")
     .Select(t => new CteNumberRow { n = t["n"].AsInt })
@@ -649,7 +649,7 @@ with recursive nums as (select id as 'n'
 SQLite и PostgreSQL игнорируют опцию и используют собственные значения по умолчанию:
 
 ```csharp
-var numbers = dataContext
+var numbers = dataSession
     .WithRecursive("nums", body, maxRecursion: 100)
     .From("nums")
     .Select(t => new CteNumberRow { n = t["n"].AsInt })
@@ -672,15 +672,15 @@ with nums as (select id as [n]
 ```csharp
 var threshold = 1L;
 
-var prepared = dataContext
-    .With("recent", dataContext.From<IComplexEntity>()
+var prepared = dataSession
+    .With("recent", dataSession.From<IComplexEntity>()
         .Where(x => x.Id > threshold)
         .Select(x => new { x.Id }))
     .From("recent")
     .Select(t => new { id = t["id"].AsInt })
     .PrepareBuffered();
 
-var ids = prepared.ToList(dataContext);
+var ids = prepared.ToList(dataSession);
 ```
 
 ```sql
@@ -713,7 +713,7 @@ CTE: `WITH <имя> AS (<INSERT|UPDATE|DELETE> ... RETURNING ...)`. Эта во�
 [`SupportsDataModifyingCtes`](xref:NextORM.Core.ISqlDialect.SupportsDataModifyingCtes).
 
 Передайте возвращающий строки `INSERT`, `UPDATE` или `DELETE` в перегрузку `With(имя, mutation)` у
-`IDataContext` или `CteQuery`. Она возвращает
+`IDataSession` или `CteQuery`. Она возвращает
 [`MutationCteQuery<TResult>`](xref:NextORM.Core.MutationCteQuery`1), типизированный по проекции
 `RETURNING`. Проекция `RETURNING` обязательна: тело, которое только меняет данные и ничего не
 возвращает, не поддерживается.
@@ -723,7 +723,7 @@ PostgreSQL принимает однотабличные мутации, а та
 [`UpdateJoinBuilder<TProjection>.Returning()`](xref:NextORM.Core.UpdateJoinBuilder`1.Returning) или
 [`Returning(projection)`](xref:NextORM.Core.UpdateJoinBuilder`1.Returning``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})),
 а для многотабличного `DELETE ... USING` — через
-[`CreateDeleteJoinBuilder()`](xref:NextORM.Core.DataContextExtensions.CreateDeleteJoinBuilder``2(NextORM.Core.JoinedEntityBuilder{``0,``1}))
+[`CreateDeleteJoinBuilder()`](xref:NextORM.Core.DataSessionExtensions.CreateDeleteJoinBuilder``2(NextORM.Core.JoinedEntityBuilder{``0,``1}))
 соединённого построителя. Он возвращает
 [`DeleteJoinBuilder<TProjection>`](xref:NextORM.Core.DeleteJoinBuilder`1), чей
 [`Returning()`](xref:NextORM.Core.DeleteJoinBuilder`1.Returning) или
@@ -737,8 +737,8 @@ CTE должно быть `SELECT`. В отличие от CTE для чтени
 
 ```csharp
 // Тело UPDATE по одной таблице: обновляем, затем типизированно читаем обновлённые строки.
-var updated = dataContext
-    .With("upd", dataContext.CreateUpdateBuilder<IOrder>()
+var updated = dataSession
+    .With("upd", dataSession.CreateUpdateBuilder<IOrder>()
         .Set(x => x.Total, 0)
         .Where(x => x.CustomerId == 7)
         .Returning(x => new { x.Id, x.Total }))
@@ -755,13 +755,13 @@ with upd as (update orders set total = @p0 where customer_id = 7 returning id, t
 
 ```csharp
 // Тело multi-table DELETE: удаляем строки цели, совпавшие по соединению, возвращая колонки обеих сторон.
-var doomed = dataContext
+var doomed = dataSession
     .From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .CreateDeleteJoinBuilder()
     .Returning(p => new { OrderId = p.Item1.Id, CustomerName = p.Item2.Name });
 
-var removed = dataContext
+var removed = dataSession
     .With("del", doomed)
     .From("del")
     .Select(r => new { r.OrderId, r.CustomerName })
@@ -776,13 +776,13 @@ with del as (delete from orders as "t1" using customers as "t2" where t1.custome
 
 ```csharp
 // Тело по всей проекции: .Returning() возвращает каждый слот, а читающая сторона адресует их по ItemN.
-var doomed = dataContext
+var doomed = dataSession
     .From<IOrder>()
     .Join<ICustomer>((o, c) => o.CustomerId == c.Id)
     .CreateDeleteJoinBuilder()
     .Returning();   // эквивалент .Returning(p => p)
 
-var removed = dataContext
+var removed = dataSession
     .With("del", doomed)
     .From("del")
     .Select(r => new { OrderId = r.Item1.Id, CustomerName = r.Item2.Name })
@@ -811,6 +811,7 @@ Write-CTE документируется вместе с поверхность�
 | Провайдер | Поведение |
 |---|---|
 | SQLite | `with` для нерекурсивных, `with recursive` для рекурсивных; опции глубины нет. |
+| libSQL | `with` для нерекурсивных, `with recursive` для рекурсивных; опции глубины нет. |
 | SQL Server | Рекурсивные CTE объявляются только с `with` (без ключевого слова `recursive`); `maxRecursion` рендерится как `option (maxrecursion n)` в конце инструкции. |
 | PostgreSQL | `with` / `with recursive`; опции глубины нет. |
 | MySQL | `with` для нерекурсивных, `with recursive` для рекурсивных; опции глубины нет. |
@@ -836,11 +837,11 @@ Write-CTE документируется вместе с поверхность�
 
 ---
 
-Source: `src/nextorm.core/Builders/Cte/CteQuery.cs:7`, `src/nextorm.core/DataContext/DataContextExtensions.cs:9`;
+Source: `src/nextorm.core/Builders/Cte/CteQuery.cs:7`, `src/nextorm.core/DataSession/DataSessionExtensions.cs:9`;
 `tests/nextorm.integration.tests/CommonTestSuite/Cte/CommonTestSuite.Cte.cs:14`, `tests/nextorm.integration.tests/CommonTestSuite/Cte/CommonTestSuite.Cte.cs:33`;
 `tests/nextorm.core.tests/Cte/CteQueryTests.cs:8`;
 типизированный рекурсивный CTE: `src/nextorm.core/Cte.cs:15`, `src/nextorm.core/Query/Commands/QueryCommand.TResult.cs:1100`,
-`src/nextorm.core/DataContext/Sql/SqlSourceRenderer.cs:35`, `src/nextorm.core/Query/Commands/QueryCommand.QueryPreparer.cs:981`;
+`src/nextorm.core/DataSession/Sql/SqlSourceRenderer.cs:35`, `src/nextorm.core/Query/Commands/QueryCommand.QueryPreparer.cs:981`;
 `tests/nextorm.core.tests/Cte/TypedCteTests.cs:1057`, `tests/nextorm.sqlite.tests/Cte/TypedCteTests.cs:718`;
 `tests/nextorm.sqlite.tests/PlanCache/PlanCacheTests.cs:190`, `tests/nextorm.sqlite.tests/PlanCache/PlanCacheTests.cs:343`;
 generated SQL: `tests/nextorm.sqlite.tests/SqlGeneration/SqlGenerationTests.cs:1188`, `:1202`, `:1216`, `:1231`, `:1248`;

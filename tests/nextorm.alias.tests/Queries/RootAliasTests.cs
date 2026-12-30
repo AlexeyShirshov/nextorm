@@ -295,7 +295,7 @@ public class RootAliasTests
     [Fact]
     public void Generated_root_alias_fails_closed_on_the_in_memory_provider()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var orders = ctx.From<Order>();
 
         Action act = () => orders.WithAlias(Alias.Root);
@@ -461,7 +461,7 @@ public class RootAliasTests
         public static TvfEntityBuilder<ITvfRow> AllRows() => new("all_rows");
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
     {
         var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(
             command, createEnumerator: false, storeInCache: false, CancellationToken.None);
@@ -475,8 +475,8 @@ public class RootAliasTests
         try
         {
             // The 'From("table")' extension source (TableAlias), distinct from the non-generic
-            // DataContext.From(string) instance method and from CreateQueryBuilder("table") above.
-            var rooted = ((IDataContext)ctx).From("orders").WithAlias(Alias.Root);
+            // DataSession.From(string) instance method and from CreateQueryBuilder("table") above.
+            var rooted = ((IDataSession)ctx).From("orders").WithAlias(Alias.Root);
             var people = ctx.From<Person>(b => b.Table("person"));
 
             var joined = rooted.Join<Person>(people, (o, p) => o.Root.GetInt64("BuyerId") == p.Id, Alias.Buyer);

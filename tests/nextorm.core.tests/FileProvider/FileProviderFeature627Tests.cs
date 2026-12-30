@@ -24,7 +24,7 @@ public sealed class FileProviderFeature627Tests
         public int? Amount { get; set; }
     }
 
-    private sealed class FileRepository(IDataContext context) : RepositoryContext(context)
+    private sealed class FileRepository(IDataSession context) : RepositoryContext(context)
     {
         public IRepository<Entry627> Entries => Repository<Entry627>();
     }
@@ -35,7 +35,7 @@ public sealed class FileProviderFeature627Tests
         using var root = Directory.CreateTempSubdirectory("nextorm-file627-").AsCleanup();
         var path = Path.Combine(root.Path, "nullable.csv");
         File.WriteAllText(path, "Label,Amount\n,10\nitem1,2\nitem2,\n");
-        using var context = new DataContextBuilder().UseCsv(path).CreateDataContext();
+        using var context = new DataSessionBuilder().UseCsv(path).CreateDataSession();
 
         var nullAmounts = context.From<NullableEntry627>()
             .Where(row => (row.Amount ?? 0) == 0)
@@ -57,7 +57,7 @@ public sealed class FileProviderFeature627Tests
         using var root = Directory.CreateTempSubdirectory("nextorm-file627-").AsCleanup();
         var path = Path.Combine(root.Path, "nullable.xlsx");
         FileWorkbookFixture.WriteWithMissingAmountCell(path);
-        using var context = new DataContextBuilder().UseXlsx(path).CreateDataContext();
+        using var context = new DataSessionBuilder().UseXlsx(path).CreateDataSession();
 
         var nullAmounts = context.From<NullableEntry627>()
             .Where(row => (row.Amount ?? 0) == 0)
@@ -83,8 +83,8 @@ public sealed class FileProviderFeature627Tests
         var path = Path.Combine(root.Path, xlsx ? "fixture.xlsx" : "fixture.csv");
         FileWorkbookFixture.Write(path, xlsx, reorder: false);
         using var context = (xlsx
-            ? new DataContextBuilder().UseXlsx(path)
-            : new DataContextBuilder().UseCsv(path)).CreateDataContext();
+            ? new DataSessionBuilder().UseXlsx(path)
+            : new DataSessionBuilder().UseCsv(path)).CreateDataSession();
 
         var rows = context.From<Entry627>().AsQueryable()
             .Where(row => row.Amount > 2)
@@ -101,10 +101,10 @@ public sealed class FileProviderFeature627Tests
         using var root = Directory.CreateTempSubdirectory("nextorm-file627-").AsCleanup();
         var path = Path.Combine(root.Path, "fixture.csv");
         FileWorkbookFixture.Write(path, xlsx: false, reorder: false);
-        using var context = new DataContextBuilder().UseCsv(path).CreateDataContext();
+        using var context = new DataSessionBuilder().UseCsv(path).CreateDataSession();
         var repository = new FileRepository(context).Entries;
 
-        repository.DataContext.Should().BeSameAs(context);
+        repository.DataSession.Should().BeSameAs(context);
         var rows = ((IQueryable<Entry627>)repository)
             .Where(row => row.Amount > 2)
             .OrderBy(row => row.Amount)
@@ -124,9 +124,9 @@ public sealed class FileProviderFeature627Tests
         services.AddNextOrmContext(builder => builder.UseCsv(path));
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<IDataContext>();
+        var context = scope.ServiceProvider.GetRequiredService<IDataSession>();
 
-        scope.ServiceProvider.GetRequiredService<IDataContext>().Should().BeSameAs(context);
+        scope.ServiceProvider.GetRequiredService<IDataSession>().Should().BeSameAs(context);
         context.From<Entry627>().OrderBy(row => row.Amount).Select(row => row.Amount).ToList()
             .Should().Equal(2, 10, 30);
     }

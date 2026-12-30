@@ -38,10 +38,10 @@ public sealed class ClickHouseMergeTargetFilterRefusalTests : ProviderTestSuite
 
     private static int NextId() => Random.Shared.Next(1_000_000, int.MaxValue);
 
-    private static (ClickHouseDataContext Context, CommandCountingInterceptor Counter) CreateCountingContext()
+    private static (ClickHouseDataSession Context, CommandCountingInterceptor Counter) CreateCountingContext()
     {
         var counter = new CommandCountingInterceptor();
-        var ctx = new ClickHouseDataContext(ClickHouseContainer.ConnectionString, new DataContextBuilder());
+        var ctx = new ClickHouseDataSession(ClickHouseContainer.ConnectionString, new DataSessionBuilder());
         ctx.AddInterceptor(counter);
         ctx.Properties[MergeTargetFilterFixtures.MinAgeKey] = 100;
         return (ctx, counter);

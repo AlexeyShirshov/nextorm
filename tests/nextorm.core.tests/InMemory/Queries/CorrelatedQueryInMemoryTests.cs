@@ -188,7 +188,7 @@ public class CorrelatedQueryInMemoryTests
     [Fact]
     public void LongCountProjection_ShouldCountRowsWithNullableValues()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var entity = ctx.From<NullableCountEntity>();
         entity.WithData(new[]
         {
@@ -274,7 +274,7 @@ public class CorrelatedQueryInMemoryTests
     [Fact]
     public void NonNullableCorrelatedScalarProjection_ShouldRemainFailClosed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.From<D6Parent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         ctx.From<D6Child>(b => b.HasOne(c => c.Parent, c => c.ParentId));
         ctx.From<D6Parent>().WithData(new[] { new D6Parent { Id = 1, Age = 42 } });

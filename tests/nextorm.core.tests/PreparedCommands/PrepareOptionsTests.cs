@@ -33,7 +33,7 @@ public class PrepareOptionsTests
         try
         {
             using var connection = PreparedCommandHarness.OpenProbe(path);
-            using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+            using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
             var command = ctx.From<PreparedCommandHarness.PreparedProbeRow>().OrderBy(x => x.Id).Select(x => x.Id);
             var createdBefore = connection.CreatedCommandCount;
 
@@ -68,7 +68,7 @@ public class PrepareOptionsTests
     [Fact]
     public void BuilderPrepare_UndefinedPolicy_ThrowsTheSameGuardBeforePreparing()
     {
-        using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var ctx = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         var builder = ctx.From<PreparedCommandHarness.PreparedProbeRow>();
 
         var act = () => builder.PrepareBuffered(new PrepareOptions { Cache = (PreparedCommandCache)42 });
@@ -85,7 +85,7 @@ public class PrepareOptionsTests
         try
         {
             using var connection = PreparedCommandHarness.OpenProbe(path);
-            using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
+            using var ctx = new SqliteDataSession(connection, new DataSessionBuilder());
             var command = ctx.From<PreparedCommandHarness.PreparedProbeRow>().OrderBy(x => x.Id).Select(x => x.Id);
 
             var reuse = (DbPreparedQueryCommand<int>)((PreparedBufferedQueryCommand<int>)command.PrepareBuffered(

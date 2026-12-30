@@ -13,7 +13,7 @@ public class JoinChainArityTests
     [Fact]
     public void StringJoin_OnEntityBuilder_Returns_JoinedEntityBuilder_TableAlias_TableAlias()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<TableAlias, TableAlias> r =
             ctx.From("a").Join("b", (s, c) => s["id"] == c["id"]);
         r.Should().BeOfType<JoinedEntityBuilder<TableAlias, TableAlias>>();
@@ -22,7 +22,7 @@ public class JoinChainArityTests
     [Fact]
     public void LeftJoin_String_Returns_JoinedEntityBuilder_TableAlias_TableAlias()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<TableAlias, TableAlias> r =
             ctx.From("a").LeftJoin("b", (s, c) => s["id"] == c["id"]);
         r.Should().BeOfType<JoinedEntityBuilder<TableAlias, TableAlias>>();
@@ -31,7 +31,7 @@ public class JoinChainArityTests
     [Fact]
     public void RightJoin_String_Returns_JoinedEntityBuilder_TableAlias_TableAlias()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<TableAlias, TableAlias> r =
             ctx.From("a").RightJoin("b", (s, c) => s["id"] == c["id"]);
         r.Should().BeOfType<JoinedEntityBuilder<TableAlias, TableAlias>>();
@@ -40,7 +40,7 @@ public class JoinChainArityTests
     [Fact]
     public void FullJoin_String_Returns_JoinedEntityBuilder_TableAlias_TableAlias()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<TableAlias, TableAlias> r =
             ctx.From("a").FullJoin("b", (s, c) => s["id"] == c["id"]);
         r.Should().BeOfType<JoinedEntityBuilder<TableAlias, TableAlias>>();
@@ -49,7 +49,7 @@ public class JoinChainArityTests
     [Fact]
     public void CrossJoin_String_Returns_JoinedEntityBuilder_TableAlias_TableAlias()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<TableAlias, TableAlias> r = ctx.From("a").CrossJoin("b");
         r.Should().BeOfType<JoinedEntityBuilder<TableAlias, TableAlias>>();
     }
@@ -57,7 +57,7 @@ public class JoinChainArityTests
     [Fact]
     public void CrossApply_String_Returns_JoinedEntityBuilder_TableAlias_TableAlias()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<TableAlias, TableAlias> r = ctx.From("a").CrossApply("b");
         r.Should().BeOfType<JoinedEntityBuilder<TableAlias, TableAlias>>();
     }
@@ -65,7 +65,7 @@ public class JoinChainArityTests
     [Fact]
     public void OuterApply_String_Returns_JoinedEntityBuilder_TableAlias_TableAlias()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<TableAlias, TableAlias> r = ctx.From("a").OuterApply("b");
         r.Should().BeOfType<JoinedEntityBuilder<TableAlias, TableAlias>>();
     }
@@ -73,7 +73,7 @@ public class JoinChainArityTests
     [Fact]
     public void TypeOnly_CrossJoin_OnEntityBuilder_Returns_TableAlias_T()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<TableAlias, SimpleEntity> r = ctx.From("a").CrossJoin<SimpleEntity>();
         r.Should().BeOfType<JoinedEntityBuilder<TableAlias, SimpleEntity>>();
     }
@@ -81,7 +81,7 @@ public class JoinChainArityTests
     [Fact]
     public void TypeOnly_CrossApply_OnEntityBuilder_Returns_TableAlias_T()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<TableAlias, SimpleEntity> r = ctx.From("a").CrossApply<SimpleEntity>();
         r.Should().BeOfType<JoinedEntityBuilder<TableAlias, SimpleEntity>>();
     }
@@ -89,7 +89,7 @@ public class JoinChainArityTests
     [Fact]
     public void TypeOnly_OuterApply_OnEntityBuilder_Returns_TableAlias_T()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<TableAlias, SimpleEntity> r = ctx.From("a").OuterApply<SimpleEntity>();
         r.Should().BeOfType<JoinedEntityBuilder<TableAlias, SimpleEntity>>();
     }
@@ -97,7 +97,7 @@ public class JoinChainArityTests
     [Fact]
     public void Chain_Mixed_RawAndTyped_ReachesArity8()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<TableAlias, TableAlias, SimpleEntity, TableAlias, SimpleEntity, TableAlias, SimpleEntity, TableAlias> r =
             ctx.From("a")
                .Join("b", (s, c) => true)
@@ -114,7 +114,7 @@ public class JoinChainArityTests
     [Fact]
     public void Options_Accepted_OnAllOperators()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         Action<JoinOptions> o = j => j.SuppressCartesianWarning();
         JoinedEntityBuilder<TableAlias, TableAlias> a = ctx.From("a").Join("b", (s, c) => s["id"] == c["id"], o);
         JoinedEntityBuilder<TableAlias, TableAlias> b = ctx.From("a").LeftJoin("b", (s, c) => s["id"] == c["id"], o);
@@ -139,7 +139,7 @@ public class JoinChainArityTests
     [Fact]
     public void NonGeneric_EntityBuilder_StringJoin_Compiles()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var b = new EntityBuilder(ctx, "a");
         JoinedEntityBuilder<TableAlias, TableAlias> r = b.Join("t", (s, c) => s["id"] == c["id"]);
         r.Should().NotBeNull();
@@ -151,7 +151,7 @@ public class JoinChainArityTests
     [Fact]
     public void StringAndTypeOnly_OnArity2()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var r = ctx.From("a").Join("b", (s, c) => true);
         JoinedEntityBuilder<TableAlias, TableAlias, TableAlias> j = r.Join("c", (p, t) => true);
         JoinedEntityBuilder<TableAlias, TableAlias, TableAlias> l = r.LeftJoin("c", (p, t) => true);
@@ -171,7 +171,7 @@ public class JoinChainArityTests
     [Fact]
     public void StringAndTypeOnly_OnArity3()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var r = ctx.From("a").Join("b", (s, c) => true).Join("c", (p, t) => true);
         JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias> j = r.Join("d", (p, t) => true);
         JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias> l = r.LeftJoin("d", (p, t) => true);
@@ -191,7 +191,7 @@ public class JoinChainArityTests
     [Fact]
     public void StringAndTypeOnly_OnArity4()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var r = ctx.From("a").Join("b", (s, c) => true).Join("c", (p, t) => true).Join("d", (p, t) => true);
         JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> j = r.Join("e", (p, t) => true);
         JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> l = r.LeftJoin("e", (p, t) => true);
@@ -211,7 +211,7 @@ public class JoinChainArityTests
     [Fact]
     public void StringAndTypeOnly_OnArity5()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var r = ctx.From("a").Join("b", (s, c) => true).Join("c", (p, t) => true).Join("d", (p, t) => true).Join("e", (p, t) => true);
         JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> j = r.Join("f", (p, t) => true);
         JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> l = r.LeftJoin("f", (p, t) => true);
@@ -231,7 +231,7 @@ public class JoinChainArityTests
     [Fact]
     public void StringAndTypeOnly_OnArity6()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var r = ctx.From("a").Join("b", (s, c) => true).Join("c", (p, t) => true).Join("d", (p, t) => true).Join("e", (p, t) => true).Join("f", (p, t) => true);
         JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> j = r.Join("g", (p, t) => true);
         JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> l = r.LeftJoin("g", (p, t) => true);
@@ -251,7 +251,7 @@ public class JoinChainArityTests
     [Fact]
     public void StringAndTypeOnly_OnArity7()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var r = ctx.From("a").Join("b", (s, c) => true).Join("c", (p, t) => true).Join("d", (p, t) => true).Join("e", (p, t) => true).Join("f", (p, t) => true).Join("g", (p, t) => true);
         JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> j = r.Join("h", (p, t) => true);
         JoinedEntityBuilder<TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias, TableAlias> l = r.LeftJoin("h", (p, t) => true);
@@ -271,7 +271,7 @@ public class JoinChainArityTests
     [Fact]
     public void Mixed_RawThenTyped()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<TableAlias, TableAlias, SimpleEntity> r =
             ctx.From("a").Join("b", (s, c) => true).CrossJoin<SimpleEntity>();
         r.Should().NotBeNull();
@@ -280,7 +280,7 @@ public class JoinChainArityTests
     [Fact]
     public void Mixed_TypedThenRaw()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         JoinedEntityBuilder<SimpleEntity, TableAlias, SimpleEntity> r =
             ctx.From<SimpleEntity>().Join("b", (s, c) => true).LeftJoin<SimpleEntity>((p, c) => true);
         r.Should().NotBeNull();
@@ -289,7 +289,7 @@ public class JoinChainArityTests
     [Fact]
     public void NonGeneric_EntityBuilder_AllStringOps()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var b = new EntityBuilder(ctx, "a");
         JoinedEntityBuilder<TableAlias, TableAlias> j = b.Join("t", (s, c) => s["id"] == c["id"]);
         JoinedEntityBuilder<TableAlias, TableAlias> l = b.LeftJoin("t", (s, c) => s["id"] == c["id"]);
@@ -305,7 +305,7 @@ public class JoinChainArityTests
     [Fact]
     public void NonGeneric_EntityBuilder_TypeOnlyOps()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var b = new EntityBuilder(ctx, "a");
         JoinedEntityBuilder<TableAlias, SimpleEntity> cj = b.CrossJoin<SimpleEntity>();
         JoinedEntityBuilder<TableAlias, SimpleEntity> ca = b.CrossApply<SimpleEntity>();

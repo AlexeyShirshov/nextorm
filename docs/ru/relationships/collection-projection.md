@@ -18,7 +18,7 @@
 навигации:
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Published)
     .OrderBy(p => p.Id)
     .Select(p => new { p.Id, p.Comments })
@@ -128,12 +128,12 @@ public sealed class Author
 Связи объявляются один раз, на стороне, владеющей коллекцией:
 
 ```csharp
-_ = ctx.From<Post>(cfg => cfg
+_ = session.From<Post>(cfg => cfg
     .HasMany(p => p.Comments, c => c.PostId)
     .HasManyThrough<Tag, PostTag, int, int>(
         p => p.Tags, p => p.Id, l => l.PostId, t => t.Id, l => l.TagId));
 
-_ = ctx.From<Comment>(cfg => cfg
+_ = session.From<Comment>(cfg => cfg
     .HasMany(c => c.Reactions, r => r.CommentId)
     .HasOne(c => c.Author, c => c.AuthorId));
 ```
@@ -143,7 +143,7 @@ _ = ctx.From<Comment>(cfg => cfg
 Прямая форма проецирует сам член навигации:
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Published)
     .OrderBy(p => p.Id)
     .Select(p => new { p.Id, p.Comments })
@@ -168,7 +168,7 @@ var posts = ctx.From<Post>()
 терминального `ToList()` у слота:
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Published)
     .OrderBy(p => p.Id)
     .Select(p => new
@@ -206,7 +206,7 @@ var posts = ctx.From<Post>()
 var pageSize = 2;
 var authorId = 7;
 
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Published)
     .OrderBy(p => p.Id)
     .Select(p => new
@@ -265,7 +265,7 @@ var posts = ctx.From<Post>()
 тот же путь кода обслуживает любую глубину.
 
 ```csharp
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Where(p => p.Id == 1)
     .Select(p => new
     {
@@ -306,12 +306,12 @@ var posts = ctx.From<Post>()
 single-query режиме:
 
 ```csharp
-var builder = new DataContextBuilder()
-    .UseSqlite(connection)
+var builder = new DataSessionBuilder()
+    .UseSqliteSession(connection)
     .UseEagerLoadMode(EagerLoadMode.SingleQuery);
-using var ctx = builder.CreateDataContext();
+using var session = builder.CreateDataSession();
 
-var posts = ctx.From<Post>()
+var posts = session.From<Post>()
     .Select(p => new { p.Id, p.Comments })
     .ToList();   // загружает родителя и его комментарии за одно обращение к базе данных
 ```
@@ -431,7 +431,7 @@ a reference navigation requires at most one related row per parent.
 | `Distinct`, `Union`, `Except`, `Intersect` или соединение внутри цепочки слота | `p.Comments.Distinct()…` | белый список операторов слота |
 | явная группировка, скомпонованная с проекцией | `GroupBy` / `SelectGroup` (NextORM.Extensions) вместе со слотом | *"cannot be combined with grouping"* |
 | внешний терминал, отличный от `ToList`/`ToArray` | `.ToEnumerable()` на команде со слотом | *"supports only ToList() and ToArray()"* |
-| провайдер in-memory | любой слот над `InMemoryDataContext` | *"requires a SQL provider"* |
+| провайдер in-memory | любой слот над `InMemoryDataSession` | *"requires a SQL provider"* |
 | неподдерживаемая форма назначения | `HashSet<T>`, `object`, собственный коллекционный тип | список семи форм |
 | коллекционное выражение, не являющееся слотом | `p.Comments.ToHashSet()`, неподдерживаемый оператор по навигации | *"not a supported collection slot"* |
 | вложенный слот во встроенной дочерней форме | дочерний `new { … }` в прямой форме, несущий слот | *"nested slot must be declared inside an adapter Select(...)"* |

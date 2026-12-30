@@ -31,7 +31,7 @@ public sealed class EfQueryFilterBoundedConcurrencyTests : EfCoreMetadataCleanup
 
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-efqf-conc-{Guid.NewGuid():N}.db");
         var owners = new BoundedContext[tenants.Length];
-        var bridges = new IDataContext[tenants.Length];
+        var bridges = new IDataSession[tenants.Length];
 
         try
         {

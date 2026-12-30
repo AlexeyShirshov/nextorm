@@ -12,35 +12,34 @@
 
 
 ```csharp
-using var session = new DataContextBuilder()
+using var session = new DataSessionBuilder()
     .UseSqliteSession(databasePath)
     .CreateDataSession();
 ```
 
 ## Совместимая регистрация провайдера
 
-MongoDB и Valkey используют прежнюю фабрику. Передайте базу из общего клиента
+MongoDB и Valkey получают клиент от приложения. Передайте базу из общего клиента
 MongoDB или подключённый standalone-клиент GLIDE соответственно:
 
 
 ```csharp
-using IDataSession mongo = new DataContextBuilder()
+using IDataSession mongo = new DataSessionBuilder()
     .UseMongoDB(database)
-    .CreateDataContext();
+    .CreateDataSession();
 
-using IDataSession valkey = new DataContextBuilder()
+using IDataSession valkey = new DataSessionBuilder()
     .UseValkey(client, ownsClient: false)
-    .CreateDataContext();
+    .CreateDataSession();
 ```
 
-`CreateDataContext()` возвращает `IDataContext`, который уже реализует
-`IDataSession`: преобразование не создаёт ни второй провайдер, ни владельца
-клиента. MongoDB не освобождает клиент; для Valkey `ownsClient: false`
-оставляет клиента у вызывающего кода. В DI сохраняйте `AddNextOrmContext`,
-разрешайте `IDataContext` в области и передавайте тот же объект как `IDataSession`.
-`UseMongoDB` и `UseValkey` не заполняют `SessionFactory`: они не работают
-с `CreateDataSession()` и не дают прямого разрешения через `AddNextOrmSession`.
-См. [переход на Session API](../getting-started/06-data-session-migration.md).
+`CreateDataSession()` возвращает `IDataSession`: преобразование не создаёт ни второй
+провайдер, ни владельца клиента. MongoDB не освобождает клиент; для Valkey
+`ownsClient: false` оставляет клиента у вызывающего кода. Оба провайдера заполняют
+`SessionFactory`, поэтому работают с `CreateDataSession()` и с `AddNextOrmSession`
+в DI: разрешайте `IDataSession` в области и передавайте тот же объект как `IDataSession`.
+Совместимые регистрации `AddNextOrmContext` / `AddKeyedNextOrmContext` остаются
+доступны и не изменяются. См. [переход на Session API](../getting-started/06-data-session-migration.md).
 
 ## Обзор
 
@@ -51,7 +50,7 @@ using IDataSession valkey = new DataContextBuilder()
 
 1. **диалект** — объект без состояния, который формирует различающийся для баз данных SQL: маркеры
    параметров, постраничную выборку, заключение имён в кавычки, имена функций и проверку возможностей; и
-2. **контекст** — подкласс [`DataContext`](xref:NextORM.Core.DataContext), который знает, как создавать соединение и параметры, и
+2. **контекст** — подкласс [`DataSession`](xref:NextORM.Core.DataSession), который знает, как создавать соединение и параметры, и
    предоставляет диалект через своё свойство `Dialect`.
 
 Ядро строит SQL через [`ISqlDialect`](xref:NextORM.Core.ISqlDialect). Поведение запросов — проекции,
@@ -68,6 +67,7 @@ using IDataSession valkey = new DataContextBuilder()
 | Прямое подключение к libSQL или синхронизируемые реплики Turso | [`nextorm.libsql`](libsql.md) |
 | Microsoft SQL Server или Azure SQL | [`nextorm.sqlserver`](sqlserver.md) |
 | PostgreSQL | [`nextorm.postgres`](postgres.md) |
+| Встроенный PostgreSQL в вашем процессе, без Npgsql и сервера | [`nextorm.pginline`](pginline.md) |
 | MySQL | [`nextorm.mysql`](mysql.md) |
 | MariaDB | [`nextorm.mariadb`](mariadb.md) |
 | ClickHouse | [`nextorm.clickhouse`](clickhouse.md) |
@@ -80,13 +80,13 @@ using IDataSession valkey = new DataContextBuilder()
 Дополнительные пакеты: [`nextorm.entityframeworkcore`](../advanced/integration-efcore.md)
 для интеграции с EF Core и [`nextorm.extensions`](../advanced/extensions-package.md) для дополнительных операторов запросов.
 
-Выберите пакет по первой таблице. Чтобы сравнить все 12 провайдеров, см.
-[матрицу фичей](../features/feature-matrix.md). Отдельные SQL-операции и ограничения
+Выберите пакет по первой таблице. Чтобы сравнить все 13 провайдеров, см.
+[матрицу фичей](../features/feature-matrix.md) и [реестр провайдеров](../features/provider-registry.md). Отдельные SQL-операции и ограничения
 диалектов перечислены в [детальной матрице поддержки](#матрица-поддержки).
 
 ## Регистрация провайдера
 
-Каждый пакет SQL-провайдера добавляет методы расширения `UseXxx` для [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder).
+Каждый пакет SQL-провайдера добавляет методы расширения `UseXxx` для [`DataSessionBuilder`](xref:NextORM.Core.DataSessionBuilder).
 SQLite, PostgreSQL, SQL Server, MySQL, MariaDB и ClickHouse также принимают существующий
 `DbConnection`. Для [libSQL](libsql.md#регистрация-провайдера) передайте строку подключения в `UseLibSql`.
 Для [Valkey](valkey.md#регистрация-провайдера) передайте подключённый клиент GLIDE и признак владения
@@ -99,14 +99,14 @@ SQLite, PostgreSQL, SQL Server, MySQL, MariaDB и ClickHouse также прин
 using NextORM.Core;
 using NextORM.Sqlite;      // или nextorm.sqlserver / nextorm.postgres
 
-var builder = new DataContextBuilder().UseSqlite("app.db");   // перегрузка для конкретного провайдера
-using var ctx = builder.CreateDataContext();                   // возвращает IDataContext
+var builder = new DataSessionBuilder().UseSqliteSession("app.db");   // перегрузка для конкретного провайдера
+using var session = builder.CreateDataSession();                   // возвращает IDataSession
 ```
 
 Для регистрации через внедрение зависимостей используйте:
 
 ```csharp
-services.AddNextOrmContext(builder => builder.UseSqlite("app.db"));
+services.AddNextOrmSession(b => b.UseSqliteSession("app.db"));
 ```
 
 См. [Внедрение зависимостей](../getting-started/04-dependency-injection.md): там описаны регистрации
@@ -121,6 +121,8 @@ Valkey читает документы HASH и JSON через существу�
 Поддерживаемые варианты группировки и агрегирования
 описаны в разделе [Ограничения запросов и согласованности](valkey.md#ограничения-запросов-и-согласованности).
 Пометка «не применимо» в столбце Valkey относится к возможностям, специфичным для SQL.
+
+Эта таблица охватывает отдельные формы других провайдеров. Подтверждённые формы PgInline см. в [общей матрице](../features/feature-matrix.md) и в разделе [ограничений PgInline](pginline.md#ограничения).
 
 | Возможность | SQLite | [libSQL](libsql.md) | SQL Server | PostgreSQL | MySQL | MariaDB | ClickHouse | [MongoDB](mongodb.md) | [Valkey](valkey.md) | In-memory |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -284,7 +286,7 @@ ISqlDialect clickHouse = ClickHouseDialect.Instance;
 Контекст провайдера возвращает свой диалект из переопределённого свойства:
 
 ```csharp
-public class SqliteDataContext : DataContext
+public class SqliteDataSession : DataSession
 {
     public override ISqlDialect Dialect => SqliteDialect.Instance;
     // CreateDbConnection / CreateParam are provider specific.
@@ -301,7 +303,7 @@ public class SqliteDataContext : DataContext
 
 | Код | Фича |
 | --- | --- |
-| [`DCX-003`](../features/index.md#dcx-003) | Настройка источника через `DataContextBuilder` |
+| [`DCX-003`](../features/index.md#dcx-003) | Настройка источника через `DataSessionBuilder` |
 | [`DCX-004`](../features/index.md#dcx-004) | Переданное приложением соединение `DbConnection` |
 
 ## См. также
@@ -310,6 +312,7 @@ public class SqliteDataContext : DataContext
 - [libSQL](libsql.md)
 - [SQL Server](sqlserver.md)
 - [PostgreSQL](postgres.md)
+- [PgInline](pginline.md)
 - [MySQL](mysql.md)
 - [MariaDB](mariadb.md)
 - [ClickHouse](clickhouse.md)
@@ -320,7 +323,7 @@ public class SqliteDataContext : DataContext
 
 ---
 
-Source: `src/nextorm.core/DataContext/Dialect/ISqlDialect.cs`, `src/nextorm.core/DataContext/Dialect/SqlDialectBase.cs`,
+Source: `src/nextorm.core/DataSession/Dialect/ISqlDialect.cs`, `src/nextorm.core/DataSession/Dialect/SqlDialectBase.cs`,
 `tests/nextorm.sqlite.tests/Dialect/SqliteDialectTests.cs`, `tests/nextorm.sqlserver.tests/Dialect/SqlServerDialectTests.cs`,
 `tests/nextorm.postgres.tests/Dialect/PostgresDialectTests.cs`, `tests/nextorm.mysql.tests/Dialect/MySqlDialectTests.cs`,
 `tests/nextorm.mariadb.tests/Dialect/MariaDbDialectTests.cs`, `tests/nextorm.clickhouse.tests/Dialect/ClickHouseDialectTests.cs`.

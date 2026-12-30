@@ -24,7 +24,7 @@ public sealed class CollectionProjectionDepthTests
 {
     public CollectionProjectionDepthTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     [SqlTable("t353d_parent")]
@@ -169,7 +169,7 @@ public sealed class CollectionProjectionDepthTests
     /// (300 "a", 301 "b") and every item owns one link, so a tag must appear once per item in every mode (the
     /// single-query cartesian product repeats the physical row and the stitcher has to collapse it).
     /// </summary>
-    private static (SqliteDataContext Ctx, string Path, SqlRecordingInterceptor Recorder) CreateDb(
+    private static (SqliteDataSession Ctx, string Path, SqlRecordingInterceptor Recorder) CreateDb(
         EagerLoadMode mode,
         int roots = 2)
     {
@@ -209,7 +209,7 @@ public sealed class CollectionProjectionDepthTests
             cmd.ExecuteNonQuery();
         }
 
-        var context = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder().UseEagerLoadMode(mode));
+        var context = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder().UseEagerLoadMode(mode));
         _ = context.From<Parent>(cfg => cfg
             .HasMany(p => p.Items, i => i.ParentId)
             .HasManyThrough<Tag, ParentTag, int, int>(p => p.Tags, p => p.Id, l => l.ParentId, t => t.Id, l => l.TagId)

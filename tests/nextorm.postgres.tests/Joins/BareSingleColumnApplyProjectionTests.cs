@@ -13,11 +13,11 @@ namespace NextORM.Postgres.Tests;
 /// </summary>
 public sealed class BareSingleColumnApplyProjectionTests
 {
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 
-    private static string SqlCached<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlCached<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None))
             .DbCommand.CommandText.Replace("\r\n", "\n");
 

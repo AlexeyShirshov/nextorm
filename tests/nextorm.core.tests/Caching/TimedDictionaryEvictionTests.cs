@@ -6,7 +6,7 @@ namespace NextORM.Core.Tests;
 
 /// <summary>
 /// Deterministic tests for the test-only sliding-expiration hook. They mutate the process-wide
-/// <see cref="DataContextCache.CacheSlidingExpiration"/>, so they join the "Query cache controls"
+/// <see cref="DataSessionCache.CacheSlidingExpiration"/>, so they join the "Query cache controls"
 /// collection that serializes every test touching the cache controls.
 /// </summary>
 [Collection("Query cache controls")]
@@ -16,8 +16,8 @@ public class TimedDictionaryEvictionTests
 
     private static TimeSpan WithWindow()
     {
-        var previous = DataContextCache.CacheSlidingExpiration;
-        DataContextCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(1000);
+        var previous = DataSessionCache.CacheSlidingExpiration;
+        DataSessionCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(1000);
         return previous;
     }
 
@@ -46,10 +46,10 @@ public class TimedDictionaryEvictionTests
         try
         {
             var router = new ShardRouter(new ShardTopology(8));
-            using var context = new InMemoryDataContext();
+            using var context = new InMemoryDataSession();
             context.From<FluentShardKeyRow>(map => map.HasShardKey(x => x.TenantId));
 
-            DataContextCache.ExpireTimedEntriesForTesting();
+            DataSessionCache.ExpireTimedEntriesForTesting();
 
             router.IsSharded(typeof(FluentShardKeyRow)).Should().BeTrue();
             router.GetShardKey(typeof(FluentShardKeyRow)).Select(property => property.Name)
@@ -57,8 +57,8 @@ public class TimedDictionaryEvictionTests
         }
         finally
         {
-            DataContextCache.Metadata.Remove(typeof(FluentShardKeyRow));
-            DataContextCache.CacheSlidingExpiration = previous;
+            DataSessionCache.Metadata.Remove(typeof(FluentShardKeyRow));
+            DataSessionCache.CacheSlidingExpiration = previous;
         }
     }
 
@@ -91,60 +91,60 @@ public class TimedDictionaryEvictionTests
     /// </summary>
     private static void RunFiveCacheScenario(Action<FiveCacheKeys>? observeAfterAging = null)
     {
-        var previous = DataContextCache.CacheSlidingExpiration;
+        var previous = DataSessionCache.CacheSlidingExpiration;
         try
         {
             var keys = CreateFiveCacheKeys();
 
-            DataContextCache.Metadata.ContainsKey(keys.MetadataKey).Should().BeFalse(
+            DataSessionCache.Metadata.ContainsKey(keys.MetadataKey).Should().BeFalse(
                 "Metadata[EvictionWindowEntity] must be owned by this scenario; a previous test left it cached");
-            DataContextCache.TvpMetadata.ContainsKey(keys.TvpKey).Should().BeFalse(
+            DataSessionCache.TvpMetadata.ContainsKey(keys.TvpKey).Should().BeFalse(
                 "TvpMetadata[EvictionWindowEntity] must be owned by this scenario; a previous test left it cached");
-            DataContextCache.SelectListCache.ContainsKey(keys.SelectKey).Should().BeFalse(
+            DataSessionCache.SelectListCache.ContainsKey(keys.SelectKey).Should().BeFalse(
                 "SelectListCache[EvictionWindowEntity] must be owned by this scenario; a previous test left it cached");
-            DataContextCache.ExpressionsCache.ContainsKey(keys.ExpressionsKey).Should().BeFalse(
+            DataSessionCache.ExpressionsCache.ContainsKey(keys.ExpressionsKey).Should().BeFalse(
                 "ExpressionsCache[EvictionWindowEntity.Id] must be owned by this scenario; a previous test left it cached");
-            DataContextCache.InValuesCache.ContainsKey(keys.InValuesKey).Should().BeFalse(
+            DataSessionCache.InValuesCache.ContainsKey(keys.InValuesKey).Should().BeFalse(
                 "InValuesCache[EvictionWindowEntity.Id + 1] must be owned by this scenario; a previous test left it cached");
 
-            DataContextCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(1000);
+            DataSessionCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(1000);
 
-            using var ctx = new InMemoryDataContext();
+            using var ctx = new InMemoryDataSession();
             ctx.Data[typeof(EvictionWindowEntity)] = new EvictionWindowEntity[] { new() { Id = 1 } };
             ctx.From<EvictionWindowEntity>();
 
-            DataContextCache.Metadata.ContainsKey(keys.MetadataKey).Should().BeTrue(
+            DataSessionCache.Metadata.ContainsKey(keys.MetadataKey).Should().BeTrue(
                 "the real From<EvictionWindowEntity>() metadata path seeds the metadata cache");
-            DataContextCache.TvpMetadata[keys.TvpKey] = DataContextCache.Metadata[keys.MetadataKey];
-            DataContextCache.SelectListCache[keys.SelectKey] = [];
-            DataContextCache.ExpressionsCache[keys.ExpressionsKey] = (Func<EvictionWindowEntity, int>)(x => x.Id);
-            DataContextCache.InValuesCache[keys.InValuesKey] = _ => null;
+            DataSessionCache.TvpMetadata[keys.TvpKey] = DataSessionCache.Metadata[keys.MetadataKey];
+            DataSessionCache.SelectListCache[keys.SelectKey] = [];
+            DataSessionCache.ExpressionsCache[keys.ExpressionsKey] = (Func<EvictionWindowEntity, int>)(x => x.Id);
+            DataSessionCache.InValuesCache[keys.InValuesKey] = _ => null;
 
-            DataContextCache.Metadata.ContainsKey(keys.MetadataKey).Should().BeTrue(
+            DataSessionCache.Metadata.ContainsKey(keys.MetadataKey).Should().BeTrue(
                 "metadata is present before aging");
-            DataContextCache.TvpMetadata.ContainsKey(keys.TvpKey).Should().BeTrue(
+            DataSessionCache.TvpMetadata.ContainsKey(keys.TvpKey).Should().BeTrue(
                 "TVP metadata is present before aging");
-            DataContextCache.SelectListCache.ContainsKey(keys.SelectKey).Should().BeTrue(
+            DataSessionCache.SelectListCache.ContainsKey(keys.SelectKey).Should().BeTrue(
                 "the select list is present before aging");
-            DataContextCache.ExpressionsCache.ContainsKey(keys.ExpressionsKey).Should().BeTrue(
+            DataSessionCache.ExpressionsCache.ContainsKey(keys.ExpressionsKey).Should().BeTrue(
                 "the compiled expression delegate is present before aging");
-            DataContextCache.InValuesCache.ContainsKey(keys.InValuesKey).Should().BeTrue(
+            DataSessionCache.InValuesCache.ContainsKey(keys.InValuesKey).Should().BeTrue(
                 "the in-values accessor is present before aging");
 
-            DataContextCache.ExpireTimedEntriesForTesting();
+            DataSessionCache.ExpireTimedEntriesForTesting();
 
-            DataContextCache.Metadata.ContainsKey(keys.MetadataKey).Should().BeFalse();
-            DataContextCache.TvpMetadata.ContainsKey(keys.TvpKey).Should().BeFalse();
-            DataContextCache.SelectListCache.ContainsKey(keys.SelectKey).Should().BeFalse();
-            DataContextCache.ExpressionsCache.ContainsKey(keys.ExpressionsKey).Should().BeFalse();
-            DataContextCache.InValuesCache.ContainsKey(keys.InValuesKey).Should().BeFalse();
+            DataSessionCache.Metadata.ContainsKey(keys.MetadataKey).Should().BeFalse();
+            DataSessionCache.TvpMetadata.ContainsKey(keys.TvpKey).Should().BeFalse();
+            DataSessionCache.SelectListCache.ContainsKey(keys.SelectKey).Should().BeFalse();
+            DataSessionCache.ExpressionsCache.ContainsKey(keys.ExpressionsKey).Should().BeFalse();
+            DataSessionCache.InValuesCache.ContainsKey(keys.InValuesKey).Should().BeFalse();
 
             observeAfterAging?.Invoke(keys);
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
-            DataContextCache.Clear();
+            DataSessionCache.CacheSlidingExpiration = previous;
+            DataSessionCache.Clear();
         }
     }
 
@@ -165,7 +165,7 @@ public class TimedDictionaryEvictionTests
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
+            DataSessionCache.CacheSlidingExpiration = previous;
         }
     }
 
@@ -178,16 +178,16 @@ public class TimedDictionaryEvictionTests
             var dict = new TimedDictionary<int, string>();
             dict[1] = "one";
 
-            DataContextCache.CacheSlidingExpiration = TimeSpan.Zero;
+            DataSessionCache.CacheSlidingExpiration = TimeSpan.Zero;
             dict.ExpireEntriesForTesting();
-            DataContextCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(1000);
+            DataSessionCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(1000);
 
             // If the hook aged the entry anyway, the next read would now cross the re-armed window.
             dict.ContainsKey(1).Should().BeTrue();
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
+            DataSessionCache.CacheSlidingExpiration = previous;
         }
     }
 
@@ -205,7 +205,7 @@ public class TimedDictionaryEvictionTests
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
+            DataSessionCache.CacheSlidingExpiration = previous;
         }
     }
 
@@ -228,7 +228,7 @@ public class TimedDictionaryEvictionTests
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
+            DataSessionCache.CacheSlidingExpiration = previous;
         }
     }
 
@@ -249,7 +249,7 @@ public class TimedDictionaryEvictionTests
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
+            DataSessionCache.CacheSlidingExpiration = previous;
         }
     }
 
@@ -272,7 +272,7 @@ public class TimedDictionaryEvictionTests
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
+            DataSessionCache.CacheSlidingExpiration = previous;
         }
     }
 
@@ -285,15 +285,15 @@ public class TimedDictionaryEvictionTests
     {
         const BindingFlags PrivateStatic = BindingFlags.NonPublic | BindingFlags.Static;
 
-        var plainMetadata = (IDictionary<Type, byte>)typeof(DataContextCache)
+        var plainMetadata = (IDictionary<Type, byte>)typeof(DataSessionCache)
             .GetField("_autoPublishedJunctionMetadata", PrivateStatic)!
             .GetValue(null)!;
-        var filterAccessors = (IDictionary<string, Func<IDataContext, object>>)typeof(DataContextCache)
+        var filterAccessors = (IDictionary<string, Func<IDataSession, object>>)typeof(DataSessionCache)
             .GetField("_queryFilterContextAccessors", PrivateStatic)!
             .GetValue(null)!;
         var storeField = typeof(QueryPlanStore).GetField("_store", PrivateStatic)!;
 
-        var accessor = (Func<IDataContext, object>)(_ => new object());
+        var accessor = (Func<IDataSession, object>)(_ => new object());
         plainMetadata.Clear();
         filterAccessors.Clear();
         plainMetadata[typeof(TimedDictionaryEvictionTests)] = 0;
@@ -306,13 +306,13 @@ public class TimedDictionaryEvictionTests
         var previous = WithWindow();
         try
         {
-            DataContextCache.SelectListCache[typeof(EvictionMarker)] = [];
-            DataContextCache.SelectListCache.ContainsKey(typeof(EvictionMarker)).Should().BeTrue();
+            DataSessionCache.SelectListCache[typeof(EvictionMarker)] = [];
+            DataSessionCache.SelectListCache.ContainsKey(typeof(EvictionMarker)).Should().BeTrue();
 
-            DataContextCache.ExpireTimedEntriesForTesting();
+            DataSessionCache.ExpireTimedEntriesForTesting();
 
             // Timed store IS aged/evicted by the hook (contrast row).
-            DataContextCache.SelectListCache.ContainsKey(typeof(EvictionMarker)).Should().BeFalse();
+            DataSessionCache.SelectListCache.ContainsKey(typeof(EvictionMarker)).Should().BeFalse();
 
             // The two plain (non-timed) ConcurrentDictionary stores are not cleared nor aged.
             plainMetadata.Count.Should().Be(plainMetadataCount);
@@ -323,14 +323,14 @@ public class TimedDictionaryEvictionTests
             // QueryPlanStore is not invalidated by the hook.
             storeField.GetValue(null).Should().BeSameAs(storeBefore);
 
-            // The hook delegates only to the five timed stores (DataContextCache.cs:151-155).
+            // The hook delegates only to the five timed stores (DataSessionCache.cs:151-155).
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
+            DataSessionCache.CacheSlidingExpiration = previous;
             plainMetadata.Clear();
             filterAccessors.Clear();
-            DataContextCache.Clear();
+            DataSessionCache.Clear();
         }
     }
 
@@ -342,22 +342,22 @@ public class TimedDictionaryEvictionTests
     [Fact]
     public void T342_RetainedSeeder_Should_Not_AffectPrivateScenario()
     {
-        var previous = DataContextCache.CacheSlidingExpiration;
+        var previous = DataSessionCache.CacheSlidingExpiration;
         CachedPreparationRecipeTests? seeder = null;
         try
         {
-            DataContextCache.CacheSlidingExpiration = TimeSpan.Zero;
+            DataSessionCache.CacheSlidingExpiration = TimeSpan.Zero;
             seeder = new CachedPreparationRecipeTests();
             seeder.Recipe_BareEntitySelect_IsNotProbed();
 
-            DataContextCache.Metadata.ContainsKey(typeof(SimpleEntity)).Should().BeTrue(
+            DataSessionCache.Metadata.ContainsKey(typeof(SimpleEntity)).Should().BeTrue(
                 "the retained real seeder stores an untimed SimpleEntity entry while the window is disabled");
 
             RunFiveCacheScenario(keys =>
             {
-                DataContextCache.Metadata.ContainsKey(typeof(SimpleEntity)).Should().BeTrue(
+                DataSessionCache.Metadata.ContainsKey(typeof(SimpleEntity)).Should().BeTrue(
                     "an entry created under a zero window is untimed and must survive the scenario's aging");
-                DataContextCache.Metadata.ContainsKey(keys.MetadataKey).Should().BeFalse(
+                DataSessionCache.Metadata.ContainsKey(keys.MetadataKey).Should().BeFalse(
                     "the scenario's own key is still aged even while the unrelated untimed entry survives");
             });
         }
@@ -365,8 +365,8 @@ public class TimedDictionaryEvictionTests
         {
             if (seeder is not null)
                 ((object)seeder as IDisposable)?.Dispose();
-            DataContextCache.CacheSlidingExpiration = previous;
-            DataContextCache.Clear();
+            DataSessionCache.CacheSlidingExpiration = previous;
+            DataSessionCache.Clear();
         }
     }
 
@@ -378,25 +378,25 @@ public class TimedDictionaryEvictionTests
     [Fact]
     public void T342_UntimedEntry_Should_StayLive_AfterWindowEnabled()
     {
-        var previous = DataContextCache.CacheSlidingExpiration;
+        var previous = DataSessionCache.CacheSlidingExpiration;
         try
         {
-            DataContextCache.CacheSlidingExpiration = TimeSpan.Zero;
+            DataSessionCache.CacheSlidingExpiration = TimeSpan.Zero;
             var marker = typeof(UntimedEntryMarker);
-            DataContextCache.SelectListCache[marker] = [];
-            DataContextCache.SelectListCache.ContainsKey(marker).Should().BeTrue(
+            DataSessionCache.SelectListCache[marker] = [];
+            DataSessionCache.SelectListCache.ContainsKey(marker).Should().BeTrue(
                 "the entry is inserted through the production cache surface while the window is zero");
 
-            DataContextCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(1000);
-            DataContextCache.ExpireTimedEntriesForTesting();
+            DataSessionCache.CacheSlidingExpiration = TimeSpan.FromMilliseconds(1000);
+            DataSessionCache.ExpireTimedEntriesForTesting();
 
-            DataContextCache.SelectListCache.ContainsKey(marker).Should().BeTrue(
+            DataSessionCache.SelectListCache.ContainsKey(marker).Should().BeTrue(
                 "an entry created under a zero window is untimed by design; enabling the window does not retroactively time it");
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
-            DataContextCache.Clear();
+            DataSessionCache.CacheSlidingExpiration = previous;
+            DataSessionCache.Clear();
         }
     }
 
@@ -408,30 +408,30 @@ public class TimedDictionaryEvictionTests
     [Fact]
     public void T342_NoCollateralOverwrite_Should_KeepSentinelDelegates()
     {
-        var previous = DataContextCache.CacheSlidingExpiration;
+        var previous = DataSessionCache.CacheSlidingExpiration;
         try
         {
-            DataContextCache.CacheSlidingExpiration = TimeSpan.Zero;
+            DataSessionCache.CacheSlidingExpiration = TimeSpan.Zero;
             var sentinelKey = new ExpressionKey((Expression<Func<int, int>>)(x => x + 1), new QueryProvider());
             Func<int, int> expressionSentinel = x => x + 41;
             Func<object?, object?> inValuesSentinel = _ => "t342-sentinel";
-            DataContextCache.ExpressionsCache[sentinelKey] = expressionSentinel;
-            DataContextCache.InValuesCache[sentinelKey] = inValuesSentinel;
+            DataSessionCache.ExpressionsCache[sentinelKey] = expressionSentinel;
+            DataSessionCache.InValuesCache[sentinelKey] = inValuesSentinel;
 
             RunFiveCacheScenario(_ =>
             {
-                DataContextCache.ExpressionsCache[sentinelKey].Should().BeSameAs(
+                DataSessionCache.ExpressionsCache[sentinelKey].Should().BeSameAs(
                     expressionSentinel,
                     "the scenario owns private entity identities and must never overwrite the original x => x + 1 delegate");
-                DataContextCache.InValuesCache[sentinelKey].Should().BeSameAs(
+                DataSessionCache.InValuesCache[sentinelKey].Should().BeSameAs(
                     inValuesSentinel,
                     "the scenario owns private entity identities and must never overwrite the original x => x + 1 accessor");
             });
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
-            DataContextCache.Clear();
+            DataSessionCache.CacheSlidingExpiration = previous;
+            DataSessionCache.Clear();
         }
     }
 
@@ -442,32 +442,32 @@ public class TimedDictionaryEvictionTests
     [Fact]
     public void T342_OwnedKeyContamination_Should_FailWithNamedKey()
     {
-        var previous = DataContextCache.CacheSlidingExpiration;
-        var staleMetadata = DataContextExtensions.ResolveMetadata(null, typeof(UntimedEntryMarker));
+        var previous = DataSessionCache.CacheSlidingExpiration;
+        var staleMetadata = DataSessionExtensions.ResolveMetadata(null, typeof(UntimedEntryMarker));
         try
         {
             (string Cache, Action<FiveCacheKeys> Prepopulate, string Expected)[] probes =
             [
                 ("Metadata",
-                    keys => DataContextCache.Metadata[keys.MetadataKey] = staleMetadata,
+                    keys => DataSessionCache.Metadata[keys.MetadataKey] = staleMetadata,
                     "Metadata[EvictionWindowEntity] must be owned by this scenario"),
                 ("TvpMetadata",
-                    keys => DataContextCache.TvpMetadata[keys.TvpKey] = staleMetadata,
+                    keys => DataSessionCache.TvpMetadata[keys.TvpKey] = staleMetadata,
                     "TvpMetadata[EvictionWindowEntity] must be owned by this scenario"),
                 ("SelectListCache",
-                    keys => DataContextCache.SelectListCache[keys.SelectKey] = [],
+                    keys => DataSessionCache.SelectListCache[keys.SelectKey] = [],
                     "SelectListCache[EvictionWindowEntity] must be owned by this scenario"),
                 ("ExpressionsCache",
-                    keys => DataContextCache.ExpressionsCache[keys.ExpressionsKey] = (Func<EvictionWindowEntity, int>)(x => x.Id),
+                    keys => DataSessionCache.ExpressionsCache[keys.ExpressionsKey] = (Func<EvictionWindowEntity, int>)(x => x.Id),
                     "ExpressionsCache[EvictionWindowEntity.Id] must be owned by this scenario"),
                 ("InValuesCache",
-                    keys => DataContextCache.InValuesCache[keys.InValuesKey] = _ => null,
+                    keys => DataSessionCache.InValuesCache[keys.InValuesKey] = _ => null,
                     "InValuesCache[EvictionWindowEntity.Id + 1] must be owned by this scenario"),
             ];
 
             foreach (var (cache, prepopulate, expected) in probes)
             {
-                DataContextCache.Clear();
+                DataSessionCache.Clear();
                 prepopulate(CreateFiveCacheKeys());
 
                 var thrown = FluentActions.Invoking(() => RunFiveCacheScenario())
@@ -482,8 +482,8 @@ public class TimedDictionaryEvictionTests
         }
         finally
         {
-            DataContextCache.CacheSlidingExpiration = previous;
-            DataContextCache.Clear();
+            DataSessionCache.CacheSlidingExpiration = previous;
+            DataSessionCache.Clear();
         }
     }
 }

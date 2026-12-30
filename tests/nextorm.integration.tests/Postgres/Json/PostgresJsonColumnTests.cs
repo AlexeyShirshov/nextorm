@@ -151,7 +151,7 @@ public sealed class PostgresJsonColumnTests : ProviderTestSuite
     [Fact]
     public void JsonColumn_PhysicalJsonb_ShouldRoundTrip()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         const string table = "pg_json_col_probe_jsonb";
 
         Execute(ctx, $"drop table if exists {table}");
@@ -212,7 +212,7 @@ public sealed class PostgresJsonColumnTests : ProviderTestSuite
     [Fact]
     public void JsonColumn_PhysicalJson_ShouldRoundTrip()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         const string table = "pg_json_col_probe_json";
 
         Execute(ctx, $"drop table if exists {table}");
@@ -269,7 +269,7 @@ public sealed class PostgresJsonColumnTests : ProviderTestSuite
     [Fact]
     public void BareJsonNode_PhysicalJsonb_CompositeProjection_ShouldReadEveryRoot()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         const string table = "pg_json_node_probe_jsonb";
 
         PrepareBareJsonNodeTable(ctx, table, "jsonb");
@@ -293,7 +293,7 @@ public sealed class PostgresJsonColumnTests : ProviderTestSuite
     [Fact]
     public void BareJsonNode_PhysicalJson_CompositeProjection_ShouldReadEveryRoot()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         const string table = "pg_json_node_probe_json";
 
         PrepareBareJsonNodeTable(ctx, table, "json");
@@ -317,7 +317,7 @@ public sealed class PostgresJsonColumnTests : ProviderTestSuite
     [Fact]
     public void BareJsonNode_ScalarProjection_ShouldMaterialize()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         const string jsonb = "pg_json_node_probe_jsonb";
         const string json = "pg_json_node_probe_json";
 
@@ -355,7 +355,7 @@ public sealed class PostgresJsonColumnTests : ProviderTestSuite
     [Fact]
     public void BareJsonNode_Parameter_ShouldBindAsJsonbAndRoundTrip()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         const string table = "pg_json_node_probe_jsonb";
 
         Execute(ctx, $"drop table if exists {table}");
@@ -401,7 +401,7 @@ public sealed class PostgresJsonColumnTests : ProviderTestSuite
     [Fact]
     public void JsonDocument_And_JsonElement_ShouldStillReadNative()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         const string table = "pg_json_read_control";
 
         Execute(ctx, $"drop table if exists {table}");
@@ -434,7 +434,7 @@ public sealed class PostgresJsonColumnTests : ProviderTestSuite
         (5, "true"),
     ];
 
-    private static void PrepareBareJsonNodeTable(IDataContext ctx, string table, string jsonType)
+    private static void PrepareBareJsonNodeTable(IDataSession ctx, string table, string jsonType)
     {
         Execute(ctx, $"drop table if exists {table}");
         Execute(ctx, $"create table {table} (id bigint primary key, data {jsonType}, data_null {jsonType})");
@@ -493,10 +493,10 @@ public sealed class PostgresJsonColumnTests : ProviderTestSuite
         JsonNode.DeepEquals(nodes[7], JsonNode.Parse("""{"n":"x"}""")).Should().BeTrue();
     }
 
-    private static void Execute(IDataContext ctx, string sql)
+    private static void Execute(IDataSession ctx, string sql)
     {
-        ((DataContext)ctx).EnsureConnectionOpen();
-        using var cmd = ((DataContext)ctx).CreateCommand(sql);
+        ((DataSession)ctx).EnsureConnectionOpen();
+        using var cmd = ((DataSession)ctx).CreateCommand(sql);
         cmd.ExecuteNonQuery();
     }
 }

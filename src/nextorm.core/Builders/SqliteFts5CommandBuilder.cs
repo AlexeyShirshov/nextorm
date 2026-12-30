@@ -4,26 +4,26 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Fluent terminal for a SQLite FTS5 maintenance/control command, started with
-/// <see cref="DataContextExtensions.CreateSqliteFts5CommandBuilder"/>. The operation is issued through the
+/// <see cref="DataSessionExtensions.CreateSqliteFts5CommandBuilder"/>. The operation is issued through the
 /// FTS5 control interface (<c>INSERT INTO &lt;table&gt;(...) VALUES(...)</c>); a provider without FTS5
 /// rejects it with <see cref="NotSupportedException"/>. The builder is immutable: every operation method
 /// returns a new builder and leaves the receiver unchanged.
 /// </summary>
 public sealed class SqliteFts5CommandBuilder
 {
-    private readonly IDataContext _dataContext;
+    private readonly IDataSession _dataSession;
     private readonly string _tableName;
     private readonly SqliteFts5Operation? _operation;
     private readonly int? _value;
 
-    internal SqliteFts5CommandBuilder(IDataContext dataContext, string tableName)
-        : this(dataContext, tableName, null, null)
+    internal SqliteFts5CommandBuilder(IDataSession dataSession, string tableName)
+        : this(dataSession, tableName, null, null)
     {
     }
 
-    private SqliteFts5CommandBuilder(IDataContext dataContext, string tableName, SqliteFts5Operation? operation, int? value)
+    private SqliteFts5CommandBuilder(IDataSession dataSession, string tableName, SqliteFts5Operation? operation, int? value)
     {
-        _dataContext = dataContext;
+        _dataSession = dataSession;
         _tableName = tableName;
         _operation = operation;
         _value = value;
@@ -38,7 +38,7 @@ public sealed class SqliteFts5CommandBuilder
         if (value is < 0 or > 16)
             throw new ArgumentOutOfRangeException(nameof(value), value, "automerge takes a value between 0 and 16.");
 
-        return new(_dataContext, _tableName, SqliteFts5Operation.AutoMerge, value);
+        return new(_dataSession, _tableName, SqliteFts5Operation.AutoMerge, value);
     }
 
     /// <summary>Selects the FTS5 <c>crisismerge</c> command, which sets the same-level segment threshold for an immediate merge.</summary>
@@ -50,30 +50,30 @@ public sealed class SqliteFts5CommandBuilder
         if (value < 0)
             throw new ArgumentOutOfRangeException(nameof(value), value, "crisismerge takes a non-negative value.");
 
-        return new(_dataContext, _tableName, SqliteFts5Operation.CrisisMerge, value);
+        return new(_dataSession, _tableName, SqliteFts5Operation.CrisisMerge, value);
     }
 
     /// <summary>Selects the FTS5 <c>merge</c> command, which merges <paramref name="pages"/> pages of b-tree segments.</summary>
     /// <param name="pages">The number of pages to merge; the signed value is passed through unchanged.</param>
     /// <returns>A new builder carrying the <c>merge</c> operation.</returns>
     public SqliteFts5CommandBuilder Merge(int pages)
-        => new(_dataContext, _tableName, SqliteFts5Operation.Merge, pages);
+        => new(_dataSession, _tableName, SqliteFts5Operation.Merge, pages);
 
     /// <summary>Selects the FTS5 <c>optimize</c> command, which merges the whole full-text index into one segment.</summary>
     /// <returns>A new builder carrying the <c>optimize</c> operation.</returns>
     public SqliteFts5CommandBuilder Optimize()
-        => new(_dataContext, _tableName, SqliteFts5Operation.Optimize, null);
+        => new(_dataSession, _tableName, SqliteFts5Operation.Optimize, null);
 
     /// <summary>Selects the FTS5 <c>rebuild</c> command, which rebuilds the full-text index from the content table.</summary>
     /// <returns>A new builder carrying the <c>rebuild</c> operation.</returns>
     public SqliteFts5CommandBuilder Rebuild()
-        => new(_dataContext, _tableName, SqliteFts5Operation.Rebuild, null);
+        => new(_dataSession, _tableName, SqliteFts5Operation.Rebuild, null);
 
     /// <summary>Selects the FTS5 <c>integrity-check</c> command, which validates the full-text index.</summary>
     /// <param name="checkExternalContent">Whether to also verify the external content; <see langword="null"/> omits the rank argument, <see langword="false"/> passes 0 (internal consistency only) and <see langword="true"/> passes 1 (also verify the content table).</param>
     /// <returns>A new builder carrying the <c>integrity-check</c> operation.</returns>
     public SqliteFts5CommandBuilder IntegrityCheck(bool? checkExternalContent = null)
-        => new(_dataContext, _tableName, SqliteFts5Operation.IntegrityCheck, checkExternalContent switch
+        => new(_dataSession, _tableName, SqliteFts5Operation.IntegrityCheck, checkExternalContent switch
         {
             null => null,
             false => 0,
@@ -87,7 +87,7 @@ public sealed class SqliteFts5CommandBuilder
     public string ToSql()
     {
         var command = BuildCommand();
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Render(command);
 
         throw Unsupported();
@@ -100,7 +100,7 @@ public sealed class SqliteFts5CommandBuilder
     public int Execute()
     {
         var command = BuildCommand();
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Execute(command);
 
         throw Unsupported();
@@ -114,7 +114,7 @@ public sealed class SqliteFts5CommandBuilder
     public Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         var command = BuildCommand();
-        if (_dataContext is IMutationExecutor executor)
+        if (_dataSession is IMutationExecutor executor)
             return executor.Execute(command, cancellationToken);
 
         throw Unsupported();
@@ -130,5 +130,5 @@ public sealed class SqliteFts5CommandBuilder
 
     private NotSupportedException Unsupported()
         => new(
-            $"{_dataContext.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL or MariaDB).");
+            $"{_dataSession.GetType().Name} does not support data modification. Use a database-backed context (SQLite, PostgreSQL, SQL Server, MySQL or MariaDB).");
 }

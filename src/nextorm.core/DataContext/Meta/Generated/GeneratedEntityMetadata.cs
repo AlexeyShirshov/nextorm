@@ -9,7 +9,7 @@ namespace NextORM.Core;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The registry holds a <em>factory</em>, not a built mapping: <see cref="DataContextCache.Clear()"/>
+/// The registry holds a <em>factory</em>, not a built mapping: <see cref="DataSessionCache.Clear()"/>
 /// drops the resolved metadata and the factory simply runs again, so invalidating the caches never
 /// removes generated coverage. The registry is populated by module initializers in the assembly that
 /// declares the entity types, which is why it survives a cache clear while the metadata itself does not.
@@ -76,7 +76,7 @@ public static class GeneratedEntityMetadata
 /// <remarks>
 /// Only what the auto-build derives from attributes belongs here. Anything the application declares at
 /// run time (a fluent <c>From&lt;T&gt;(cfg =&gt; ...)</c> mapping, an EF Core model, a per-scope variant)
-/// still wins: it is published into <see cref="DataContextCache"/> first and this description is only
+/// still wins: it is published into <see cref="DataSessionCache"/> first and this description is only
 /// consulted when no such entry exists.
 /// </remarks>
 public sealed class EntityMetadataDescriptor

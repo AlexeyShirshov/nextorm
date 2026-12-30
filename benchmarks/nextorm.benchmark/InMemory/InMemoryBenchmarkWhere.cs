@@ -13,9 +13,9 @@ public class InMemoryBenchmarkWhere
     private readonly InMemoryDataRepository _ctx;
     private readonly IPreparedStreamingQueryCommand<Tuple<int>> _cmd;
     private readonly IEnumerable<SimpleEntity> _data;
-    private readonly IDataContext _provider;
-    private EFInMemoryDataContext? _efCtx;
-    private Func<EFInMemoryDataContext, int, IEnumerable<int>>? _efCompiled;
+    private readonly IDataSession _dataSession;
+    private EFInMemoryDataSession? _efCtx;
+    private Func<EFInMemoryDataSession, int, IEnumerable<int>>? _efCompiled;
 
     // Consumed by every benchmark to keep the JIT from eliminating the (otherwise unused) work.
     private long _sink;
@@ -27,14 +27,14 @@ public class InMemoryBenchmarkWhere
             data.Add(new SimpleEntity { Id = i });
         _data = data;
 
-        _provider = new InMemoryDataSession();
-        _ctx = new InMemoryDataRepository(_provider);
+        _dataSession = new InMemoryDataSession();
+        _ctx = new InMemoryDataRepository(_dataSession);
         _ctx.SimpleEntity.WithData(_data);
 
         _cmd = _ctx.SimpleEntity.Where(it => it.Id == SqlFunctions.Parameter<int>(0)).Select(entity => new Tuple<int>(entity.Id)).PrepareStreaming();
     }
 
-    private EFInMemoryDataContext EfContext => _efCtx ??= EfInMemory.Create(10_000);
+    private EFInMemoryDataSession EfContext => _efCtx ??= EfInMemory.Create(10_000);
 
     [Benchmark(Baseline = true)]
     public void NextormPreparedParam()
@@ -42,7 +42,7 @@ public class InMemoryBenchmarkWhere
         var acc = 0L;
         for (var i = 0; i < Iterations; i++)
         {
-            foreach (var row in _cmd.ToEnumerable(_provider, i))
+            foreach (var row in _cmd.ToEnumerable(_dataSession, i))
             {
                 acc += row.Item1;
             }
@@ -65,7 +65,7 @@ public class InMemoryBenchmarkWhere
     [Benchmark]
     public void EFCoreInMemory_Compiled()
     {
-        _efCompiled ??= EF.CompileQuery((EFInMemoryDataContext ctx, int id) => ctx.SimpleEntities.Where(it => it.Id == id).Select(it => it.Id));
+        _efCompiled ??= EF.CompileQuery((EFInMemoryDataSession ctx, int id) => ctx.SimpleEntities.Where(it => it.Id == id).Select(it => it.Id));
         var acc = 0L;
         for (var i = 0; i < Iterations; i++)
         {

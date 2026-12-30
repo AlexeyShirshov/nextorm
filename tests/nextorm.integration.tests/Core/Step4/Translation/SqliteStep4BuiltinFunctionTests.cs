@@ -10,7 +10,7 @@ public sealed class SqliteStep4BuiltinFunctionTests : ProviderTestSuite
 {
     protected override ITestProvider Provider => SqliteTestProvider.Instance;
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>The portable iif conditional renders and executes on SQLite.</summary>
     [Fact]

@@ -3,24 +3,24 @@ using System.Runtime.CompilerServices;
 namespace NextORM.Core;
 
 internal sealed class SourcePreparedQueryCommand<T>(
-    DataContext owner,
+    DataSession owner,
     bool streaming,
     Func<CancellationToken, IAsyncEnumerable<T>> readAsync,
     Func<CancellationToken, IEnumerable<T>>? read = null) : IPreparedQueryCommand<T>
 {
-    internal IEnumerable<T> Read(IDataContext context, bool hasParameters, bool stream = false, CancellationToken token = default)
+    internal IEnumerable<T> Read(IDataSession context, bool hasParameters, bool stream = false, CancellationToken token = default)
     {
         Check(context, hasParameters, stream);
         return read is null ? Blocking(readAsync(token), token) : read(token);
     }
 
-    internal IAsyncEnumerable<T> ReadAsync(IDataContext context, bool hasParameters, CancellationToken token, bool stream = false)
+    internal IAsyncEnumerable<T> ReadAsync(IDataSession context, bool hasParameters, CancellationToken token, bool stream = false)
     {
         Check(context, hasParameters, stream);
         return readAsync(token);
     }
 
-    private void Check(IDataContext context, bool hasParameters, bool stream)
+    private void Check(IDataSession context, bool hasParameters, bool stream)
     {
         ObjectDisposedException.ThrowIf(owner.IsDisposed, owner);
         if (!ReferenceEquals(owner, context))
@@ -53,7 +53,7 @@ internal sealed class SourcePreparedQueryCommand<T>(
         await Task.CompletedTask.ConfigureAwait(false);
     }
 
-    internal async Task<List<T>> ToListAsync(IDataContext context, bool hasParameters, CancellationToken token)
+    internal async Task<List<T>> ToListAsync(IDataSession context, bool hasParameters, CancellationToken token)
     {
         var rows = new List<T>();
         await foreach (var item in ReadAsync(context, hasParameters, token).ConfigureAwait(false))
@@ -61,7 +61,7 @@ internal sealed class SourcePreparedQueryCommand<T>(
         return rows;
     }
 
-    internal async Task<T?> ReadValue(IDataContext context, bool hasParameters, CancellationToken token, bool single, bool required)
+    internal async Task<T?> ReadValue(IDataSession context, bool hasParameters, CancellationToken token, bool single, bool required)
     {
         await using var rows = ReadAsync(context, hasParameters, token).GetAsyncEnumerator(token);
         if (!await rows.MoveNextAsync().ConfigureAwait(false))

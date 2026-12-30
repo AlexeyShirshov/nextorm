@@ -2,7 +2,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Implementation of <see cref="IQueryCache"/> shared by the SQL contexts and
-/// <see cref="InMemoryDataContext"/>. Holds the per-context <c>Any</c> plan slot and routes purging to the
+/// <see cref="InMemoryDataSession"/>. Holds the per-context <c>Any</c> plan slot and routes purging to the
 /// provider-specific store: the SQL contexts clear the shared <see cref="QueryPlanStore"/>, the
 /// in-memory context its per-instance plan dictionary.
 /// </summary>

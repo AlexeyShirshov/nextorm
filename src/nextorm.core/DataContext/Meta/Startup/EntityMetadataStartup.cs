@@ -12,7 +12,7 @@ namespace NextORM.Core;
 /// entity-metadata resolution in the process. Once any metadata has been resolved, further
 /// registration (including replacement of an earlier delegate) throws
 /// <see cref="InvalidOperationException"/> with the reason, and neither the effective registration
-/// nor any published mapping changes. Clearing <see cref="DataContextCache"/> rebuilds mappings but
+/// nor any published mapping changes. Clearing <see cref="DataSessionCache"/> rebuilds mappings but
 /// does not reopen registration.
 /// </para>
 /// <para>

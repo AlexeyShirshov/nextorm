@@ -29,9 +29,9 @@ public class SourceLessJoinPlanCacheTests
         public int ParentId { get; set; }
     }
 
-    private static IDataContext Create() => SqliteTestContext.Create();
+    private static IDataSession Create() => SqliteTestContext.Create();
 
-    private static BoundQueryInvocation<int> Prepare(IDataContext ctx, QueryCommand<int> command, bool storeInCache)
+    private static BoundQueryInvocation<int> Prepare(IDataSession ctx, QueryCommand<int> command, bool storeInCache)
         => (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(command, false, storeInCache, CancellationToken.None);
 
     // ---------- type-only CrossJoin ----------

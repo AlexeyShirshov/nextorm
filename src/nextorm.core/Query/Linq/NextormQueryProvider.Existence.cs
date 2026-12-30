@@ -37,7 +37,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             }
 
             var grouped = TranslateGroupTerminal(grouping, groupPredicate);
-            var context = grouped.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+            var context = grouped.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
             return ExecuteExists(context.From(grouped)) != all;
         }
 
@@ -131,7 +131,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (command.IncompatibleCastFailure() is { } failure)
             throw failure;
 
-        var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var context = command.DataSession ?? throw new InvalidOperationException("The NextORM query has no data context.");
         return context.From(WithoutPresentationOrder(command));
     }
 

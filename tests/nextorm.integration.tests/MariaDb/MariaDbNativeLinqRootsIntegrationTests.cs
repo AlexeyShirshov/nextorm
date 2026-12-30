@@ -15,19 +15,19 @@ namespace NextORM.Integration.Tests;
 /// </summary>
 public sealed class MariaDbNativeLinqRootsIntegrationTests : IDisposable
 {
-    private sealed class AppContext(IDataContext context) : RepositoryContext(context)
+    private sealed class AppContext(IDataSession context) : RepositoryContext(context)
     {
         internal IRepository<Qln622Order> Orders => Repository<Qln622Order>();
     }
 
-    private readonly MariaDbDataContext _ctx;
+    private readonly MariaDbDataSession _ctx;
     private readonly AppContext _app;
 
     public MariaDbNativeLinqRootsIntegrationTests()
     {
         Assert.SkipUnless(MariaDbContainer.IsAvailable, MariaDbContainer.Failure ?? "MariaDB is not available.");
 
-        _ctx = new MariaDbDataContext(MariaDbContainer.ConnectionString, new DataContextBuilder());
+        _ctx = new MariaDbDataSession(MariaDbContainer.ConnectionString, new DataSessionBuilder());
         _app = new AppContext(_ctx);
         Seed();
     }

@@ -29,7 +29,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void ColumnByName_ShouldReadUnmappedColumn()
     {
-        var rows = _sut.DataProvider.From<IWideEntity>()
+        var rows = _sut.DataSession.From<IWideEntity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, Region = SqlFunctions.Column<ulong>(x, "regionid") })
             .ToList();
@@ -41,7 +41,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void ColumnByName_InWhere_ShouldFilterByUnmappedColumn()
     {
-        _sut.DataProvider.From<IWideEntity>()
+        _sut.DataSession.From<IWideEntity>()
             .Where(x => SqlFunctions.Column<ulong>(x, "regionid") == 20)
             .Select(x => x.Id)
             .First()
@@ -301,7 +301,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void NumbersTableFunction_ShouldReturnThreeRows()
     {
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From(() => SqlFunctions.ClickHouse.numbers(3))
             .Select(r => new { r.Value })
             .ToList();
@@ -313,7 +313,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void ZerosTableFunction_ShouldReturnThreeRows()
     {
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From(() => SqlFunctions.ClickHouse.zeros(3))
             .Select(r => new { r.Value })
             .ToList();
@@ -325,7 +325,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void GenerateRandomTableFunction_ShouldReturnRequestedRows()
     {
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From(() => SqlFunctions.ClickHouse.generate_random())
             .Page(3, 0)
             .Select(r => new { r.Id, r.Value, r.Name })
@@ -494,10 +494,10 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     }
 
     [Fact]
-    public void DurationColumns_ShouldRoundTrip() => CommonTestSuite.DurationRoundTrip(_sut.DataProvider);
+    public void DurationColumns_ShouldRoundTrip() => CommonTestSuite.DurationRoundTrip(_sut.DataSession);
 
     [Fact]
-    public void RangeColumns_ShouldRoundTripAndFilter() => CommonTestSuite.RangeColumnsRoundTrip(_sut.DataProvider);
+    public void RangeColumns_ShouldRoundTripAndFilter() => CommonTestSuite.RangeColumnsRoundTrip(_sut.DataSession);
 
     [Fact]
     public void EndOfMonth_ShouldReturnLastDay()
@@ -648,7 +648,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     {
         // event_entity rows are (1: event 1 @ 00:00, 2: event 2 @ 00:01, 3: event 3 @ 00:02,
         // 4: event 2 @ 00:03). The 600s window contains the whole 1 -> 2 -> 3 chain, so the level is 3.
-        var events = _sut.DataProvider.From<IEventEntity>();
+        var events = _sut.DataSession.From<IEventEntity>();
 
         var level = events
             .Select(x => SqlFunctions.ClickHouse.window_funnel(600, x.Timestamp, x.Event == 1, x.Event == 2, x.Event == 3))
@@ -660,7 +660,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void SequenceMatch_ShouldMatchPattern()
     {
-        var events = _sut.DataProvider.From<IEventEntity>();
+        var events = _sut.DataSession.From<IEventEntity>();
 
         events
             .Select(x => SqlFunctions.ClickHouse.sequence_match("(?1)(?2)(?3)", x.Timestamp, x.Event == 1, x.Event == 2, x.Event == 3))
@@ -679,7 +679,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     {
         // retention is anchored on the first condition: result[1] = any(event == 1) = 1;
         // result[2] = anchor && any(event == 5) = 0; result[3] = anchor && any(event == 3) = 1.
-        var events = _sut.DataProvider.From<IEventEntity>();
+        var events = _sut.DataSession.From<IEventEntity>();
 
         var mask = events
             .Select(x => SqlFunctions.ClickHouse.array_string_concat(
@@ -1012,6 +1012,33 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     }
 
     [Fact]
+    public void FromArrayJoin_ShouldExpandCapturedArray()
+    {
+        var ids = new[] { 3, 1, 2 };
+
+        var values = _sut.DataSession
+            .FromArrayJoin(() => ids)
+            .OrderBy(r => r.Value)
+            .Select(r => r.Value)
+            .ToList();
+
+        values.Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
+    public void FromArrayJoin_EmptyArray_ShouldReturnNoRows()
+    {
+        var ids = Array.Empty<int>();
+
+        var values = _sut.DataSession
+            .FromArrayJoin(() => ids)
+            .Select(r => r.Value)
+            .ToList();
+
+        values.Should().BeEmpty();
+    }
+
+    [Fact]
     public void ArrayScalarFunctions_ShouldReturnValues()
     {
         // The untargeted array functions still return element types the row reader cannot
@@ -1103,7 +1130,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void UInt64Columns_ShouldMaterializeAsUlong()
     {
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From<IUInt64Entity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Value })
@@ -1118,7 +1145,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void UInt64Projection_ShouldMaterializeValueAboveInt64Max()
     {
-        var value = _sut.DataProvider
+        var value = _sut.DataSession
             .From<IUInt64Entity>()
             .OrderByDescending(x => x.Value)
             .Select(x => x.Value)
@@ -1130,7 +1157,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void NullableUInt64_ShouldMaterializeNullAndValue()
     {
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From<IUInt64Entity>()
             .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Maybe })
@@ -1144,7 +1171,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void JsonAllPaths_ShouldProjectNativeJsonPaths()
     {
-        var r = _sut.DataProvider
+        var r = _sut.DataSession
             .From<IJsonEntity>()
             .Where(x => x.Id == 1)
             .Select(x => new { Paths = SqlFunctions.ClickHouse.json_all_paths(x.Doc) })
@@ -1156,7 +1183,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void JsonAllPathsWithTypes_ShouldProjectNativeJsonMap()
     {
-        var r = _sut.DataProvider
+        var r = _sut.DataSession
             .From<IJsonEntity>()
             .Where(x => x.Id == 1)
             .Select(x => new { Typed = SqlFunctions.ClickHouse.json_all_paths_with_types(x.Doc) })
@@ -1170,7 +1197,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void ToJsonString_ShouldSerialiseNativeJson()
     {
-        var r = _sut.DataProvider
+        var r = _sut.DataSession
             .From<IJsonEntity>()
             .Where(x => x.Id == 1)
             .Select(x => new { Text = SqlFunctions.ClickHouse.to_json_string(x.Doc) })
@@ -1183,7 +1210,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void JsonObjectProjection_ShouldMaterializeNestedDocument()
     {
-        var doc = _sut.DataProvider
+        var doc = _sut.DataSession
             .From<IJsonObjectEntity>()
             .Where(x => x.Id == 1)
             .Select(x => new { x.Doc })
@@ -1199,7 +1226,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void JsonObjectProjection_EmptyObject_ShouldStayNonNullObject()
     {
-        var doc = _sut.DataProvider
+        var doc = _sut.DataSession
             .From<IJsonObjectEntity>()
             .Where(x => x.Id == 2)
             .Select(x => new { x.Doc })
@@ -1213,7 +1240,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void JsonObjectParameter_ShouldRoundTripNestedDocument()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var payload = new JsonObject
         {
             ["name"] = "carol",
@@ -1240,7 +1267,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void JsonObjectParameter_EmptyObject_ShouldRoundTripNonNullObject()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         using (ctx.ExecuteRaw(
             "insert into json_object_entity (id, doc) values (@id, @doc)",
@@ -1263,7 +1290,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void NativeJsonColumn_AutoAndNative_ShouldRoundTripObjectRootPoco()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var payload = new ChNativeJsonPoco
         {
             Name = "poco-\u00e9",
@@ -1290,7 +1317,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void NativeJsonParameter_ObjectRootDomValues_ShouldRoundTrip()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var obj = new JsonObject { ["kind"] = "object", ["n"] = 1 };
         var expectedDocument = new JsonObject { ["kind"] = "document", ["n"] = 2 };
         using var document = JsonDocument.Parse("""{"kind":"document","n":2}""");
@@ -1318,7 +1345,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void BareNativeJsonProjection_JsonObjectJsonDocumentJsonElement_ShouldRead()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var obj = ctx.From<IJsonObjectEntity>().Where(x => x.Id == 1).Select(x => new { x.Doc }).First().Doc;
         obj["name"]!.GetValue<string>().Should().Be("bob");
@@ -1339,7 +1366,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void NativeJsonNullable_SqlNull_ShouldBeDistinctFromEmptyObject()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // id 210 -> {} bound as a native object-root parameter; id 211 -> SQL NULL.
         using (ctx.ExecuteRaw(
@@ -1377,7 +1404,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void NativeJsonColumn_NonObjectRoot_ShouldThrowObjectRootGuardBeforeExecution()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var arrayRoot = () => ctx.CreateInsertBuilder<IChJsonArrayRootEntity>()
             .Values(new ChJsonArrayRootEntity { Id = 220, Values = [1, 2, 3] })
@@ -1399,7 +1426,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
             .Should().BeEmpty();
     }
 
-    private static void InsertNativeJson(IDataContext ctx, int id, object value)
+    private static void InsertNativeJson(IDataSession ctx, int id, object value)
     {
         using (ctx.ExecuteRaw(
             "insert into json_native_poco (id, native_doc) values (@id, @doc)",
@@ -1408,7 +1435,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
         }
     }
 
-    private static string PhysicalJsonType(IDataContext ctx, string table, string column)
+    private static string PhysicalJsonType(IDataSession ctx, string table, string column)
     {
         using var probe = ctx.ExecuteRaw(
             "select type from system.columns "
@@ -1520,10 +1547,10 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     public void WriteJson_Slot_LeftJoin_ShouldMatchItem1Item2()
     {
         EnsureJsonSlotSeed();
-        var command = _sut.DataProvider.From<JsonSlotParent>()
+        var command = _sut.DataSession.From<JsonSlotParent>()
             .Settings(("join_use_nulls", "1"))
             .OrderBy(p => p.ParentId)
-            .LeftJoin(_sut.DataProvider.From<JsonSlotChild>(), (p, c) => p.ParentId == c.ParentRef);
+            .LeftJoin(_sut.DataSession.From<JsonSlotChild>(), (p, c) => p.ParentId == c.ParentRef);
 
         var expected = JsonSerializer.Serialize(command.ToList());
         var actual = JsonText(command);
@@ -1540,10 +1567,10 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
         // uses distinct member names per side. The per-object name scoping itself (same leaf name in
         // two slots) is exercised by the shared suite and MariaDB, whose SELECT output allows it.
         EnsureJsonSlotSeed();
-        var command = _sut.DataProvider.From<JsonSlotParent>()
+        var command = _sut.DataSession.From<JsonSlotParent>()
             .Settings(("join_use_nulls", "1"))
             .OrderBy(p => p.ParentId)
-            .LeftJoin(_sut.DataProvider.From<JsonSlotChild>(), (p, c) => p.ParentId == c.ParentRef);
+            .LeftJoin(_sut.DataSession.From<JsonSlotChild>(), (p, c) => p.ParentId == c.ParentRef);
 
         using var document = JsonDocument.Parse(JsonText(command));
         var first = document.RootElement[0];
@@ -1558,10 +1585,10 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     public async Task WriteJson_SlotAsync_ShouldMatchSync()
     {
         EnsureJsonSlotSeed();
-        var command = _sut.DataProvider.From<JsonSlotParent>()
+        var command = _sut.DataSession.From<JsonSlotParent>()
             .Settings(("join_use_nulls", "1"))
             .OrderBy(p => p.ParentId)
-            .LeftJoin(_sut.DataProvider.From<JsonSlotChild>(), (p, c) => p.ParentId == c.ParentRef);
+            .LeftJoin(_sut.DataSession.From<JsonSlotChild>(), (p, c) => p.ParentId == c.ParentRef);
 
         (await JsonTextAsync(command)).Should().Be(JsonText(command));
     }
@@ -1616,7 +1643,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     public void WriteJson_ByteArrayNested_ShouldBeBase64()
     {
         EnsureJsonBinarySeed();
-        var command = _sut.DataProvider.From<JsonBinaryEntity>().OrderBy(x => x.Id)
+        var command = _sut.DataSession.From<JsonBinaryEntity>().OrderBy(x => x.Id)
             .Select(x => new { x.Id, Child = new { x.Data } });
 
         var expected = JsonSerializer.Serialize(new object[]
@@ -1632,7 +1659,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     public async Task WriteJson_ByteArrayAsync_ShouldMatchSync()
     {
         EnsureJsonBinarySeed();
-        var command = _sut.DataProvider.From<JsonBinaryEntity>().OrderBy(x => x.Id)
+        var command = _sut.DataSession.From<JsonBinaryEntity>().OrderBy(x => x.Id)
             .Select(x => new { x.Id, Child = new { x.Data } });
 
         (await JsonTextAsync(command)).Should().Be(JsonText(command));
@@ -1643,10 +1670,10 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     public async Task WriteJson_EntityAndScalarSlotAsync_ShouldMatchSync()
     {
         EnsureJsonSlotSeed();
-        var command = _sut.DataProvider.From<JsonSlotParent>()
+        var command = _sut.DataSession.From<JsonSlotParent>()
             .Settings(("join_use_nulls", "1"))
             .OrderBy(p => p.ParentId)
-            .LeftJoin(_sut.DataProvider.From<JsonSlotChild>(), (p, c) => p.ParentId == c.ParentRef)
+            .LeftJoin(_sut.DataSession.From<JsonSlotChild>(), (p, c) => p.ParentId == c.ParentRef)
             .Select(p => new { p.Item1, ChildId = p.Item2.ChildId });
 
         (await JsonTextAsync(command)).Should().Be(JsonText(command));
@@ -1656,10 +1683,10 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     public async Task WriteJson_ScalarScalarSlotsAsync_ShouldMatchSync()
     {
         EnsureJsonSlotSeed();
-        var command = _sut.DataProvider.From<JsonSlotParent>()
+        var command = _sut.DataSession.From<JsonSlotParent>()
             .Settings(("join_use_nulls", "1"))
             .OrderBy(p => p.ParentId)
-            .LeftJoin(_sut.DataProvider.From<JsonSlotChild>(), (p, c) => p.ParentId == c.ParentRef)
+            .LeftJoin(_sut.DataSession.From<JsonSlotChild>(), (p, c) => p.ParentId == c.ParentRef)
             .Select(p => new { ParentId = p.Item1.ParentId, ChildId = p.Item2.ChildId });
 
         (await JsonTextAsync(command)).Should().Be(JsonText(command));
@@ -1670,10 +1697,10 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     public void WriteJson_DuplicateLeafNamesAcrossSlots_ShouldBeAccepted()
     {
         EnsureJsonSlotDupSeed();
-        var command = _sut.DataProvider.From<JsonSlotDupParent>()
+        var command = _sut.DataSession.From<JsonSlotDupParent>()
             .Settings(("join_use_nulls", "1"))
             .OrderBy(p => p.Id)
-            .LeftJoin(_sut.DataProvider.From<JsonSlotDupChild>(), (p, c) => p.Id == c.ParentRef);
+            .LeftJoin(_sut.DataSession.From<JsonSlotDupChild>(), (p, c) => p.Id == c.ParentRef);
 
         using var document = JsonDocument.Parse(JsonText(command));
         var first = document.RootElement[0];
@@ -1726,7 +1753,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
             if (_jsonSlotSeeded)
                 return;
 
-            var ctx = _sut.DataProvider;
+            var ctx = _sut.DataSession;
             ExecuteRaw(ctx, "drop table if exists json_slot_child");
             ExecuteRaw(ctx, "drop table if exists json_slot_parent");
             ExecuteRaw(ctx, "create table json_slot_parent (id Int32, parent_name Nullable(String)) engine = Memory");
@@ -1750,7 +1777,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
             if (_jsonBinarySeeded)
                 return;
 
-            var ctx = _sut.DataProvider;
+            var ctx = _sut.DataSession;
             ExecuteRaw(ctx, "drop table if exists json_binary");
             ExecuteRaw(ctx, "create table json_binary (id Int32, data Array(UInt8)) engine = Memory");
             ExecuteRaw(ctx, "insert into json_binary (id, data) values (1, [1, 2, 3, 4]), (2, [])");
@@ -1770,7 +1797,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
             if (_jsonSlotDupSeeded)
                 return;
 
-            var ctx = _sut.DataProvider;
+            var ctx = _sut.DataSession;
             ExecuteRaw(ctx, "drop table if exists json_slot_dup_child");
             ExecuteRaw(ctx, "drop table if exists json_slot_dup_parent");
             ExecuteRaw(ctx, "create table json_slot_dup_parent (id Int32, name Nullable(String)) engine = Memory");
@@ -1781,7 +1808,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
         }
     }
 
-    private static void ExecuteRaw(IDataContext ctx, string sql)
+    private static void ExecuteRaw(IDataSession ctx, string sql)
     {
         using (ctx.ExecuteRaw(sql))
         {
@@ -1837,7 +1864,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void GroupUniqArray_ShouldMaterialiseDistinctArray()
     {
-        var events = _sut.DataProvider
+        var events = _sut.DataSession
             .From<IEventEntity>()
             .Select(x => SqlFunctions.ClickHouse.array_sort(
                 SqlFunctions.ClickHouse.group_uniq_array(x.Event)))
@@ -1931,7 +1958,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void TupleColumn_ShouldProjectAsSystemTuple()
     {
-        var pair = _sut.DataProvider
+        var pair = _sut.DataSession
             .From<ITupleEntity>()
             .Where(x => x.Id == 1)
             .Select(x => x.Pair)
@@ -1943,7 +1970,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void TupleElementAccess_ShouldReturnValues()
     {
-        var r = _sut.DataProvider
+        var r = _sut.DataSession
             .From<ITupleEntity>()
             .Where(x => x.Id == 1)
             .Select(x => new { A = x.Pair.Item1, B = x.Pair.Item2 })
@@ -1956,7 +1983,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void TupleCreate_ShouldMaterialiseTuple()
     {
-        var pair = _sut.DataProvider
+        var pair = _sut.DataSession
             .From<ITupleEntity>()
             .Where(x => x.Id == 1)
             .Select(x => Tuple.Create(x.Id, x.Pair.Item2))
@@ -1968,7 +1995,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void GroupArray_TupleColumn_ShouldExecuteAndMaterialiseTupleArray()
     {
-        var value = _sut.DataProvider
+        var value = _sut.DataSession
             .From<ITupleEntity>()
             .Select(x => SqlFunctions.ClickHouse.group_array(x.Pair))
             .First();
@@ -1980,7 +2007,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void Insert_Value_ShouldPersistRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var marker = "ins_" + Guid.NewGuid().ToString("N");
 
         ctx.CreateInsertBuilder<IInsertEntity>()
@@ -2000,7 +2027,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void ReturningIdentity_ShouldThrowBecauseNotSupported()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var act = () => ctx.CreateInsertBuilder<IInsertEntity>()
             .Value(x => x.Name, "ins_unsupported")
@@ -2013,7 +2040,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void Values_WithDeclaredSchema_ShouldReturnRows()
     {
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .From(() => SqlFunctions.ClickHouse.values<IDynamicValuesRow>("(1, 'x'), (2, 'y')"))
             .OrderBy(r => r.A)
             .Select(r => new { r.A, r.B })
@@ -2069,7 +2096,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
     [Fact]
     public void Cte_NestedOnClickHouse_ShouldHoistAndReturnData()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         // Outer CTE "o" whose body is itself a query carrying CTE "i".
         var inner = ctx.With("i", _sut.ComplexEntity.Where(c => c.Id > 1).Select(c => new { c.Id }))
@@ -2103,7 +2130,7 @@ public sealed class ClickHouseIntegrationTests : ProviderTestSuite
         nestedRows.Should().Equal(flatRows).And.Equal(2, 3);
     }
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(
                 cmd, createEnumerator: false, storeInCache: false, TestContext.Current.CancellationToken))
             .DbCommand.CommandText.Replace("\r\n", "\n");

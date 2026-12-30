@@ -18,7 +18,7 @@ public class InMemoryColumnCollationTests
     [Fact]
     public void CollatedColumn_ShouldBeIgnored_AndCompareOrdinally()
     {
-        var e = _sut.DataProvider.From<CollatedEntity>();
+        var e = _sut.DataSession.From<CollatedEntity>();
         e.WithData(new[]
         {
             new CollatedEntity { Id = 1, Name = "a" },

@@ -10,7 +10,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Serializes the D243 allocation probe against every other integration collection: the measurement
-/// is byte-exact per thread and reads the process-wide <see cref="DataContextCache"/> populations, so a
+/// is byte-exact per thread and reads the process-wide <see cref="DataSessionCache"/> populations, so a
 /// concurrent test sharing the process would perturb both the measured deltas and the probe counters.
 /// </summary>
 [CollectionDefinition("D243 warm-aggregate allocation", DisableParallelization = true)]
@@ -81,7 +81,7 @@ public sealed class SqliteWarmAggregateAllocationTests : IDisposable
     private static readonly Expression<Func<AggregateRow, long>> SumSelector = x => x.Id;
 
     private readonly string _databasePath;
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly EntityBuilder<AggregateRow> _rows;
 
     // Written by every measured call so the JIT cannot drop the query; a field store allocates nothing.
@@ -100,8 +100,8 @@ public sealed class SqliteWarmAggregateAllocationTests : IDisposable
             Path.GetTempPath(),
             $"nextorm.d243.allocation.{Environment.ProcessId}.{Guid.NewGuid():N}.db");
 
-        var builder = new DataContextBuilder();
-        _db = new SqliteDataContext($"Data Source='{_databasePath}'", builder);
+        var builder = new DataSessionBuilder();
+        _db = new SqliteDataSession($"Data Source='{_databasePath}'", builder);
         ((IConnectionManager)_db).EnsureConnectionOpen();
 
         Seed();
@@ -115,7 +115,7 @@ public sealed class SqliteWarmAggregateAllocationTests : IDisposable
     /// </summary>
     private void Seed()
     {
-        var connection = ((DataContext)_db).GetConnection();
+        var connection = ((DataSession)_db).GetConnection();
         using var command = connection.CreateCommand();
         command.CommandText = $"""
             create table d243_large_table (id integer primary key, someString text, dt datetime);
@@ -149,14 +149,14 @@ public sealed class SqliteWarmAggregateAllocationTests : IDisposable
             _sink = 1;
         var harnessBytes = GC.GetAllocatedBytesForCurrentThread() - harnessBefore;
 
-        var expressionsBefore = DataContextCache.ExpressionsCache.Count;
-        var selectListsBefore = DataContextCache.SelectListCache.Count;
+        var expressionsBefore = DataSessionCache.ExpressionsCache.Count;
+        var selectListsBefore = DataSessionCache.SelectListCache.Count;
 
         // ---------------------------------------------------------------- Count arm
         for (var i = 0; i < WarmupCalls; i++)
             _sink = CountOnce();
 
-        var expressionsAfterCountWarmup = DataContextCache.ExpressionsCache.Count;
+        var expressionsAfterCountWarmup = DataSessionCache.ExpressionsCache.Count;
 
         var countSeriesBytes = new long[SeriesCount];
         for (var series = 0; series < SeriesCount; series++)
@@ -167,14 +167,14 @@ public sealed class SqliteWarmAggregateAllocationTests : IDisposable
             countSeriesBytes[series] = GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        var expressionsAfterCount = DataContextCache.ExpressionsCache.Count;
-        var selectListsAfterCount = DataContextCache.SelectListCache.Count;
+        var expressionsAfterCount = DataSessionCache.ExpressionsCache.Count;
+        var selectListsAfterCount = DataSessionCache.SelectListCache.Count;
 
         // ---------------------------------------------------------------- Sum arm
         for (var i = 0; i < WarmupCalls; i++)
             _sink = SumOnce();
 
-        var expressionsAfterSumWarmup = DataContextCache.ExpressionsCache.Count;
+        var expressionsAfterSumWarmup = DataSessionCache.ExpressionsCache.Count;
 
         var sumSeriesBytes = new long[SeriesCount];
         for (var series = 0; series < SeriesCount; series++)
@@ -185,8 +185,8 @@ public sealed class SqliteWarmAggregateAllocationTests : IDisposable
             sumSeriesBytes[series] = GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        var expressionsAfterSum = DataContextCache.ExpressionsCache.Count;
-        var selectListsAfterSum = DataContextCache.SelectListCache.Count;
+        var expressionsAfterSum = DataSessionCache.ExpressionsCache.Count;
+        var selectListsAfterSum = DataSessionCache.SelectListCache.Count;
 
         // ---------------------------------------------------------------- thresholds + report
         // Everything below runs after the last measured loop closed.
@@ -439,7 +439,7 @@ public sealed class SqliteWarmAggregateAllocationTests : IDisposable
                 ["C_prepared_control"] = new Dictionary<string, object?>
                 {
                     ["definition"] =
-                        "prepared control: IDataContext.ExecuteScalar(IPreparedQueryCommand<T>, ...) of the " +
+                        "prepared control: IDataSession.ExecuteScalar(IPreparedQueryCommand<T>, ...) of the " +
                         "benchmark arms A_Nextorm_Prepared_Count/Sum; prepared once outside every measured loop",
                     ["public_api"] = true,
                     ["count"] = StageReport(stageCCount),

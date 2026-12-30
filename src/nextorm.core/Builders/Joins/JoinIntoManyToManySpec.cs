@@ -627,7 +627,7 @@ internal sealed class JoinIntoManyToManySpec<TEntity, TChild> : IJoinIntoSpec<TE
     /// <param name="relationship">The declared many-to-many relationship.</param>
     /// <param name="joinType">The join kind.</param>
     /// <param name="options">The per-join options applied to both edges.</param>
-    /// <param name="dataContext">The context the derived junction source is bound to.</param>
+    /// <param name="dataSession">The context the derived junction source is bound to.</param>
     /// <param name="allowChildOrderingAndPaging">
     /// When <see langword="true"/>, the child's own <c>OrderBy</c> and <c>Limit</c>/<c>Offset</c>/<c>Page</c>
     /// are accepted: the metadata single-query route renders the ordering as its eager ordering metadata and
@@ -642,7 +642,7 @@ internal sealed class JoinIntoManyToManySpec<TEntity, TChild> : IJoinIntoSpec<TE
         IRelationshipMetadata relationship,
         JoinType joinType,
         JoinOptions options,
-        IDataContext dataContext,
+        IDataSession dataSession,
         bool allowChildOrderingAndPaging = false)
     {
         // Fold the child's own Where into the caller predicate exactly once, before the specification
@@ -652,7 +652,7 @@ internal sealed class JoinIntoManyToManySpec<TEntity, TChild> : IJoinIntoSpec<TE
         // edge construction below — keeps every representation on the same single fold.
         predicate = EntityBuilder<TEntity>.FoldJoinIntoChildPredicate(child, predicate, allowChildOrderingAndPaging);
 
-        var isSql = dataContext.NeedMapping;
+        var isSql = dataSession.NeedMapping;
         var spec = new JoinIntoManyToManySpec<TEntity, TChild>(child, predicate, collection, relationship, joinType, isSql);
         var junction = relationship.Junction!;
 
@@ -725,8 +725,8 @@ internal sealed class JoinIntoManyToManySpec<TEntity, TChild> : IJoinIntoSpec<TE
             // The derived row_number() link source is SQL-only; the in-memory engine joins the junction
             // entity directly and rebuilds both edges in BuildInMemoryJoinIntos, so its stored From is a
             // placeholder that still republishes the junction mapping the declaration depends on.
-            From = dataContext.NeedMapping
-                ? JunctionLinkSourceFactory.BuildSource(dataContext, relationship)
+            From = dataSession.NeedMapping
+                ? JunctionLinkSourceFactory.BuildSource(dataSession, relationship)
                 : JunctionLinkSourceFactory.GetInMemorySource(relationship),
             JoinIntoLinkKeyColumns = spec.LinkKeyColumns.Count == 0 ? null : spec.LinkKeyColumns,
             Strictness = options.Strictness ?? JoinStrictness.Default,
@@ -738,7 +738,7 @@ internal sealed class JoinIntoManyToManySpec<TEntity, TChild> : IJoinIntoSpec<TE
 
         var childJoin = new JoinExpression(childCondition, joinType)
         {
-            From = JoinSourceResolver.Resolve(child.DataProvider, child),
+            From = JoinSourceResolver.Resolve(child.DataSession, child),
             Strictness = options.Strictness ?? JoinStrictness.Default,
             IsGlobal = options.IsGlobal,
             JoinHint = options.JoinHint,

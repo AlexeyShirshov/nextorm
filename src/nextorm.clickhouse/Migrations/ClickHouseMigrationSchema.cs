@@ -7,7 +7,7 @@ internal static class ClickHouseMigrationSchema
 {
     private static readonly ClickHouseDialect Dialect = ClickHouseDialect.Instance;
 
-    internal static MigrationTable Project(Type type, DataContextBuilder options, MappingVariant? mappingVariant = null)
+    internal static MigrationTable Project(Type type, DataSessionBuilder options, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (mappingVariant is null && options.EntityVariantResolver is IShardRouter router && router.IsSharded(type))

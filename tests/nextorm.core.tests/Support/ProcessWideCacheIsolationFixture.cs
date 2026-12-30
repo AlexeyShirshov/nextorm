@@ -4,7 +4,7 @@ using Xunit.v3;
 namespace NextORM.Core.Tests;
 
 /// <summary>
-/// T342 (#342) assembly-wide isolation of the process-wide <see cref="DataContextCache"/> state.
+/// T342 (#342) assembly-wide isolation of the process-wide <see cref="DataSessionCache"/> state.
 /// A single assembly fixture replaces per-class teardown wiring: after <b>every</b> test the runner
 /// calls <see cref="OnTestFinished(IXunitTest)"/>, which restores the sliding-expiration window
 /// captured once at assembly start and clears the process-wide caches, so no test can hand a
@@ -37,7 +37,7 @@ public sealed class ProcessWideCacheIsolationFixture : INotifyTestLifecycle
     /// </summary>
     public ProcessWideCacheIsolationFixture()
     {
-        _assemblyWindow = DataContextCache.CacheSlidingExpiration;
+        _assemblyWindow = DataSessionCache.CacheSlidingExpiration;
         Interlocked.Exchange(ref _lastRestoredWindowTicks, _assemblyWindow.Ticks);
     }
 
@@ -63,15 +63,15 @@ public sealed class ProcessWideCacheIsolationFixture : INotifyTestLifecycle
 
     /// <summary>
     /// Test finished notification body: restores the window captured at assembly start and clears the
-    /// five process-wide caches (plus the related stores <see cref="DataContextCache.Clear"/> owns).
+    /// five process-wide caches (plus the related stores <see cref="DataSessionCache.Clear"/> owns).
     /// Exposed so the fixture control can run exactly what the runner runs.
     /// </summary>
     /// <param name="testName">Diagnostic name of the finished test.</param>
     public void Finish(string testName)
     {
         TestContext.Current.SendDiagnosticMessage($"T342 fixture: finish {testName}");
-        DataContextCache.CacheSlidingExpiration = _assemblyWindow;
-        DataContextCache.Clear();
+        DataSessionCache.CacheSlidingExpiration = _assemblyWindow;
+        DataSessionCache.Clear();
         Interlocked.Exchange(ref _lastRestoredWindowTicks, _assemblyWindow.Ticks);
         Interlocked.Increment(ref _finishCount);
     }

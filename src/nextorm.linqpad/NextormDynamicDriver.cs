@@ -69,38 +69,38 @@ public sealed class NextormDynamicDriver : DynamicDataContextDriver
         var outputPath = GetAssemblyPath(assemblyToBuild);
         var references = new List<string>(GetCoreFxReferenceAssemblies(cxInfo))
         {
-            typeof(IDataContext).Assembly.Location,
+            typeof(IDataSession).Assembly.Location,
             typeof(NextormSqliteContextFactory).Assembly.Location,
         };
         switch (config.Provider)
         {
             case NextormConnectionConfig.PostgresProvider:
-                references.Add(typeof(PostgresDataContext).Assembly.Location);
+                references.Add(typeof(PostgresDataSession).Assembly.Location);
                 references.Add(typeof(NpgsqlConnection).Assembly.Location);
                 references.Add(typeof(NextormPostgresContextFactory).Assembly.Location);
                 break;
             case NextormConnectionConfig.SqlServerProvider:
-                references.Add(typeof(SqlServerDataContext).Assembly.Location);
+                references.Add(typeof(SqlServerDataSession).Assembly.Location);
                 references.Add(typeof(SqlConnection).Assembly.Location);
                 references.Add(typeof(NextormSqlServerContextFactory).Assembly.Location);
                 break;
             case NextormConnectionConfig.MySqlProvider:
-                references.Add(typeof(MySqlDataContext).Assembly.Location);
+                references.Add(typeof(MySqlDataSession).Assembly.Location);
                 references.Add(typeof(MySqlConnection).Assembly.Location);
                 references.Add(typeof(NextormMySqlContextFactory).Assembly.Location);
                 break;
             case NextormConnectionConfig.MariaDbProvider:
-                references.Add(typeof(MariaDbDataContext).Assembly.Location);
+                references.Add(typeof(MariaDbDataSession).Assembly.Location);
                 references.Add(typeof(MySqlConnection).Assembly.Location);
                 references.Add(typeof(NextormMariaDbContextFactory).Assembly.Location);
                 break;
             case NextormConnectionConfig.ClickHouseProvider:
-                references.Add(typeof(ClickHouseDataContext).Assembly.Location);
+                references.Add(typeof(ClickHouseDataSession).Assembly.Location);
                 references.Add(typeof(ClickHouseConnection).Assembly.Location);
                 references.Add(typeof(NextormClickHouseContextFactory).Assembly.Location);
                 break;
             default:
-                references.Add(typeof(SqliteDataContext).Assembly.Location);
+                references.Add(typeof(SqliteDataSession).Assembly.Location);
                 break;
         }
 

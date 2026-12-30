@@ -20,8 +20,8 @@ using System.ComponentModel.DataAnnotations.Schema;
 using NextORM.Core;
 using NextORM.Sqlite;
 
-using var dataContext = new SqliteDataContext(
-    "Data Source=:memory:", new DataContextBuilder());
+using var dataSession = new SqliteDataSession(
+    "Data Source=:memory:", new DataSessionBuilder());
 
 var customers = new[] { (Id: 1, Name: "Amina"), (Id: 2, Name: "Malika") };
 var sampleOrders = new[]
@@ -31,7 +31,7 @@ var sampleOrders = new[]
     (Id: 3, CustomerId: 1, Status: "Paid", TotalCents: 4250),
 };
 
-var orders = await dataContext.CreateBatchBuilder()
+var orders = await dataSession.CreateBatchBuilder()
     .Raw("""
         create table customers (
             id integer primary key,
@@ -123,7 +123,7 @@ rows from that query. See [SQL batches](../guide/25-sql-batch.md) and
 [Inserting data](../guide/17-insert-statement.md).
 
 In the final query,
-[`From`](xref:NextORM.Core.DataContextExtensions.From``1(NextORM.Core.IDataContext,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
+[`From`](xref:NextORM.Core.DataSessionExtensions.From``1(NextORM.Core.IDataSession,System.Action{NextORM.Core.EntityMetadataBuilder{``0}}))
 chooses the `orders` source, and
 [`Select`](xref:NextORM.Core.EntityBuilder`1.Select``1(System.Linq.Expressions.Expression{System.Func{`0,``0}}))
 chooses which columns to return.
@@ -134,8 +134,8 @@ The context creates and owns the connection, so disposing the context closes it.
 file instead of an in-memory database, set `Data Source` to the file path:
 
 ```csharp
-using var dataContext = new SqliteDataContext(
-    "Data Source=app.db", new DataContextBuilder());
+using var dataSession = new SqliteDataSession(
+    "Data Source=app.db", new DataSessionBuilder());
 ```
 
 ## Reading the data

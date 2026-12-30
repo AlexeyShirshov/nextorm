@@ -16,7 +16,7 @@ namespace NextORM.Core.Tests;
 /// T301 (#301) assignment-expression coverage on the public builder surface: initializer shapes,
 /// destination validation, role binding, the key-upsert conflict-key rule and the in-memory
 /// fail-closed behaviour. No database is involved — the SQL is rendered by a provider-free context and
-/// the in-memory cases execute against <see cref="InMemoryDataContext"/>.
+/// the in-memory cases execute against <see cref="InMemoryDataSession"/>.
 /// </summary>
 public class MergeAssignmentTests
 {
@@ -89,7 +89,7 @@ public class MergeAssignmentTests
     }
 
     /// <summary>A provider-free renderer: <c>ToSql</c> renders text and never opens a connection.</summary>
-    private sealed class RenderingContext(ISqlDialect dialect) : DataContext(new DataContextBuilder())
+    private sealed class RenderingContext(ISqlDialect dialect) : DataSession(new DataSessionBuilder())
     {
         /// <summary>Connections the context tried to allocate; a fail-closed guard keeps this at zero.</summary>
         public int ConnectionAttempts { get; private set; }
@@ -154,9 +154,9 @@ public class MergeAssignmentTests
         }
     }
 
-    private static IDataContext FullMerge() => new RenderingContext(FullMergeDialect.Instance);
+    private static IDataSession FullMerge() => new RenderingContext(FullMergeDialect.Instance);
 
-    private static IDataContext NativeUpsert() => new RenderingContext(NativeUpsertDialect.Instance);
+    private static IDataSession NativeUpsert() => new RenderingContext(NativeUpsertDialect.Instance);
 
     private const string TenantKey = "ma_tenant";
 
@@ -517,7 +517,7 @@ public class MergeAssignmentTests
     [Fact]
     public void InMemory_ExpressionUpdate_ShouldFailClosed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Data[typeof(Item)] = new List<Item>();
 
         var act = () => ctx.CreateMergeBuilder<Item>()
@@ -534,7 +534,7 @@ public class MergeAssignmentTests
     [Fact]
     public void InMemory_ExpressionInsert_ShouldFailClosed()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         ctx.Data[typeof(Item)] = new List<Item>();
 
         var act = () => ctx.CreateMergeBuilder<Item>()
@@ -551,7 +551,7 @@ public class MergeAssignmentTests
     [Fact]
     public void InMemory_NoArgKeyUpsert_ShouldStillUpsert()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var rows = new List<Item> { new() { Id = 1, Name = "old", A = 1 } };
         ctx.Data[typeof(Item)] = rows;
 
@@ -881,7 +881,7 @@ public class MergeAssignmentTests
     /// recording connection mints the command the executor binds, and the terminal reports zero
     /// affected rows. It exists so a fact can assert the parameter list a statement would execute with.
     /// </summary>
-    private sealed class CapturingContext(ISqlDialect dialect) : DataContext(new DataContextBuilder())
+    private sealed class CapturingContext(ISqlDialect dialect) : DataSession(new DataSessionBuilder())
     {
         private readonly List<RecordingCommand> _commands = [];
 

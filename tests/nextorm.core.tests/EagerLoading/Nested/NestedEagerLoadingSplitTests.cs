@@ -107,9 +107,9 @@ public sealed class NestedEagerLoadingSplitTests
         public bool IsDeleted { get; set; }
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<Root>().WithData(new[]
         {
             new Root { Id = 1 },
@@ -146,7 +146,7 @@ public sealed class NestedEagerLoadingSplitTests
         return context;
     }
 
-    private static EntityBuilder<Root> Depth2Builder(InMemoryDataContext context)
+    private static EntityBuilder<Root> Depth2Builder(InMemoryDataSession context)
         => context.From<Root>()
             .LoadWith(
                 r => r.Mids,
@@ -154,7 +154,7 @@ public sealed class NestedEagerLoadingSplitTests
                 r => r.Id,
                 m => m.RootId);
 
-    private static EntityBuilder<Root> Depth3Builder(InMemoryDataContext context)
+    private static EntityBuilder<Root> Depth3Builder(InMemoryDataSession context)
         => context.From<Root>()
             .LoadWith(
                 r => r.Mids,
@@ -195,7 +195,7 @@ public sealed class NestedEagerLoadingSplitTests
     [Fact]
     public void Split_DeepChainStress_Depth4_LoadsAllLevels()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<Root>().WithData(new[] { new Root { Id = 1 } });
         context.From<Mid>().WithData(new[] { new Mid { Id = 10, RootId = 1 } });
         context.From<Leaf>().WithData(new[] { new Leaf { Id = 100, MidId = 10 } });
@@ -273,7 +273,7 @@ public sealed class NestedEagerLoadingSplitTests
     [Fact]
     public void Split_SiblingBranches_LoadIndependently()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<Root>().WithData(new[] { new Root { Id = 1 } });
         context.From<Mid>().WithData(new[]
         {
@@ -310,7 +310,7 @@ public sealed class NestedEagerLoadingSplitTests
     [Fact]
     public void Split_RepeatedChildKeyUnderDifferentAncestors_UsesCompositeIdentity()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<Root>().WithData(new[] { new Root { Id = 1 }, new Root { Id = 2 } });
         // The same middle id (10) lives under two different ancestors (roots 1 and 2).
         context.From<Mid>().WithData(new[]
@@ -335,7 +335,7 @@ public sealed class NestedEagerLoadingSplitTests
     [Fact]
     public void Split_EmptyIntermediateResult_LoadsNoGrandchildrenAndDoesNotCrash()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<Root>().WithData(new[] { new Root { Id = 1 }, new Root { Id = 2 } });
         // Root 1 has a middle with no leaves; root 2 has no middle at all.
         context.From<Mid>().WithData(new[] { new Mid { Id = 10, RootId = 1 } });
@@ -350,7 +350,7 @@ public sealed class NestedEagerLoadingSplitTests
     [Fact]
     public void Split_NullKeyChild_AtNestedLevel_IsIgnoredAndDoesNotCrash()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<NullKeyRoot>().WithData(new[] { new NullKeyRoot { Id = 1 } });
         context.From<NullKeyMid>().WithData(new[] { new NullKeyMid { Id = 10, RootId = 1, Key = "a" } });
         context.From<NullKeyLeaf>().WithData(new[]
@@ -374,7 +374,7 @@ public sealed class NestedEagerLoadingSplitTests
     [Fact]
     public void Split_ReadOnlyNullCollectionAtNestedLevel_ThrowsFailClosed()
     {
-        using var context = new InMemoryDataContext();
+        using var context = new InMemoryDataSession();
         context.From<ReadOnlyRoot>().WithData(new[] { new ReadOnlyRoot { Id = 1 } });
         context.From<ReadOnlyMid>().WithData(new[] { new ReadOnlyMid { Id = 10, RootId = 1 } });
 
@@ -389,9 +389,9 @@ public sealed class NestedEagerLoadingSplitTests
         act.Should().Throw<NotSupportedException>().WithMessage("*not settable*");
     }
 
-    private static InMemoryDataContext CreateFilteredContext()
+    private static InMemoryDataSession CreateFilteredContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<FilteredRoot>(b => b.HasQueryFilter("soft", (e, _) => !e.IsDeleted)).WithData(new[]
         {
             new FilteredRoot { Id = 1 },
@@ -413,7 +413,7 @@ public sealed class NestedEagerLoadingSplitTests
         return context;
     }
 
-    private static EntityBuilder<FilteredRoot> FilteredDepth2Builder(InMemoryDataContext context)
+    private static EntityBuilder<FilteredRoot> FilteredDepth2Builder(InMemoryDataSession context)
         => context.From<FilteredRoot>()
             .LoadWith(
                 r => r.Mids,
@@ -507,7 +507,7 @@ public sealed class NestedEagerLoadingSplitTests
                 rootId => Enumerable.Range(0, 3).Select(i => new Mid { Id = rootId * 10 + i, RootId = rootId })));
             var leaves = new CountingEnumerable<Leaf>(mids.SelectMany(mid => Enumerable.Range(0, 2).Select(i => new Leaf { Id = mid.Id * 10 + i, MidId = mid.Id })));
 
-            using var context = new InMemoryDataContext();
+            using var context = new InMemoryDataSession();
             context.From<Root>().WithData(Enumerable.Range(1, parentCount).Select(id => new Root { Id = id }));
             context.From<Mid>().WithData(mids);
             context.From<Leaf>().WithData(leaves);

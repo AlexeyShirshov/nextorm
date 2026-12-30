@@ -56,9 +56,9 @@ public class EagerLoadingTests
         public int ParentId { get; set; }
     }
 
-    private static InMemoryDataContext CreateContext()
+    private static InMemoryDataSession CreateContext()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         context.From<ChildEntity>().WithData(new[]
         {
             new ChildEntity { Id = 10, ParentId = 1 },
@@ -264,7 +264,7 @@ public class EagerLoadingTests
     [Fact]
     public void LoadWith_StringKeys_LinkByValueAndSkipNullKeys()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         // Distinct string instances with equal values prove the linkage is value-based, not reference-based.
         var keyA = new string("a".ToCharArray());
         var keyB = new string("b".ToCharArray());
@@ -319,7 +319,7 @@ public class EagerLoadingTests
     [Fact]
     public void Split_EmptyCollectionAndMissingOptionalChild_AreMaterializedAsEmpty()
     {
-        var context = new InMemoryDataContext();
+        var context = new InMemoryDataSession();
         // Child 13 belongs to parent 99 (an orphan): no parent matches it.
         context.From<ChildEntity>().WithData(new[]
         {

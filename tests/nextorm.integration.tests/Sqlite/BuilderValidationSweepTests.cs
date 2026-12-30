@@ -48,7 +48,7 @@ public sealed class BuilderValidationSweepTests : ProviderTestSuite
     [Fact]
     public void TableSample_ShouldBeRejectedBySqlite()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         FluentActions
             .Invoking(() => ctx.From("simple_entity", o => o.TableSample(50))
@@ -163,7 +163,7 @@ public sealed class BuilderValidationSweepTests : ProviderTestSuite
     [Fact]
     public void BareReadOverUnmappedSource_ShouldReportNoReusableProjection()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         FluentActions
             .Invoking(() => ctx.From("simple_entity").ToList())
@@ -175,7 +175,7 @@ public sealed class BuilderValidationSweepTests : ProviderTestSuite
     [Fact]
     public void TablesInScopeHint_WithoutNonEmptyHint_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         FluentActions
             .Invoking(() => ctx.From<SimpleEntity>().WithTablesInScopeHint(" "))
@@ -195,7 +195,7 @@ public sealed class BuilderValidationSweepTests : ProviderTestSuite
     [Fact]
     public void LoadWith_DuplicateCollectionMember_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         const int parentId = 920_001;
         const int childId = 920_101;
         ctx.CreateInsertBuilder<EagerParent>()
@@ -225,7 +225,7 @@ public sealed class BuilderValidationSweepTests : ProviderTestSuite
     [Fact]
     public void LoadWith_UndefinedMode_ShouldBeRejected()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         FluentActions
             .Invoking(() => ctx.From<EagerParent>()
@@ -238,7 +238,7 @@ public sealed class BuilderValidationSweepTests : ProviderTestSuite
     [Fact]
     public void LoadWith_ConflictingModes_ShouldBeRejected()
     {
-        var query = _sut.DataProvider.From<D10DualParent>()
+        var query = _sut.DataSession.From<D10DualParent>()
             .LoadWith(p => p.Children, c => c.From<EagerChild>(), p => p.Id, c => c.ParentId, EagerLoadMode.SingleQuery);
 
         FluentActions

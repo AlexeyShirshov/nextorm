@@ -10,7 +10,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Merge_ShouldInsertWhenMissing()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeKey();
         var marker = "mrg_" + Guid.NewGuid().ToString("N");
 
@@ -34,7 +34,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Merge_ShouldUpdateWhenPresent()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeKey();
         var marker = "mrg_" + Guid.NewGuid().ToString("N");
 
@@ -62,7 +62,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Merge_Batch_ShouldInsertAndUpdate()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var existingId = MergeKey();
         var newId = existingId + 1;
         var marker = "mrg_" + Guid.NewGuid().ToString("N");
@@ -94,10 +94,10 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Merge_ConditionalMatchedBranch_ShouldUpdateOnlyWhenConditionHolds()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeKey();
 
-        if (!((DataContext)ctx).Dialect.SupportsMergeConditionalBranches)
+        if (!((DataSession)ctx).Dialect.SupportsMergeConditionalBranches)
         {
             var unsupported = () => ctx.CreateMergeBuilder<IMergeEntity>()
                 .Using(new MergeEntity { Id = id, Name = "x", Age = 1 })
@@ -139,10 +139,10 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Merge_OnCondition_ShouldMatchBySearchCondition()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeKey();
 
-        if (!((DataContext)ctx).Dialect.SupportsMergeConditionalBranches)
+        if (!((DataSession)ctx).Dialect.SupportsMergeConditionalBranches)
         {
             var unsupported = () => ctx.CreateMergeBuilder<IMergeEntity>()
                 .Using(new MergeEntity { Id = id, Name = "x", Age = 1 })
@@ -173,10 +173,10 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Merge_QuerySourceWithParameter_ShouldExecuteOnce()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeKey();
 
-        if (!((DataContext)ctx).Dialect.SupportsMergeStatement)
+        if (!((DataSession)ctx).Dialect.SupportsMergeStatement)
         {
             var sourceIdUnsupported = id;
             var unsupported = () => ctx.CreateMergeBuilder<IMergeEntity>()
@@ -209,11 +209,11 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Merge_ExplicitColumns_ShouldUpdateAndInsert()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeKey();
         var marker = "mrg_" + Guid.NewGuid().ToString("N");
 
-        if (!((DataContext)ctx).Dialect.SupportsMergeStatement)
+        if (!((DataSession)ctx).Dialect.SupportsMergeStatement)
         {
             var unsupported = () => ctx.CreateMergeBuilder<IMergeEntity>()
                 .Using(new MergeEntity { Id = id, Name = "x", Age = 1 })
@@ -244,10 +244,10 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Merge_ThenDelete_ShouldRemoveMatchedRow()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeKey();
 
-        if (!((DataContext)ctx).Dialect.SupportsMergeDelete)
+        if (!((DataSession)ctx).Dialect.SupportsMergeDelete)
         {
             var unsupported = () => ctx.CreateMergeBuilder<IMergeEntity>()
                 .Using(new MergeEntity { Id = id, Name = "x", Age = 1 })
@@ -276,11 +276,11 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Merge_WhenNotMatchedBySource_ShouldDeleteStaleTarget()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var sourceId = MergeKey();
         var staleId = sourceId + 1;
 
-        if (!((DataContext)ctx).Dialect.SupportsMergeBySourceDelete)
+        if (!((DataSession)ctx).Dialect.SupportsMergeBySourceDelete)
         {
             var unsupported = () => ctx.CreateMergeBuilder<IMergeEntity>()
                 .Using(new MergeEntity { Id = sourceId, Name = "s", Age = 2 })
@@ -311,7 +311,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public async Task MergeAsync_ShouldUpsert()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
         var id = MergeKey();
         var marker = "mrg_" + Guid.NewGuid().ToString("N");
 
@@ -328,7 +328,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Merge_ToSql_ShouldRenderMerge()
     {
-        var sql = _sut.DataProvider.CreateMergeBuilder<IMergeEntity>()
+        var sql = _sut.DataSession.CreateMergeBuilder<IMergeEntity>()
             .Using(new MergeEntity { Id = MergeKey(), Name = "x", Age = 1 })
             .OnKeys()
             .WhenMatchedUpdate()
@@ -341,8 +341,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Merge_Returning_ShouldReturnWrittenRow()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var id = MergeKey();
         var marker = "mrg_" + Guid.NewGuid().ToString("N");
 

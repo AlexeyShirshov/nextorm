@@ -19,7 +19,7 @@ public class ImplicitNavigationD7Tests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");
 
-    private static DbPreparedQueryCommand<T> Get<T>(IDataContext ctx, QueryCommand<T> cmd, bool storeInCache)
+    private static DbPreparedQueryCommand<T> Get<T>(IDataSession ctx, QueryCommand<T> cmd, bool storeInCache)
         => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, storeInCache, CancellationToken.None);
 
     private static int CountOccurrences(string text, string value)
@@ -35,7 +35,7 @@ public class ImplicitNavigationD7Tests
         return count;
     }
 
-    private static (SqliteDataContext Ctx, string Path) CreateDb()
+    private static (SqliteDataSession Ctx, string Path) CreateDb()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nextorm-d7-nav-{Guid.NewGuid():N}.db");
         using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
@@ -46,7 +46,7 @@ public class ImplicitNavigationD7Tests
             cmd.ExecuteNonQuery();
         }
 
-        var ctx = new SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder());
+        var ctx = new SqliteDataSession($"Data Source={path};Pooling=False", new DataSessionBuilder());
         ctx.EnsureConnectionOpen();
         ctx.From<D7Parent>(b => b.HasMany(p => p.Children, c => c.ParentId));
         ctx.From<D7Child>(b => b.HasOne(c => c.Parent, c => c.ParentId));
@@ -264,7 +264,7 @@ public class ImplicitNavigationD7Tests
     /// Returns true when a freshly built, structurally identical query of a known unrelated shape is
     /// served from the plan cache (the same compiled command instance is returned).
     /// </summary>
-    private static bool CommandCacheHit(IDataContext ctx)
+    private static bool CommandCacheHit(IDataSession ctx)
     {
         var first = Get(ctx, ctx.From<D7Child>().Where(c => c.Id > 0).Select(c => c.Id), storeInCache: true);
         var second = Get(ctx, ctx.From<D7Child>().Where(c => c.Id > 0).Select(c => c.Id), storeInCache: true);

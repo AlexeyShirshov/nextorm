@@ -8,7 +8,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Live deny/allow checks for the provider native bulk entry points that bypass the base
-/// <see cref="DataContext"/> implementation. Each test uses a session-owned temporary table; no
+/// <see cref="DataSession"/> implementation. Each test uses a session-owned temporary table; no
 /// permanent external fixture is created or altered.
 /// </summary>
 [Collection("SqlServer")]
@@ -21,7 +21,7 @@ public sealed class SqlServerEntityAccessBulkTests
     {
         Assert.SkipUnless(SqlServerContainer.IsExternallyConfigured, "Requires an external SQL Server endpoint.");
         var policy = new EntityAccessBulkScenario.InsertPolicy();
-        using var context = SqlServerTestProvider.Instance.CreateContext(new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = SqlServerTestProvider.Instance.CreateContext(new DataSessionBuilder().AddEntityAccessPolicy(policy));
         var table = "#access_bulk_" + Guid.NewGuid().ToString("N");
         T305Sql.Execute(context, $"create table {table} (id int not null)");
         try
@@ -45,7 +45,7 @@ public sealed class MySqlEntityAccessBulkTests
     {
         Assert.SkipUnless(MySqlContainer.IsExternallyConfigured, "Requires an external MySQL endpoint.");
         var policy = new EntityAccessBulkScenario.InsertPolicy();
-        using var context = MySqlTestProvider.Instance.CreateContext(new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = MySqlTestProvider.Instance.CreateContext(new DataSessionBuilder().AddEntityAccessPolicy(policy));
         var table = "access_bulk_" + Guid.NewGuid().ToString("N");
         T305Sql.Execute(context, $"create temporary table {table} (id int not null)");
         try
@@ -69,7 +69,7 @@ public sealed class ClickHouseEntityAccessBulkTests
     {
         Assert.SkipUnless(ClickHouseContainer.IsExternallyConfigured, "Requires an external ClickHouse endpoint.");
         var policy = new EntityAccessBulkScenario.InsertPolicy();
-        using var context = ClickHouseTestProvider.Instance.CreateContext(new DataContextBuilder().AddEntityAccessPolicy(policy));
+        using var context = ClickHouseTestProvider.Instance.CreateContext(new DataSessionBuilder().AddEntityAccessPolicy(policy));
         var table = "access_bulk_" + Guid.NewGuid().ToString("N");
         T305Sql.Execute(context, $"create table {table} (id Int32) engine = MergeTree order by id");
         try
@@ -85,7 +85,7 @@ public sealed class ClickHouseEntityAccessBulkTests
 
 internal static class EntityAccessBulkScenario
 {
-    public static async Task Run(IDataContext context, InsertPolicy policy, string table, bool asynchronous,
+    public static async Task Run(IDataSession context, InsertPolicy policy, string table, bool asynchronous,
         BulkInsertTargetKind targetKind = BulkInsertTargetKind.LocalTemporary)
     {
         var bulk = context.CreateBulkInsertBuilder<AccessBulkRow>(o => o
@@ -112,11 +112,11 @@ internal static class EntityAccessBulkScenario
             (typeof(AccessBulkRow), EntityOperation.Insert, context));
     }
 
-    private static long Count(IDataContext context, string table)
+    private static long Count(IDataSession context, string table)
     {
-        var dataContext = (DataContext)context;
-        dataContext.EnsureConnectionOpen();
-        using var command = dataContext.CreateCommand($"select count(*) as v from {table}");
+        var dataSession = (DataSession)context;
+        dataSession.EnsureConnectionOpen();
+        using var command = dataSession.CreateCommand($"select count(*) as v from {table}");
         return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
@@ -131,11 +131,11 @@ internal static class EntityAccessBulkScenario
     internal sealed class InsertPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public bool Allowed { get; set; }
-        public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];
+        public List<(Type, EntityOperation, IDataSession)> Requests { get; } = [];
 
-        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataSession dataSession)
         {
-            Requests.Add((entityType, operation, dataContext));
+            Requests.Add((entityType, operation, dataSession));
             return !Allowed;
         }
     }

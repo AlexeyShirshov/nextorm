@@ -38,7 +38,7 @@ public class RawSourcePlanReuseBenchmark
     private const int Iterations = 64;
     private const string Sql = "select id from raw_plan_reuse_entity";
 
-    private readonly IDataContext _db;
+    private readonly IDataSession _db;
     private readonly EntityBuilder<TableAlias> _unboundSource;
     private readonly EntityBuilder<RawPlanReuseEntity> _boundSource;
     private IPreparedQueryCommand<long?>? _unboundSink;
@@ -46,7 +46,7 @@ public class RawSourcePlanReuseBenchmark
 
     public RawSourcePlanReuseBenchmark()
     {
-        _db = new SqliteDataSession("Data Source=:memory:", new DataContextBuilder());
+        _db = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
         _unboundSource = _db.FromSql(Sql);
         _boundSource = _db.FromSql(Sql).BindEntity<RawPlanReuseEntity>(["id"]);
 

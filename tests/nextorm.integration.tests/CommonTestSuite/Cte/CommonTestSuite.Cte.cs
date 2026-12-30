@@ -15,7 +15,7 @@ public abstract partial class CommonTestSuite
     {
         var complex = _sut.ComplexEntity.Where(c => c.Id > 1).Select(c => new { c.Id, c.RequiredString });
 
-        var rows = _sut.DataProvider
+        var rows = _sut.DataSession
             .With("recent", complex)
             .From("recent")
             .Join(_sut.SimpleEntity, (c, s) => c["id"].AsInt == s.Id)
@@ -32,7 +32,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_Recursive_ShouldProduceNumberSeries()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var anchor = _sut.SimpleEntity.Where(s => s.Id == 1).Select(s => new CteNumberRow { n = s.Id });
         var step = ctx.From("nums").Where(t => t["n"].AsInt < 5).Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });
@@ -55,7 +55,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_Nested_ShouldHoistAndReturnData()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var inner = ctx.With("i", _sut.ComplexEntity.Where(c => c.Id > 1).Select(c => new { c.Id }))
             .From("i")
@@ -79,7 +79,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_Typed_OuterReselect_ShouldReturnData()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var recent = ctx.From<IComplexEntity>()
             .Select(c => new { c.Id, c.RequiredString })
@@ -97,8 +97,8 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_Typed_ConverterPreserved_DirectAndReselected()
     {
-        var ctx = _sut.DataProvider;
-        var dialect = ((DataContext)ctx).Dialect;
+        var ctx = _sut.DataSession;
+        var dialect = ((DataSession)ctx).Dialect;
         var textType = ProbeTextType(dialect);
         var engine = dialect.GetType().Name.Contains("ClickHouse", StringComparison.Ordinal) ? " engine = Memory" : string.Empty;
 
@@ -135,7 +135,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_Typed_HeterogeneousWithDependency_ShouldHoistInOrderAndReturnData()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var dependency = ctx.From<IComplexEntity>()
             .Where(c => c.Id > 1)
@@ -162,7 +162,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_Typed_SelfJoin_ShouldReturnBothSides()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var cte = ctx.From<IComplexEntity>()
             .Select(c => new { c.Id, c.RequiredString })
@@ -181,7 +181,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_Typed_BodyFilter_ShouldStayInsideTheBody()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var filtered = ctx.From<IComplexEntity>()
             .Where(c => c.Id > 1)
@@ -199,7 +199,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_Typed_ChainedConsumer_ShouldReadThroughProducer()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var inner = ctx.From<IComplexEntity>()
             .Where(c => c.Id > 1)
@@ -223,7 +223,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_TypedRecursive_ShouldMaterializeBoundedSeries()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var nums = _sut.SimpleEntity
             .Where(s => s.Id == 1)
@@ -241,7 +241,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_TypedRecursive_EmptyAnchor_ShouldReturnEmpty()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var nums = _sut.SimpleEntity
             .Where(s => s.Id == int.MaxValue)
@@ -262,7 +262,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_TypedRecursive_DuplicateAnchorRows_ShouldBeRetained()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var nums = _sut.SimpleEntity
             .Where(s => s.Id <= 2)
@@ -281,7 +281,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_TypedRecursive_ChainedConsumer_ShouldReadThroughTheRecursiveDeclaration()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var nums = _sut.SimpleEntity
             .Where(s => s.Id == 1)
@@ -306,7 +306,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_Typed_DirectJoin_ShouldMatchConvertedForm()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var left = ctx.From<IComplexEntity>()
             .Where(c => c.Id > 1)
@@ -334,7 +334,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_Typed_DirectLeftJoin_ShouldMatchConvertedForm()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var left = ctx.From<IComplexEntity>().Select(c => new { c.Id }).AsCte("typed_left_l");
         var right = ctx.From<IComplexEntity>()
@@ -360,7 +360,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_Typed_DirectCrossJoin_ShouldMatchConvertedForm()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var left = ctx.From<IComplexEntity>().Select(c => new { c.Id }).AsCte("typed_cross_l");
         var right = ctx.From<IComplexEntity>().Select(c => new { c.Id }).AsCte("typed_cross_r");
@@ -385,7 +385,7 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void Cte_Typed_DirectJoin_FilteredBody_ShouldKeepFilterInsideBody()
     {
-        var ctx = _sut.DataProvider;
+        var ctx = _sut.DataSession;
 
         var filtered = ctx.From<IComplexEntity>()
             .Where(c => c.Id > 1)

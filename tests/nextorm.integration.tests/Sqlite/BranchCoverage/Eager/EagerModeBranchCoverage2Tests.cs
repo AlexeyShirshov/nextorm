@@ -37,7 +37,7 @@ namespace NextORM.Integration.Tests;
 /// graph) are likewise unreachable from the public API. The in-memory-only rejections
 /// (<c>EagerLoadSpec.BuildChildCommand</c>:681, <c>ToJoinIntoSpec</c>:571 with
 /// <c>UnsupportedSingleQueryChildShapes</c> on a paged child) stay with the unit suites because the
-/// integration project must not use <see cref="InMemoryDataContext"/>.
+/// integration project must not use <see cref="InMemoryDataSession"/>.
 /// </para>
 /// </summary>
 [Collection("Sqlite")]
@@ -52,7 +52,7 @@ public sealed class EagerModeBranchCoverage2Tests : ProviderTestSuite
 
     private static int NextBase() => Interlocked.Add(ref _seed, -1_000);
 
-    private IDataContext Context => _sut.DataProvider;
+    private IDataSession Context => _sut.DataSession;
 
     /// <summary>
     /// Seeds class-owned marker rows: <c>rich</c> with <paramref name="richChildren"/> children,
@@ -183,7 +183,7 @@ public sealed class EagerModeBranchCoverage2Tests : ProviderTestSuite
         WithParents(2, 1, f =>
         {
             var single = new CountingInterceptor();
-            ((DataContext)Context).AddInterceptor(single);
+            ((DataSession)Context).AddInterceptor(single);
 
             var singleParents = Context.From<EagerParent>()
                 .Where(p => p.Id >= f.Rich && p.Id <= f.Few)
@@ -197,7 +197,7 @@ public sealed class EagerModeBranchCoverage2Tests : ProviderTestSuite
             single.Executing.Should().Be(1, "SingleQuery is one denormalized round trip");
 
             var split = new CountingInterceptor();
-            ((DataContext)Context).AddInterceptor(split);
+            ((DataSession)Context).AddInterceptor(split);
 
             var splitParents = Context.From<EagerParent>()
                 .Where(p => p.Id >= f.Rich && p.Id <= f.Few)
@@ -269,7 +269,7 @@ public sealed class EagerModeBranchCoverage2Tests : ProviderTestSuite
         WithParents(3, 1, f =>
         {
             var single = new CountingInterceptor();
-            ((DataContext)Context).AddInterceptor(single);
+            ((DataSession)Context).AddInterceptor(single);
 
             var parents = Context.From<EagerParent>()
                 .Where(p => p.Id >= f.Rich && p.Id <= f.Empty)
@@ -323,7 +323,7 @@ public sealed class EagerModeBranchCoverage2Tests : ProviderTestSuite
         WithNested(f =>
         {
             var single = new CountingInterceptor();
-            ((DataContext)Context).AddInterceptor(single);
+            ((DataSession)Context).AddInterceptor(single);
 
             var parents = Context.From<EagerParent>()
                 .Where(p => p.Id == f.Parent)

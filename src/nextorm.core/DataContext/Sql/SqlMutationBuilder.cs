@@ -310,7 +310,7 @@ internal static class SqlMutationBuilder
     /// <param name="matchConditionSql">The rendered <c>ON &lt;condition&gt;</c> of an explicit match, or <see langword="null"/> to match on the keys.</param>
     /// <param name="branchConditions">The rendered <c>AND &lt;condition&gt;</c> of each branch in order, or <see langword="null"/>.</param>
     /// <param name="targetFilterSql">The rendered <c>target</c>-qualified global-filter predicate to AND into the <c>ON</c> and every <c>WHEN NOT MATCHED BY SOURCE</c> arm, or <see langword="null"/> when no filter is active.</param>
-    /// <param name="dataContext">The executing context, used to enforce the bridge fail-closed expectation before any upsert SQL is produced. <see langword="null"/> (no context known) keeps the existing behavior.</param>
+    /// <param name="dataSession">The executing context, used to enforce the bridge fail-closed expectation before any upsert SQL is produced. <see langword="null"/> (no context known) keeps the existing behavior.</param>
     /// <param name="renderKind">How the statement is rendered. Only an ad-hoc or batch render lowers a text value into a literal (D4g); the default keeps the prepared path byte-identical.</param>
     /// <param name="branchAssignments">The rendered assignment fragment of each full-MERGE branch in order, or <see langword="null"/> when no branch carries explicit assignments.</param>
     /// <param name="keyUpdateFragment">The rendered <c>SET</c> list of a key-upsert expression update, or <see langword="null"/> for the no-argument form.</param>
@@ -333,7 +333,7 @@ internal static class SqlMutationBuilder
         string? matchConditionSql = null,
         IReadOnlyList<string?>? branchConditions = null,
         string? targetFilterSql = null,
-        IDataContext? dataContext = null,
+        IDataSession? dataSession = null,
         MutationRenderKind renderKind = MutationRenderKind.Prepared,
         IReadOnlyList<MergeAssignmentFragment?>? branchAssignments = null,
         MergeAssignmentFragment? keyUpdateFragment = null,
@@ -342,10 +342,10 @@ internal static class SqlMutationBuilder
         IEntityMetadataProvider? metadataProvider = null)
     {
         // Merge/upsert is the one DML path that reads the target's global filters at render time
-        // (RenderMerge's native-upsert fallback). A command built before DataContextCache.Clear and
+        // (RenderMerge's native-upsert fallback). A command built before DataSessionCache.Clear and
         // rendered after it must not silently skip the filter, so run the same context-wide fail-closed
         // check as the SELECT funnel before any upsert SQL is produced. No expectations means no-op.
-        QueryFilterExpectations.EnsureExpectedFiltersPresent(dataContext);
+        QueryFilterExpectations.EnsureExpectedFiltersPresent(dataSession);
 
         parameterProvider ??= new DefaultParameterProvider();
         if (command.MappingVariant != MappingVariant.Default && parameterProvider is not PrefixedParameterProvider)

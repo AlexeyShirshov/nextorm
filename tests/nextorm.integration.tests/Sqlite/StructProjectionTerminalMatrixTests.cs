@@ -10,11 +10,11 @@ public sealed class StructProjectionTerminalMatrixTests : IDisposable
 {
     private const string Table = "t26_struct_terminal_matrix";
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"nextorm.t26.terminals.{Guid.NewGuid():N}.db");
-    private readonly SqliteDataContext _ctx;
+    private readonly SqliteDataSession _ctx;
 
     public StructProjectionTerminalMatrixTests()
     {
-        _ctx = new SqliteDataContext($"Data Source='{_path}';Pooling=False", new DataContextBuilder());
+        _ctx = new SqliteDataSession($"Data Source='{_path}';Pooling=False", new DataSessionBuilder());
         _ctx.EnsureConnectionOpen();
         using var command = _ctx.CreateCommand($"create table {Table} (id integer primary key, value text not null); insert into {Table} values (1, 'one'), (2, 'two'), (3, 'three');");
         command.ExecuteNonQuery();

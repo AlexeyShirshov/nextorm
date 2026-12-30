@@ -19,7 +19,7 @@ public class T251CompositeNavigationTests
 {
     public T251CompositeNavigationTests()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -201,7 +201,7 @@ public class T251CompositeNavigationTests
     // SQL shape
     // ---------------------------------------------------------------------------------------------
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> cmd)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> cmd)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, false, CancellationToken.None))
             .DbCommand.CommandText;
 
@@ -217,16 +217,16 @@ public class T251CompositeNavigationTests
     {
         var blog = new EntityMetadataBuilder<Blog>();
         blog.HasMany(b => b.Posts, p => new { p.TenantId, p.BlogId });
-        DataContextCache.Metadata[typeof(Blog)] = blog.Build();
+        DataSessionCache.Metadata[typeof(Blog)] = blog.Build();
 
         var post = new EntityMetadataBuilder<Post>();
         post.HasOne(p => p.Blog, p => new { p.TenantId, p.BlogId })
             .HasMany(p => p.Comments, c => new { c.TenantId, c.PostId });
-        DataContextCache.Metadata[typeof(Post)] = post.Build();
+        DataSessionCache.Metadata[typeof(Post)] = post.Build();
 
         var comment = new EntityMetadataBuilder<Comment>();
         comment.HasOne(c => c.Post, c => new { c.TenantId, c.PostId });
-        DataContextCache.Metadata[typeof(Comment)] = comment.Build();
+        DataSessionCache.Metadata[typeof(Comment)] = comment.Build();
     }
 
     [Fact]
@@ -290,8 +290,8 @@ public class T251CompositeNavigationTests
     {
         var parent = new EntityMetadataBuilder<NullableParent>();
         parent.HasMany(p => p.Children, c => new { c.TenantId, c.ParentId });
-        DataContextCache.Metadata[typeof(NullableParent)] = parent.Build();
-        DataContextCache.Metadata[typeof(NullableChild)] = new EntityMetadataBuilder<NullableChild>().Build();
+        DataSessionCache.Metadata[typeof(NullableParent)] = parent.Build();
+        DataSessionCache.Metadata[typeof(NullableChild)] = new EntityMetadataBuilder<NullableChild>().Build();
 
         using var ctx = new RootProjectionTests.TestContext();
 
@@ -311,11 +311,11 @@ public class T251CompositeNavigationTests
         // The pre-fix expression tree threw InvalidOperationException here (Expression.Equal(int?, int)).
         var single = new EntityMetadataBuilder<SingleParent>();
         single.HasMany(p => p.Children, c => new { c.ParentId });
-        DataContextCache.Metadata[typeof(SingleParent)] = single.Build();
+        DataSessionCache.Metadata[typeof(SingleParent)] = single.Build();
 
         var child = new EntityMetadataBuilder<SingleChild>();
         child.HasOne(c => c.Parent, c => new { c.ParentId });
-        DataContextCache.Metadata[typeof(SingleChild)] = child.Build();
+        DataSessionCache.Metadata[typeof(SingleChild)] = child.Build();
 
         using var ctx = new RootProjectionTests.TestContext();
 
@@ -332,11 +332,11 @@ public class T251CompositeNavigationTests
     {
         var parent = new EntityMetadataBuilder<PartialParent>();
         parent.HasMany(p => p.Children, c => new { c.TenantId, c.ParentId });
-        DataContextCache.Metadata[typeof(PartialParent)] = parent.Build();
+        DataSessionCache.Metadata[typeof(PartialParent)] = parent.Build();
 
         var child = new EntityMetadataBuilder<PartialChild>();
         child.HasOne(c => c.Parent, c => new { c.TenantId, c.ParentId });
-        DataContextCache.Metadata[typeof(PartialChild)] = child.Build();
+        DataSessionCache.Metadata[typeof(PartialChild)] = child.Build();
 
         using var ctx = new RootProjectionTests.TestContext();
 
@@ -351,8 +351,8 @@ public class T251CompositeNavigationTests
     {
         var owner = new EntityMetadataBuilder<Owner>();
         owner.HasMany(o => o.Items, i => new { i.TenantId, i.OwnerCode }, o => new { o.TenantId, o.Code });
-        DataContextCache.Metadata[typeof(Owner)] = owner.Build();
-        DataContextCache.Metadata[typeof(Item)] = new EntityMetadataBuilder<Item>().Build();
+        DataSessionCache.Metadata[typeof(Owner)] = owner.Build();
+        DataSessionCache.Metadata[typeof(Item)] = new EntityMetadataBuilder<Item>().Build();
 
         using var ctx = new RootProjectionTests.TestContext();
 
@@ -366,9 +366,9 @@ public class T251CompositeNavigationTests
     // In-memory behaviour
     // ---------------------------------------------------------------------------------------------
 
-    private static InMemoryDataContext CreateInMemory()
+    private static InMemoryDataSession CreateInMemory()
     {
-        var ctx = new InMemoryDataContext();
+        var ctx = new InMemoryDataSession();
         ctx.From<Blog>(b =>
         {
             b.HasMany(x => x.Posts, c => new { c.TenantId, c.BlogId });
@@ -399,7 +399,7 @@ public class T251CompositeNavigationTests
         return ctx;
     }
 
-    private static InMemoryDataContext CreateSeeded()
+    private static InMemoryDataSession CreateSeeded()
     {
         var ctx = CreateInMemory();
         ctx.From<Blog>().WithData(

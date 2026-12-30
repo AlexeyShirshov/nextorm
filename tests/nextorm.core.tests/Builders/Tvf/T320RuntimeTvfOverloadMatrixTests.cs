@@ -70,7 +70,7 @@ public class T320RuntimeTvfOverloadMatrixTests
     [Fact]
     public void CompileMatrix_EntityBuilderReceiver_ShouldBindEveryLambdaSourceForm()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var receiver = ctx.From<T320MatrixRow>();
 
         var join = receiver.Join(() => T320MatrixTvf.Echo(1), (left, right) => left.Id == right.Id);
@@ -107,7 +107,7 @@ public class T320RuntimeTvfOverloadMatrixTests
     [Fact]
     public void CompileMatrix_NonGenericEntityBuilderReceiver_ShouldBindEveryLambdaSourceForm()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var receiver = new EntityBuilder(ctx);
 
         var join = receiver.Join(() => T320MatrixTvf.Echo(1), (alias, right) => alias["id"].AsInt == right.Id);
@@ -142,7 +142,7 @@ public class T320RuntimeTvfOverloadMatrixTests
     [Fact]
     public void CompileMatrix_JoinedReceiversArityTwoAndThree_ShouldBindEveryLambdaSourceForm()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var arity2 = ctx.From<T320MatrixRow>()
             .Join(() => T320MatrixTvf.Echo(1), (first, second) => first.Id == second.Id);
@@ -211,7 +211,7 @@ public class T320RuntimeTvfOverloadMatrixTests
     [Fact]
     public void CompileMatrix_JoinedReceiversArityFourToSeven_ShouldBindEveryLambdaSourceForm()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
 
         var arity4 = ctx.From<T320MatrixRow>()
             .Join(() => T320MatrixTvf.Echo(1), (first, second) => first.Id == second.Id)
@@ -430,7 +430,7 @@ public class T320RuntimeTvfOverloadMatrixTests
         // Pre-#324 this cell asserted JoinProjectionApplyMessage ("cannot reference a join projection"):
         // a joined receiver was refused outright. #324 makes the flat transition supported, so the
         // in-memory gate — not the projection guard — is what a projection-shaped receiver now observes.
-        using (var inMemory = new InMemoryDataContext())
+        using (var inMemory = new InMemoryDataSession())
         {
             var arity2 = inMemory.From<T320MatrixRow>().Join(() => T320MatrixTvf.Echo(1), (first, second) => first.Id == second.Id);
 
@@ -443,7 +443,7 @@ public class T320RuntimeTvfOverloadMatrixTests
         // Item1) and qualifies the correlated argument with the FROM occurrence rather than the join.
         // #343 makes a runtime-factory body a supported source here too (see the second arm below), so the
         // cell covers the derived-query arm and the runtime-factory arm on the same receiver.
-        using var ctx = new SqlServerDataContext(T324ApplyFixture.SqlServerConnectionString, new DataContextBuilder());
+        using var ctx = new SqlServerDataSession(T324ApplyFixture.SqlServerConnectionString, new DataSessionBuilder());
 
         var joined = ctx.From<T320MatrixRow>()
             .Join(ctx.From<T320MatrixRow>(), (first, second) => first.Id == second.Id)
@@ -504,7 +504,7 @@ public class T320RuntimeTvfOverloadMatrixTests
     [Fact]
     public void JoinedReceiver_ComposedCorrelatedTvfBody_ShouldBeRefusedWhileComposing()
     {
-        using var ctx = new SqlServerDataContext(T324ApplyFixture.SqlServerConnectionString, new DataContextBuilder());
+        using var ctx = new SqlServerDataSession(T324ApplyFixture.SqlServerConnectionString, new DataSessionBuilder());
 
         var arity2 = ctx.From<T320MatrixRow>().Join(ctx.From<T320MatrixRow>(), (first, second) => first.Id == second.Id);
         var joinsBefore = arity2.Joins!.Count;
@@ -527,7 +527,7 @@ public class T320RuntimeTvfOverloadMatrixTests
     [Fact]
     public void SingleEntityReceiver_ComposedCorrelatedTvfBody_ShouldBeRefusedWhileComposing()
     {
-        using var ctx = new SqlServerDataContext(T324ApplyFixture.SqlServerConnectionString, new DataContextBuilder());
+        using var ctx = new SqlServerDataSession(T324ApplyFixture.SqlServerConnectionString, new DataSessionBuilder());
 
         var receiver = ctx.From<T320MatrixRow>();
 
@@ -541,7 +541,7 @@ public class T320RuntimeTvfOverloadMatrixTests
     [Fact]
     public void LambdaSource_NullOnJoinedAndNonGenericReceivers_ShouldThrowArgumentNullException()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var arity2 = ctx.From<T320MatrixRow>().Join(() => T320MatrixTvf.Echo(1), (first, second) => first.Id == second.Id);
 
         Action joined = () => arity2.Join(
@@ -563,7 +563,7 @@ public class T320RuntimeTvfOverloadMatrixTests
     [Fact]
     public void LambdaSource_NonFactoryBodyOnAJoinedReceiver_ShouldBeRejected()
     {
-        using var ctx = new InMemoryDataContext();
+        using var ctx = new InMemoryDataSession();
         var arity2 = ctx.From<T320MatrixRow>().Join(() => T320MatrixTvf.Echo(1), (first, second) => first.Id == second.Id);
 
         Expression<Func<EntityBuilder<T320MatrixRow>>> nonFactory = () => new EntityBuilder<T320MatrixRow>(ctx);

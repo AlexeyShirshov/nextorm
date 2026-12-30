@@ -26,7 +26,7 @@ public sealed class AliasedChainCteGeneratorTests
             "public sealed class Vendor { public int Id { get; set; } }\n" +
             "public sealed class SupplierDelayRow { public int Id { get; set; } }\n" +
             "public sealed class ProductionImpact { public int ProductId { get; set; } }\n" +
-            "public static class Cases { public static void Run(IDataContext ctx, EntityBuilder<PurchaseOrder> orders, EntityBuilder<Vendor> vendors, EntityBuilder<ProductionImpact> impacts) {\n" +
+            "public static class Cases { public static void Run(IDataSession ctx, EntityBuilder<PurchaseOrder> orders, EntityBuilder<Vendor> vendors, EntityBuilder<ProductionImpact> impacts) {\n" +
             "var weekly = ctx.From<Order>().WithAlias(Alias.OrderDetail)\n" +
             ".Join<PurchaseOrder>(orders, (d, p) => d.OrderDetail.Id == p.Id, Alias.PurchaseOrder)\n" +
             ".Join<Vendor>(vendors, (p, v) => p.PurchaseOrder.Id == v.Id, Alias.Vendor)" + producer + "\n" +

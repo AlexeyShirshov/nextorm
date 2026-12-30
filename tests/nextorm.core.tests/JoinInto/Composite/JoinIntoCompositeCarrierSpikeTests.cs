@@ -16,12 +16,12 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class JoinIntoCompositeCarrierSpikeTests
 {
-    private static IDataContext CreateContext() => new RootProjectionTests.TestContext();
+    private static IDataSession CreateContext() => new RootProjectionTests.TestContext();
 
-    private static void Prepare<TResult>(IDataContext ctx, EntityBuilder<TResult> builder)
+    private static void Prepare<TResult>(IDataSession ctx, EntityBuilder<TResult> builder)
         => ctx.GetPreparedQueryCommand(builder.ToCommand(), createEnumerator: false, storeInCache: false, TestContext.Current.CancellationToken);
 
-    private static void ShouldFailClosed<T>(IDataContext ctx, EntityBuilder<T> joined, string because)
+    private static void ShouldFailClosed<T>(IDataSession ctx, EntityBuilder<T> joined, string because)
         => ((Action)(() => Prepare(ctx, joined)))
             .Should().Throw<QueryPreparationException>(because);
 
@@ -142,7 +142,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
         var childKey = Prop(childProps, nameof(ProbeChild.Id)).PropertyInfo;
         var navigation = typeof(ProbeParent).GetProperty(nameof(ProbeParent.Children));
 
-        DataContextCache.Metadata[typeof(ProbeParent)] = new EntityMetadata(
+        DataSessionCache.Metadata[typeof(ProbeParent)] = new EntityMetadata(
             typeof(ProbeParent).Name,
             parentProps.Where(p => p.PropertyInfo != navigation).ToList(),
             relationships:
@@ -175,7 +175,7 @@ public class JoinIntoCompositeCarrierSpikeProbeTests
     [Fact]
     public void CompositeJunctionManyToMany_SqlPath_ShouldBuildCompositeLinkSource()
     {
-        DataContextCache.Clear();
+        DataSessionCache.Clear();
         RegisterProbeJunction();
         using var ctx = new RootProjectionTests.TestContext();
 

@@ -28,10 +28,10 @@ public class T307ValueTupleProjectionTests
 
     private static string Pinned(Type type) => string.Format(PinnedTemplate, type);
 
-    private static void Prepare<T>(IDataContext ctx, QueryCommand<T> command)
+    private static void Prepare<T>(IDataSession ctx, QueryCommand<T> command)
         => _ = ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None);
 
-    private static string SqlOf<T>(IDataContext ctx, QueryCommand<T> command)
+    private static string SqlOf<T>(IDataSession ctx, QueryCommand<T> command)
         => ((DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(command, false, false, CancellationToken.None))
             .DbCommand.CommandText;
 

@@ -13,7 +13,7 @@ public sealed class ShardFanOutTests
     [Fact]
     public void AcrossBuckets_WithoutShardRouter_ShouldThrow()
     {
-        using var context = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var context = new SqliteDataSession("Data Source=:memory:", new DataSessionBuilder());
 
         FluentActions.Invoking(() => context.From<UnshardedRow>().AcrossBuckets())
             .Should().Throw<InvalidOperationException>().WithMessage("*shard router*");
@@ -66,8 +66,8 @@ public sealed class ShardFanOutTests
         return topology;
     }
 
-    private static SqliteDataContext CreateContext(IShardTopology topology)
-        => new(new DataContextBuilder()
+    private static SqliteDataSession CreateContext(IShardTopology topology)
+        => new(new DataSessionBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:")));
 
