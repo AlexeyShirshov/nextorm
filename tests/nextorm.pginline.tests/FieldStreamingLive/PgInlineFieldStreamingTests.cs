@@ -300,7 +300,7 @@ public sealed class PgInlineFieldStreamingTests(ITestOutputHelper output)
             using var context = (PgInlineDataContext)new DataContextBuilder()
                 .UsePgInline(dir.FullName).CreateDataContext();
             var executor = context.Executor;
-            executor.Execute("create view cancel_fixture as select repeat('a', 12000000) as note");
+            executor.Execute("create view cancel_fixture as select repeat('a', 24000000) as note");
             using var trace = new FieldTrace();
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
             output.WriteLine("opening streaming terminal");
