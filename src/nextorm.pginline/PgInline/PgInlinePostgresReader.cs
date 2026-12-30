@@ -1,4 +1,5 @@
 using System.Text.Json;
+using NextORM.Core;
 using PgRowReader = PgInline.PgRowReader;
 
 namespace NextORM.Postgres;
@@ -10,6 +11,9 @@ namespace NextORM.Postgres;
 internal sealed class PgInlineStreamRow(PgRowReader reader) : IPgInlineRow
 {
     private readonly PgRowReader _reader = reader ?? throw new ArgumentNullException(nameof(reader));
+
+    public T Get<T>(int ordinal, global::PgInline.PgCodec<T> codec) => _reader.Get(ordinal, codec);
+    public uint TypeOid(int ordinal) => _reader.Fields[ordinal].TypeOid;
 
     /// <inheritdoc/>
     public bool IsDBNull(int ordinal) => _reader.IsNull(ordinal);
@@ -70,24 +74,10 @@ internal sealed class PgInlineStreamRow(PgRowReader reader) : IPgInlineRow
     }
 
     /// <inheritdoc/>
-    public Stream OpenStream(int ordinal)
-    {
-        if (IsDBNull(ordinal))
-            throw new InvalidOperationException(
-                $"Column {ordinal} is SQL NULL and cannot be read as non-nullable 'Stream' on the PgInline streaming query path.");
-
-        return new MemoryStream(_reader.Get<byte[]>(ordinal), writable: false);
-    }
+    public Stream OpenStream(int ordinal) => throw new InvalidOperationException("Open the field before materializing the PgInline row.");
 
     /// <inheritdoc/>
-    public TextReader OpenTextReader(int ordinal)
-    {
-        if (IsDBNull(ordinal))
-            throw new InvalidOperationException(
-                $"Column {ordinal} is SQL NULL and cannot be read as non-nullable 'TextReader' on the PgInline streaming query path.");
-
-        return new StringReader(_reader.GetText(ordinal) ?? string.Empty);
-    }
+    public TextReader OpenTextReader(int ordinal) => throw new InvalidOperationException("Open the field before materializing the PgInline row.");
 
     private T Get<T>(int ordinal)
     {
@@ -113,15 +103,24 @@ internal sealed class PgInlinePostgresReader<TResult> : IDisposable, IAsyncDispo
     private readonly PgRowReader _reader;
     private readonly Func<IPgInlineRow, TResult> _mapper;
     private readonly PgInlineStreamRow _row;
+    private readonly PgInlineSequentialField? _field;
+    private readonly PgInlineSequentialRow? _sequentialRow;
     private TResult _current = default!;
     private bool _hasCurrent;
     private bool _disposed;
 
-    internal PgInlinePostgresReader(PgRowReader reader, Func<IPgInlineRow, TResult> mapper)
+    internal PgInlinePostgresReader(PgRowReader reader, Func<IPgInlineRow, TResult> mapper, SelectExpression? sequentialField, int traceId)
     {
         _reader = reader ?? throw new ArgumentNullException(nameof(reader));
         _mapper = mapper ?? throw new ArgumentNullException(nameof(mapper));
         _row = new PgInlineStreamRow(reader);
+        if (sequentialField is not null)
+        {
+            var ordinal = sequentialField.Index;
+            PgInlineSequentialField.Validate(reader, ordinal, sequentialField.PropertyType);
+            _field = new PgInlineSequentialField(reader, traceId, ordinal);
+            _sequentialRow = new PgInlineSequentialRow(_field, ordinal);
+        }
     }
 
     /// <summary>The number of columns in the result set.</summary>
@@ -173,6 +172,8 @@ internal sealed class PgInlinePostgresReader<TResult> : IDisposable, IAsyncDispo
     public bool Read()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_field is not null)
+            return ReadAsync().GetAwaiter().GetResult();
         if (!_reader.Read())
         {
             _hasCurrent = false;
@@ -194,6 +195,20 @@ internal sealed class PgInlinePostgresReader<TResult> : IDisposable, IAsyncDispo
     public async Task<bool> ReadAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_field is not null)
+        {
+            _hasCurrent = await _field.ReadAsync(cancellationToken).ConfigureAwait(false);
+            if (_hasCurrent)
+            {
+                _sequentialRow!.Prepare();
+                _current = _mapper(_sequentialRow);
+            }
+            else
+            {
+                _current = default!;
+            }
+            return _hasCurrent;
+        }
         if (!await _reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             _hasCurrent = false;
@@ -215,6 +230,7 @@ internal sealed class PgInlinePostgresReader<TResult> : IDisposable, IAsyncDispo
         _disposed = true;
         _hasCurrent = false;
         _current = default!;
+        _field?.Invalidate();
         _reader.Dispose();
     }
 
@@ -228,6 +244,7 @@ internal sealed class PgInlinePostgresReader<TResult> : IDisposable, IAsyncDispo
         _disposed = true;
         _hasCurrent = false;
         _current = default!;
+        _field?.Invalidate();
         await _reader.DisposeAsync().ConfigureAwait(false);
     }
 }

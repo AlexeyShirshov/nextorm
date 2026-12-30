@@ -540,9 +540,7 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
             // conversion was silently dropped.
             _needAliasForColumn = true;
 
-            _builder!.Append(Kw("cast("));
-            Visit(convertArg);
-            _builder!.Append(Kw(" as ")).Append(_dialect.MakeTypeName(convertTarget)).Append(')');
+            PredicateTranslator.AppendNumericConversionCast(this, convertArg, convertTarget);
 
             return node;
         }

@@ -5,5 +5,6 @@ override NextORM.Postgres.PgInlineDataSession.CreateDbConnection(string? connect
 override NextORM.Postgres.PgInlineDataSession.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
 override NextORM.Postgres.PgInlineDataSession.Dialect.get -> NextORM.Core.ISqlDialect!
 override NextORM.Postgres.PgInlineDataSession.Dispose(bool disposing) -> void
+override NextORM.Postgres.PgInlineDataSession.MapColumnExpression(NextORM.Core.SelectExpression! column, System.Linq.Expressions.Expression! param) -> System.Linq.Expressions.Expression!
 NextORM.Postgres.PgInlineDataSessionOptionsBuilderExtensions
 static NextORM.Postgres.PgInlineDataSessionOptionsBuilderExtensions.UsePgInline(this NextORM.Core.DataSessionBuilder! builder, string! dataDirectory) -> NextORM.Core.DataSessionBuilder!

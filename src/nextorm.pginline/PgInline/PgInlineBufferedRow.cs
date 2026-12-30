@@ -62,6 +62,9 @@ internal interface IPgInlineRow
     /// <summary>Reads the column at <paramref name="ordinal"/> as its PostgreSQL text representation.</summary>
     string GetText(int ordinal);
 
+    T Get<T>(int ordinal, global::PgInline.PgCodec<T> codec);
+    uint TypeOid(int ordinal);
+
     /// <summary>Opens the column at <paramref name="ordinal"/> as a row-local binary stream.</summary>
     Stream OpenStream(int ordinal);
 
@@ -206,4 +209,9 @@ internal sealed class PgInlineBufferedRow(PgResult result, int rowIndex) : IPgIn
 
         return _result.Get<T>(_rowIndex, ordinal);
     }
+
+    public T Get<T>(int ordinal, global::PgInline.PgCodec<T> codec) =>
+        _result.Get(_rowIndex, ordinal, codec);
+
+    public uint TypeOid(int ordinal) => _result.Fields[ordinal].TypeOid;
 }

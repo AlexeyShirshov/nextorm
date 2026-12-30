@@ -77,13 +77,11 @@ support matrix.
 | Read from an OData v4 service | [`nextorm.odata`](odata.md) |
 | In-memory queries and tests without a database | [`nextorm`](in-memory.md) |
 
-`nextorm.pginline` does not appear in the support matrix below: it executes a limited set of PostgreSQL shapes on an embedded engine. See [PgInline](pginline.md) for the supported shapes and limitations.
-
 For optional packages, see [`nextorm.entityframeworkcore`](../advanced/integration-efcore.md)
 for EF Core integration and [`nextorm.extensions`](../advanced/extensions-package.md) for extra query operators.
 
-Use the choice table to select a package. To compare features across all 12 providers, see the
-[feature support matrix](../features/feature-matrix.md). For specific SQL operations and dialect limits,
+Use the choice table to select a package. To compare features across all 13 providers, see the
+[feature support matrix](../features/feature-matrix.md) and [provider feature registry](../features/provider-registry.md). For specific SQL operations and dialect limits,
 see the [detailed support matrix](#support-matrix).
 
 ## Registering a provider
@@ -123,6 +121,8 @@ It supports filters and projections over mapped fields.
 See [Query and consistency limits](valkey.md#query-and-consistency-limits)
 for the supported grouping and aggregate shapes. Valkey entries marked “not applicable”
 refer to SQL concepts that don't apply to this provider.
+
+This table compares selected forms on other providers. For verified PgInline forms, see the [feature matrix](../features/feature-matrix.md) and [PgInline limitations](pginline.md#limitations).
 
 | Capability | SQLite | [libSQL](libsql.md) | SQL Server | PostgreSQL | MySQL | MariaDB | ClickHouse | [MongoDB](mongodb.md) | [Valkey](valkey.md) | In-memory |
 |---|---|---|---|---|---|---|---|---|---|---|

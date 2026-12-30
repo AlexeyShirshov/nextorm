@@ -1,4 +1,6 @@
+using System.Data;
 using System.Data.Common;
+using System.Linq.Expressions;
 using NextORM.Core;
 
 namespace NextORM.Postgres;
@@ -22,6 +24,16 @@ namespace NextORM.Postgres;
 /// </summary>
 public class PgInlineDataSession : DataSession
 {
+    private static readonly System.Reflection.MethodInfo GetValueMethod = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetValue))!;
+    private static readonly System.Reflection.MethodInfo ReadMappedArrayMethod =
+        typeof(PgInlineDbDataReader).GetMethod(nameof(PgInlineDbDataReader.ReadMappedArray),
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+    private static readonly System.Reflection.MethodInfo IsDBNullMethod = typeof(IDataRecord).GetMethod(nameof(IDataRecord.IsDBNull))!;
+    private static readonly System.Reflection.MethodInfo GetInt32Method = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetInt32))!;
+    private static readonly System.Reflection.MethodInfo GetInt64Method = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetInt64))!;
+    private static readonly System.Reflection.MethodInfo ReadPgVectorMethod =
+        typeof(PgInlineDataSession).GetMethod(nameof(ReadPgVector), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
     private static readonly EngineRefCount<PgInlinePostgresExecutor> SharedExecutors = new(
         static dataDirectory => new PgInlinePostgresExecutor(dataDirectory),
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -67,6 +79,127 @@ public class PgInlineDataSession : DataSession
 
     /// <inheritdoc/>
     public override ISqlDialect Dialect => PostgresDialect.Instance;
+
+    // The field reader accepts a single LOB. CSV keeps its ordinary multi-column buffered reader.
+    internal override bool UseSequentialCsvReader => false;
+
+    /// <inheritdoc/>
+    [ContextIndependentColumnMapping]
+    public override Expression MapColumnExpression(SelectExpression column, Expression param)
+    {
+        var type = Nullable.GetUnderlyingType(column.PropertyType) ?? column.PropertyType;
+        var element = type.IsArray ? type.GetElementType()! : type;
+        if (column.Converter is null && type == typeof(int)
+            && (IsTypedCountColumn(column) || IsRowNumberWindowColumn(column)))
+        {
+            // PostgreSQL reports count(*) and row_number() as bigint (OID 20), while the typed
+            // CommonFunctions.count and row_number().Over projections destination an int. Read the
+            // wide scalar and narrow it checked instead of asking PgInline to decode OID 20
+            // directly as Int32.
+            var countOrdinal = Expression.Constant(column.Index);
+            Expression countGetter = Expression.ConvertChecked(
+                Expression.Call(param, GetInt64Method, countOrdinal), typeof(int));
+            if (type != column.PropertyType)
+                countGetter = Expression.Convert(countGetter, column.PropertyType);
+
+            if (column.Nullable || column.DefaultOnNull)
+                return Expression.Condition(Expression.Call(param, IsDBNullMethod, countOrdinal),
+                    Expression.Default(column.PropertyType), countGetter);
+            return countGetter;
+        }
+
+        if (column.Converter is null && type == typeof(PgVector))
+        {
+            // The base accessor table has no PgVector getter. ReadPgVector reuses the reader's typed
+            // value when it resolves the vector OID, and otherwise parses the engine text through
+            // the shared PgVector.Parse (R5) — no second parser is introduced here.
+            var vectorOrdinal = Expression.Constant(column.Index);
+            Expression vectorGetter = Expression.Call(ReadPgVectorMethod, param, vectorOrdinal);
+            if (type != column.PropertyType)
+                vectorGetter = Expression.Convert(vectorGetter, column.PropertyType);
+
+            if (column.Nullable || column.DefaultOnNull)
+                return Expression.Condition(Expression.Call(param, IsDBNullMethod, vectorOrdinal),
+                    Expression.Default(column.PropertyType), vectorGetter);
+            return vectorGetter;
+        }
+
+        if (column.Converter is null && PgInlineArrays.SupportsProjection(type))
+        {
+            var arrayOrdinal = Expression.Constant(column.Index);
+            var reader = Expression.Convert(param, typeof(PgInlineDbDataReader));
+            var value = Expression.Convert(Expression.Call(reader, ReadMappedArrayMethod, arrayOrdinal,
+                Expression.Constant(type)), column.PropertyType);
+            return column.Nullable || column.DefaultOnNull
+                ? Expression.Condition(Expression.Call(param, IsDBNullMethod, arrayOrdinal),
+                    Expression.Default(column.PropertyType), value)
+                : value;
+        }
+
+        if (column.Converter is not null || (type != typeof(ushort)
+            && (!element.IsGenericType || element.GetGenericTypeDefinition() != typeof(Range<>))))
+            return base.MapColumnExpression(column, param);
+
+        var ordinal = Expression.Constant(column.Index);
+        Expression getter;
+        if (type == typeof(ushort))
+        {
+            getter = Expression.ConvertChecked(Expression.Call(param, GetInt32Method, ordinal), type);
+            if (type != column.PropertyType)
+                getter = Expression.Convert(getter, column.PropertyType);
+        }
+        else
+        {
+            getter = Expression.Convert(Expression.Call(param, GetValueMethod, ordinal), column.PropertyType);
+        }
+
+        if (column.Nullable || column.DefaultOnNull)
+            return Expression.Condition(Expression.Call(param, IsDBNullMethod, ordinal),
+                Expression.Default(column.PropertyType), getter);
+        return getter;
+    }
+
+    private static bool IsTypedCountColumn(SelectExpression column)
+    {
+        return StripConversions(column.Expression) is MethodCallExpression call
+            && call.Method.ReturnType == typeof(int)
+            && call.Method.DeclaringType == typeof(CommonFunctions)
+            && call.Method.Name == nameof(CommonFunctions.count)
+            && call.Method.GetParameters() is [{ ParameterType: var parameterType }]
+            && parameterType == typeof(object[]);
+    }
+
+    private static bool IsRowNumberWindowColumn(SelectExpression column)
+    {
+        if (StripConversions(column.Expression) is not MethodCallExpression over
+            || over.Method.Name != nameof(WindowFunction<int>.Over)
+            || over.Method.ReturnType != typeof(int)
+            || over.Method.DeclaringType is not { IsGenericType: true } declaringType
+            || declaringType.GetGenericTypeDefinition() != typeof(WindowFunction<>)
+            || over.Object is null)
+            return false;
+
+        return StripConversions(over.Object) is MethodCallExpression call
+            && call.Method.DeclaringType == typeof(CommonFunctions)
+            && call.Method.Name == nameof(CommonFunctions.row_number)
+            && call.Method.ReturnType == typeof(WindowFunction<int>)
+            && call.Method.GetParameters().Length == 0;
+    }
+
+    private static PgVector ReadPgVector(IDataRecord record, int ordinal)
+    {
+        var value = record.GetValue(ordinal);
+        return value is PgVector vector ? vector : PgVector.Parse((string)value);
+    }
+
+    private static Expression? StripConversions(Expression? expression)
+    {
+        while (expression is UnaryExpression
+            { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary)
+            expression = unary.Operand;
+
+        return expression;
+    }
 
     /// <summary>Creates a new <c>PgInlineDbConnection</c> over this context's engine.</summary>
     /// <param name="connectionString">Ignored; the engine was opened by the constructor.</param>
