@@ -529,3 +529,175 @@ accepted (diagnostic only), H-WAIT/H-CANCEL/H-REUSE met; checkpoint `.pdca/1.3.1
 - 2026-12-29T20:15:46.452027+00:00 · #582 G2 · N66/r68/n1 · CHECK round 2 not accepted → PLAN · `.pdca/1.3.1-639-644-582/items/639-644/G2-582-RP05-NEXTORM-RELEASE-DIAG/rv1/check-round2-original.md` SHA-256 `8c277543bbfbe5ce4ae8499637f5763e3ff98dfabf268a718c06eb095b4748f4`.
 - 2026-12-29T20:15:46.452027+00:00 · #582 G2 · N66/r68/n1 · terminal PLAN → ACT open, local STOP incomplete; `.pdca/1.3.1-639-644-582/items/639-644/G2-582-RP05-NEXTORM-RELEASE-DIAG/rv1/plan-terminal-original.md` SHA-256 `7e1b6a2e671be46867d2a1f53a596c5b4f0150fccdbb606150cd55719d61b692` · `.pdca/1.3.1-639-644-582/items/639-644/G2-582-RP05-NEXTORM-RELEASE-DIAG/rv1/act-open-guard.md` SHA-256 `d94f714e09f00f656ae18816635b892ceac1e48c88a329ade2b1408880710dec` · `.pdca/1.3.1-639-644-582/items/639-644/G2-582-RP05-NEXTORM-RELEASE-DIAG/rv1/retrospective-ready-n66-r68-n1.md` SHA-256 `0fa85c30fae22ab712c11fde7a3e951ace1d245b5f79c56fa70120a44f62be0f`.
 - 2026-12-29T20:18:11.810708+00:00 · #582 G2 · N66/r68/n1 · ACT completed local STOP/incomplete; no acceptance, no successor · `.pdca/1.3.1-639-644-582/items/639-644/G2-582-RP05-NEXTORM-RELEASE-DIAG/rv1/checkpoint-n66.md` SHA-256 `0f6f1e3a57b3ed18f6b0f05d0f2c60fac3d8b2b33cbffcfcb8247e4e43c517ba` · Lessons learned: `.pdca/1.3.1-639-644-582/items/639-644/G2-582-RP05-NEXTORM-RELEASE-DIAG/rv1/retrospective-original.md` SHA-256 `58625e998c53dc2a2f8460c3a5cf638abb8de9881e7e36a681742cd20f88464e`.
+
+## Owner narrowing recorded; final whole-goal CHECK pending
+
+- Scope label: G2 (#582 narrowed scope)
+- Date: 2026-12-30 (executor evidence packaging only; no new runs)
+- Evidence root: `.pdca/582-final-narrowed-acceptance/rv1/`
+- CHECK-ready packet: `.pdca/582-final-narrowed-acceptance/rv1/check-ready-final-whole-goal.md` (SHA-256 `34334f0ca87391246019239718fecff2ce238aef0a61bb60ecfb50c1ee1d85a2`)
+- Owner decisions 1-6 recorded verbatim in the packet.
+- Acceptance is NOT marked; CHECK/ACT were not run by executor.
+
+## Evidence-only round 1 recorded; CHECK→DO; no acceptance
+
+- Scope label: G2 (#582 narrowed scope)
+- Date: 2026-12-30 (executor evidence packaging only; no new runs)
+- Evidence root: `.pdca/582-final-narrowed-acceptance/rv1/`
+- Round-1 recheck packet: `.pdca/582-final-narrowed-acceptance/rv1/check-ready-final-whole-goal-r1.md` (SHA-256 `c17d9eb106779c327e383d7fc66f5c316ee49249e6d0c0e3a61e9bfe4f2d885f`)
+- Round 0 CHECK verdict: not accepted; evidence-only route recorded.
+- Remainders #667–#673: milestone 1.3.2 (primary-reported/readback); parents #582/#639–#644 remain milestone 1.3.1.
+- Acceptance is NOT marked; CHECK/ACT were not run by executor.
+
+## Evidence-only round 2 recorded; CHECK→DO; no acceptance
+
+- Scope label: G2 (#582 narrowed scope)
+- Date: 2026-12-30 (executor evidence packaging only; no new runs)
+- Evidence root: `.pdca/582-final-narrowed-acceptance/rv1/`
+- Round-2 recheck packet: `.pdca/582-final-narrowed-acceptance/rv1/check-ready-final-whole-goal-r2.md` (SHA-256 `789255708bdea3b7081d283fd3d24e1daf4c1e486ac83da8490290ad6e72eb67`)
+- Round 1 CHECK verdict: not accepted; evidence-only route recorded.
+- Remainders #667–#673: milestone 1.3.2 (primary-reported/readback); parents #582/#639–#644 remain milestone 1.3.1.
+- Acceptance is NOT marked; CHECK/ACT were not run by executor.
+
+## ACT open — final narrowed-scope package, CHECK→PLAN→ACT STOP/incomplete
+
+- Scope label: G2 (#582 narrowed scope)
+- Outcome: not accepted; three unverified rows remain (639 part B2, 643 @name, 582 cancellation).
+- Date: 2026-12-30 (executor evidence packaging only; no new runs)
+- Evidence root: `.pdca/582-final-narrowed-acceptance/rv1/`
+- Retrospective-ready handoff: `.pdca/582-final-narrowed-acceptance/rv1/retrospective-ready-final-narrowed.md` (SHA-256 `73b8b9a05c55862f303e2b412a214956ab5a057022f29b27ea6cfc9336a76529`)
+- Candidate and counters preserved; ACT stays open until retrospective report is received.
+- No stage/commit/push/publication/successor.
+
+## ACT record completed — final narrowed-scope package, STOP/incomplete, not accepted
+
+- Scope label: G2 (#582 narrowed scope)
+- Final code SHA: `29cee8404bb17f6b889e369680152af5ec418afa`
+- Local md record: `5cf48215bd3789dd79ab455972286db428d5d82b` (separate; no CI required/transferred by owner decision 1)
+- Overall outcome: NOT accepted.
+- Met rows preserved only: FINAL-SHA-1, FINAL-SHA-2, 640-NARROWED-1, 641-BOUNDARY-1, 642-S4-1, 644-S6-1, 582-PGVECTOR-1, 582-STATIC-LONG-ARRAY-1, 582-CSV-1, 582-REBIND-1, 582-461-LOCAL-1.
+- Unverified exact gaps: 639 B2 preservation after codec change (escaping + text[]/bytea[] live compare); 643 final S5 mandatory case outcomes incl @name on 29cee; 582 cancellation specific case outcome on 29cee. No product defect established.
+- Carved-out remainders (primary-reported, no further online action): #667 reverse casts, #668 bare Xid8, #669 full C640, #670 RP-02 shared-owner, #671 D.2/RP09 remaining families, #672 caller-owned fluent streaming, #673 $n/QSL/E5 — milestone 1.3.2. Parents #582/#639–#644 milestone 1.3.1, In review (primary-reported: #582/#639/#640 IS_kgAI, #641–#644 IS_kgAI; Done IS_kgAF not applied). RP-08 removed/not revived.
+- Proposed GitHub transitions from earlier packet superseded: no Done application, no further online records required/permitted in this task.
+- Primary-reported CI runs 52699112037 (+163/x0/?0) and 52699112065 (10/10 rerun) remain provenance-labelled, not independent case-level verification.
+- Retrospective: persisted verbatim at `.pdca/582-final-narrowed-acceptance/rv1/retrospective-final-narrowed.md` (SHA-256 `a7e8a154dcaafd5ad6b79a6bf645a6ecd0577d88a9e0a4e41db58623cd896a67`)
+- Lessons learned: no new universally transferable lesson beyond the two retrospective items; process lessons recorded in retrospective file. `No new lessons` is not claimed because actual analysis produced two lessons.
+- Limitation: exact pdca-executor/pdca-check stop IDs and effective efforts were not supplied in latest turns; prior role-configuration attestation is recorded as configuration history, not invented stop IDs.
+- No stage/commit/push/publication/successor. Index remains empty; HEAD `5cf48215b`.
+
+## Evidence-only reopened final CHECK packet recorded; pending recheck
+
+- Scope label: G2 (#582 narrowed scope)
+- Date: 2026-12-30 (executor evidence packaging only; no new runs)
+- Evidence root: `.pdca/582-final-narrowed-acceptance/rv1/`
+- Reopened packet: `.pdca/582-final-narrowed-acceptance/rv1/check-ready-final-whole-goal-reopened.md` (SHA-256 `642b789cf772713b97442111ff88ad5d121688ed340c1f82f116992450973c45`)
+- Owner decision verbatim: «Принять suite-level CI» — submit primary CI log facts as binding; B2 by tests of same suite.
+- Suite-level binding is owner-accepted basis of credit; criteria unchanged; evidence standard for the three gaps changed only by this explicit owner instruction.
+- Three gaps reopened: 639 B2, 643 @name, 582 cancellation. Already-met rows carried forward without re-verification.
+- Remainders #667–#673 milestone 1.3.2; parents #582/#639–#644 milestone 1.3.1, In review. No Done application.
+- Acceptance is NOT marked; CHECK/ACT are not run by executor.
+
+## ACT open — reopened final narrowed package, CHECK→PLAN STOP/incomplete
+
+- Scope label: G2 (#582 narrowed scope)
+- Outcome: not accepted; only remaining unverified `643-S5-AMENDED-1` (mandatory S5 groups beyond two @name methods).
+- Date: 2026-12-30 (executor evidence packaging only; no new runs)
+- Evidence root: `.pdca/582-final-narrowed-acceptance/rv1/`
+- Retrospective-ready handoff: `.pdca/582-final-narrowed-acceptance/rv1/retrospective-ready-reopened.md` (SHA-256 `d2cb16d379f390b28f0275f3f554b0876af8c0bf94ed845ce88ebcf75375002e`)
+- Reopened packet: `.pdca/582-final-narrowed-acceptance/rv1/check-ready-final-whole-goal-reopened.md` (SHA-256 `642b789cf772713b97442111ff88ad5d121688ed340c1f82f116992450973c45`)
+- Owner decision preserved: «Принять suite-level CI»; criteria unchanged; B2 and cancellation met on owner-accepted suite-level basis.
+- Remainders #667–#673 milestone 1.3.2; parents #582/#639–#644 milestone 1.3.1, In review. No Done application.
+- Limitation: exact pdca-executor/pdca-check stop IDs and effective efforts were not supplied in latest turns; prior role-configuration attestation recorded as configuration history, not invented stop IDs.
+- ACT stays open until retrospective report is received. No stage/commit/push/publication/successor.
+
+## ACT record completed — reopened final narrowed package, STOP/incomplete, not accepted
+
+- Scope label: G2 (#582 narrowed scope)
+- Final code SHA: `29cee8404bb17f6b889e369680152af5ec418afa`
+- Local md record: `5cf48215bd3789dd79ab455972286db428d5d82b` (separate; no CI required/transferred by owner decision 1)
+- Overall outcome: NOT accepted.
+- Owner suite-level decision preserved: «Принять suite-level CI»; B2 and cancellation met on that basis. All other reopened rows met as in CHECK.
+- ONLY remaining unverified: `643-S5-AMENDED-1` — final suite composition not bound for remaining mandatory S5 groups beyond `FromSql`/`WithSql` @name (keyed set, GroupBy/CTE/window, DWR examples); aggregate `163/163` and same count do not establish inclusion. No product defect, no skipped/failed inference.
+- Carved-out remainders (primary-reported, no further online action): #667 reverse casts, #668 bare Xid8, #669 full C640, #670 RP-02 shared-owner, #671 D.2/RP09 families, #672 caller-owned fluent streaming, #673 $n/QSL/E5 — milestone 1.3.2. Parents #582/#639–#644 milestone 1.3.1, In review (primary-reported). No Done application.
+- Primary CI facts labelled primary-reported: failing run `52691280117` sole cancellation `nativeExecutor: True` `+162/x1`; `b5fa42ae6` `+163/x0`; final `52699112037` `+163/x0/?0`; RID `52699112065` `10/10` rerun.
+- Retrospective: persisted verbatim at `.pdca/582-final-narrowed-acceptance/rv1/retrospective-reopened-final.md` (SHA-256 `5a2fbeb39b728c3a5ad1dfe5cf9540406285b7889b245414da5ebbabcf1258d0`)
+- Lessons learned: retrospective produced three lessons (suite-level evidence binding, CI result preservation, and scope boundary discipline); recorded by exact reference.
+- Limitation: exact pdca-executor/pdca-check stop IDs and effective efforts were not supplied in latest turns; prior role-configuration attestation recorded as configuration history, not invented stop IDs.
+- No new gather/enumeration, SDK/live/CI/network/GitHub/remotes, edits to candidate, stage/commit/push/publication/successor. Index remains empty; HEAD `5cf48215b`.
+
+## Supplemental evidence-only reopened CHECK packet recorded; pending recheck
+
+- Scope label: G2 (#582 narrowed scope)
+- Date: 2026-12-30 (executor evidence packaging only; no new runs)
+- Evidence root: `.pdca/582-final-narrowed-acceptance/rv1/`
+- Supplemental packet: `.pdca/582-final-narrowed-acceptance/rv1/check-ready-final-whole-goal-s5supplement.md` (SHA-256 `cf25b9e270d30c5c5211ca6dcda1808889e7bbc00b5e0928879e3999ae1b2f17`)
+- Scope: only `643-S5-AMENDED-1`; owner basis «Принять suite-level CI» recorded verbatim.
+- Local read-only verification: 33 committed `.cs` + csproj SDK glob; all named methods present at `29cee8404` and mapped to mandatory S5 rows.
+- Already-met rows carried forward; no other rows reopened.
+- Acceptance is NOT marked; CHECK/ACT are not run by executor.
+
+## ACT open — supplemental S5 reopened package, CHECK→PLAN STOP/incomplete
+
+- Scope label: G2 (#582 narrowed scope)
+- Outcome: not accepted; only remaining unverified `643-S5-AMENDED-1` (final suite composition not bound for remaining mandatory S5 groups beyond `FromSql`/`WithSql` @name).
+- Date: 2026-12-30 (executor evidence packaging only; no new runs)
+- Evidence root: `.pdca/582-final-narrowed-acceptance/rv1/`
+- Retrospective-ready handoff: `.pdca/582-final-narrowed-acceptance/rv1/retrospective-ready-s5supplement.md` (SHA-256 `dc9bd390fc3c172d5f9311aa0a2e35d085e21ebe4612dbc6fca714613ff9e182`)
+- Supplemental packet: `.pdca/582-final-narrowed-acceptance/rv1/check-ready-final-whole-goal-s5supplement.md` (SHA-256 `cf25b9e270d30c5c5211ca6dcda1808889e7bbc00b5e0928879e3999ae1b2f17`)
+- Owner basis preserved: «Принять suite-level CI»; B2 and cancellation met on that basis. Criteria unchanged.
+- Remainders #667–#673 milestone 1.3.2; parents #582/#639–#644 milestone 1.3.1, In review. No Done application.
+- Limitation: exact pdca-executor/pdca-check stop IDs and effective efforts were not supplied in latest turns; prior role-configuration attestation recorded as configuration history, not invented stop IDs.
+- ACT stays open until retrospective report is received. No stage/commit/push/publication/successor.
+
+## ACT record completed — supplemental S5 reopened package, STOP/incomplete, not accepted
+
+- Scope label: G2 (#582 narrowed scope)
+- Final code SHA: `29cee8404bb17f6b889e369680152af5ec418afa`
+- Local md record: `5cf48215bd3789dd79ab455972286db428d5d82b` (separate; no CI required/transferred by owner decision 1)
+- Overall outcome: NOT accepted.
+- Owner suite-level basis preserved; B2 and cancellation met on that basis; all other previously met rows unchanged.
+- ONLY unverified: `643-S5-AMENDED-1` — proven presence of methods in final tree/suite files, but no preserved binding of remaining mandatory groups (keyed set, GroupBy/CTE/window, DWR, overlaps, RangeColumns) to actually executed selection/job on 29cee. Aggregate `+163/x0` and glob do not establish composition. No inference tests skipped/failed; no product defect.
+- Carved-out remainders (primary-reported, no further online action): #667 reverse casts, #668 bare Xid8, #669 full C640, #670 RP-02 shared-owner, #671 D.2/RP09 families, #672 caller-owned fluent streaming, #673 $n/QSL/E5 — milestone 1.3.2. Parents #582/#639–#644 milestone 1.3.1, In review (primary-reported). No Done application.
+- Primary CI provenance labelled: failing run `52691280117` sole cancellation `nativeExecutor: True` `+162/x1`; `b5fa42ae6` `+163/x0`; final `52699112037` `+163/x0/?0`; RID `52699112065` `10/10` rerun.
+- Retrospective: persisted verbatim at `.pdca/582-final-narrowed-acceptance/rv1/retrospective-s5supplement-final.md` (SHA-256 `f18b9a5bca1af5a7fd5611416850ee2c68722140ba79ea1ba85a085e67e5aa89`)
+- Lessons learned: retrospective produced three lessons (tree presence vs executed selection, suite-level binding requires selection evidence, overlaps/RangeColumns job linkage); recorded by exact reference.
+- Limitation: exact pdca-executor/pdca-check stop IDs and effective efforts were not supplied in latest turns; prior role-configuration attestation recorded as configuration history, not invented stop IDs.
+- No new gather/enumeration, SDK/live/CI/network/GitHub/remotes, edits to candidate, stage/commit/push/publication/successor. Index remains empty; HEAD `5cf48215b`.
+
+## Supplemental evidence-only reopened CHECK packet recorded (S5 supplement 2); pending recheck
+
+- Scope label: G2 (#582 narrowed scope)
+- Date: 2026-12-30 (executor evidence packaging only; no new runs)
+- Evidence root: `.pdca/582-final-narrowed-acceptance/rv1/`
+- Supplemental packet: `.pdca/582-final-narrowed-acceptance/rv1/check-ready-final-whole-goal-s5supplement2.md` (SHA-256 `f11f89f011d582552026d34a35c592d10269f26d9b88846af387158743722b37`)
+- Scope: only `643-S5-AMENDED-1`; owner basis «состав suite = committed методы дерева 29cee8404 (glob без исключений), исполнена вся DLL, +163/x0» recorded verbatim.
+- Local read-only verification: 33 committed `.cs` + csproj SDK glob; all named methods present at `29cee8404`, including overlaps and RangeColumns in same assembly; mapped to mandatory S5 rows.
+- Already-met rows carried forward; no other rows reopened.
+- Acceptance is NOT marked; CHECK/ACT are not run by executor.
+
+## ACT open — accepted final narrowed-scope collection
+
+- Scope label: G2 (#582 narrowed scope)
+- Outcome: accepted (narrowed scope only) on code SHA `29cee8404bb17f6b889e369680152af5ec418afa`.
+- Date: 2026-12-30 (executor evidence packaging only; no new runs)
+- Evidence root: `.pdca/582-final-narrowed-acceptance/rv1/`
+- Retrospective-ready handoff: `.pdca/582-final-narrowed-acceptance/rv1/retrospective-ready-accepted-final.md` (SHA-256 `69b4b56214a8f939299adb3add352b0a6c6967efbb9e15630e1b3165adee1ec2`)
+- Supplemental packet SHA: `f11f89f011d582552026d34a35c592d10269f26d9b88846af387158743722b37`
+- Owner suite-level basis preserved; B2, @name/S5 and cancellation met on that basis.
+- Carved-out remainders #667–#673 milestone 1.3.2; parents #582/#639–#644 milestone 1.3.1, In review (primary-reported). No Done application.
+- Limitation: exact pdca-executor/pdca-check stop IDs and effective efforts were not supplied in latest turns; prior role-configuration attestation recorded as configuration history, not invented stop IDs.
+- ACT stays open until retrospective report is received. No stage/commit/push/publication/successor/Done yet.
+
+## ACT record completed — accepted final narrowed-scope collection
+
+- Scope label: G2 (#582 narrowed scope)
+- Final code SHA: `29cee8404bb17f6b889e369680152af5ec418afa`
+- Local md record: `5cf48215bd3789dd79ab455972286db428d5d82b` (separate; no CI required/transferred by owner decision 1)
+- Overall outcome: ACCEPTED (owner-narrowed scope only).
+- All narrowed criteria met: FINAL-SHA-1/2, 639-NARROWED-1 (B1–B3/B6; reverse casts/bare Xid8 carved out), 640-NARROWED-1 (N56+N7/N8), 641-BOUNDARY-1, 642-S4-1, 643-S5-AMENDED-1 (avg(timestamp) behavior-by-design excluded, direct $n outside, @name mandatory), 644-S6-1, 582-PGVECTOR-1, 582-STATIC-LONG-ARRAY-1 (no resolver credit), 582-CSV-1 (ordinary reader/substring only), 582-REBIND-1 (single executor only), 582-461-LOCAL-1, 582-CANCEL-1 on owner-accepted suite-level basis.
+- Carved-out remainders milestone 1.3.2: #667 reverse casts, #668 bare Xid8, #669 full C640 beyond narrowed scope, #670 RP-02 public shared-owner, #671 other D.2/RP09 families, #672 caller-owned fluent streaming, #673 $n/QSL/E5. Parents #582/#639–#644 milestone 1.3.1 In review (primary-reported); Done NOT applied. RP08 removed/not revived.
+- CI provenance: primary-reported runs 52691280117 (sole cancellation failure +162/x1), 52696472970 (+163/x0), final 52699112037 (+163/x0/?0), RID 52699112065 (10/10 rerun). No independent GitHub verification by agents.
+- Retrospective: persisted verbatim at `.pdca/582-final-narrowed-acceptance/rv1/retrospective-accepted-final.md` (SHA-256 `94b3c215ad555f0d4448a0dcb1857c26777c150eec2288bf8d43c1aef52696ee`)
+- Lessons learned: retrospective produced two lessons (composition of CI evidence must be transmitted with outcome; suite-level binding sufficient with explicit owner acceptance); recorded by exact reference.
+- Limitation: exact pdca-executor/pdca-check stop IDs and effective efforts were not supplied in latest turns; prior role-configuration attestation recorded as configuration history, not invented stop IDs.
+- Local md-only commit authorized after this ACT closure; no stage/commit/push performed yet in this write.
