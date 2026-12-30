@@ -2,12 +2,93 @@
 
 ## Unreleased
 
+## 1.3.1
+
+Nextorm 1.3.1 adds the embedded PgInline provider and a driver-free
+PostgreSQL SQL package, completes the Session API migration begun in
+1.3.0, and prepares sharded batches. Packages target .NET 10 and .NET 11.
+
 ### Breaking changes
 
 - **The Session API replaces the DataContext API in 1.3.1.** Update provider
   types, builder calls, and repository access, then rebuild dependent
   assemblies. See [Migrate to the Session API](docs/getting-started/06-data-session-migration.md)
   ([#658](https://github.com/AlexeyShirshov/nextorm/issues/658)).
+
+### Added
+
+- **PgInline provider.** Run queries and mutations on embedded PostgreSQL
+  in your process with `nextorm.pginline` and `UsePgInline(dataDirectory)`
+  — no Npgsql and no external server. The fluent API covers queries and
+  terminals, insert/update/delete with `RETURNING`, transactions and
+  savepoints (sync and async), and sequential streaming of a single large
+  text or `bytea` field through `ToStream()` / `ToTextReader()`. Live
+  tests verify the RDBMS Core matrix forms — arrays, ranges and
+  multiranges, pgvector/bit/enum values, intervals — against the pinned
+  PgInline 0.1.13 engine. This is not full parity with the Npgsql
+  provider: `COPY` bulk loading isn't supported (use `Portable` bulk
+  insert), unsupported parameter or result types are rejected, and
+  ordinary results are buffered. See
+  [PgInline provider](docs/connecting-providers/pginline.md)
+  ([#461](https://github.com/AlexeyShirshov/nextorm/issues/461),
+  [#462](https://github.com/AlexeyShirshov/nextorm/issues/462),
+  [#639](https://github.com/AlexeyShirshov/nextorm/issues/639),
+  [#640](https://github.com/AlexeyShirshov/nextorm/issues/640),
+  [#641](https://github.com/AlexeyShirshov/nextorm/issues/641),
+  [#642](https://github.com/AlexeyShirshov/nextorm/issues/642),
+  [#643](https://github.com/AlexeyShirshov/nextorm/issues/643),
+  [#644](https://github.com/AlexeyShirshov/nextorm/issues/644),
+  [#582](https://github.com/AlexeyShirshov/nextorm/issues/582)).
+- **Driver-free PostgreSQL SQL package.** `nextorm.postgres.sql` ships the
+  PostgreSQL dialect — `PostgresDialect`, the pgvector value types, and the
+  range type names — without a driver: the package depends only on
+  `nextorm.core`, and `nextorm.postgres` forwards the same types, so
+  existing consumers are unchanged. Its planning-only
+  `PostgresSqlDataSession` renders parameterized SQL through
+  `PrepareSqlQuery(...)` without an ADO.NET command or a connection; pass a
+  server version to `UsePostgresSql(builder, version)` to opt into
+  version-gated forms. Execution stays with `nextorm.postgres` or a
+  standalone engine consumer. See
+  [PostgreSQL provider](docs/connecting-providers/postgres.md)
+  ([#461](https://github.com/AlexeyShirshov/nextorm/issues/461)).
+- **Prepared sharded batches.** Call `AcrossBuckets(variants).Prepare()` to
+  prepare one batch declaration and pass different runtime parameter values
+  per bucket at execution; each shard connection still receives one
+  physical batch. Typed `Insert`, `Update`, `Delete`, `Merge`, and
+  `Truncate` steps can be declared without a `MappingVariant` — the batch
+  supplies the current bucket before validating the mutation target, while
+  unscoped writes whose bucket cannot be resolved stay rejected. See
+  [Prepare a batch for repeated execution](docs/guide/25-sql-batch.md#prepare-a-batch-for-repeated-execution)
+  and [Run one declaration for several mapping variants](docs/guide/25-sql-batch.md#run-one-declaration-for-several-mapping-variants)
+  ([#665](https://github.com/AlexeyShirshov/nextorm/issues/665),
+  [#666](https://github.com/AlexeyShirshov/nextorm/issues/666)).
+- **ClickHouse typed array joins.** Use `FromArrayJoin(() => ids)` on a
+  ClickHouse session to expand a captured array through the `arrayJoin`
+  set-returning call as a typed `IArrayJoinRow<T>` source with a single
+  `value` column, then filter, order, and project it like any other source.
+  See [ClickHouse provider](docs/connecting-providers/clickhouse.md) and
+  [Table-valued functions](docs/guide/13-table-valued-functions.md).
+
+### Fixed
+
+- **Transparent-identifier joins over derived sources.** In
+  comprehension-syntax `Queryable.Join` queries, member access through the
+  compiler-generated join shape (such as `row.Right.Member`) now resolves
+  to the correct side by shaped member/slot instead of collapsing both
+  sides onto the first same-typed column
+  ([#643](https://github.com/AlexeyShirshov/nextorm/issues/643)).
+- **Unsigned parameter compared with a bigint column on PostgreSQL.** A
+  captured `ulong` compared with a `long` column now renders as an exact
+  two-step cast (`text` → `numeric`) instead of a direct cast the server
+  rejects; values above `long.MaxValue` simply do not match instead of
+  wrapping or failing
+  ([#639](https://github.com/AlexeyShirshov/nextorm/issues/639)).
+- **PostgreSQL idempotent migrations reject incompatible existing indexes.**
+  The generated idempotent `Up` now also requires the default operator
+  class and the column collation to match; an existing index with a
+  non-default operator class or a different collation raises the conflict
+  instead of being silently accepted
+  ([#530](https://github.com/AlexeyShirshov/nextorm/issues/530)).
 
 ## 1.3.0
 
