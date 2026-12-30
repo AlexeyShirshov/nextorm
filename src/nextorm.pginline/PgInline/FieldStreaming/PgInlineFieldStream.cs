@@ -1,4 +1,3 @@
-// trigger-ci-build
 using System.Text;
 using PgRowReader = PgInline.PgRowReader;
 
