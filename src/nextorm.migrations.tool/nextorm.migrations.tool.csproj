@@ -48,4 +48,27 @@
     <None Include="readme.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
+  <!--
+    The tool references every provider, so PackAsTool bundles the native runtime
+    assets of all transitive dependencies for every RID - including Android/iOS
+    Turso binaries that a desktop design-time tool can never load. That pushed
+    the package past nuget.org's size limit (413 on push). Remove the
+    non-desktop runtime assets from the publish output before PackTool globs it
+    into the package; linux/win/osx assets stay.
+  -->
+  <Target Name="RemoveNonDesktopRuntimeAssetsFromToolPackage"
+          BeforeTargets="PackTool"
+          Condition="'$(PackAsTool)' == 'true'">
+    <ItemGroup>
+      <_NonDesktopRuntimeAsset Include="$(PublishDir)runtimes/android-*/**/*" />
+      <_NonDesktopRuntimeAsset Include="$(PublishDir)runtimes/ios*/**/*" />
+      <_NonDesktopRuntimeAsset Include="$(PublishDir)runtimes/tvos*/**/*" />
+      <_NonDesktopRuntimeAsset Include="$(PublishDir)runtimes/watchos*/**/*" />
+      <_NonDesktopRuntimeAsset Include="$(PublishDir)runtimes/maccatalyst*/**/*" />
+      <_NonDesktopRuntimeAsset Include="$(PublishDir)runtimes/browser-*/**/*" />
+      <_NonDesktopRuntimeAsset Include="$(PublishDir)runtimes/wasi*/**/*" />
+    </ItemGroup>
+    <Delete Files="@(_NonDesktopRuntimeAsset)" />
+  </Target>
+
 </Project>
