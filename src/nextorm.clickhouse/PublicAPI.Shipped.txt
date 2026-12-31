@@ -29,6 +29,7 @@ NextORM.ClickHouse.ClickHouseMigrationForeignKey.PrincipalColumn.init -> void
 NextORM.ClickHouse.ClickHouseMigrationForeignKey.PrincipalTable.get -> string!
 NextORM.ClickHouse.ClickHouseMigrationForeignKey.PrincipalTable.init -> void
 NextORM.ClickHouse.ClickHouseMigrationHistory
+NextORM.ClickHouse.ClickHouseTvfExtensions
 override NextORM.ClickHouse.ClickHouseDataSession.CreateDbConnection(string? connectionString) -> System.Data.Common.DbConnection!
 override NextORM.ClickHouse.ClickHouseDataSession.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
 override NextORM.ClickHouse.ClickHouseDataSession.CreateProcedureParameter(NextORM.Core.ProcedureParameter parameter) -> System.Data.Common.DbParameter!
@@ -262,4 +263,5 @@ static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateSnapshotOnly(NextOR
 static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateSnapshotOnlyForVariant(NextORM.Core.DataSessionBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (string! FileName, string! Snapshot)
 static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateSnapshotOnlyWithForeignKey(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.ClickHouse.ClickHouseMigrationForeignKey! foreignKey, params System.Type![]! models) -> (string! FileName, string! Snapshot)
 static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataSessionBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.ClickHouse.ClickHouseMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.ClickHouse.ClickHouseTvfExtensions.FromArrayJoin<T>(this NextORM.Core.IDataSession! dataSession, System.Linq.Expressions.Expression<System.Func<T[]!>!>! array) -> NextORM.Core.EntityBuilder<NextORM.Core.SqlFunctions.IArrayJoinRow<T>!>!
 static readonly NextORM.ClickHouse.ClickHouseDialect.Instance -> NextORM.ClickHouse.ClickHouseDialect!

@@ -302,6 +302,7 @@ NextORM.Core.ClickHouseFunctions.array_fold<T, TAccumulator>(System.Linq.Express
 NextORM.Core.ClickHouseFunctions.array_intersect<T>(params T[]![]! arrays) -> T[]!
 NextORM.Core.ClickHouseFunctions.array_jaccard_index<T>(T[]! array1, T[]! array2) -> double
 NextORM.Core.ClickHouseFunctions.array_join<T>(T[]! array) -> T
+NextORM.Core.ClickHouseFunctions.array_join_source<T>(T[]! array) -> NextORM.Core.TvfEntityBuilder<NextORM.Core.SqlFunctions.IArrayJoinRow<T>!>!
 NextORM.Core.ClickHouseFunctions.array_last<T>(System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, T[]! array) -> T?
 NextORM.Core.ClickHouseFunctions.array_last_index<T>(System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate, T[]! array) -> long
 NextORM.Core.ClickHouseFunctions.array_map<TIn, TOut>(System.Linq.Expressions.Expression<System.Func<TIn, TOut>!>! function, TIn[]! array) -> TOut[]!
@@ -1369,6 +1370,14 @@ NextORM.Core.CteQuery.WithRecursive(string! name, NextORM.Core.QueryCommand! que
 NextORM.Core.CteReference
 NextORM.Core.CteReference.Name.get -> string!
 NextORM.Core.CteReference<TResult>
+NextORM.Core.DataRoutingBuilder
+NextORM.Core.DataRoutingBuilder.AddTopology(NextORM.Core.IHostTopology! topology) -> NextORM.Core.DataRoutingBuilder!
+NextORM.Core.DataRoutingBuilder.RouteAssembly(System.Reflection.Assembly! assembly, string! topology) -> NextORM.Core.DataRoutingBuilder!
+NextORM.Core.DataRoutingBuilder.RouteNamespace(string! namespacePrefix, string! topology) -> NextORM.Core.DataRoutingBuilder!
+NextORM.Core.DataRoutingBuilder.UseDefaultTopology(string! topologyName) -> NextORM.Core.DataRoutingBuilder!
+NextORM.Core.DataRoutingBuilder.UseDefaultTopology(string! topologyName, string! connectionString) -> NextORM.Core.DataRoutingBuilder!
+NextORM.Core.DataRoutingBuilder.UseResolver(NextORM.Core.IEntityRouteResolver! resolver) -> NextORM.Core.DataRoutingBuilder!
+NextORM.Core.DataRoutingBuilderExtensions
 NextORM.Core.DataSession
 NextORM.Core.DataSession.AddInterceptor(NextORM.Core.IConnectionInterceptor! interceptor) -> void
 NextORM.Core.DataSession.AddInterceptor(NextORM.Core.IQueryInterceptor! interceptor) -> void
@@ -1420,6 +1429,7 @@ NextORM.Core.DataSession.MultilineBatchSql.get -> bool
 NextORM.Core.DataSession.NamingConvention.get -> NextORM.Core.INamingConvention?
 NextORM.Core.DataSession.NeedMapping.get -> bool
 NextORM.Core.DataSession.PinHost(string! topology, string! hostId) -> NextORM.Core.HostPin!
+NextORM.Core.DataSession.PrepareSqlQuery(NextORM.Core.QueryCommand! queryCommand, System.Threading.CancellationToken cancellationToken) -> NextORM.Core.PreparedSqlQuery!
 NextORM.Core.DataSession.Properties.get -> System.Collections.Generic.Dictionary<string!, object!>!
 NextORM.Core.DataSession.PurgeQueryCache() -> void
 NextORM.Core.DataSession.QueryCacheEnabled.get -> bool
@@ -1483,14 +1493,6 @@ NextORM.Core.DataSessionException.DataSessionException(System.Runtime.Serializat
 NextORM.Core.DataSessionException.DataSessionException(string? message) -> void
 NextORM.Core.DataSessionException.DataSessionException(string? message, System.Exception? innerException) -> void
 NextORM.Core.DataSessionExtensions
-NextORM.Core.DataRoutingBuilder
-NextORM.Core.DataRoutingBuilder.AddTopology(NextORM.Core.IHostTopology! topology) -> NextORM.Core.DataRoutingBuilder!
-NextORM.Core.DataRoutingBuilder.RouteAssembly(System.Reflection.Assembly! assembly, string! topology) -> NextORM.Core.DataRoutingBuilder!
-NextORM.Core.DataRoutingBuilder.RouteNamespace(string! namespacePrefix, string! topology) -> NextORM.Core.DataRoutingBuilder!
-NextORM.Core.DataRoutingBuilder.UseDefaultTopology(string! topologyName) -> NextORM.Core.DataRoutingBuilder!
-NextORM.Core.DataRoutingBuilder.UseDefaultTopology(string! topologyName, string! connectionString) -> NextORM.Core.DataRoutingBuilder!
-NextORM.Core.DataRoutingBuilder.UseResolver(NextORM.Core.IEntityRouteResolver! resolver) -> NextORM.Core.DataRoutingBuilder!
-NextORM.Core.DataRoutingBuilderExtensions
 NextORM.Core.DbPreparedQueryCommand<TResult>
 NextORM.Core.DecimalPrecisionAttribute
 NextORM.Core.DecimalPrecisionAttribute.DecimalPrecisionAttribute(int precision, int scale) -> void
@@ -4279,6 +4281,15 @@ NextORM.Core.PreparedShardQuery<TEntity>.ToArray(NextORM.Core.IDataSession! data
 NextORM.Core.PreparedShardQuery<TEntity>.ToArrayAsync(NextORM.Core.IDataSession! dataSession, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken), params object?[]! params) -> System.Threading.Tasks.Task<TEntity[]![]!>!
 NextORM.Core.PreparedShardQuery<TEntity>.ToList(NextORM.Core.IDataSession! dataSession, params object?[]! params) -> System.Collections.Generic.List<TEntity>![]!
 NextORM.Core.PreparedShardQuery<TEntity>.ToListAsync(NextORM.Core.IDataSession! dataSession, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken), params object?[]! params) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TEntity>![]!>!
+NextORM.Core.PreparedSqlQuery
+NextORM.Core.PreparedSqlQuery.<Clone>$() -> NextORM.Core.PreparedSqlQuery!
+NextORM.Core.PreparedSqlQuery.Deconstruct(out string! Sql, out System.Collections.Generic.IReadOnlyList<NextORM.Core.Parameter!>! Parameters) -> void
+NextORM.Core.PreparedSqlQuery.Equals(NextORM.Core.PreparedSqlQuery? other) -> bool
+NextORM.Core.PreparedSqlQuery.Parameters.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.Parameter!>!
+NextORM.Core.PreparedSqlQuery.Parameters.init -> void
+NextORM.Core.PreparedSqlQuery.PreparedSqlQuery(string! Sql, System.Collections.Generic.IReadOnlyList<NextORM.Core.Parameter!>! Parameters) -> void
+NextORM.Core.PreparedSqlQuery.Sql.get -> string!
+NextORM.Core.PreparedSqlQuery.Sql.init -> void
 NextORM.Core.ProcedureOutputParameter
 NextORM.Core.ProcedureOutputParameter.Deconstruct(out string! Name, out object? Value, out System.Data.ParameterDirection Direction) -> void
 NextORM.Core.ProcedureOutputParameter.Direction.get -> System.Data.ParameterDirection
@@ -5283,6 +5294,9 @@ NextORM.Core.SqlFunctionAttribute.Schema.set -> void
 NextORM.Core.SqlFunctionAttribute.SqlFunctionAttribute() -> void
 NextORM.Core.SqlFunctionAttribute.SqlFunctionAttribute(string! name) -> void
 NextORM.Core.SqlFunctions
+NextORM.Core.SqlFunctions.IArrayJoinRow<T>
+NextORM.Core.SqlFunctions.IArrayJoinRow<T>.Value.get -> T
+NextORM.Core.SqlFunctions.IArrayJoinRow<T>.Value.set -> void
 NextORM.Core.SqlFunctions.IGenerateRandomRow
 NextORM.Core.SqlFunctions.IGenerateRandomRow.Id.get -> long
 NextORM.Core.SqlFunctions.IGenerateRandomRow.Id.set -> void
@@ -6320,6 +6334,9 @@ override NextORM.Core.PhysicalTableName.ToString() -> string!
 override NextORM.Core.PredicateExpressionVisitor<T>.Visit(System.Linq.Expressions.Expression? node) -> System.Linq.Expressions.Expression?
 override NextORM.Core.PrepareOptions.GetHashCode() -> int
 override NextORM.Core.PreparedCommandOptions.GetHashCode() -> int
+override NextORM.Core.PreparedSqlQuery.Equals(object? obj) -> bool
+override NextORM.Core.PreparedSqlQuery.GetHashCode() -> int
+override NextORM.Core.PreparedSqlQuery.ToString() -> string!
 override NextORM.Core.ProcedureOutputParameter.GetHashCode() -> int
 override NextORM.Core.ProcedureParameter.GetHashCode() -> int
 override NextORM.Core.QueryCommand<TResult>.PrepareCommand(bool dontCalculateHash, System.Threading.CancellationToken cancellationToken) -> void
@@ -6397,6 +6414,7 @@ static NextORM.Core.CreateTableAsClause.operator !=(NextORM.Core.CreateTableAsCl
 static NextORM.Core.CreateTableAsClause.operator ==(NextORM.Core.CreateTableAsClause left, NextORM.Core.CreateTableAsClause right) -> bool
 static NextORM.Core.CreateTableOptions.operator !=(NextORM.Core.CreateTableOptions? left, NextORM.Core.CreateTableOptions? right) -> bool
 static NextORM.Core.CreateTableOptions.operator ==(NextORM.Core.CreateTableOptions? left, NextORM.Core.CreateTableOptions? right) -> bool
+static NextORM.Core.DataRoutingBuilderExtensions.UseDataRouting(this NextORM.Core.DataSessionBuilder! builder, System.Action<NextORM.Core.DataRoutingBuilder!>? configure = null) -> NextORM.Core.DataSessionBuilder!
 static NextORM.Core.DataSession.ApplyProcedureParameterMetadata(System.Data.Common.DbParameter! dbParameter, NextORM.Core.ProcedureParameter parameter) -> System.Data.Common.DbParameter!
 static NextORM.Core.DataSession.ClearEntityAccessPolicies() -> void
 static NextORM.Core.DataSession.ConfigureEntityAccessPolicy(NextORM.Core.IEntityAccessPolicy! policy) -> void
@@ -6518,7 +6536,6 @@ static NextORM.Core.DataSessionExtensions.With<TEntity, TResult>(this NextORM.Co
 static NextORM.Core.DataSessionExtensions.With<TProjection, TResult>(this NextORM.Core.IDataSession! dataSession, string! name, NextORM.Core.DeleteJoinReturningBuilder<TProjection, TResult>! delete) -> NextORM.Core.MutationCteQuery<TResult>!
 static NextORM.Core.DataSessionExtensions.With<TProjection, TResult>(this NextORM.Core.IDataSession! dataSession, string! name, NextORM.Core.UpdateJoinReturningBuilder<TProjection, TResult>! update) -> NextORM.Core.MutationCteQuery<TResult>!
 static NextORM.Core.DataSessionExtensions.WithRecursive(this NextORM.Core.IDataSession! dataSession, string! name, NextORM.Core.QueryCommand! query, int? maxRecursion = null) -> NextORM.Core.CteQuery!
-static NextORM.Core.DataRoutingBuilderExtensions.UseDataRouting(this NextORM.Core.DataSessionBuilder! builder, System.Action<NextORM.Core.DataRoutingBuilder!>? configure = null) -> NextORM.Core.DataSessionBuilder!
 static NextORM.Core.EntityBuilder<TEntity>.implicit operator NextORM.Core.QueryCommand!(NextORM.Core.EntityBuilder<TEntity>! builder) -> NextORM.Core.QueryCommand!
 static NextORM.Core.EntityBuilder<TEntity>.implicit operator NextORM.Core.QueryCommand<TEntity>!(NextORM.Core.EntityBuilder<TEntity>! builder) -> NextORM.Core.QueryCommand<TEntity>!
 static NextORM.Core.EntityBuilderExtensions.Any<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder) -> bool
@@ -6867,6 +6884,8 @@ static NextORM.Core.PrepareOptions.operator !=(NextORM.Core.PrepareOptions left,
 static NextORM.Core.PrepareOptions.operator ==(NextORM.Core.PrepareOptions left, NextORM.Core.PrepareOptions right) -> bool
 static NextORM.Core.PreparedCommandOptions.operator !=(NextORM.Core.PreparedCommandOptions left, NextORM.Core.PreparedCommandOptions right) -> bool
 static NextORM.Core.PreparedCommandOptions.operator ==(NextORM.Core.PreparedCommandOptions left, NextORM.Core.PreparedCommandOptions right) -> bool
+static NextORM.Core.PreparedSqlQuery.operator !=(NextORM.Core.PreparedSqlQuery? left, NextORM.Core.PreparedSqlQuery? right) -> bool
+static NextORM.Core.PreparedSqlQuery.operator ==(NextORM.Core.PreparedSqlQuery? left, NextORM.Core.PreparedSqlQuery? right) -> bool
 static NextORM.Core.ProcedureOutputParameter.operator !=(NextORM.Core.ProcedureOutputParameter left, NextORM.Core.ProcedureOutputParameter right) -> bool
 static NextORM.Core.ProcedureOutputParameter.operator ==(NextORM.Core.ProcedureOutputParameter left, NextORM.Core.ProcedureOutputParameter right) -> bool
 static NextORM.Core.ProcedureParameter.Table<T>(string! name, System.Collections.Generic.IEnumerable<T>! rows) -> NextORM.Core.ProcedureParameter
