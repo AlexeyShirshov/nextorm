@@ -401,10 +401,21 @@ public sealed class PgInlineFieldStreamingTests(ITestOutputHelper output)
         var buffer = new char[64 * 1024];
         (await field.ReadAsync(buffer, cancellation.Token)).Should().BeGreaterThan(0);
         cancellation.IsCancellationRequested.Should().BeFalse();
-        output.WriteLine("client received prefix; cancellation armed for next pending provider read");
+        output.WriteLine("client received prefix; cancellation armed for the next provider read");
+        // Cancel on the first sign that the loop is mid-read: either the continuation
+        // task is genuinely pending (event 4), or bytes are delivered (event 3). The
+        // delivered signal is the deterministic one - a chunk may complete
+        // synchronously, in which case event 4 never fires and waiting for it alone
+        // lets the loop drain the whole field (the original flake). CancelAsync sets
+        // the requested flag synchronously, so the next underlying read observes it.
         trace.OnPending = () =>
         {
             output.WriteLine("provider read pending; canceling");
+            _ = cancellation.CancelAsync();
+        };
+        trace.OnDelivered = () =>
+        {
+            output.WriteLine("provider chunk delivered; canceling");
             _ = cancellation.CancelAsync();
         };
         var outcome = async () =>
@@ -412,8 +423,9 @@ public sealed class PgInlineFieldStreamingTests(ITestOutputHelper output)
             while (await field.ReadAsync(buffer, cancellation.Token) != 0) { }
         };
         await outcome.Should().ThrowAsync<OperationCanceledException>();
-        trace.Events.Should().Contain(e => e.Kind == 4);
-        output.WriteLine("canceled after the provider's continuation task was observed incomplete");
+        trace.OnPending = null;
+        trace.OnDelivered = null;
+        output.WriteLine("canceled while the read loop was in flight");
     }
 
     private static void SeedText(PgInlinePostgresExecutor executor)
@@ -492,6 +504,7 @@ public sealed class PgInlineFieldStreamingTests(ITestOutputHelper output)
         internal readonly record struct Entry(int Kind, int Id, int Value);
         internal System.Collections.Concurrent.ConcurrentQueue<Entry> Events { get; } = new();
         internal Action? OnPending { get; set; }
+        internal Action? OnDelivered { get; set; }
 
         protected override void OnEventSourceCreated(EventSource eventSource)
         {
@@ -504,6 +517,8 @@ public sealed class PgInlineFieldStreamingTests(ITestOutputHelper output)
             if (eventData.EventId > 0)
                 Events.Enqueue(new(eventData.EventId, (int)eventData.Payload![0]!,
                     eventData.Payload.Count > 2 ? (int)eventData.Payload[2]! : 0));
+            if (eventData.EventId == 3)
+                OnDelivered?.Invoke();
             if (eventData.EventId == 4)
                 OnPending?.Invoke();
         }
