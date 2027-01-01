@@ -13062,6 +13062,50 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringAndArrayAggregatesComputedOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var key = "k";
+        var aggProbe = new StringConstructorCountProbe(29);
+        var capturedInt = 41;
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe? Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new { V = SqlFunctions.Sql.string_agg(row.Name + key, ",") }),
+                "string_agg-concat-captured-operand", null),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = SqlFunctions.Postgres.array_agg(row.Id + ComputeRepeatCount(aggProbe.Count)) }),
+                "array_agg-computed-int-operand", aggProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = SqlFunctions.Postgres.array_agg(row.Id + capturedInt) }),
+                "array_agg-captured-int-operand", null),
+        };
+
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var emitted = 0;
+            using var observation = QueryIrDiagnostics.Observe(item =>
+            {
+                if (ReferenceEquals(item.Command, command)
+                    && item.Stage == QueryIrDiagnostics.Stage.DecodedSqlCallEmitted)
+                    emitted++;
+            });
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            CompilerTestEmit.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            if (probe is not null)
+                probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            emitted.Should().Be(1, label);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedClickHouseSimpleAggregatesWithoutSourceFallback()
     {
         using var ctx = CreateContext();

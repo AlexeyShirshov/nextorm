@@ -38,6 +38,25 @@ select group_concat(somestring, ',')
 | `SqlFunctions.Sql.string_agg(x, delimiter)` | `string_agg(x, delimiter)` / `arrayStringConcat(groupArray(x), delimiter)` / `group_concat(x separator delimiter)` / `group_concat(x, delimiter)` | PostgreSQL, SQL Server, ClickHouse, MySQL/MariaDB, SQLite, in-memory (in process) |
 | `SqlFunctions.Postgres.array_agg(x)` | `array_agg(x)` | PostgreSQL |
 
+## Вычисляемые операнды агрегатов
+
+В PostgreSQL аргумент агрегата также может быть вычисляемым выражением, а не только столбцом: конкатенация
+строк для `string_agg` и сложение целых чисел для `array_agg` рендерятся непосредственно внутри вызова
+агрегата, а захваченные значения привязываются как параметры:
+
+```csharp
+var suffix = "!";
+var delta = 10;
+var names = dataContext.From<IComplexEntity>()
+    .Where(e => e.Id == 1)
+    .Select(e => SqlFunctions.Sql.string_agg(e.String + suffix, ","))
+    .First();
+var shifted = dataContext.From<IComplexEntity>()
+    .Where(e => e.Id <= 2)
+    .Select(e => SqlFunctions.Postgres.array_agg(e.Id + delta))
+    .First();
+```
+
 Описания пустого входа и группы из одних NULL ниже относятся к разным случаям. Агрегатный запрос без
 `GROUP BY` возвращает одну строку даже при пустом входе. Обычный `GROUP BY` на пустом входе не образует
 групп и не возвращает строк; запрос с `ROLLUP`, `CUBE` или `GROUPING SETS`, включающим пустую группировку

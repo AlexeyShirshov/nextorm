@@ -1678,6 +1678,20 @@ public class SqlGenerationTests
     }
 
     [Fact]
+    public void StringAndArrayAgg_ShouldEmitComputedOperands()
+    {
+        using var ctx = PostgresTestContext.Create();
+        var e = ctx.From<IComplexEntity>();
+        var suffix = "!";
+        var delta = 10L;
+
+        SqlOf(ctx, e.Select(x => SqlFunctions.Sql.string_agg(x.String + suffix, ",")))
+            .Should().Contain("string_agg((somestring||@suffix), E',')");
+        SqlOf(ctx, e.Select(x => SqlFunctions.Postgres.array_agg(x.Id + delta)))
+            .Should().Contain("array_agg((id + @delta))");
+    }
+
+    [Fact]
     public void GroupArray_UnsupportedByProvider_ShouldThrow()
     {
         using var ctx = PostgresTestContext.Create();

@@ -6074,7 +6074,9 @@ internal static class IrSqlCompiler
             if (parameters.Length == 3
                 && !TryValidateDecodedFilterPredicate(visitor, analysis, operations, callOperands[3]))
                 return false;
-            if (!TryRenderDecodedAggregateOperand(visitor, analysis, operations, callOperands[1], out var stringValue))
+            string stringValue;
+            if (!TryRenderDecodedAggregateOperand(visitor, analysis, operations, callOperands[1], out stringValue)
+                && !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[1], out stringValue))
                 return false;
             string delimiter;
             if (ReferenceEquals(SqlStringLiteralPolicies.For(visitor.Dialect), SqlStringLiteralPolicy.MySql))
@@ -6122,7 +6124,9 @@ internal static class IrSqlCompiler
             if (parameters.Length == 2
                 && !TryValidateDecodedFilterPredicate(visitor, analysis, operations, callOperands[2]))
                 return false;
-            if (!TryRenderDecodedAggregateOperand(visitor, analysis, operations, callOperands[1], out var arrayValue))
+            string arrayValue;
+            if (!TryRenderDecodedAggregateOperand(visitor, analysis, operations, callOperands[1], out arrayValue)
+                && !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[1], out arrayValue))
                 return false;
             sql = visitor.Dialect.MakeArrayAgg(arrayValue);
             if (parameters.Length == 2)

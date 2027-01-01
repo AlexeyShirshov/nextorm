@@ -438,6 +438,63 @@ public sealed class PostgresFunctionsTests : ProviderTestSuite
         r.Should().BeEquivalentTo(new long[] { 1, 2, 3 });
     }
 
+    private static int ComputeRepeatCount(int value) => value;
+
+    private sealed class ComputedCountProbe(int count)
+    {
+        public int Reads { get; private set; }
+        public int Count { get { Reads++; return count; } }
+    }
+
+    private TResult ExecutePreparedWithDecodedOrigin<TResult>(QueryCommand<TResult> command)
+    {
+        var context = _sut.DataProvider;
+        var decodedEmitted = 0;
+        using var scope = QueryIrDiagnostics.Observe(e =>
+        {
+            if (ReferenceEquals(e.Command, command)
+                && e.Stage == QueryIrDiagnostics.Stage.DecodedSqlCallEmitted)
+                decodedEmitted++;
+        });
+        var prepared = context.GetPreparedQueryCommand(command, false, true, CancellationToken.None);
+        var result = prepared.First(context);
+        decodedEmitted.Should().BeGreaterOrEqualTo(1,
+            "the prepared command actually executed must originate from decoded IR emission for this command");
+        return result;
+    }
+
+    [Fact]
+    public void StringAggStringConcatComputedOperand_ShouldAggregateLiveWithDecodedOrigin()
+    {
+        var suffix = "!";
+        var strings = ExecutePreparedWithDecodedOrigin(
+            _sut.ComplexEntity.Where(x => x.Id == 1)
+                .Select(x => SqlFunctions.Sql.string_agg(x.String + suffix, ",")));
+        strings.Should().Be("dadfasd!");
+    }
+
+    [Fact]
+    public void ArrayAggCapturedIntComputedOperand_ShouldAggregateLiveWithDecodedOrigin()
+    {
+        var delta = 10;
+        var ints = ExecutePreparedWithDecodedOrigin(
+            _sut.SimpleEntity.Where(x => x.Id <= 2)
+                .Select(x => SqlFunctions.Postgres.array_agg(x.Id + delta)));
+        ints.Should().BeEquivalentTo(new[] { 11, 12 });
+    }
+
+    [Fact]
+    public void ArrayAggComputedIntOperand_ShouldAggregateLiveWithDecodedOrigin()
+    {
+        var probe = new ComputedCountProbe(29);
+        var ints = ExecutePreparedWithDecodedOrigin(
+            _sut.SimpleEntity.Where(x => x.Id <= 2)
+                .Select(x => SqlFunctions.Postgres.array_agg(x.Id + ComputeRepeatCount(probe.Count))));
+        ints.Should().BeEquivalentTo(new[] { 30, 31 });
+        probe.Reads.Should().BeGreaterOrEqualTo(1,
+            "the computed capture must be evaluated for this execution");
+    }
+
     [Fact]
     public void PostgresAggregates_ShouldCompute()
     {

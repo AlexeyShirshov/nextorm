@@ -194,7 +194,7 @@
       href: scalar-functions/03-date-and-time.md
     - name: Условные функции и приведение
       href: scalar-functions/04-conditionals-and-conversion.md
-    - name: Агрегаты
+    - name: Агрегаты строк и массивов
       href: scalar-functions/05-aggregates.md
     - name: Массивы
       href: scalar-functions/06-arrays.md

@@ -8,7 +8,7 @@
   href: 03-date-and-time.md
 - name: Conditional and conversion helpers
   href: 04-conditionals-and-conversion.md
-- name: Aggregates
+- name: String and array aggregates
   href: 05-aggregates.md
 - name: Arrays
   href: 06-arrays.md
