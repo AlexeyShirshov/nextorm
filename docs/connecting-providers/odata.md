@@ -14,6 +14,13 @@ entity metadata.
 If you used `WebContext` or `WebQuery<T>` from the core package, add
 `nextorm.odata` and rebuild. These types keep the `NextORM.Core` namespace.
 
+> **Legacy `nextorm.web` asset.** Binaries compiled against the former
+> `nextorm.web` package (defining assembly `nextorm.web`, including the
+> `ODataFunctions` identity) can bind to the restored `nextorm.web` asset,
+> which ships alongside `nextorm.odata` and does not replace it. New code
+> should reference `nextorm.odata`; do not reference both packages for the
+> same types.
+
 ## OData
 
 Nextorm speaks OData in both directions:

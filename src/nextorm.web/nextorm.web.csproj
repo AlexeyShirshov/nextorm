@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>nextorm.web</PackageId>
+    <Title>Nextorm web provider</Title>
+    <Description>Read-only Nextorm queries over OData v4 services.</Description>
+    <PackageTags>$(PackageTags);odata;http</PackageTags>
+    <PackageValidationBaselineVersion />
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../nextorm.core/nextorm.core.csproj" />
+    <PackageReference Include="Microsoft.OData.Core" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" Condition="'$(DocFxMetadata)' != 'true'" />
+    <InternalsVisibleTo Include="nextorm.core.tests" />
+    <None Include="readme.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>
