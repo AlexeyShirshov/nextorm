@@ -121,6 +121,30 @@ same directory in the same process. All sharing contexts execute on the one engi
 commands are dispatched sequentially by the engine and at most one transaction is active on the
 shared session at a time.
 
+## Explicit xid8 parameters in raw SQL
+
+On the raw routes (`ExecuteRaw`/`ExecuteProcedure` and their async forms), pass an
+explicitly typed xid8 parameter from PgInline instead of replacing it with a plain
+CLR value:
+
+```csharp
+using var result = session.ExecuteRaw(
+    "select pg_typeof(@p)::text as t",
+    new ProcedureParameter("p", PgInline.PgParameter.Xid8(42UL)));
+```
+
+- The argument carries its own type: it is transmitted as `pg_catalog.xid8`
+  (OID 5069), determined by the argument itself, without a SQL cast or other
+  typing context in your statement.
+- A plain CLR `ulong` keeps its previous behaviour on the same routes and is
+  still bound as xid8. It does not substitute for the explicit form.
+- Only `PgInline.PgParameter.Xid8` is accepted this way. Any other
+  `PgParameter` is still refused.
+- `TypeName` is not accepted on this route and does not select the type;
+  `DbType` does not choose the parameter type either.
+- Passing an explicit xid8 parameter through `FromSql`/`WithSql` is not part
+  of this support; it applies to raw binding.
+
 ## Limitations
 
 PgInline `0.1.13` buffers ordinary query results before the context reads them.
