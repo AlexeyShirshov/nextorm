@@ -78,12 +78,17 @@ public partial class QueryCommand
             preparedTarget.PreWhereShapeHash = prepared.PreWhereShapeHash;
             preparedTarget.WhereValueListShape = prepared.WhereValueListShape;
             preparedTarget.PreWhereValueListShape = prepared.PreWhereValueListShape;
-            // Live copies share the same predicate nodes, hence the same value sites.
-            // A detached key cannot retain those nodes or their closure instances.
-            preparedTarget.WhereValueSites = copyAll ? prepared.WhereValueSites : null;
-            preparedTarget.PreWhereValueSites = copyAll ? prepared.PreWhereValueSites : null;
-            preparedTarget.HasWhereValueSites = copyAll && prepared.HasWhereValueSites;
-            preparedTarget.HasPreWhereValueSites = copyAll && prepared.HasPreWhereValueSites;
+            // A detached command still has these predicate nodes until it is trimmed for
+            // storage. Keep their emission sites for public re-entry, but not the evaluated
+            // runtime: refresh must bind the current values for the destination command.
+            var carryWhereSites = copyAll || (prepared.ShapeScanned && prepared.HasTopLevelInValues
+                && prepared.PreparedCondition is not null);
+            var carryPreWhereSites = copyAll || (prepared.ShapeScanned && prepared.HasPreWhereInValues
+                && prepared.PreparedPreWhere is not null);
+            preparedTarget.WhereValueSites = carryWhereSites ? prepared.WhereValueSites : null;
+            preparedTarget.PreWhereValueSites = carryPreWhereSites ? prepared.PreWhereValueSites : null;
+            preparedTarget.HasWhereValueSites = carryWhereSites && prepared.HasWhereValueSites;
+            preparedTarget.HasPreWhereValueSites = carryPreWhereSites && prepared.HasPreWhereValueSites;
             preparedTarget.HasTopLevelInValues = prepared.HasTopLevelInValues;
             preparedTarget.HasPreWhereInValues = prepared.HasPreWhereInValues;
             // The normalized key needs the shape tokens, not the entries evaluated for execution.
@@ -368,7 +373,14 @@ public partial class QueryCommand
             ResolvedNamingConvention = null;
         }
         if (shape.UseCurrentWhere)
+        {
             PreparedCondition = null;
+            if (Prep is { } prepared)
+            {
+                prepared.WhereValueSites = null;
+                prepared.HasWhereValueSites = false;
+            }
+        }
         if (shape.UseCurrentSorting)
             _sorting = null;
         if (shape.UseCurrentScalarProjection)
@@ -422,6 +434,10 @@ public partial class QueryCommand
                 prepared.OuterRefBindings = null;
                 prepared.InValuesPartitions = null;
                 prepared.LookupPartitions = null;
+                prepared.WhereValueSites = null;
+                prepared.PreWhereValueSites = null;
+                prepared.HasWhereValueSites = false;
+                prepared.HasPreWhereValueSites = false;
                 prepared.EffectiveGroupingKeys = null;
                 prepared.EffectiveHaving = null;
                 prepared.EffectiveSourcePredicate = null;
