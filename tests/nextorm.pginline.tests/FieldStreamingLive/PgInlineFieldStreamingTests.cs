@@ -149,6 +149,139 @@ public sealed class PgInlineFieldStreamingTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task UsePgInline_FluentBinaryStream_ReleasesAtEofInsideCallerTransaction(bool asynchronous)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var dir = Directory.CreateTempSubdirectory("nextorm-pgi-field-");
+        try
+        {
+            using var context = (PgInlineDataSession)new DataSessionBuilder()
+                .UsePgInline(dir.FullName).CreateDataSession();
+            context.Executor.Execute("create table stream_tx_fixture (id integer, payload bytea)");
+            var transactions = (ITransactionManager)context;
+            await using var transaction = asynchronous
+                ? await transactions.BeginTransactionAsync(token)
+                : transactions.BeginTransaction();
+            context.Executor.Execute("insert into stream_tx_fixture values (1, decode('00ff', 'hex'))");
+            var query = context.From("stream_tx_fixture").Select(row => row.GetBytes("payload"));
+            var field = asynchronous ? await query.ToStreamAsync(token) : query.ToStream();
+
+            using var received = new MemoryStream();
+            if (asynchronous)
+                await field.CopyToAsync(received, token);
+            else
+                field.CopyTo(received);
+
+            received.ToArray().Should().Equal(0, 0xFF);
+            field.CanRead.Should().BeFalse("reaching end-of-stream releases the stream resources without waiting for Dispose");
+            field.ReadByte().Should().Be(-1, "reads after exhaustion keep reporting end-of-stream");
+            // No Dispose yet: the borrowed session and the caller's transaction must still serve commands.
+            context.From("stream_tx_fixture").Where(row => row.GetInt32("id") == 1).Select(row => row.GetInt32("id"))
+                .ToList().Should().Equal(1);
+            field.Dispose();
+            field.Dispose();
+
+            if (asynchronous)
+                await transaction.CommitAsync(token);
+            else
+                transaction.Commit();
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task UsePgInline_FluentTextReader_ReleasesAtEofInsideCallerTransaction()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var dir = Directory.CreateTempSubdirectory("nextorm-pgi-field-");
+        try
+        {
+            using var context = (PgInlineDataSession)new DataSessionBuilder()
+                .UsePgInline(dir.FullName).CreateDataSession();
+            context.Executor.Execute("create table stream_tx_text (id integer, note text)");
+            var transactions = (ITransactionManager)context;
+            await using var transaction = await transactions.BeginTransactionAsync(token);
+            context.Executor.Execute("insert into stream_tx_text values (1, 'tx-text')");
+            var query = context.From("stream_tx_text").Select(row => row.GetString("note"));
+            var field = await query.ToTextReaderAsync(token);
+
+            (await field.ReadToEndAsync(token)).Should().Be("tx-text");
+            field.Read().Should().Be(-1, "reads after exhaustion keep reporting end-of-stream");
+            // No Dispose yet: the borrowed session and the caller's transaction must still serve commands.
+            context.From("stream_tx_text").Where(row => row.GetInt32("id") == 1).Select(row => row.GetInt32("id"))
+                .ToList().Should().Equal(1);
+            field.Dispose();
+
+            await transaction.RollbackAsync(token);
+            query.ToList().Should().BeEmpty("the caller-owned transaction was still open to roll back");
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void UsePgInline_FluentBinaryStream_EarlyDisposeInsideCallerTransactionReleasesAndKeepsTransaction()
+    {
+        var dir = Directory.CreateTempSubdirectory("nextorm-pgi-field-");
+        try
+        {
+            using var context = (PgInlineDataSession)new DataSessionBuilder()
+                .UsePgInline(dir.FullName).CreateDataSession();
+            context.Executor.Execute("create table stream_tx_early (id integer, payload bytea)");
+            var transactions = (ITransactionManager)context;
+            using var transaction = transactions.BeginTransaction();
+            context.Executor.Execute("insert into stream_tx_early values (1, decode('abcd', 'hex'))");
+            var field = context.From("stream_tx_early").Select(row => row.GetBytes("payload")).ToStream();
+
+            field.ReadByte().Should().Be(0xAB);
+            field.Dispose();
+            // Early release frees the reading resources but not the caller's transaction.
+            context.From("stream_tx_early").Where(row => row.GetInt32("id") == 1).Select(row => row.GetInt32("id"))
+                .ToList().Should().Equal(1);
+            transaction.Commit();
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void UsePgInline_FluentStream_ZeroRowsAtOpenReleasesInsideCallerTransaction()
+    {
+        var dir = Directory.CreateTempSubdirectory("nextorm-pgi-field-");
+        try
+        {
+            using var context = (PgInlineDataSession)new DataSessionBuilder()
+                .UsePgInline(dir.FullName).CreateDataSession();
+            context.Executor.Execute("create table stream_tx_zero (id integer, payload bytea, note text)");
+            var transactions = (ITransactionManager)context;
+            using var transaction = transactions.BeginTransaction();
+            context.Executor.Execute("insert into stream_tx_zero values (1, decode('01', 'hex'), 'one')");
+
+            context.From("stream_tx_zero").Where(row => row.GetInt32("id") == 999)
+                .Select(row => row.GetBytes("payload")).ToStream().Should().BeSameAs(Stream.Null);
+            context.From("stream_tx_zero").Where(row => row.GetInt32("id") == 999)
+                .Select(row => row.GetString("note")).ToTextReader().Should().BeSameAs(TextReader.Null);
+            // Zero rows at open release immediately and leave the caller's transaction usable.
+            context.From("stream_tx_zero").Where(row => row.GetInt32("id") == 1).Select(row => row.GetInt32("id"))
+                .ToList().Should().Equal(1);
+            transaction.Rollback();
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Executor_TextTerminalStreamsAndLeavesContextUsable(bool asynchronous)
     {
         using var trace = new FieldTrace();
