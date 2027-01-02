@@ -267,6 +267,65 @@ public class RawSourceBindingSqlGenerationTests
         sql.Should().NotContain("where", "an unbound raw source is never filtered");
         sql.Should().NotContain("tenant_id =");
     }
+
+    // PG673-FSN-LITQ-SYNTAX (S4): a FromSql fragment ending in an unterminated -- line
+    // comment must not swallow the derived-table closing paren/alias: the renderer
+    // terminates the comment with a newline before ')'. The '$1' literal and the
+    // comment look-alike stay literal text.
+    [Fact]
+    public void UnboundTrailingLineComment_ShouldTerminateCommentBeforeClosingParen()
+    {
+        using var ctx = PostgresTestContext.Create();
+
+        var sql = SqlOf(ctx, ctx.FromSql("select id from direct_rows where label = '$1' order by id -- $9")
+            .Select(x => x["id"].AsInt));
+
+        sql.Should().Contain("-- $9\n)");
+        sql.Should().NotContain("-- $9)");
+        sql.Should().Contain("'$1'");
+    }
+
+    // PG673-FSN-LITQ-SYNTAX guard: a '--' inside a trailing string literal is not a
+    // comment, so the wrapped SQL is unchanged (no inserted newline).
+    [Fact]
+    public void TrailingLiteralDoubleDash_ShouldNotInsertNewline()
+    {
+        using var ctx = PostgresTestContext.Create();
+
+        var sql = SqlOf(ctx, ctx.FromSql("select id from direct_rows where label = '--$9'")
+            .Select(x => x["id"].AsInt));
+
+        sql.Should().Contain("'--$9')");
+        sql.Should().NotContain("'--$9'\n)");
+    }
+
+    // PG673-FSN-LITQ-SYNTAX guard: a '--' inside a trailing dollar-quoted body is not a
+    // line comment either.
+    [Fact]
+    public void TrailingDollarQuotedDoubleDash_ShouldNotInsertNewline()
+    {
+        using var ctx = PostgresTestContext.Create();
+
+        var sql = SqlOf(ctx, ctx.FromSql("select id from direct_rows where label = $$--$9$$")
+            .Select(x => x["id"].AsInt));
+
+        sql.Should().Contain("$$--$9$$)");
+        sql.Should().NotContain("$$--$9$$\n)");
+    }
+
+    // PG673-FSN-LITQ-SYNTAX guard: a fragment whose line comment is already terminated
+    // by a trailing newline gets no second newline.
+    [Fact]
+    public void TerminatedTrailingLineComment_ShouldNotInsertAnotherNewline()
+    {
+        using var ctx = PostgresTestContext.Create();
+
+        var sql = SqlOf(ctx, ctx.FromSql("select id from direct_rows where label = '$1' order by id -- $9\n")
+            .Select(x => x["id"].AsInt));
+
+        sql.Should().Contain("-- $9\n)");
+        sql.Should().NotContain("-- $9\n\n)");
+    }
 }
 
 /// <summary>

@@ -1200,7 +1200,7 @@ internal static class SqlSourceRenderer
         var sqlBuilder = StringBuilderPool.Shared.Get();
         try
         {
-            sqlBuilder.Append('(').Append(sql).Append(')');
+            AppendWrappedFragment(sqlBuilder, sql);
 
             if (needAlias || ctx.Dialect.RequireSubqueryAlias)
             {
@@ -1224,6 +1224,147 @@ internal static class SqlSourceRenderer
             StringBuilderPool.Shared.Return(sqlBuilder);
         }
     }
+
+    /// <summary>
+    /// Appends a caller-supplied fragment and its derived-table closing parenthesis,
+    /// terminating a trailing unterminated <c>--</c> line comment with a newline first
+    /// when the fragment ends inside one, so the <c>)</c> (and the alias the caller
+    /// appends next) is not swallowed by the comment. Fragments that do not end inside
+    /// a line comment render byte-identically to <c>(sql)</c>.
+    /// </summary>
+    private static void AppendWrappedFragment(StringBuilder sqlBuilder, string sql)
+    {
+        sqlBuilder.Append('(').Append(sql);
+        if (EndsInsideLineComment(sql))
+            sqlBuilder.Append('\n');
+        sqlBuilder.Append(')');
+    }
+
+    /// <summary>
+    /// Reports whether <paramref name="sql"/> ends inside a <c>--</c> line comment (a line
+    /// comment with no terminating newline before the end of the fragment). String literals,
+    /// quoted identifiers, block comments and dollar-quoted bodies are skipped, so a
+    /// <c>--</c> inside any of them does not count.
+    /// </summary>
+    private static bool EndsInsideLineComment(string sql)
+    {
+        var pos = 0;
+        while (pos < sql.Length)
+        {
+            switch (sql[pos])
+            {
+                case '\'':
+                    pos = SkipQuotedFragment(sql, pos, '\'', IsEscapeStringStart(sql, pos));
+                    break;
+                case '"':
+                    pos = SkipQuotedFragment(sql, pos, '"', escapeWithBackslash: false);
+                    break;
+                case '/':
+                    pos = pos + 1 < sql.Length && sql[pos + 1] == '*'
+                        ? SkipBlockCommentFragment(sql, pos)
+                        : pos + 1;
+                    break;
+                case '$':
+                    pos = SkipDollarQuotedFragment(sql, pos);
+                    break;
+                case '-':
+                    if (pos + 1 < sql.Length && sql[pos + 1] == '-')
+                    {
+                        var newline = sql.IndexOf('\n', pos + 2);
+                        if (newline < 0)
+                            return true;
+                        pos = newline + 1;
+                    }
+                    else
+                    {
+                        pos++;
+                    }
+
+                    break;
+                default:
+                    pos++;
+                    break;
+            }
+        }
+
+        return false;
+    }
+
+    private static int SkipQuotedFragment(string sql, int start, char quote, bool escapeWithBackslash)
+    {
+        var pos = start + 1;
+        while (pos < sql.Length)
+        {
+            var c = sql[pos];
+            pos++;
+            if (escapeWithBackslash && c == '\\' && pos < sql.Length)
+            {
+                pos++;
+                continue;
+            }
+
+            if (c != quote)
+                continue;
+
+            if (pos < sql.Length && sql[pos] == quote)
+            {
+                pos++;
+                continue;
+            }
+
+            break;
+        }
+
+        return pos;
+    }
+
+    private static int SkipBlockCommentFragment(string sql, int start)
+    {
+        var depth = 0;
+        var pos = start;
+        while (pos < sql.Length)
+        {
+            if (sql[pos] == '/' && pos + 1 < sql.Length && sql[pos + 1] == '*')
+            {
+                depth++;
+                pos += 2;
+                continue;
+            }
+
+            if (sql[pos] == '*' && pos + 1 < sql.Length && sql[pos + 1] == '/')
+            {
+                depth--;
+                pos += 2;
+                if (depth == 0)
+                    break;
+
+                continue;
+            }
+
+            pos++;
+        }
+
+        return pos;
+    }
+
+    private static int SkipDollarQuotedFragment(string sql, int start)
+    {
+        var tagEnd = start + 1;
+        while (tagEnd < sql.Length && (char.IsLetterOrDigit(sql[tagEnd]) || sql[tagEnd] == '_'))
+            tagEnd++;
+
+        // Not a dollar quote (e.g. a $1 placeholder): advance past the '$' only.
+        if (tagEnd >= sql.Length || sql[tagEnd] != '$' || (tagEnd > start + 1 && char.IsDigit(sql[start + 1])))
+            return start + 1;
+
+        var tag = sql[start..(tagEnd + 1)];
+        var close = sql.IndexOf(tag, tagEnd + 1, StringComparison.Ordinal);
+        return close < 0 ? sql.Length : close + tag.Length;
+    }
+
+    private static bool IsEscapeStringStart(string sql, int quoteIndex)
+        => quoteIndex > 0 && (sql[quoteIndex - 1] is 'E' or 'e')
+            && (quoteIndex < 2 || !(char.IsLetterOrDigit(sql[quoteIndex - 2]) || sql[quoteIndex - 2] == '_'));
 
     /// <summary>
     /// Renders a per-query table expression (raw SQL supplied through <c>WithTableExpression</c>) as a
@@ -1254,7 +1395,7 @@ internal static class SqlSourceRenderer
         {
             var tableExpression = RawSqlPlaceholders.Expand(
                 from.TableExpressionOverride!, from.SourceType ?? entityType, in ctx);
-            sqlBuilder.Append('(').Append(tableExpression).Append(')');
+            AppendWrappedFragment(sqlBuilder, tableExpression);
 
             if (entityType is not null)
                 ctx.ColumnsProvider.Add(entityType, false);
