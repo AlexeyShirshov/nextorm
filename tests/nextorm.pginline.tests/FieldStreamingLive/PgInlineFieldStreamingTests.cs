@@ -1,5 +1,6 @@
 using System.Data;
 using System.Diagnostics.Tracing;
+using System.Reflection;
 using System.Text;
 using FluentAssertions;
 using NextORM.Core;
@@ -272,6 +273,175 @@ public sealed class PgInlineFieldStreamingTests(ITestOutputHelper output)
             context.From("stream_tx_zero").Where(row => row.GetInt32("id") == 1).Select(row => row.GetInt32("id"))
                 .ToList().Should().Equal(1);
             transaction.Rollback();
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void PgInlineResolvedVersion_ReportsResolvedPackageVersionInTestOutput()
+    {
+        var packageAssembly = typeof(global::PgInline.PgResult).Assembly;
+        var packageInformationalVersion = packageAssembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var packageVersion = packageInformationalVersion ?? packageAssembly.GetName().Version?.ToString();
+        var productAssembly = typeof(PgInlineDataSession).Assembly;
+        var productInformationalVersion = productAssembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        output.WriteLine(
+            $"PG672_VERSION_STAND packageAssembly={packageAssembly.FullName}; " +
+            $"informationalVersion={packageInformationalVersion}; version={packageAssembly.GetName().Version}; " +
+            $"location={packageAssembly.Location}");
+        output.WriteLine(
+            $"PG672_VERSION_STAND productAssembly={productAssembly.FullName}; " +
+            $"informationalVersion={productInformationalVersion}; version={productAssembly.GetName().Version}; " +
+            $"location={productAssembly.Location}");
+        packageAssembly.GetName().Name.Should().Be("PgInline");
+        packageVersion.Should().StartWith("0.1.13",
+            "the assembly resolved beside the embedded live tests in this run must be the pinned PgInline 0.1.13");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UsePgInline_FluentBinaryStream_PrefixBeforeRemainderReleasesAtEofInsideCallerTransaction(bool asynchronous)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var dir = Directory.CreateTempSubdirectory("nextorm-pgi-field-");
+        try
+        {
+            using var context = (PgInlineDataSession)new DataSessionBuilder()
+                .UsePgInline(dir.FullName).CreateDataSession();
+            context.Executor.Execute("create table stream_tx_ownership (id integer, payload bytea)");
+            var transactions = (ITransactionManager)context;
+            await using var transaction = asynchronous
+                ? await transactions.BeginTransactionAsync(token)
+                : transactions.BeginTransaction();
+            // The row is the caller's uncommitted work until the owner commits below.
+            context.Executor.Execute("insert into stream_tx_ownership values (1, decode(repeat('00ffe1', 70000), 'hex'))");
+            using var trace = new FieldTrace();
+            var query = context.From("stream_tx_ownership").Select(row => row.GetBytes("payload"));
+            var field = asynchronous ? await query.ToStreamAsync(token) : query.ToStream();
+            field.CanSeek.Should().BeFalse("a sequential PgInline field must not expose a materialized seekable buffer");
+            var prefix = new byte[3];
+            (asynchronous ? await field.ReadAsync(prefix, token) : field.Read(prefix)).Should().Be(3);
+            prefix.Should().Equal(0, 255, 225);
+            var before = trace.Events.Count;
+            await CheckBinary(field, prefix, asynchronous, token);
+            ReportTransport(trace, before, binary: true);
+            field.CanRead.Should().BeFalse("reaching end-of-stream releases the stream resources without waiting for Dispose");
+            field.ReadByte().Should().Be(-1, "reads after exhaustion keep reporting end-of-stream");
+            // No Dispose yet: the borrowed session and the caller's transaction must still serve commands.
+            context.From("stream_tx_ownership").Where(row => row.GetInt32("id") == 1).Select(row => row.GetInt32("id"))
+                .ToList().Should().Equal(1);
+            field.Dispose();
+            field.Dispose();
+            if (asynchronous)
+                await transaction.CommitAsync(token);
+            else
+                transaction.Commit();
+            // The owner's commit makes the in-transaction row visible afterwards.
+            context.From("stream_tx_ownership").Where(row => row.GetInt32("id") == 1).Select(row => row.GetInt32("id"))
+                .ToList().Should().Equal(1);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UsePgInline_FluentBinaryStream_EofInsideCallerTransactionKeepsTransactionUntilOwnerRollback(bool asynchronous)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var dir = Directory.CreateTempSubdirectory("nextorm-pgi-field-");
+        try
+        {
+            using var context = (PgInlineDataSession)new DataSessionBuilder()
+                .UsePgInline(dir.FullName).CreateDataSession();
+            context.Executor.Execute("create table stream_tx_eof_oracle (id integer, payload bytea)");
+            var transactions = (ITransactionManager)context;
+            await using var transaction = asynchronous
+                ? await transactions.BeginTransactionAsync(token)
+                : transactions.BeginTransaction();
+            // The row is the caller's uncommitted work until the owner rolls back below.
+            context.Executor.Execute("insert into stream_tx_eof_oracle values (1, decode(repeat('00ffe1', 70000), 'hex'))");
+            using var trace = new FieldTrace();
+            var query = context.From("stream_tx_eof_oracle").Select(row => row.GetBytes("payload"));
+            var field = asynchronous ? await query.ToStreamAsync(token) : query.ToStream();
+            field.CanSeek.Should().BeFalse("a sequential PgInline field must not expose a materialized seekable buffer");
+            var prefix = new byte[3];
+            (asynchronous ? await field.ReadAsync(prefix, token) : field.Read(prefix)).Should().Be(3);
+            prefix.Should().Equal(0, 255, 225);
+            var before = trace.Events.Count;
+            await CheckBinary(field, prefix, asynchronous, token);
+            ReportTransport(trace, before, binary: true);
+            field.CanRead.Should().BeFalse("reaching end-of-stream releases the stream resources without waiting for Dispose");
+            field.ReadByte().Should().Be(-1, "reads after exhaustion keep reporting end-of-stream");
+            // Oracle insert, still before Dispose and before any owner ending: only a
+            // transaction that EOF left active and caller-owned can accept this row and
+            // later lose both rows to the owner's rollback. A premature commit or
+            // replacement at EOF would leave row 1 already committed, so the rollback
+            // below could not make both rows absent.
+            context.Executor.Execute("insert into stream_tx_eof_oracle values (2, decode('01', 'hex'))");
+            context.From("stream_tx_eof_oracle").Select(row => row.GetInt32("id")).ToList()
+                .Should().BeEquivalentTo(new[] { 1, 2 });
+            field.Dispose();
+            field.Dispose();
+            if (asynchronous)
+                await transaction.RollbackAsync(token);
+            else
+                transaction.Rollback();
+            context.From("stream_tx_eof_oracle").Select(row => row.GetInt32("id")).ToList()
+                .Should().BeEmpty("both rows were only the caller's uncommitted transaction work");
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UsePgInline_FluentBinaryStream_EarlyDisposeInsideCallerTransactionKeepsSameTransactionUntilOwnerRollback(bool asynchronous)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var dir = Directory.CreateTempSubdirectory("nextorm-pgi-field-");
+        try
+        {
+            using var context = (PgInlineDataSession)new DataSessionBuilder()
+                .UsePgInline(dir.FullName).CreateDataSession();
+            context.Executor.Execute("create table stream_tx_early_ownership (id integer, payload bytea)");
+            var transactions = (ITransactionManager)context;
+            await using var transaction = asynchronous
+                ? await transactions.BeginTransactionAsync(token)
+                : transactions.BeginTransaction();
+            context.Executor.Execute("insert into stream_tx_early_ownership values (1, decode(repeat('00ffe1', 70000), 'hex'))");
+            var query = context.From("stream_tx_early_ownership").Select(row => row.GetBytes("payload"));
+            var field = asynchronous ? await query.ToStreamAsync(token) : query.ToStream();
+            var prefix = new byte[3];
+            (asynchronous ? await field.ReadAsync(prefix, token) : field.Read(prefix)).Should().Be(3);
+            prefix.Should().Equal(0, 255, 225);
+            field.Dispose();
+            // Early release frees the reading resources only: the same session and the caller's
+            // still-open transaction must serve the uncommitted row and accept new work. A
+            // close/reopen at Dispose would have ended the transaction and lost row 1.
+            context.From("stream_tx_early_ownership").Where(row => row.GetInt32("id") == 1).Select(row => row.GetInt32("id"))
+                .ToList().Should().Equal(1);
+            context.Executor.Execute("insert into stream_tx_early_ownership values (2, decode('01', 'hex'))");
+            context.From("stream_tx_early_ownership").Select(row => row.GetInt32("id")).ToList()
+                .Should().BeEquivalentTo(new[] { 1, 2 });
+            if (asynchronous)
+                await transaction.RollbackAsync(token);
+            else
+                transaction.Rollback();
+            context.From("stream_tx_early_ownership").Select(row => row.GetInt32("id")).ToList()
+                .Should().BeEmpty("both rows were only the caller's uncommitted transaction work");
         }
         finally
         {
