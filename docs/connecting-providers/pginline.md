@@ -41,8 +41,10 @@ context. Ordinary queries, including `ToList()`, buffer their results.
 With `UsePgInline`, select one `bytea` or text column. Use `ToStream()` or
 `ToStreamAsync(cancellationToken)` for binary data, and `ToTextReader()` or
 `ToTextReaderAsync(cancellationToken)` for text. Read the field before issuing
-another command on the same engine session. Dispose the stream or text reader
-even if you stop reading early.
+another command on the same engine session. When a transaction begun on the
+context is active, these terminals read inside that transaction; with no active
+transaction they run on the engine session outside one. There is no transaction
+parameter on the terminal call.
 
 For example, to copy the binary field of one row to a caller-owned stream:
 
@@ -58,8 +60,20 @@ The stream is forward-only. A SQL `NULL` isn't an empty stream: the fluent
 terminal rejects `NULL`, while an empty non-null value yields no bytes or
 characters. With a sequential data reader, use `IsDBNull` before opening
 the field. Dispose the reader after cancellation before using the session
-again. Releasing a field reader doesn't commit, roll back, or dispose a
-transaction owned by the caller.
+again.
+
+Release follows the reading itself. When the field is exhausted normally —
+a read reports end-of-stream (for text also a line read reporting `null`), or
+`ReadToEnd` completes — the stream resources and the per-call command and lease are
+released automatically, without waiting for `Dispose`; further reads keep
+reporting end-of-stream, and a later `Dispose` is a harmless no-op. Disposing
+before exhaustion (including after cancellation) releases exactly the same
+set, so dispose the stream or text reader even if you stop reading early.
+When the query returns no row, the terminal releases the reading resources
+immediately and returns `Stream.Null`/`TextReader.Null`. No outcome closes
+the borrowed session, and none commits, rolls back, or disposes a transaction
+owned by the caller: completing that transaction stays the caller's explicit
+action.
 
 For application code, use the fluent terminals in the `UsePgInline` example
 above. The native executor's `Stream` and `StreamAsync` methods are internal

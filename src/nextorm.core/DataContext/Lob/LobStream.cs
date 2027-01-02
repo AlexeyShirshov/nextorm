@@ -3,13 +3,18 @@ namespace NextORM.Core;
 /// <summary>
 /// A read-only <see cref="Stream"/> over a single LOB column. It owns the provider stream and the
 /// <see cref="CommandReaderOwner"/> (the <c>DbDataReader</c> and the per-call <c>DbCommand</c>);
-/// disposing the stream releases both. The context and its connection are never closed here.
+/// reaching end-of-stream (a read with a non-empty buffer returning <c>0</c>, or <see cref="ReadByte"/>
+/// returning <c>-1</c>) releases both automatically, and disposing the stream before that releases
+/// exactly the same set. After exhaustion further reads keep returning end-of-stream instead of
+/// touching the released inner stream, while a stream disposed before exhaustion keeps rejecting
+/// reads. The context and its connection are never closed here.
 /// </summary>
 internal sealed class LobStream : Stream
 {
     private readonly Stream _inner;
     private CommandReaderOwner? _owner;
     private bool _disposed;
+    private bool _exhausted;
 
     internal LobStream(Stream inner, CommandReaderOwner owner)
     {
@@ -61,36 +66,81 @@ internal sealed class LobStream : Stream
     /// <inheritdoc/>
     public override int Read(byte[] buffer, int offset, int count)
     {
+        if (_exhausted)
+            return 0;
+
         ThrowIfDisposed();
-        return _inner.Read(buffer, offset, count);
+        var read = _inner.Read(buffer, offset, count);
+        if (read == 0 && count > 0)
+            ReleaseAtEof();
+
+        return read;
     }
 
     /// <inheritdoc/>
     public override int Read(Span<byte> buffer)
     {
+        if (_exhausted)
+            return 0;
+
         ThrowIfDisposed();
-        return _inner.Read(buffer);
+        var read = _inner.Read(buffer);
+        if (read == 0 && !buffer.IsEmpty)
+            ReleaseAtEof();
+
+        return read;
     }
 
     /// <inheritdoc/>
     public override int ReadByte()
     {
+        if (_exhausted)
+            return -1;
+
         ThrowIfDisposed();
-        return _inner.ReadByte();
+        var read = _inner.ReadByte();
+        if (read == -1)
+            ReleaseAtEof();
+
+        return read;
     }
 
     /// <inheritdoc/>
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
     {
+        if (_exhausted)
+            return Task.FromResult(0);
+
         ThrowIfDisposed();
-        return _inner.ReadAsync(buffer, offset, count, cancellationToken);
+        return ReadAsyncCore(buffer, offset, count, cancellationToken);
+    }
+
+    private async Task<int> ReadAsyncCore(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        var read = await _inner.ReadAsync(buffer, offset, count, cancellationToken).ConfigureAwait(false);
+        if (read == 0 && count > 0)
+            await ReleaseAtEofAsync().ConfigureAwait(false);
+
+        return read;
     }
 
     /// <inheritdoc/>
     public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
+        if (_exhausted)
+            return ValueTask.FromResult(0);
+
         ThrowIfDisposed();
-        return _inner.ReadAsync(buffer, cancellationToken);
+        return new ValueTask<int>(ReadAsyncMemoryCore(buffer, cancellationToken));
+    }
+
+    private async Task<int> ReadAsyncMemoryCore(Memory<byte> buffer, CancellationToken cancellationToken)
+    {
+        var read = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        if (read == 0 && !buffer.IsEmpty)
+            await ReleaseAtEofAsync().ConfigureAwait(false);
+
+        return read;
     }
 
     /// <inheritdoc/>
@@ -150,6 +200,21 @@ internal sealed class LobStream : Stream
 
     private void ThrowIfDisposed()
         => ObjectDisposedException.ThrowIf(_disposed, this);
+
+    // Exhaustion is terminal but not a caller Dispose: mark it first so later reads keep reporting
+    // end-of-stream, then run the ordinary disposal path, which releases the inner stream and the
+    // owner exactly once (a later Dispose/DisposeAsync from the caller is a no-op).
+    private void ReleaseAtEof()
+    {
+        _exhausted = true;
+        Dispose();
+    }
+
+    private async ValueTask ReleaseAtEofAsync()
+    {
+        _exhausted = true;
+        await DisposeAsync().ConfigureAwait(false);
+    }
 
     private void ReleaseOwner()
     {

@@ -72,7 +72,7 @@ public static class QueryCommandExtensions
     /// <summary>Opens a streaming read of a single <c>byte[]</c> column.</summary>
     /// <param name="command">The command whose projection is exactly one <c>byte[]</c> column.</param>
     /// <param name="parameters">The positional parameter values bound to the query.</param>
-    /// <returns>A stream that owns the reader until it is disposed.</returns>
+    /// <returns>A stream that owns the reader until it is disposed or, on database providers, read to end-of-stream, which releases it automatically.</returns>
     public static Stream ToStream(this QueryCommand<byte[]> command, params ReadOnlySpan<object?> parameters)
         => ToStream(command, CancellationToken.None, parameters);
 
@@ -80,7 +80,7 @@ public static class QueryCommandExtensions
     /// <param name="command">The command whose projection is exactly one <c>byte[]</c> column.</param>
     /// <param name="cancellationToken">A token that cancels opening the reader.</param>
     /// <param name="parameters">The positional parameter values bound to the query.</param>
-    /// <returns>A stream that owns the reader until it is disposed.</returns>
+    /// <returns>A stream that owns the reader until it is disposed or, on database providers, read to end-of-stream, which releases it automatically.</returns>
     /// <remarks>On the in-memory provider the value is already materialized: the returned read-only <see cref="MemoryStream"/> wraps it, and a missing row or a <c>NULL</c> value yields <see cref="Stream.Null"/>.</remarks>
     public static Stream ToStream(this QueryCommand<byte[]> command, CancellationToken cancellationToken, params ReadOnlySpan<object?> parameters)
     {
@@ -130,7 +130,7 @@ public static class QueryCommandExtensions
     /// <summary>Opens a streaming read of a single <c>string</c> column.</summary>
     /// <param name="command">The command whose projection is exactly one <c>string</c> column.</param>
     /// <param name="parameters">The positional parameter values bound to the query.</param>
-    /// <returns>A text reader that owns the reader until it is disposed.</returns>
+    /// <returns>A text reader that owns the reader until it is disposed or, on database providers, read to end-of-stream, which releases it automatically.</returns>
     public static TextReader ToTextReader(this QueryCommand<string> command, params ReadOnlySpan<object?> parameters)
         => ToTextReader(command, CancellationToken.None, parameters);
 
@@ -138,7 +138,7 @@ public static class QueryCommandExtensions
     /// <param name="command">The command whose projection is exactly one <c>string</c> column.</param>
     /// <param name="cancellationToken">A token that cancels opening the reader.</param>
     /// <param name="parameters">The positional parameter values bound to the query.</param>
-    /// <returns>A text reader that owns the reader until it is disposed.</returns>
+    /// <returns>A text reader that owns the reader until it is disposed or, on database providers, read to end-of-stream, which releases it automatically.</returns>
     /// <remarks>On the in-memory provider the value is already materialized: the returned <see cref="StringReader"/> wraps it, and a missing row or a <c>NULL</c> value yields <see cref="TextReader.Null"/>.</remarks>
     public static TextReader ToTextReader(this QueryCommand<string> command, CancellationToken cancellationToken, params ReadOnlySpan<object?> parameters)
     {
@@ -188,7 +188,7 @@ public static class QueryCommandExtensions
     /// <summary>Opens a streaming read of a binary column selected by name as a <see cref="Stream"/>.</summary>
     /// <param name="command">The command whose projection is a single streaming binary column.</param>
     /// <param name="parameters">The positional parameter values bound to the query.</param>
-    /// <returns>A stream that owns the reader and the per-call command until it is disposed.</returns>
+    /// <returns>A stream that owns the reader and the per-call command until it is disposed or read to end-of-stream, which releases them automatically.</returns>
     public static Stream ToStream(this QueryCommand<Stream> command, params ReadOnlySpan<object?> parameters)
         => ToStream(command, CancellationToken.None, parameters);
 
@@ -196,7 +196,7 @@ public static class QueryCommandExtensions
     /// <param name="command">The command whose projection is a single streaming binary column.</param>
     /// <param name="cancellationToken">A token that cancels opening the reader.</param>
     /// <param name="parameters">The positional parameter values bound to the query.</param>
-    /// <returns>A stream that owns the reader and the per-call command until it is disposed.</returns>
+    /// <returns>A stream that owns the reader and the per-call command until it is disposed or read to end-of-stream, which releases them automatically.</returns>
     public static Stream ToStream(this QueryCommand<Stream> command, CancellationToken cancellationToken, params ReadOnlySpan<object?> parameters)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -231,7 +231,7 @@ public static class QueryCommandExtensions
     /// <summary>Opens a streaming read of a text column selected by name as a <see cref="TextReader"/>.</summary>
     /// <param name="command">The command whose projection is a single streaming text column.</param>
     /// <param name="parameters">The positional parameter values bound to the query.</param>
-    /// <returns>A text reader that owns the reader and the per-call command until it is disposed.</returns>
+    /// <returns>A text reader that owns the reader and the per-call command until it is disposed or read to end-of-stream, which releases them automatically.</returns>
     public static TextReader ToTextReader(this QueryCommand<TextReader> command, params ReadOnlySpan<object?> parameters)
         => ToTextReader(command, CancellationToken.None, parameters);
 
@@ -239,7 +239,7 @@ public static class QueryCommandExtensions
     /// <param name="command">The command whose projection is a single streaming text column.</param>
     /// <param name="cancellationToken">A token that cancels opening the reader.</param>
     /// <param name="parameters">The positional parameter values bound to the query.</param>
-    /// <returns>A text reader that owns the reader and the per-call command until it is disposed.</returns>
+    /// <returns>A text reader that owns the reader and the per-call command until it is disposed or read to end-of-stream, which releases them automatically.</returns>
     public static TextReader ToTextReader(this QueryCommand<TextReader> command, CancellationToken cancellationToken, params ReadOnlySpan<object?> parameters)
     {
         ArgumentNullException.ThrowIfNull(command);
