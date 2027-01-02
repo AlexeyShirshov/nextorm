@@ -70,6 +70,44 @@ public class PgInlineSqlTranslatorTests
     }
 
     [Fact]
+    public void ToPgParameter_ShouldAcceptExplicitXid8ParameterWithItsValueAndType()
+    {
+        var explicitXid8 = global::PgInline.PgParameter.Xid8(42UL);
+
+        var parameter = PgInlineSqlTranslator.ToPgParameter(explicitXid8);
+
+        parameter.TypeOid.Should().Be(5069u);
+        parameter.IsNull.Should().BeFalse();
+        PayloadHex(parameter).Should().Be(PayloadHex(PgInlineSqlTranslator.ToPgParameter(42UL)));
+    }
+
+    [Fact]
+    public void ToPgParameter_ShouldKeepBindingClrUlongAsXid8()
+    {
+        var parameter = PgInlineSqlTranslator.ToPgParameter(42UL);
+
+        parameter.TypeOid.Should().Be(5069u);
+        PayloadHex(parameter).Should().Be("000000000000002A");
+    }
+
+    [Fact]
+    public void ToPgParameter_ShouldRejectUnsupportedPgParameterOfAnotherType()
+    {
+        var act = () => PgInlineSqlTranslator.ToPgParameter(global::PgInline.PgParameter.Int64(42));
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*cannot bind a parameter of type*PgInline.PgParameter*");
+    }
+
+    private static string PayloadHex(global::PgInline.PgParameter parameter)
+    {
+        var payload = (byte[])parameter.GetType()
+            .GetProperty("Payload", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(parameter)!;
+        return Convert.ToHexString(payload);
+    }
+
+    [Fact]
     public void ToPgParameter_ShouldBindNullAsUnknownTypedNull()
     {
         var parameter = PgInlineSqlTranslator.ToPgParameter(null);

@@ -135,6 +135,9 @@ internal static class PgInlineSqlTranslator
         long int64 => PgParameter.Int64(int64),
         uint uint32 => PgParameter.Oid(uint32),
         ulong uint64 => PgParameter.Xid8(uint64),
+        // An explicitly typed xid8 parameter carries its own type (OID 5069); pass it
+        // through unchanged instead of refusing the PgParameter instance by default.
+        PgParameter xid8Parameter when xid8Parameter.TypeOid == 5069 => xid8Parameter,
         float single => PgParameter.Float32(single),
         double doubleValue => PgParameter.Float64(doubleValue),
         decimal numeric => PgParameter.Numeric(numeric),
