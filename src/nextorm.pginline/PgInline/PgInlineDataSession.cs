@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Linq.Expressions;
+using Microsoft.Extensions.Logging;
 using NextORM.Core;
 
 namespace NextORM.Postgres;
@@ -20,7 +21,10 @@ namespace NextORM.Postgres;
 /// last sharing context is disposed, after which a later context can reopen the same directory
 /// in the same process. All sharing contexts execute on the one engine session, so commands are
 /// dispatched sequentially by the engine and at most one transaction is active on the shared
-/// session at a time.
+/// session at a time. The acquisition that creates the engine intercepts that one opening around
+/// its construction — opening events and the debug log before the engine opens, opened events
+/// after it succeeds — on a facade connection for the new engine; sharing acquisitions and
+/// operations on the open engine open no connection and report no engine opening.
 /// </summary>
 public class PgInlineDataSession : DataSession
 {
@@ -41,6 +45,7 @@ public class PgInlineDataSession : DataSession
     private readonly string? _dataDirectory;
     private readonly PgInlinePostgresExecutor _executor;
     private bool _executorReleased;
+    private PgInlineDbConnection? _firstEngineOpenConnection;
 
     /// <summary>
     /// Acquires the shared internal executor for <paramref name="dataDirectory"/> (its engine is
@@ -55,7 +60,84 @@ public class PgInlineDataSession : DataSession
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory, nameof(dataDirectory));
         _dataDirectory = Path.GetFullPath(dataDirectory);
-        _executor = SharedExecutors.Acquire(_dataDirectory);
+
+        // E5-CONSTRUCT-FIRST: if this acquisition is the one that creates the executor, its
+        // engine opening is intercepted around the construction itself — opening events and
+        // the debug log run before the factory opens the engine, opened events run after the
+        // construction succeeds, all on one ephemeral facade connection correlated with this
+        // creating context. The facade is created unattached (Closed) before the acquisition
+        // and attached to the freshly constructed executor inside the opened callback. A
+        // sharing acquisition (engine already live) runs neither callback; operations on the
+        // open engine likewise open no connection. If the open fails, opened events never run
+        // and no share is registered (see EngineRefCount.Acquire).
+        var firstEngineOpenConnection = new PgInlineDbConnection();
+        _firstEngineOpenConnection = firstEngineOpenConnection;
+        var firstOpenEventData = new ConnectionEventData(this, firstEngineOpenConnection);
+        try
+        {
+            _executor = SharedExecutors.Acquire(
+                _dataDirectory,
+                out var createdEngine,
+                onOpening: () => RaiseFirstEngineOpening(
+                    firstOpenEventData,
+                    optionsBuilder.ConnectionInterceptors,
+                    Logger),
+                onOpened: executor =>
+                {
+                    firstEngineOpenConnection.AttachExecutor(executor);
+                    RaiseFirstEngineOpened(firstOpenEventData, optionsBuilder.ConnectionInterceptors);
+                });
+            if (!createdEngine)
+            {
+                // Reuse: the ephemeral facade was never attached or opened; drop it silently.
+                firstEngineOpenConnection.Dispose();
+                _firstEngineOpenConnection = null;
+            }
+        }
+        catch
+        {
+            _firstEngineOpenConnection?.Dispose();
+            _firstEngineOpenConnection = null;
+            _executorReleased = true;
+            SharedExecutors.Release(_dataDirectory);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Raises the opening half of the first-engine-open report on
+    /// <paramref name="eventData"/>'s connection: connection-opening interceptors, then the
+    /// debug <c>Opening connection</c> log. Runs before the engine-opening construction; the
+    /// connection is still Closed and not yet attached to an executor. If it throws, the
+    /// construction never runs and no opened events follow.
+    /// </summary>
+    internal static void RaiseFirstEngineOpening(ConnectionEventData eventData, IConnectionInterceptor[] interceptors, ILogger? logger)
+    {
+        ArgumentNullException.ThrowIfNull(interceptors);
+        ArgumentNullException.ThrowIfNull(eventData.Connection);
+
+        if (interceptors.Length != 0)
+            InterceptorHooks.RaiseConnectionOpening(interceptors, eventData);
+
+        if (logger?.IsEnabled(LogLevel.Debug) ?? false)
+            logger.LogDebug("Opening connection");
+    }
+
+    /// <summary>
+    /// Raises the opened half of the first-engine-open report: opens
+    /// <paramref name="eventData"/>'s connection, then raises connection-opened interceptors.
+    /// Runs only after the engine-opening construction succeeded and the connection was
+    /// attached to the constructed executor, so opened handlers observe the live engine.
+    /// </summary>
+    internal static void RaiseFirstEngineOpened(ConnectionEventData eventData, IConnectionInterceptor[] interceptors)
+    {
+        ArgumentNullException.ThrowIfNull(interceptors);
+        ArgumentNullException.ThrowIfNull(eventData.Connection);
+
+        eventData.Connection.Open();
+
+        if (interceptors.Length != 0)
+            InterceptorHooks.RaiseConnectionOpened(interceptors, eventData);
     }
 
     /// <summary>
@@ -223,6 +305,8 @@ public class PgInlineDataSession : DataSession
         if (disposing && !_executorReleased)
         {
             _executorReleased = true;
+            _firstEngineOpenConnection?.Dispose();
+            _firstEngineOpenConnection = null;
             if (_dataDirectory is not null)
                 SharedExecutors.Release(_dataDirectory);
         }
@@ -250,7 +334,24 @@ internal sealed class EngineRefCount<T> where T : IDisposable
     }
 
     /// <summary>Returns the live engine for <paramref name="key"/>, opening it on first acquisition.</summary>
-    public T Acquire(string key)
+    public T Acquire(string key) => Acquire(key, out _);
+
+    /// <summary>
+    /// Returns the live engine for <paramref name="key"/>, opening it on first acquisition.
+    /// <paramref name="created"/> is <see langword="true"/> exactly when this call ran the factory
+    /// and opened the engine; a sharing acquisition reports <see langword="false"/>.
+    /// </summary>
+    public T Acquire(string key, out bool created) => Acquire(key, out created, null, null);
+
+    /// <summary>
+    /// Returns the live engine for <paramref name="key"/>, opening it on first acquisition. On the
+    /// creating acquisition only, <paramref name="onOpening"/> runs before the factory constructs
+    /// (opens) the engine and <paramref name="onOpened"/> runs with the constructed engine after
+    /// the factory succeeds; a sharing acquisition runs neither. If the factory throws, no entry
+    /// is registered and <paramref name="onOpened"/> does not run. If <paramref name="onOpened"/>
+    /// throws, the freshly constructed engine is disposed and no entry is registered.
+    /// </summary>
+    public T Acquire(string key, out bool created, Action? onOpening, Action<T>? onOpened)
     {
         ArgumentNullException.ThrowIfNull(key);
         lock (_gate)
@@ -258,10 +359,23 @@ internal sealed class EngineRefCount<T> where T : IDisposable
             if (_entries.TryGetValue(key, out var entry))
             {
                 entry.References++;
+                created = false;
                 return entry.Engine;
             }
 
+            created = true;
+            onOpening?.Invoke();
             var engine = _factory(key);
+            try
+            {
+                onOpened?.Invoke(engine);
+            }
+            catch
+            {
+                engine.Dispose();
+                throw;
+            }
+
             _entries[key] = new Entry(engine, references: 1);
             return engine;
         }

@@ -868,6 +868,7 @@ internal sealed partial class PgInlinePostgresExecutor
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         ArgumentNullException.ThrowIfNull(source);
         ThrowIfNativeTransactionActive("COPY");
+        PgInlineSqlTranslator.EnsureNoDirectDollarPlaceholders(sql);
         return new PgInlineCopyResult(_engine.CopyFrom(sql, source, new global::PgInline.PgCommandOptions(), progress));
     }
 
@@ -892,6 +893,7 @@ internal sealed partial class PgInlinePostgresExecutor
         ArgumentNullException.ThrowIfNull(source);
         ThrowIfNativeTransactionActive("COPY");
         cancellationToken.ThrowIfCancellationRequested();
+        PgInlineSqlTranslator.EnsureNoDirectDollarPlaceholders(sql);
         var result = await _engine
             .CopyFromAsync(sql, source, new global::PgInline.PgCommandOptions(cancellationToken, null), progress)
             .ConfigureAwait(false);
@@ -916,6 +918,7 @@ internal sealed partial class PgInlinePostgresExecutor
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         ArgumentNullException.ThrowIfNull(destination);
         ThrowIfNativeTransactionActive("COPY");
+        PgInlineSqlTranslator.EnsureNoDirectDollarPlaceholders(sql);
         return new PgInlineCopyResult(_engine.CopyTo(sql, destination, new global::PgInline.PgCommandOptions(), progress));
     }
 
@@ -940,6 +943,7 @@ internal sealed partial class PgInlinePostgresExecutor
         ArgumentNullException.ThrowIfNull(destination);
         ThrowIfNativeTransactionActive("COPY");
         cancellationToken.ThrowIfCancellationRequested();
+        PgInlineSqlTranslator.EnsureNoDirectDollarPlaceholders(sql);
         var result = await _engine
             .CopyToAsync(sql, destination, new global::PgInline.PgCommandOptions(cancellationToken, null), progress)
             .ConfigureAwait(false);
@@ -972,6 +976,7 @@ internal sealed partial class PgInlinePostgresExecutor
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         ArgumentNullException.ThrowIfNull(source);
         RequireActiveTransaction(transaction, async: false, "COPY", "use CopyFromAsync instead", "use CopyFrom instead");
+        PgInlineSqlTranslator.EnsureNoDirectDollarPlaceholders(sql);
         return new PgInlineCopyResult(transaction.Inner.CopyFrom(sql, source, new global::PgInline.PgCommandOptions(), progress));
     }
 
@@ -1000,6 +1005,7 @@ internal sealed partial class PgInlinePostgresExecutor
         ArgumentNullException.ThrowIfNull(source);
         RequireActiveTransaction(transaction, async: true, "COPY", "use CopyFrom instead", "use CopyFromAsync instead");
         cancellationToken.ThrowIfCancellationRequested();
+        PgInlineSqlTranslator.EnsureNoDirectDollarPlaceholders(sql);
         var result = await transaction.Inner
             .CopyFromAsync(sql, source, new global::PgInline.PgCommandOptions(cancellationToken, null), progress)
             .ConfigureAwait(false);
@@ -1032,6 +1038,7 @@ internal sealed partial class PgInlinePostgresExecutor
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         ArgumentNullException.ThrowIfNull(destination);
         RequireActiveTransaction(transaction, async: false, "COPY", "use CopyToAsync instead", "use CopyTo instead");
+        PgInlineSqlTranslator.EnsureNoDirectDollarPlaceholders(sql);
         return new PgInlineCopyResult(transaction.Inner.CopyTo(sql, destination, new global::PgInline.PgCommandOptions(), progress));
     }
 
@@ -1060,6 +1067,7 @@ internal sealed partial class PgInlinePostgresExecutor
         ArgumentNullException.ThrowIfNull(destination);
         RequireActiveTransaction(transaction, async: true, "COPY", "use CopyTo instead", "use CopyToAsync instead");
         cancellationToken.ThrowIfCancellationRequested();
+        PgInlineSqlTranslator.EnsureNoDirectDollarPlaceholders(sql);
         var result = await transaction.Inner
             .CopyToAsync(sql, destination, new global::PgInline.PgCommandOptions(cancellationToken, null), progress)
             .ConfigureAwait(false);

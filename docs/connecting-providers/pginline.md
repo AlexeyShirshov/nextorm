@@ -119,7 +119,12 @@ context reuses the live engine, and disposing a context releases its share — t
 disposed when the last sharing context is disposed, after which a later context can reopen the
 same directory in the same process. All sharing contexts execute on the one engine session, so
 commands are dispatched sequentially by the engine and at most one transaction is active on the
-shared session at a time.
+shared session at a time. Creating the first context for a data directory — the acquisition that
+opens the embedded engine — reports that opening to the builder's connection interceptors and logs
+`Opening connection` at debug level, paired on a facade connection over the new engine. A later
+context that reuses the live engine reports no engine opening at creation, and operations on the
+already-open engine open no connection. Each context's own facade connection still opens, with its
+interceptors and log, on its first use, as before.
 
 ## Limitations
 
@@ -128,7 +133,7 @@ PgInline `0.1.13` buffers ordinary query results before the context reads them.
 don't opt into sequential field reading. The context doesn't support
 PostgreSQL bulk loading through `COPY`; use `Portable` mode for bulk inserts.
 
-Use named `@name` parameters for the verified `FromSql` and `WithSql` forms. Direct positional `$n` parameters are outside the contract. Numeric `AVG` is supported; the pinned PostgreSQL 17.5 engine has no native `avg(timestamp)` overload.
+Use named `@name` parameters for the verified `FromSql` and `WithSql` forms. Direct positional `$n` placeholders written by the caller are refused with `NotSupportedException` before the statement reaches the engine — on the `FromSql`, `WithSql`, `PrepareFromSql`, raw-execution, batch and `COPY` routes alike — as are unterminated dollar tags such as `$target`. Let the provider rewrite your named `@name` parameters to its own positional placeholders. A `$n` sequence inside a string literal, quoted identifier, comment or properly terminated dollar-quoted body is literal text, not a placeholder, and is passed through unchanged. Numeric `AVG` is supported; the pinned PostgreSQL 17.5 engine has no native `avg(timestamp)` overload.
 
 Npgsql-specific stored procedure features aren't part of the PgInline contract. PgInline rejects unsupported parameter types. Don't assume an arbitrary PostgreSQL result type maps to the CLR type you need. Only one transaction can be active on the engine session at a time.
 

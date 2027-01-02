@@ -15,14 +15,41 @@ internal sealed class PgInlineDbConnection : DbConnection
     private string _connectionString = string.Empty;
     private ConnectionState _state = ConnectionState.Closed;
     private bool _disposed;
+    private PgInlinePostgresExecutor? _executor;
 
     internal PgInlineDbConnection(PgInlinePostgresExecutor executor)
     {
-        Executor = executor ?? throw new ArgumentNullException(nameof(executor));
+        _executor = executor ?? throw new ArgumentNullException(nameof(executor));
+    }
+
+    /// <summary>
+    /// Creates an unattached facade connection in the Closed state, for the first-engine-open
+    /// report: connection-opening events for the opening must be raised before the executor
+    /// (and its engine) exists, so the connection is attached to the freshly constructed
+    /// executor only when the opening completes. Commands cannot run on an unattached facade.
+    /// </summary>
+    internal PgInlineDbConnection()
+    {
+    }
+
+    /// <summary>
+    /// Attaches this facade to the executor whose construction opened the engine. Called exactly
+    /// once, after successful construction and before the connection-opened events.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The facade is already attached to an executor.</exception>
+    internal void AttachExecutor(PgInlinePostgresExecutor executor)
+    {
+        ArgumentNullException.ThrowIfNull(executor);
+        if (_executor is not null)
+            throw new InvalidOperationException("This PgInlineDbConnection is already attached to an executor.");
+
+        _executor = executor;
     }
 
     /// <summary>The shared executor behind every facade connection of one context.</summary>
-    internal PgInlinePostgresExecutor Executor { get; }
+    /// <exception cref="InvalidOperationException">The facade is not attached to an executor yet (its engine opening is still in progress).</exception>
+    internal PgInlinePostgresExecutor Executor => _executor
+        ?? throw new InvalidOperationException("This PgInlineDbConnection is not attached to an opened executor yet; the engine opening it reports has not completed construction.");
 
     /// <summary>The engine owned by <see cref="Executor"/>.</summary>
     internal global::PgInline.PgInline Engine => Executor.Engine;

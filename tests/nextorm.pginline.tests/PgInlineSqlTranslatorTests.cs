@@ -61,6 +61,107 @@ public class PgInlineSqlTranslatorTests
     }
 
     [Fact]
+    public void Translate_ShouldThrowOnDirectPositionalPlaceholder()
+    {
+        var act = () => PgInlineSqlTranslator.Translate("select id from t where id = $1", ["p0"]);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*direct positional placeholder '$1'*outside the PgInline contract*named '@name'*");
+    }
+
+    [Fact]
+    public void Translate_ShouldThrowOnRepeatedDirectPositionalPlaceholder()
+    {
+        var act = () => PgInlineSqlTranslator.Translate("select id from t where id = $1 or other = $1", ["p0"]);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*direct positional placeholder '$1'*");
+    }
+
+    [Fact]
+    public void Translate_ShouldThrowOnDirectPositionalPlaceholderBeyondBoundParameters()
+    {
+        var act = () => PgInlineSqlTranslator.Translate("select id from t where id = $2", ["p0"]);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*direct positional placeholder '$2'*");
+    }
+
+    [Fact]
+    public void Translate_ShouldThrowOnDirectZeroPlaceholder()
+    {
+        var act = () => PgInlineSqlTranslator.Translate("select id from t where id = $0", ["p0"]);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*direct positional placeholder '$0'*");
+    }
+
+    [Fact]
+    public void Translate_ShouldThrowOnDirectPositionalPlaceholderWithNoParameters()
+    {
+        var act = () => PgInlineSqlTranslator.Translate("select $1", []);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*direct positional placeholder '$1'*");
+    }
+
+    [Fact]
+    public void Translate_ShouldThrowOnMixedNamedAndDirectPositionalPlaceholders()
+    {
+        var act = () => PgInlineSqlTranslator.Translate("select id from t where name = @p0 and id = $1", ["p0"]);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*direct positional placeholder '$1'*");
+    }
+
+    [Fact]
+    public void Translate_ShouldThrowOnUnterminatedDollarTag()
+    {
+        var act = () => PgInlineSqlTranslator.Translate("select id from t where tag = $target", ["p0"]);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*dollar placeholder '$target'*");
+    }
+
+    [Fact]
+    public void Translate_ShouldLeaveDollarLookalikesInsideLiteralsIdentifiersCommentsAndDollarQuotedBodiesUntouched()
+    {
+        var translated = PgInlineSqlTranslator.Translate(
+            "select '$1', \"$1\", '$target' -- $1\n/* $1 */ $$ $1 $$, $body$ $1 $target $body$ from t where id = @p0",
+            ["p0"]);
+
+        translated.Should().Be(
+            "select '$1', \"$1\", '$target' -- $1\n/* $1 */ $$ $1 $$, $body$ $1 $target $body$ from t where id = $1");
+    }
+
+    [Fact]
+    public void EnsureNoDirectDollarPlaceholders_ShouldThrowOnDirectPositionalPlaceholder()
+    {
+        var act = () => PgInlineSqlTranslator.EnsureNoDirectDollarPlaceholders("copy t from stdin where id = $1");
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*direct positional placeholder '$1'*outside the PgInline contract*named '@name'*");
+    }
+
+    [Fact]
+    public void EnsureNoDirectDollarPlaceholders_ShouldThrowOnUnterminatedDollarTag()
+    {
+        var act = () => PgInlineSqlTranslator.EnsureNoDirectDollarPlaceholders("copy t to stdout where tag = $target");
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*dollar placeholder '$target'*");
+    }
+
+    [Fact]
+    public void EnsureNoDirectDollarPlaceholders_ShouldAcceptStatementWithoutDirectDollarPlaceholders()
+    {
+        var act = () => PgInlineSqlTranslator.EnsureNoDirectDollarPlaceholders(
+            "copy t from stdin with (format csv) -- $1\n/* $2 */ select '$3', \"$4\", $$ $5 $$");
+
+        act.Should().NotThrow();
+    }
+
+    [Fact]
     public void ToPgParameter_ShouldRejectUnsupportedValueTypeByName()
     {
         var act = () => PgInlineSqlTranslator.ToPgParameter(TimeSpan.FromMinutes(1));
