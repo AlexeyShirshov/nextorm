@@ -787,7 +787,11 @@ public sealed partial class MergeBuilder<TEntity>
             // The registry renders conditions and target filters, and it also backs the expression key of
             // every captured or constant assignment value (the scalar visitor keys such a value through the
             // registry's plan comparer), so an expression branch needs it with or without a condition.
-            var registry = hasCondition || HasActiveFilter() || HasExpressionBranch() ? _registry ??= new EntityBuilder<TEntity>(_dataSession).ToCommand() : null;
+            var registry = hasCondition || HasActiveFilter() || HasExpressionBranch()
+            ? (_registry ??= forBatch
+                ? new EntityBuilder<TEntity>(_dataSession).ToBatchMutationSource()
+                : new EntityBuilder<TEntity>(_dataSession).ToCommand())
+            : null;
             return new MergeCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, columns, _rowCount, _keys ?? [], [], [.. _branches], returningColumns, _source, _matchCondition, registry, _dynamicColumns, _filterScope, mappingVariant: _mappingVariant);
         }
 
@@ -825,7 +829,11 @@ public sealed partial class MergeBuilder<TEntity>
         // its ON, and an expression form is re-rendered as a general MERGE too, so both need the
         // condition-rendering registry even though neither has a user condition.
         var needsRegistry = HasActiveFilter() || keyUpdateAssignments is not null || keyInsertAssignments is not null;
-        var keyRegistry = needsRegistry ? _registry ??= new EntityBuilder<TEntity>(_dataSession).ToCommand() : null;
+        var keyRegistry = needsRegistry
+            ? (_registry ??= forBatch
+                ? new EntityBuilder<TEntity>(_dataSession).ToBatchMutationSource()
+                : new EntityBuilder<TEntity>(_dataSession).ToCommand())
+            : null;
         return new MergeCommand(
             typeof(TEntity),
             _metadata.TableName!,
