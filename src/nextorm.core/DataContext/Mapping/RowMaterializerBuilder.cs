@@ -36,7 +36,8 @@ internal static class RowMaterializerBuilder
     /// the test.
     /// </param>
     /// <param name="allowImplicitStructMemberInit">
-    /// Enables type-based construction for ordinary SQL projections with public struct property setters.
+    /// Preserves SQL's existing fallback for layouts without resolved projection members.
+    /// A prepared struct member-init layout needs no caller permission.
     /// </param>
     public static Expression Build(
         Type resultType,
@@ -372,10 +373,10 @@ internal static class RowMaterializerBuilder
             ?? ConstructorInfoResolver.GetLongestPublicConstructor(resultType);
         if (ctorInfo is null)
         {
-            // An implicit struct constructor has no ConstructorInfo. Only opt-in SQL
-            // projections with actual writable property bindings can use type-based creation.
-            if (allowImplicitStructMemberInit && !ignoreColumns && resultType.IsValueType
-                && IsOrdinaryPropertyProjection(resultType, selectList))
+            // A prepared implicit member-init records its targets even though it has no
+            // ConstructorInfo. Do not infer member-init from constructor absence alone.
+            if (!ignoreColumns && resultType.IsValueType
+                && IsOrdinaryPropertyProjection(resultType, selectList, allowImplicitStructMemberInit))
             {
                 return BuildMemberInit(resultType, Expression.New(resultType), selectList, mapColumn);
             }
@@ -433,13 +434,18 @@ internal static class RowMaterializerBuilder
         return BuildMemberInit(resultType, Expression.New(ctorInfo), selectList, mapColumn);
     }
 
-    private static bool IsOrdinaryPropertyProjection(Type resultType, SelectExpression[] selectList)
+    private static bool IsOrdinaryPropertyProjection(
+        Type resultType,
+        SelectExpression[] selectList,
+        bool allowLegacySqlLayout)
     {
         foreach (var column in selectList)
         {
             if (column.IsDynamicColumnsStore || column.RangeColumnRole != RangeColumnRole.None
                 || column.BoundMember is not PropertyInfo { SetMethod: { IsPublic: true, IsStatic: false } } property
-                || property.DeclaringType != resultType)
+                || property.DeclaringType != resultType
+                || (!allowLegacySqlLayout
+                    && (column.ProjectionItem is not null || column.MaterializerMember != property)))
             {
                 return false;
             }
